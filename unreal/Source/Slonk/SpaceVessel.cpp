@@ -2690,6 +2690,8 @@ void AProceduralStarship::OnMeshesBuilt()
 		EchoHulls[i]->SetVisibility(false);
 		EchoGlows[i]->SetVisibility(false);
 	}
+	// (One that has been under her cloak since before she had a hull to put it on has it on now.)
+	if (bCloakedUnbuilt) { bCloakedUnbuilt = false; BeginCloaked(); }
 }
 
 void AProceduralStarship::PickWaypoint()
@@ -3205,7 +3207,7 @@ void AProceduralStarship::ComputeImages(const FVector& Observer, double Now, FSh
 void AProceduralStarship::SetMainVisible(bool bVisible)
 {
 	const bool bHull = bVisible && CloakPhase < 1.f;
-	const bool bLit = bHull && CloakPhase < .19f;
+	const bool bLit = bHull && CloakPhase < .19f && !bDark;
 	if (LaunchHull) { LaunchHull->SetVisibility(bHull); }
 	if (LaunchGlow) { LaunchGlow->SetVisibility(bLit); }
 	if (LaunchWindows) { LaunchWindows->SetVisibility(bLit); }

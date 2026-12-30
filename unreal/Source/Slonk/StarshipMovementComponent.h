@@ -290,6 +290,18 @@ public:
 	 *  cm, cm/s. */
 	static double ApproachSpeed(double Left, double Accel, double Full, double Ease);
 	static double SpeedOutOfWarp(double Left, double Entry, double Held, double DropSeconds, double Step, double Accel, double Full, double Ease);
+	/** The most she may do with her nose OffDeg from where she is going, Dist away, and still come round to it, turning at TurnDeg a second of
+	 *  the world's: any faster and she is past it before she has turned, and goes round it for good. No bound at all on the bearing. */
+	static double TurningSpeed(double Dist, double OffDeg, double TurnDeg);
+	/** What the autopilot asks for on impulse: the approach's speed, no more than will let her come round, and never so much that the next
+	 *  frame (Step, of the world's seconds) takes her further than half of what is left. */
+	static double ImpulseLegSpeed(double Left, double Dist, double OffDeg, double TurnDeg, double Step, double Accel, double Full, double Ease)
+	{
+		return FMath::Min3(ApproachSpeed(Left, Accel, Full, Ease), TurningSpeed(Dist, OffDeg, TurnDeg), FMath::Max(Left, 0.0) / FMath::Max(2.0 * Step, 1.0e-6));
+	}
+	/** How fast the clock may run with this many seconds to go to something at the speed she is closing on it: x1 ten seconds away, x100 at
+	 *  a hundred, by the square. */
+	static double ClockToGo(double Seconds) { return FMath::Max(1.0, FMath::Square(Seconds / 10.0)); }
 	/** Where the turn of the ground puts a place of a cruise's way (all from one origin): turned about the world's middle, so it
 	 *  is as high over the ground as it was laid. In full where that turn carries a ship, and let go of over the next radii out,
 	 *  so little for the way flown there that it is not seen. Turn is what is left of it there. */

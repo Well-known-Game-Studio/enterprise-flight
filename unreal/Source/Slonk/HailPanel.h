@@ -44,8 +44,9 @@ private:
 	FString Shown;
 	float Timer = 0.f;
 	/** What there is any sense in saying now: something to a captain, and the odds of it; an order to a ship that is with us; a ship of
-	 *  the fleet's asked to join us; or a call to all who can hear. */
-	enum class EKind : uint8 { Hail, Order, Ask, Call };
+	 *  the fleet's asked to join us; a call to all who can hear; one to whoever may be out there and does not show herself; and what is
+	 *  asked of a ship that calls for help, or told her. */
+	enum class EKind : uint8 { Hail, Order, Ask, Call, Dark, Prove, Accuse };
 	struct FLine { EKind Kind = EKind::Hail; SlonkMind::EHail Hail = SlonkMind::EHail::Greet; float Odds = 0.f; SlonkAid::EOrder Order = SlonkAid::EOrder::WithUs; FString Sub, Due; bool bDull = false; };
 	TArray<FLine> Replies;
 	/** How long till somebody could be here, looked for now and then. */

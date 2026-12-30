@@ -327,6 +327,12 @@ public:
 	/** She is where she is for the sake of something else (a mission's ship): she minds nobody till she is fired on, and does not move
 	 *  from there. */
 	bool bStays = false;
+	/** She lies with everything turned off that can be: seen from close by, and otherwise by who looks for her. */
+	bool bDark = false;
+	void SetDark(bool bNow) { if (bDark != bNow) { bDark = bNow; ApplyHidden(); } }
+	/** Under her cloak from the first, as if she had always been there. Whether she is. */
+	bool BeginCloaked();
+	bool bCloakedUnbuilt = false;
 	/** She is only passing by, and will be gone again before the hour is out. */
 	bool bPassing = false;
 	/** What she can take, by her class: done as she comes into the world, unless whoever made her has said otherwise. */

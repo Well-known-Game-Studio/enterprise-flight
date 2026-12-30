@@ -8,6 +8,7 @@
 #include "SpaceTarget.h"
 #include "ShipConduct.h"
 #include "ShipSystemsComponent.h"
+#include "SnareComponent.h"
 #include "SpaceTraffic.h"
 #include "StarSystem.h"
 #include "StarshipMovementComponent.h"
@@ -160,6 +161,27 @@ AProceduralStarship* ASpaceTraffic::CallVisitor(const AStarshipPawn& Us, FRandom
 	return Ship;
 }
 
+void ASpaceTraffic::SeeOff(AProceduralStarship& Ship, float StaysFor)
+{
+	Ship.bPassing = true;
+	if (Visits.ContainsByPredicate([&](const FVisit& V) { return V.Ship.Get() == &Ship; })) { return; }
+	FVisit& V = Visits.AddDefaulted_GetRef(); V.Ship = &Ship; V.StaysFor = StaysFor;
+}
+
+bool ASpaceTraffic::HasHandsFull(const AStarshipPawn& Us)
+{
+	const UGameInstance* Game = Us.GetGameInstance(); const UMissionSubsystem* Orders = Game ? Game->GetSubsystem<UMissionSubsystem>() : nullptr;
+	return Orders && Orders->HasHandsFull();
+}
+
+bool ASpaceTraffic::IsElsewhere(const AStarshipPawn& Us) const
+{
+	const FVector Here = Us.GetActorLocation();
+	for (const TObjectPtr<ASpaceVessel>& S : Spawned) { const AProceduralStarship* P = Cast<AProceduralStarship>(S); if (IsValid(P) && P->bStays && FVector::Dist(P->GetActorLocation(), Here) < 1.0e8) { return true; } }
+	for (TActorIterator<ASpaceTarget> It(GetWorld()); It; ++It) { if (It->GetClass() != ASpaceTarget::StaticClass() && FVector::Dist(It->GetActorLocation(), Here) < 1.0e9) { return true; } }
+	return false;
+}
+
 void ASpaceTraffic::TickVisitors(float Dt)
 {
 	const UContactWatchComponent* Watch = UContactWatchComponent::Of(this);
@@ -167,6 +189,8 @@ void ASpaceTraffic::TickVisitors(float Dt)
 	if (!Us) { return; }
 	const FVector Here = Us->GetActorLocation();
 	const bool bAtWarp = Us->WarpDrive && Us->WarpDrive->IsWarpEngaged();
+	// (From the end of the last one, however it came about.)
+	SinceSnare = Us->Snares && Us->Snares->IsOn() && (Us->Snares->Get().GetKind() != SlonkSnare::EKind::Call || Us->Snares->Get().MeansHarm()) ? 0.f : SinceSnare + Dt;
 	for (int32 i = Visits.Num() - 1; i >= 0; --i)
 	{
 		FVisit& V = Visits[i]; AProceduralStarship* S = V.Ship.Get();
@@ -191,12 +215,19 @@ void ASpaceTraffic::TickVisitors(float Dt)
 	VisitTimer -= Dt;
 	if (VisitTimer > 0.f || Visits.Num() >= 2 || !bVisitors) { return; }
 	if ((Us->Movement && (Us->Movement->bLanded || Us->Movement->IsLow())) || UShipConductComponent::AboutUs(this) || Watch->IsThreatened()) { VisitTimer = 20.f; return; }
-	// (Nor beside a ship that is there for the sake of a mission.)
-	for (const TObjectPtr<ASpaceVessel>& S : Spawned) { const AProceduralStarship* P = Cast<AProceduralStarship>(S); if (IsValid(P) && P->bStays && FVector::Dist(P->GetActorLocation(), Here) < 1.0e8) { VisitTimer = 30.f; return; } }
-	// (Nor while there is something else out here to be looked at: a derelict, a sentry, a rock on its way down.)
-	for (TActorIterator<ASpaceTarget> It(GetWorld()); It; ++It) { if (It->GetClass() != ASpaceTarget::StaticClass() && FVector::Dist(It->GetActorLocation(), Here) < 1.0e9) { VisitTimer = 30.f; return; } }
-	if (const UMissionSubsystem* Orders = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMissionSubsystem>() : nullptr) { if (Orders->IsHeldInTime() || Orders->IsCompanyAlongside() || Orders->IsAtInquest()) { VisitTimer = 30.f; return; } }
+	// (Nor beside a ship that is there for the sake of a mission, nor while there is anything else out here to be looked at.)
+	if (IsElsewhere(*Us)) { VisitTimer = 30.f; return; }
+	if (HasHandsFull(*Us)) { VisitTimer = 30.f; return; }
+	// (Nor while somebody lies in wait for us, or calls.)
+	if (Us->Snares && Us->Snares->IsOn()) { VisitTimer = 60.f; return; }
 	VisitTimer = VisitRng.FRandRange(260.f, 620.f);
+	// Now and then it is not a visitor, but somebody who does not mean to be seen, or somebody who calls.
+	if (Us->Snares && !(Us->Systems && Us->Systems->IsCrippled()))
+	{
+		const SlonkSnare::EKind Kind = SlonkSnare::Draw(SlonkSnare::OddsAt(AStarSystem::LyFromHome(GetWorld(), Here)), SinceSnare, VisitRng.FRand());
+		// (Too soon after the last ambush, whoever calls means it.)
+		if (Kind != SlonkSnare::EKind::None && Us->Snares->Set(Kind, VisitRng, SinceSnare < SlonkSnare::ApartSeconds ? TOptional<bool>(false) : TOptional<bool>())) { return; }
+	}
 	const UStandingSubsystem* Standing = UStandingSubsystem::Get(this); const UGameInstance* GI = GetGameInstance();
 	const UCrewRosterSubsystem* Roster = GI ? GI->GetSubsystem<UCrewRosterSubsystem>() : nullptr;
 	const FShipMemory* Back = Standing && Roster && VisitRng.FRand() < 0.5f ? SlonkVisits::WhoComesBack(Standing->GetShips(), Roster->GetStardate(), In->SystemName, Us->Systems && Us->Systems->IsCrippled(), VisitRng) : nullptr;

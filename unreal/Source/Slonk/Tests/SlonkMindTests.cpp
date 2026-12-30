@@ -132,6 +132,11 @@ bool FSlonkMindHails::RunTest(const FString&)
 		TestTrue(TEXT("with nothing up and nothing hot"), !H.Mind.ShieldsUp() && !H.Mind.WeaponsFree() && H.Mind.GetMove() == EMove::Stand);
 		H.Run(70.f); Mood(TEXT("Let live, she goes home"), H, EMood::Leaving); TestTrue(TEXT("and was spared"), H.Mind.WasSpared());
 	}
+	// Struck in a running fight, she waits to see what we do though we are far past her by the time she has stopped; and then goes.
+	{
+		FHead H(C::OrionPirate); H.Other.Might = 0.8f; H.Hit(20.f); H.Run(3.f); H.Own.Hull = 0.1f; H.Run(0.4f); H.Other.RangeCm = 1000.0 * MindKm;
+		H.Run(20.f); Mood(TEXT("She waits"), H, EMood::Yielded); H.Run(15.f); Mood(TEXT("and is let go"), H, EMood::Leaving); TestTrue(TEXT("and was spared for it"), H.Mind.WasSpared());
+	}
 	{ FHead H(C::D7); H.Hit(20.f); H.Run(3.f); H.Own.Hull = 0.4f; H.Say(EHail::StandDown, 0.f); Mood(TEXT("A Klingon goes sooner than strike"), H, EMood::Leaving); }
 	{ FHead H(C::OrionPirate); H.Other.Might = 0.8f; H.Hit(20.f); H.Run(3.f); H.Own.Hull = 0.3f; H.Say(EHail::StandDown, 0.f); H.Run(4.f); H.Hit(10.f); H.Run(0.4f); Mood(TEXT("Fired on after she has struck she runs"), H, EMood::Leaving); TestTrue(TEXT("and says what we are"), H.Heard(ESay::Betrayed)); }
 	// Held under a beam after she has struck she says it once, runs, and does not strike again; and it is remembered of us till it is over.

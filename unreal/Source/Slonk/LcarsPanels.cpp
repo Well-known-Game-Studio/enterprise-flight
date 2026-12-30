@@ -2,6 +2,7 @@
 
 #include "LcarsPanels.h"
 #include "FleetCompany.h"
+#include "SnareComponent.h"
 #include "HailPanel.h"
 #include "CloakContact.h"
 #include "ContactWatch.h"
@@ -625,6 +626,7 @@ void UTacticalPanel::BuildContent()
 	AddSidebarButton(TEXT("Lock Nearest"), Lcars::Periwinkle, [this]() { AStarshipPawn* S = GetShip(); if (S && S->Weapons) { S->Weapons->LockNearest(); } });
 	AddSidebarButton(TEXT("Call for Help"), Lcars::Gold, [this]() { if (UFleetCompanyComponent* C = UFleetCompanyComponent::Of(GetShip())) { C->Call(); } });
 	AddSidebarButton(TEXT("Sensor Sweep"), Lcars::Sky, [this]() { if (AStarshipPawn* S = GetShip()) { S->SensorSweep(); } });
+	AddSidebarButton(TEXT("Send a Probe"), Lcars::Sky, [this]() { if (USnareComponent* S = USnareComponent::Of(GetShip())) { S->SendProbe(); } });
 	AddSidebarButton(TEXT("Clear Target"), Lcars::Lilac, [this]() { AStarshipPawn* S = GetShip(); if (S && S->Weapons) { S->Weapons->ClearTarget(); } });
 	AddSidebarButton(TEXT("Fire Torpedo"), Lcars::Salmon, [this]()
 	{
@@ -686,6 +688,11 @@ void UTacticalPanel::BuildContent()
 
 	UVerticalBox* Right = AddColumn(Columns, 540.f, false);
 	AddHeading(Right, TEXT("Contacts"), 0.f);
+	{
+		// What there is to be wary of that is on no list.
+		FLiveText L; L.Fn = [this]() { const USnareComponent* S = USnareComponent::Of(GetShip()); return S ? S->Board() : FString(USnareComponent::NothingText); }; L.Last = L.Fn();
+		L.Text = Lcars::MakeText(WidgetTree, L.Last, 15.f, Lcars::Ink, false, false); Put(Right, L.Text, 0.f, 6.f); Live.Add(MoveTemp(L));
+	}
 	List = MakeList();
 	List->Empty = TEXT("No contacts within sensor reach.");
 	List->Num = [this]() { return Contacts.Num() + Crowd(); };

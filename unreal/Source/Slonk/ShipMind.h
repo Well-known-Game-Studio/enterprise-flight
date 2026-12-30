@@ -15,7 +15,7 @@ namespace SlonkMind
 	enum class EMood : uint8 { Calm, Warning, Fighting, Leaving, Yielded };
 	/** What the helm is to do: her own business; lie with her bow to them; attack; get away. */
 	enum class EMove : uint8 { Own, Stand, Attack, Away };
-	enum class ESay : uint8 { KeepOff, Locked, Protest, Fight, Help, Leave, Yield, Truce, Refuse, Satisfied, Won, Greet, Betrayed, Count };
+	enum class ESay : uint8 { KeepOff, Locked, Protest, Fight, Help, Leave, Yield, Truce, Refuse, Satisfied, Won, Greet, Betrayed, Ambush, Caught, Count };
 	/** What we can say to her: a greeting; that we mean no harm, or will hold our fire; that she is to stand down; that we are going;
 	 *  and that we strike to her. */
 	enum class EHail : uint8 { Greet, Peace, StandDown, Withdraw, Strike, Count };
@@ -100,6 +100,11 @@ namespace SlonkMind
 		void Ordered();
 		/** That is over: she is about her own business again. */
 		void Released();
+		/** She has lain in wait for the other, and strikes: her weapons are up already, but for these seconds. */
+		void Spring(float Arm);
+		/** She has been found where she lay, and has to say something; or goes, if it is no longer worth her while. With no harm meant (she was
+		 *  only to watch), it comes to nothing worse than words. */
+		void Caught(const FOther& Other, bool bHarm = true);
 		bool IsOrdered() const { return bOrdered; }
 		/** It has been agreed that there is to be no more of it, or was let be. */
 		bool HasTruce() const { return Truce > 0.f && (Mood == EMood::Calm || Mood == EMood::Leaving); }
@@ -141,6 +146,8 @@ namespace SlonkMind
 		/** Her patience running out will come to something: she is not only telling us. */
 		bool bWillAct = false;
 		bool bStruck = false, bToldLocked = false, bAlarmed = false, bOrdered = false;
+		/** Found where she lay in wait, she has no surprise to count on, and waits to hear what we make of it. */
+		bool bCaught = false, bOnlyWatched = false;
 		float Taken = 0.f, SinceFirst = 1000.f, SinceStruck = 1000.f, InMood = 0.f, Patience = 0.f, ArmLeft = 0.f;
 		float LockedFor = 0.f, Content = 0.f, Truce = 0.f, Deaf = 0.f, CloakLeft = 0.f;
 		int32 Refusals = 0;
@@ -159,6 +166,8 @@ namespace SlonkMind
 		/** The other is nearer than she will have it. */
 		bool Unwelcome(const FOther& Other, const FOwn& Own, double Margin = 1.0) const;
 		bool WouldFire(const FOther& Other) const;
+		/** The same, of one that has been found out: most of them had counted on the surprise. */
+		bool Dares(const FOther& Other) const { return WouldFire(Other) && !bOnlyWatched && !(bCaught && Nature.Temper != ETemper::Proud && Other.Might > 0.9f); }
 	};
 
 	/** The helm in a fight. All of it is as seen from the other ship: where she is from it, and how she moves past it. */

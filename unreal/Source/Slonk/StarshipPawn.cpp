@@ -58,6 +58,7 @@
 #include "ContactWatch.h"
 #include "ShipConduct.h"
 #include "FleetCompany.h"
+#include "SnareComponent.h"
 #include "HailPanel.h"
 #include "SpaceTraffic.h"
 #include "Standing.h"
@@ -159,6 +160,7 @@ AStarshipPawn::AStarshipPawn()
 	Systems = CreateDefaultSubobject<UShipSystemsComponent>(TEXT("Systems"));
 	Watch = CreateDefaultSubobject<UContactWatchComponent>(TEXT("Watch"));
 	Company = CreateDefaultSubobject<UFleetCompanyComponent>(TEXT("Company"));
+	Snares = CreateDefaultSubobject<USnareComponent>(TEXT("Snares"));
 
 	// Chase camera on a spring arm. Location lag is deliberately off: at impulse speeds the lag
 	// distance would already be kilometres; rotation lag gives the weighty feel instead.
@@ -4937,6 +4939,21 @@ void AStarshipPawn::ProcessDebugCommand()
 		for (const UFleetCompanyComponent::FMember& M : Company->GetMembers()) { UE_LOG(LogTemp, Log, TEXT("company: %s, %s, %.0f km off"), *M.Name, *Company->StateText(M), M.Ship.IsValid() ? FVector::Dist(M.Ship->GetActorLocation(), GetActorLocation()) / 1.0e5 : 0.0); }
 		for (const UFleetCompanyComponent::FOffer& O : Company->Offers(Company->InNeed())) { UE_LOG(LogTemp, Log, TEXT("company: %s could be asked: answer %d, %.0f s"), O.Ship.IsValid() ? *O.Ship->GetDisplayName() : TEXT("?"), (int32)O.Reply.Answer, O.Seconds); }
 	}
+	else if (Op == TEXT("snare") && Snares)
+	{
+		// snare <shadow|lurk|call|off> [true|false]: somebody lies in wait for us, or calls, at once; true and false are whether harm is meant.
+		// Or snare <callout|ask|accuse>, what we say to it; and with nothing after it, how it stands.
+		static const TCHAR* Kinds[] = { TEXT(""), TEXT("shadow"), TEXT("lurk"), TEXT("call") }; const FString What = ArgStr(1);
+		if (What == TEXT("off")) { Snares->Clear(); } else if (What == TEXT("callout")) { Snares->CallOut(); } else if (What == TEXT("ask")) { Snares->Prove(); } else if (What == TEXT("accuse")) { Snares->Accuse(); }
+		for (int32 i = 1; i < (int32)UE_ARRAY_COUNT(Kinds); ++i)
+		{
+			if (What != Kinds[i]) { continue; }
+			FRandomStream Rng(FMath::Rand()); Snares->Clear();
+			if (!Snares->Set((SlonkSnare::EKind)i, Rng, ArgStr(2).IsEmpty() ? TOptional<bool>() : TOptional<bool>(ArgStr(2) != TEXT("false")))) { ScreenMessage(TEXT("snare: there is no place for one here (lurk wants a world within 50,000 km)"), FColor::Orange); }
+		}
+		UE_LOG(LogTemp, Log, TEXT("snare: %s; stage %d, %.0f s, suspicion %.2f, %.0f s since there was enough to go by. %s"), Snares->IsOn() ? TEXT("on") : TEXT("none"), (int32)Snares->Get().GetStage(), Snares->Get().GetAge(), Snares->Get().Suspicion(), Snares->Get().SinceFirst(), *Snares->Text());
+	}
+	else if (Op == TEXT("probe")) { if (USnareComponent* S = USnareComponent::Of(this)) { S->SendProbe(); } }
 	else if (Op == TEXT("hail"))
 	{
 		// hail <greet|peace|standdown|withdraw|surrender>: said to whoever is first within hail.
@@ -6539,6 +6556,7 @@ TConstArrayView<const TCHAR*> AStarshipPawn::ConsoleHelp()
 		TEXT("ship shuttle  (launch the shuttlecraft; aboard it, dock when the bay is within 500 m) | ship takeoff | ship bay [open|close]"),
 		TEXT("ship stand | ship away  (out of the chair, and out by the airlock; on foot the word is away: away use | away board | away jump | away boots on|off)"),
 		TEXT("ship scan [stop]  (sensors on the locked / nav target; landed: survey the ground) | ship sweep  (what is cloaked within 12 km, for a moment) | ship science [reset]"),
+		TEXT("ship snare [shadow|lurk|call|off] [true|false]  (somebody lies in wait, or calls for help, at once; true and false: whether harm is meant) | ship snare <callout|ask|accuse>  (what we say to it) | ship probe  (one sent to look)"),
 		TEXT("ship ui menu | chart | science | engineering | tactical | medical | crew | msd | controls | settings | close | click <button> | key <key>   (the LCARS panels)"),
 		TEXT("ship crew list [dept] | show <name> | trouble | promote|demote|commend|reprimand <name> [why] | watch <name> alpha|beta|gamma | post <name> <dept> | leave <name> [days] | talk <name> listen|encourage|order|promise | recruits | signon <n> | discharge <name> | memorial | check <skill> <difficulty> [group:<people>] [names] | experience <tag> [intensity] [group] [place:<name>] [choice] [names] | trust | time <hours> | stardate | reset [seed]"),
 		TEXT("ship order alert red|yellow|green | power <system>|balance | repair <system>|auto | shields fore|aft|port|starboard|even | triage critical|walking | resupply | report"),
@@ -6791,6 +6809,16 @@ void AStarshipPawn::TickHarbour(float DeltaTime)
 	Movement->Harbour = In;
 }
 
+static bool IsBeside(const AActor* Other)
+{
+	const AProceduralStarship* S = Cast<AProceduralStarship>(Other); return S && S->Conduct && S->Conduct->GoesWithUs();
+}
+
+FVector AStarshipPawn::WayOf(const AActor* Other)
+{
+	const AProceduralStarship* S = Cast<AProceduralStarship>(Other); return S && !IsBeside(S) && !S->IsInWarp() ? S->Velocity : FVector::ZeroVector;   // (at warp it is her own affair, and over in a moment)
+}
+
 void AStarshipPawn::TickClock(float DeltaTime)
 {
 	UGameClockSubsystem* Clock = UGameClockSubsystem::Get(this);
@@ -6841,6 +6869,9 @@ void AStarshipPawn::TickClock(float DeltaTime)
 			for (TActorIterator<AStarBody> It(GetWorld()); It; ++It) { ClockBodies.Add({ *It, It->GetRadiusCm(), It->StarName.IsEmpty() ? It->GetActorNameOrLabel() : It->StarName }); }
 			for (TActorIterator<ASpaceStation> It(GetWorld()); It; ++It) { ClockBodies.Add({ *It, (double)It->SizeCm * 4.0, It->GetDisplayName() }); }
 			for (TActorIterator<AImpactor> It(GetWorld()); It; ++It) { ClockBodies.Add({ *It, (double)It->Radius * 6.0, It->GetDisplayName() }); }   // a rock comes to the ship at 25 km/s
+			// The ship that is marked, if it is one: whoever is making for her does not want to be past her in a frame. (One beside us
+			// in company, or that we are in formation with, we are not making for: we are there.)
+			if (AStarshipHUD* H = PlayerHUD()) { FNavObject Mark; if (H->GetNavTargetInfo(Mark) && Cast<ASpaceVessel>(Mark.Actor) && !Cast<ASpaceStation>(Mark.Actor) && !IsBeside(Mark.Actor) && !(Movement->bOrbitHold && Movement->OrbitBody == Mark.Actor)) { ClockBodies.Add({ Mark.Actor, Mark.RadiusCm * 4.0, Mark.Label }); } }
 			// A wormhole's mouth by its reach, where the ship is taken into it.
 			for (TActorIterator<AWormholeMouth> It(GetWorld()); It; ++It) { ClockBodies.Add({ *It, It->ReachRadii * It->RhoCm, TEXT("a wormhole") }); }
 		}
@@ -6850,12 +6881,19 @@ void AStarshipPawn::TickClock(float DeltaTime)
 			const AActor* A = B.Actor.Get(); if (!A) { continue; }
 			const FVector To = A->GetActorLocation() - Here; const double Dist = To.Size();
 			if (Dist < 1.0) { continue; }
-			// The ship's velocity less a rock's own: a rock closing on a ship at rest holds the clock all the same.
+			// The ship's velocity less a rock's own: a rock closing on a ship at rest holds the clock all the same. (And less another ship's.)
 			const AImpactor* Rock = Cast<AImpactor>(A);
-			const double Closing = FVector::DotProduct(Movement->Velocity - (Rock ? Rock->GetVelocity() : FVector::ZeroVector), To / Dist);
+			const double Closing = FVector::DotProduct(Movement->Velocity - (Rock ? Rock->GetVelocity() : WayOf(A)), To / Dist);
 			if (Closing <= 1.0) { continue; }
 			const double Seconds = FMath::Max(Dist - B.RadiusCm, 0.0) / Closing;
-			Low((float)FMath::Max(1.0, FMath::Square(Seconds / 10.0)), FString::Printf(TEXT("closing on %s"), *B.Name));
+			Low((float)UStarshipMovementComponent::ClockToGo(Seconds), FString::Printf(TEXT("closing on %s"), *B.Name));
+		}
+		// On an impulse leg, by the speed that she may have there and not the one she has: she is to turn to it and get under way at the same clock.
+		// (Not on her way out round a world, at a fraction of that: it would be minutes.)
+		if (AutopilotState == 2 && NavDistanceKm > 0.f && !bAutopilotClimb)
+		{
+			const double Left = FMath::Max((double)NavDistanceKm * 1.0e5 - AutopilotStandoffCm, 0.0);
+			Low((float)UStarshipMovementComponent::ClockToGo(Left / FMath::Max(UStarshipMovementComponent::ApproachSpeed(Left, Movement->ImpulseAcceleration, Movement->FullImpulseSpeed, AutopilotSeconds), 1.0)), TEXT("closing on her mark"));
 		}
 	}
 	Clock->Allow(Cap, Why);
@@ -6945,7 +6983,7 @@ void AStarshipPawn::SetAutopilot(int32 Mode, double StandoffKm, float Seconds)
 
 void AStarshipPawn::TickAutopilot(float DeltaTime)
 {
-	NavDistanceKm = -1.f;
+	NavDistanceKm = -1.f; bAutopilotClimb = false;
 	AStarshipHUD* H = PlayerHUD();
 	FNavObject O;
 	if (!H || !H->GetNavTargetInfo(O))
@@ -6995,7 +7033,7 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 		Goal = BlockC + Away * (BlockR * 1.6);
 		Aim = (Goal - Here).GetSafeNormal();
 		const double Rh = FVector::Dist(Here, BlockC);
-		bClimb = Rh < BlockR * 4.0;
+		bClimb = Rh < BlockR * 4.0; bAutopilotClimb = bClimb;
 		if (bClimb)
 		{
 			// From close in, the straight line to the goal can itself cross the body (from directly behind it, it
@@ -7130,7 +7168,13 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 	// stops in the remaining distance), and ease the last stretch over AutopilotSeconds; the throttle is the
 	// inverse of the movement's power law.
 	// (Past the standoff was dealt with above.)
-	SetApproach(UStarshipMovementComponent::ApproachSpeed(Dist - AutopilotStandoffCm, Movement->ImpulseAcceleration, Movement->FullImpulseSpeed, AutopilotSeconds));
+	// Off the bearing she goes no faster than will let her come round to it. (She turns in real seconds, and goes in the world's.)
+	const double Off = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Aim, GetActorForwardVector()), -1.0, 1.0)));
+	const double Step = UGameClockSubsystem::Sim(this, DeltaTime), Scale = DeltaTime > 1.0e-4f ? FMath::Max(Step / DeltaTime, 1.0) : 1.0;
+	// (And after a ship going away from us as fast as she goes besides, or we should never be there.)
+	const double After = FMath::Max(FVector::DotProduct(WayOf(O.Actor), D), 0.0) * FMath::Max(FMath::Cos(FMath::DegreesToRadians(Off)), 0.0);
+	SetApproach(After + UStarshipMovementComponent::ImpulseLegSpeed(Dist - AutopilotStandoffCm, FVector::Dist(Goal, Here), Off, FMath::Min(Movement->MaxPitchRate, Movement->MaxYawRate) / Scale, Step,
+		Movement->ImpulseAcceleration, Movement->FullImpulseSpeed, AutopilotSeconds));
 }
 
 void AStarshipPawn::JumpToActor(AActor* Target, double TargetRadiusCm, float StandoffRadii)

@@ -74,6 +74,20 @@ bool AProceduralStarship::SetCloaked(bool bEnabled)
 	return true;
 }
 
+bool AProceduralStarship::BeginCloaked()
+{
+	// (Her hull is made in the frames after she is, and there is nothing to be seen of her till then. No more is there for the sensors.)
+	if (!bBuilt)
+	{
+		if (!SlonkDesign::IsRomulan(GetBuiltClass())) { return false; }
+		bCloakedUnbuilt = bCloakRequested = true; CloakPhase = 1.f; RevealWeight = 0.f;
+		return true;
+	}
+	if (!SetCloaked(true)) { return false; }
+	CloakPhase = 1.f; RevealWeight = 0.f; ApplyCloak();
+	return true;
+}
+
 void AProceduralStarship::TickCloakAI(float DeltaTime)
 {
 	EvadeCooldown = FMath::Max(0.f,EvadeCooldown-DeltaTime);

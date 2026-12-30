@@ -13,6 +13,12 @@ class APhaserBeam;
 class APlanetBody;
 class AStarshipPawn;
 
+/** How she lies in wait (Snare.h): cloaked, in our wake; with a world between us; dark, where she is; and on her way out of it, round the
+ *  world to us. */
+enum class ELie : uint8 { None, Wake, Behind, Dark, Rush };
+/** How it ended between her and us, the last time: she went; she struck; it was agreed; we went, or were lost sight of; or she beat us. */
+enum class EParting : uint8 { None, Left, Struck, Agreed, LetGo, BeatUs };
+
 UCLASS()
 class SLONK_API UShipConductComponent : public UActorComponent
 {
@@ -90,12 +96,29 @@ public:
 	void GoWithUs(bool bGo);
 	/** She is keeping her place by us, and goes as we go. */
 	bool IsBeside() const { return bCompany && bBeside; }
+	/** Lying by us and going as we go, friend or not: her way is ours, and none of her own. */
+	bool GoesWithUs() const { return IsBeside() || bAbreast; }
 	bool IsCompany() const { return bCompany; }
 	SlonkAid::EOrder GetOrder() const { return Order; }
 	/** The place she keeps, as seen from the Enterprise (cm). */
 	static FVector PlaceOf(int32 Place);
 	/** Tests: no thinking of her own till she is told of somebody. */
 	void SetFoe(AActor* InFoe);
+
+	/** She lies in wait for us from now on, and does nothing else till she is told, or is hit. Which: of several, or they would lie in
+	 *  one place. */
+	void LieInWait(ELie How, APlanetBody* World = nullptr, int32 Which = 0);
+	bool IsLying() const { return Lie != ELie::None; }
+	/** Now: she strikes. Round the world first, if there is one between us; Side is which way she comes. */
+	void Spring(const FVector& Side, bool bSpeaks = true);
+	/** She has been found, and has to say something: from where she is, or come round to where she can be seen. */
+	void Caught(const FVector& Side, bool bSpeaks = true, bool bHarm = true);
+	EParting GetParting() const { return Parting; }
+	/** Up from where she lay, whatever comes of it. */
+	void GetUp();
+	/** Seconds that it takes her to come round a world; and how far off us she ends (cm). */
+	static constexpr float RushSeconds = 13.f;
+	static constexpr double RushCm = 1.4e6;
 
 private:
 	AProceduralStarship* Ship() const;
@@ -146,4 +169,26 @@ private:
 	FVector Beside = FVector::ZeroVector;
 	FQuat Heading = FQuat::Identity;
 	bool bBeside = false;
+	ELie Lie = ELie::None;
+	TWeakObjectPtr<APlanetBody> LieBy;
+	FVector RushSide = FVector::RightVector;
+	float RushFor = 0.f;
+	int32 LieAs = 0;
+	bool bRushStrikes = false;
+	/** (Of several, one does the talking.) */
+	bool bSpeaksForThem = true;
+	/** She was up to no good there; and she has been found, so that it was she who had to explain herself, and not we to go. */
+	bool bMeantHarm = true, bFoundOut = false;
+	EParting Parting = EParting::None;
+	/** Out of our wake, or come round a world to our side, she goes as we go for a while, to the last centimetre of it: at the speeds that
+	 *  we go she would be left behind before she had said a word. */
+	bool bAbreast = false;
+	float AbreastFor = 0.f;
+	void FallBack();
+	/** Held in a beam, where she was a moment ago: let go, she has the way on her that she was towed at. */
+	FVector TowedFrom = FVector::ZeroVector;
+	bool bTowed = false;
+	bool LieStill(float Dt);
+	/** She is where she can see us: what she came for. */
+	void Out(bool bStrikes);
 };

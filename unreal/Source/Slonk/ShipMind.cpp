@@ -136,6 +136,22 @@ void FMind::Released()
 	if (Mood == EMood::Warning || Mood == EMood::Fighting) { Enter(EMood::Calm); Truce = 0.f; }
 }
 
+void FMind::Spring(float Arm)
+{
+	if (!Nature.IsArmed()) { return; }
+	Enter(EMood::Fighting); Say(ESay::Ambush); ArmLeft = Arm; bWeBegan = false;
+}
+
+void FMind::Caught(const FOther& Other, bool bHarm)
+{
+	// (A blow that found her has its own answer.)
+	if (Mood != EMood::Calm) { return; }
+	bCaught = true; bOnlyWatched = !bHarm;
+	// (A long way off there is nothing to stay for: she is found, and she goes.)
+	const bool bWould = Dares(Other), bStays = Other.RangeCm < Nature.SpaceCm * 1.2 && (bWould || Nature.Temper == ETemper::Proud || Nature.Temper == ETemper::Sly || Nature.Temper == ETemper::Steady);
+	if (bStays) { Warn(ESay::Caught, bWould); bCaught = true; bOnlyWatched = !bHarm; } else { Leave(ESay::Caught); }
+}
+
 void FMind::Meet(const FOther& Other, const FOwn& Own)
 {
 	if (Mood != EMood::Calm || !Unwelcome(Other, Own) || Nature.Temper == ETemper::Meek || Nature.Temper == ETemper::Wary) { return; }
@@ -147,7 +163,7 @@ void FMind::Enter(EMood To)
 {
 	if (To == Mood) { return; }
 	Mood = To; InMood = 0.f; bAwaits = false; Refusals = 0; Deaf = 0.f; bWillAct = false; Content = 0.f;
-	bCloak = bOrdered = false; ArmLeft = 0.f;
+	bCloak = bOrdered = bCaught = bOnlyWatched = false; ArmLeft = 0.f;
 	Move = To == EMood::Fighting ? EMove::Attack : To == EMood::Leaving ? EMove::Away : To == EMood::Calm ? EMove::Own : EMove::Stand;
 	if (To == EMood::Yielded) { bShields = false; } else if (To != EMood::Calm) { bShields = true; }
 	// (Whatever had been agreed is not worth much now.)
@@ -256,13 +272,13 @@ void FMind::Think(float Dt, const FOther& Other, const FOwn& Own)
 				return;
 			}
 		}
-		const bool bTrouble = bLocked || Unwelcome(Other, Own, 1.2) || SinceStruck < 10.f;
+		const bool bTrouble = bLocked || Unwelcome(Other, Own, 1.2) || SinceStruck < 10.f || (bCaught && Other.RangeCm < Nature.SpaceCm * 1.2);
 		Content = bTrouble ? 0.f : Content + Dt;
 		if (Content > 4.f) { Peace(ESay::Satisfied, 90.f); return; }
 		// (One that stands on the law stands there for as long as it takes. The others do something about it, or go.)
 		if (bTrouble && SinceStruck >= 10.f && Nature.Temper != ETemper::Steady)
 		{
-			bWillAct = WouldFire(Other); Patience -= Dt;
+			bWillAct = Dares(Other); Patience -= Dt;
 			if (Patience <= 0.f) { if (bWillAct) { Fight(); } else { Leave(ESay::Leave); } }
 		}
 	}
@@ -294,7 +310,8 @@ void FMind::Think(float Dt, const FOther& Other, const FOwn& Own)
 	{
 		// She has struck. Fired on all the same, she runs for it with what she has.
 		if (bHit && InMood > 1.5f) { bBetrayed = true; Leave(ESay::Betrayed); return; }
-		if ((SinceStruck > 60.f && !bLocked) || Other.RangeCm > 2.0e7 || Other.bGone) { bSpared = true; Leave(ESay::Leave); }
+		// (Waiting to see what we do, she waits: at the speed of a chase she is two hundred kilometres off as soon as she has stopped.)
+		if ((SinceStruck > 60.f && !bLocked) || (Other.RangeCm > 2.0e7 && InMood > 30.f) || Other.bGone) { bSpared = true; Leave(ESay::Leave); }
 	}
 }
 
@@ -426,7 +443,8 @@ void FHelm::Fly(float Dt, const FNature& Nature, EMove Move, double Keep, FVecto
 		Pull = FMath::Max(Pull, Want.Size() * 0.3);
 		OutFace = Off;
 		break;
-	default: break;   // (lying to: she takes the way off her, with her bow to them)
+	// (Lying to: she takes the way off her, with her bow to them; and from the speeds of a chase in seconds, not in an hour.)
+	default: Pull = FMath::Max(Pull, Vel.Size() * 0.5); break;
 	}
 	// Off their hull, whatever else she is about.
 	const double Near = Keep * 1.25 + 4.0e4;
@@ -458,6 +476,8 @@ FString Speech(EVoice Voice, ESay What, int32 Pick)
 			{ TEXT("It's over, Enterprise. Stand by for assistance."), TEXT("Cease fire, all of you. She's done. Get the medics across.") },
 			{ TEXT("Good to see you, Enterprise. Quiet out here, and long may it last."), TEXT("Enterprise! A friendly face. Our compliments to your captain.") },
 			{ TEXT("We struck! In God's name, Enterprise, we struck!"), TEXT("We have surrendered! What are you doing?") },
+			{ TEXT("Forgive the welcome, Enterprise. We had orders to see how you would take it."), TEXT("Weapons free. I am sorry for this.") },
+			{ TEXT("Well spotted, Enterprise. That was to have been an exercise."), TEXT("You have good eyes over there. We were told to be harder to find.") },
 		},
 		{	// Klingon
 			{ TEXT("You have come far enough. Turn, or be turned."), TEXT("This is no road for Starfleet. Go back the way you came.") },
@@ -473,6 +493,8 @@ FString Speech(EVoice Voice, ESay What, int32 Pick)
 			{ TEXT("Is that all? Live, then, and tell them who left you alive."), TEXT("You fought well enough. Crawl home, and come back when you are mended.") },
 			{ TEXT("Enterprise. I have nothing to say to you, and no reason to shoot you. Enjoy the day."), TEXT("You are a long way from your comfortable bases, Captain.") },
 			{ TEXT("You fire on a ship that has struck! Your name will be spat on from here to the homeworld!"), TEXT("Coward! We had struck!") },
+			{ TEXT("Now, Enterprise! Today is a good day, and I have waited for it behind a rock!"), TEXT("You were so long in coming that my gunners were falling asleep. They are awake now.") },
+			{ TEXT("You looked behind the door. Good. I was growing ashamed of standing there."), TEXT("So you have eyes. Then let us talk face to face, or do the other thing.") },
 		},
 		{	// Romulan
 			{ TEXT("You are mistaken in your position, Captain. Correct it."), TEXT("This space is watched. You will find it healthier elsewhere.") },
@@ -488,6 +510,8 @@ FString Speech(EVoice Voice, ESay What, int32 Pick)
 			{ TEXT("Your charts and your logs will do nicely. We leave you the rest."), TEXT("You are alive because it is convenient. Remember it.") },
 			{ TEXT("Captain. You are being civil. What is it you want?"), TEXT("We are not here, and you have not seen us. Good day.") },
 			{ TEXT("We had yielded, Captain. It is being recorded."), TEXT("And they call us treacherous.") },
+			{ TEXT("You were so quiet, Captain. It seemed a pity to announce ourselves."), TEXT("You should look behind you more often.") },
+			{ TEXT("How observant. We were merely passing, Captain, at some length."), TEXT("You see us. That is a thing which I shall not put in my report, and I advise you to do the same.") },
 		},
 		{	// Orion
 			{ TEXT("Private business, friend. Move along."), TEXT("You're bad for trade, Starfleet. Go and be it somewhere else.") },
@@ -503,6 +527,8 @@ FString Speech(EVoice Voice, ESay What, int32 Pick)
 			{ TEXT("Load it up, boys, and leave them the air. We're not animals."), TEXT("Thank you kindly. We'll see ourselves out.") },
 			{ TEXT("Starfleet! Whatever you've heard, it wasn't us."), TEXT("Good day to you, Captain. Nothing to declare.") },
 			{ TEXT("We gave up! That's not how it's done!"), TEXT("Hey! There are rules!") },
+			{ TEXT("Surprise, Starfleet! Hands up, holds open!"), TEXT("Now, boys, now, while their shields are down!") },
+			{ TEXT("Ah. You saw us. We were only resting, friend. It is a very restful spot."), TEXT("All right, all right, there you have us. No law against sitting in the dark, is there?") },
 		},
 		{	// Andorian
 			{ TEXT("You crowd us, Enterprise. Stand off."), TEXT("That is close enough.") },
@@ -518,6 +544,8 @@ FString Speech(EVoice Voice, ESay What, int32 Pick)
 			{ TEXT("It is done. Look to your wounded."), TEXT("You will live. Learn from it.") },
 			{ TEXT("Enterprise! Cold skies to you, and a warm bridge."), TEXT("Well met, Captain. It is good to see a ship with some teeth.") },
 			{ TEXT("We had struck! Is there no shame in you?"), TEXT("That was murder, Captain.") },
+			{ TEXT("You did not think to look for us. Think of it now."), TEXT("The cold comes from behind, Enterprise.") },
+			{ TEXT("You found us. Then there is a use for your sensors after all."), TEXT("We watch who comes and goes. You have seen us do it, and that is all that there is to it.") },
 		},
 		{	// Vulcan
 			{ TEXT("Your present course serves no purpose. We ask that you alter it."), TEXT("You are nearer than is prudent, Enterprise.") },
@@ -533,6 +561,8 @@ FString Speech(EVoice Voice, ESay What, int32 Pick)
 			{ TEXT("You are disabled. We will send our physicians across, if you will have them."), TEXT("It is over. It need not have begun.") },
 			{ TEXT("Peace and long life, Captain. Our survey proceeds."), TEXT("Enterprise. Your presence is agreeable.") },
 			{ TEXT("We had surrendered. There is no logic that excuses this."), TEXT("You fire on the helpless. We had thought better of you.") },
+			{ TEXT("Your inattention was predictable. We regret that we have to make use of it."), TEXT("We have calculated this moment with some care.") },
+			{ TEXT("You have detected us. Concealment has no more purpose; we shall explain ourselves."), TEXT("We were observing you. It seemed courteous not to mention it.") },
 		},
 		{	// Tellarite
 			{ TEXT("Are you lost, or only rude? Give us room!"), TEXT("You fly like a cargo pod. Do it further off.") },
@@ -548,6 +578,8 @@ FString Speech(EVoice Voice, ESay What, int32 Pick)
 			{ TEXT("Told you so. Do you need a tow?"), TEXT("And that is why you don't start what you can't finish.") },
 			{ TEXT("Enterprise. She looked bigger in the pictures."), TEXT("You again! What do you want? Don't answer, I'm enjoying the quiet.") },
 			{ TEXT("We surrendered, you lunatics!"), TEXT("We'd stopped! There's no arguing with some people!") },
+			{ TEXT("Ha! Asleep on your feet, the lot of you!"), TEXT("You never looked up, you fools! Nobody ever looks up!") },
+			{ TEXT("You took your time! We have been sitting here for hours!"), TEXT("Yes, yes, you found us. Do you want a medal?") },
 		},
 		{	// Trader
 			{ TEXT("Enterprise, we're heavy and we don't turn well. Give us room, would you?"), TEXT("Stand clear, please, Enterprise. This tub takes an hour to stop.") },
@@ -563,6 +595,8 @@ FString Speech(EVoice Voice, ESay What, int32 Pick)
 			{ TEXT("Is it over?"), TEXT("They've stopped. They've stopped!") },
 			{ TEXT("Morning, Enterprise! Nice to have you about."), TEXT("All well here, Captain. Slow, but well.") },
 			{ TEXT("We gave up! Why are you still shooting?"), TEXT("Please! Please stop!") },
+			{ TEXT("We are sorry. They said that they would let us go if we did it."), TEXT("God forgive us. Now!") },
+			{ TEXT("Do not shoot! We only did as we were told!"), TEXT("We were hiding, that is all. There are people out here worth hiding from.") },
 		},
 		{	// Stranger
 			{ TEXT("You are near. We are not used to near. Go back a little."), TEXT("The space between us is ours. Leave it so.") },
@@ -578,6 +612,8 @@ FString Speech(EVoice Voice, ESay What, int32 Pick)
 			{ TEXT("You are quiet now. We did not wish it."), TEXT("It is finished. We leave you your lights.") },
 			{ TEXT("We greet you. We do not know yet what else to say."), TEXT("You are many, and warm, and loud. We are pleased.") },
 			{ TEXT("We had stopped. We had stopped!"), TEXT("So that is what you do with them.") },
+			{ TEXT("We waited until you looked away. That is how it is done here."), TEXT("You did not see us. Now you do.") },
+			{ TEXT("You have found us. We had not thought that you could."), TEXT("We were being small. It did not help.") },
 		},
 	};
 	return Lines[(int32)Voice][(int32)What][(uint32)Pick % 2];

@@ -37,8 +37,12 @@ namespace SlonkWatch
 		bool bFoe = false;
 		/** We have scanned her; or she is in the science log from another day, and is known again once she can be made out. */
 		bool bScanned = false, bOnFile = false;
+		/** We have just found her out, where she lay hidden. */
+		bool bFound = false;
 		/** Cloaked: no more than a distortion of space, or nothing. */
 		bool bTrace = false, bHidden = false;
+		/** It is the echo of a sweep of ours, and we were looking for it. */
+		bool bSwept = false;
 		EVesselPosture Posture = EVesselPosture::Passive;
 	};
 
@@ -67,7 +71,7 @@ namespace SlonkWatch
 		EContactKnown Known = EContactKnown::Nothing;
 		FVector Local = FVector::ZeroVector;
 		FString Name, Kind;
-		bool bDeclares = true, bFoe = false, bTrace = false, bOnFile = false;
+		bool bDeclares = true, bFoe = false, bTrace = false, bOnFile = false, bFound = false;
 		EVesselPosture Posture = EVesselPosture::Passive;
 		/** What has been said of her: that she is there, what she is, and the worst she was seen at. */
 		bool bTold = false, bKindTold = false;
@@ -75,6 +79,8 @@ namespace SlonkWatch
 		bool bBack = false;
 		ELevel Answered = ELevel::None;
 		float Noticing = 0.f, Since = 0.f;
+		/** A ripple that somebody has still to make something of, as it takes time to: told of by and by, though she be in the open by then. */
+		bool bRipple = false;
 
 		double RangeCm() const { return Local.Size(); }
 		/** What she is about, as far as it concerns us. */
@@ -106,6 +112,9 @@ namespace SlonkWatch
 		void Struck(int32 Facing, uint32 By, float Left, bool bShieldsUp);
 		/** The captain's own order: the watch does not go against it for anything it has already seen. */
 		void CaptainSets(EAlertState Alert);
+		/** There is nobody to be seen, and all the same enough to be going on with (Snare.h): the shields go up, and stay up while it is so. */
+		void ExpectRipple() { SinceRipple = 0.f; }
+		void Uneasy(bool bNow) { bUneasy = bNow; if (!bNow) { bToldUneasy = false; } }
 
 		const FHeld* Find(uint32 Id) const { return Held.FindByPredicate([Id](const FHeld& H) { return H.Id == Id; }); }
 		const TArray<FHeld>& Contacts() const { return Held; }
@@ -126,6 +135,7 @@ namespace SlonkWatch
 		bool bRaised = false;
 		bool bHadThreat = false, bSaidClear = false;
 		float Quiet = 0.f, SinceOrder = 1000.f, SinceHit = 1000.f, SinceShieldTold = 1000.f, SinceRipple = 1000.f, SinceFired = 1000.f, Gather = 0.f;
+		bool bUneasy = false, bToldUneasy = false;
 		/** Green by the captain's order; and the order was given with our own guns going, which are then no news. */
 		bool bGreenOrdered = false, bFireKnown = false;
 		// Hits since the last look.
@@ -175,13 +185,16 @@ public:
 
 	/** The scanner has done with her: there is no more doubt who she is. */
 	void NoteScan(const AActor* A) { if (A) { Note(A).bScanned = true; } }
+	/** She was hidden and is found: we know what she is, and that she shimmers on her way out of it is no news. */
+	void NoteFound(const AActor* A) { if (A) { FNote& N = Note(A); N.bScanned = N.bFound = true; Watch.ExpectRipple(); } }
 	void Struck(int32 Facing, const AActor* By, float Left, bool bShieldsUp);
 	void CaptainSets(EAlertState Alert) { Watch.CaptainSets(Alert); }
+	void Uneasy(bool bNow) { Watch.Uneasy(bNow); }
 
 private:
 	SlonkWatch::FWatch Watch;
 	/** What each ship goes by in the watch (a number no other ever has), and whether we have scanned her or have her on file. */
-	struct FNote { uint32 Id = 0; bool bScanned = false, bOnFile = false; };
+	struct FNote { uint32 Id = 0; bool bScanned = false, bOnFile = false, bFound = false; };
 	TMap<TWeakObjectPtr<const AActor>, FNote> Notes;
 	uint32 LastId = 0;
 	FNote& Note(const AActor* A);

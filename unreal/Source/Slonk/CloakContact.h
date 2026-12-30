@@ -20,7 +20,7 @@ namespace SlonkCloak
 	inline bool CanTrack(const AActor* Target)
 	{
 		const auto* Ship = Cast<AProceduralStarship>(Target);
-		return !Ship || Ship->GetCloakPhase() < BreakLock;
+		return !Ship || (Ship->GetCloakPhase() < BreakLock && !Ship->bDark);
 	}
 
 	inline bool WeaponsFree(const AActor* Owner)
@@ -35,6 +35,7 @@ namespace SlonkCloak
 		if (!Ship) { return EContact::Track; }
 		if (Ship->IsAway() || !Observer) { return EContact::Lost; }
 		if (Ship->HasSweepReturn(Observer) && !CanTrack(Ship)) { return EContact::Trace; }
+		if (Ship->bDark) { return FVector::DistSquared(Ship->GetActorLocation(),Observer->GetActorLocation()) <= NearCm*NearCm ? EContact::Trace : EContact::Lost; }
 		return Classify(Ship->GetCloakPhase(),FVector::DistSquared(Ship->GetActorLocation(),Observer->GetActorLocation()));
 	}
 
