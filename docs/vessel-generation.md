@@ -724,3 +724,11 @@ Both generators still use the saved class, seed and length. No third-party mesh 
 - The common hangar builder now places the two sill lights on opposite sides. This also affects the generated Constitution refit.
 
 Run `tools/run_tests.sh Slonk.Vessel.RefitGeometry` after rebuilding the editor. It checks the outboard engine spacing on armed Mirandas, drive elevation, hull bounds, visible glow surfaces and cradle clearance. For visual checks, use the Reliant approach in *The Wrath of Khan* and the Praxis sequence in *The Undiscovered Country*. Compare a level bow view as well as the film angles so that perspective does not mask the engine spacing.
+
+### R107 · Saucer profiles and film-angle checks
+
+The Miranda and Excelsior use independent radial profiles in `Disc`. Distances and heights are in units of the saucer radius. The upper and lower curves run outward from the center. Keep radius values strictly increasing in each curve. The same tables place the registry, deck plates, phaser banks, sensor collar and floodlight targets. The Constitution retains its existing profile.
+
+The Miranda has a raised center, thin outer shelf, curved lower bowl and staggered shoulder windows. A separate random stream controls lit panes so window changes do not move the running lights. The Excelsior has a wider upper crown, a dished underside and a rising fantail. Its deflector and recess follow the forward rake together. The local Y and Z values around the aperture are preserved for the radial material.
+
+Use seed 66 to compare the Miranda from just above the bow with [Reliant approaching in Star Trek II](https://movies.trekcore.com/gallery/albums/movie-02/screencaps/wrath-of-khan-2016/chapter10/st2-twok-dc-1200.jpg). Check the Excelsior from below against the [Praxis wave](https://movies.trekcore.com/gallery/albums/movie-06/screencaps/undiscovered-country-2022/chapter-01/st-tuc-remaster-bluray-0107.jpg) and the [engineering hull close-up](https://movies.trekcore.com/gallery/albums/movie-06/screencaps/undiscovered-country-2022/chapter-01/st-tuc-remaster-bluray-0049.jpg). These TrekCore frames are visual guides. The film camera settings are approximate.

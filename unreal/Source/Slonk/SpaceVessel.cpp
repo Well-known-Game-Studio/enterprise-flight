@@ -508,6 +508,7 @@ namespace
 		float TopIn = 0.f, TopOut = 0.f, BotIn = 0.f, BotOut = 0.f;   // skin heights (from SaucerC.z) at 0.24 R and 0.68 R
 		float Top = 0.f, Bottom = 0.f;  // bridge dome top and sensor dome bottom (from SaucerC.z)
 		bool bHull = false;
+		float SternRise=0.f;
 		FVector HullStart = FVector::ZeroVector;   // stern point on the engineering hull's axis
 		float HullLen = 0.f, HullR = 0.f;
 		float BellyStation = .5f; // Fraction of HullLen from the stern to the ventral strobe.
@@ -541,16 +542,62 @@ namespace
 			{0.75f, 0.105f}, {0.45f, 0.12f}, {.31,.16}, {.22,.18}, {.218,.19}, {.14,.19}, {.136,.205}, {0,.205} }, R, R);
 	}
 
-	/** The Excelsior saucer: flatter, with a broad stepped superstructure. */
-	TArray<FVector2D> ExcelsiorSaucerProfile(float R)
+	// Normalized radial sections. Keep the outer deck and bridge terraces in the
+	// same table as the plating, phaser and registry heights.
+	struct FDiscSection
 	{
-		return Scaled({ {0.f, -0.10f}, {0.2f, -0.10f}, {0.26f, -0.07f}, {0.95f, -0.07f}, {1.f, -0.02f}, {1.f, 0.02f}, {0.95f, 0.07f}, {0.6f, 0.09f},
-			{0.4f, 0.16f}, {.36,.17}, {.35,.18}, {.2,.18}, {.18,.197}, {0,.197} }, R, R);
+		TArray<FVector2D> Upper,Lower;
+
+		static double Height(const TArray<FVector2D>& Surface,double Radius)
+		{
+			for (int I=1; I<Surface.Num(); ++I)
+			{
+				const auto A=Surface[I-1],B=Surface[I];
+				if (Radius<=B.X) { return FMath::Lerp(A.Y,B.Y,(Radius-A.X)/(B.X-A.X)); }
+			}
+			return Surface.Last().Y;
+		}
+
+		double Deck(double Radius) const { return Height(Upper,Radius); }
+		double Belly(double Radius) const { return Height(Lower,Radius); }
+		double Grade(double Radius) const { return (Deck(Radius+.002)-Deck(Radius-.002))/.004; }
+
+		void Build(FShipCtx& C,const FVector& Center,float R) const
+		{
+			TArray<FVector2D> Outline;
+			for (auto P : Lower) { Outline.Add(P*R); }
+			for (int I=Upper.Num()-1; I>=0; --I) { Outline.Add(Upper[I]*R); }
+			RevolveZ(C.HM,Center,MoveTemp(Outline),120);
+			auto& Lay=C.Lay;
+			Lay.SaucerC=Center; Lay.SaucerR=R; Lay.RimHalf=Deck(1.)*R;
+			Lay.TopIn=Deck(.24)*R; Lay.TopOut=Deck(.68)*R;
+			Lay.BotIn=Belly(.24)*R; Lay.BotOut=Belly(.68)*R; Lay.Bottom=Belly(0)*R;
+		}
+	};
+
+	const FDiscSection& Disc(bool Explorer)
+	{
+		// Miranda has a pronounced central dome, a thin outer shelf and a
+		// lower sensor blister. Excelsior has a broader crown and hollowed rim.
+		static const FDiscSection Miranda={
+			{{0,.205},{.135,.205},{.145,.190},{.209,.181},{.242,.164},{.30,.124},
+			 {.35,.098},{.42,.077},{.50,.065},{.76,.042},{.94,.039},{.974,.037},
+			 {.990,.032},{.997,.027},{1,.020}},
+			{{0,-.173},{.056,-.17},{.083,-.154},{.10,-.132},{.131,-.129},{.141,-.11},
+			 {.19,-.098},{.26,-.079},{.36,-.059},{.51,-.042},{.72,-.036},{.945,-.038},
+			 {.979,-.036},{.994,-.030},{1,-.020}}};
+		static const FDiscSection Excelsior={
+			{{0,.193},{.18,.193},{.20,.179},{.306,.165},{.36,.15},{.43,.128},
+			 {.50,.114},{.76,.078},{.895,.056},{.946,.046},{.976,.038},{.992,.028},{1,.016}},
+			{{0,-.144},{.064,-.144},{.091,-.13},{.123,-.12},{.174,-.108},{.19,-.083},
+			 {.228,-.076},{.255,-.058},{.35,-.044},{.49,-.033},{.68,-.024},{.83,-.023},
+			 {.947,-.030},{.975,-.031},{.992,-.026},{1,-.016}}};
+		return Explorer?Excelsior:Miranda;
 	}
 
 	// Single-stroke lettering. Digits index a 3x3 grid from upper left,
 	// spaces lift the pen. Each character follows the local deck slope.
-	void Registry(FShipCtx& C,int Number,bool Explorer)
+	void Registry(FShipCtx& C,int Number,const FDiscSection* Surface)
 	{
 		static const TCHAR* Paths[]={
 			TEXT("6028 35"),TEXT("602586 35"),TEXT("2068"),TEXT("6015876"),TEXT("2068 35"),TEXT("206 35"),
@@ -564,8 +611,8 @@ namespace
 		TGuardValue<int32> Ink(CurrentMaterialID(),1);
 		auto Line=[&](const FString& Text,double Radius,double HalfHeight,double Step)
 		{
-			const double Slope=Explorer?(Radius<.6?-.35:-.02/.35):-.05;
-			const double Height=Explorer?.09+(Radius-.60)*Slope:.105+(Radius-.75)*Slope;
+			const double Slope=Surface?Surface->Grade(Radius):-.05;
+			const double Height=Surface?Surface->Deck(Radius):.105+(Radius-.75)*Slope;
 			for (int I=0; I<Text.Len(); ++I)
 			{
 				const TCHAR Ch=Text[I];
@@ -606,7 +653,8 @@ namespace
 		const bool Explorer=Class==EStarshipClass::Excelsior;
 		const bool Light=Class==EStarshipClass::Miranda;
 		const int Base=Explorer?2000:Light?1800:1700;
-		Registry(C,Base+2+int(uint32(C.Rng.GetInitialSeed())%98),Explorer);
+		const FDiscSection* Surface=(Light || Explorer)?&Disc(Explorer):nullptr;
+		Registry(C,Base+2+int(uint32(C.Rng.GetInitialSeed())%98),Surface);
 		TGuardValue<int32> Paint(CurrentMaterialID(),2);
 		// Subdivide the refit superstructure into paired side decks. The
 		// explorer has a longer command spine and the light hull a short one.
@@ -638,11 +686,30 @@ namespace
 			Box(C.GM,O+A.RotateVector(FVector(.111,0,H-.009)*R),FVector(.004,.011,.005)*R,A);
 		}
 		CurrentMaterialID()=1;
-		TorusZ(C.HM,O+FVector(0,0,C.Lay.Bottom),R*.13,R*.007,32,5);
+		if (Surface)
+		{
+			// Paired rim seams, ventral sensor mounting ring and lower panel courses.
+			for (double Sign : {-1.,1.})
+			{
+				TorusZ(C.HM,O+FVector(0,0,Sign*.011)*R,R*.9995,R*.0016,120,5);
+			}
+			for (double B : {.132,.282,.68,.925})
+			{
+				CurrentMaterialID()=B<.2?1:2;
+				TorusZ(C.HM,O+FVector(0,0,Surface->Belly(B))*R,R*B,R*(B<.2?.004:.0016),96,5);
+			}
+			CurrentMaterialID()=0;
+			for (int Side : {-1,1})
+			{
+				Box(C.WM?C.WM:C.GM,O+FVector(.033,.028*Side,Surface->Belly(.043))*R,
+					FVector(.012,.021,.004)*R);
+			}
+		}
+		else { TorusZ(C.HM,O+FVector(0,0,C.Lay.Bottom),R*.13,R*.007,32,5); }
 		CurrentMaterialID()=2;
 		for (double Radius : {.46,.82,.939})
 		{
-			const double Z=Explorer?(Radius<.6?.09+(.6-Radius)*.35:.09-(Radius-.6)*.02/.35)
+			const double Z=Surface?Surface->Deck(Radius)
 				:(Radius<.75?.105+(.75-Radius)*.05:.105-(Radius-.75)*.017/.21);
 			TorusZ(C.HM,O+FVector(0,0,Z)*R,R*Radius,.0027*R,72,4);
 		}
@@ -660,26 +727,27 @@ namespace
 			if (J%6==0)
 			{
 				CurrentMaterialID()=2;
-				const double Z=Explorer?.076:.098;
-				Box(C.HM,At(.843,0,Z),FVector(.19,.005,.004)*R,FRotator(Explorer?-3.27:-4.63,A,0));
+				const double Z=Surface?Surface->Deck(.843):.098;
+				const double PitchAngle=Surface?FMath::RadiansToDegrees(FMath::Atan(Surface->Grade(.843))):-4.63;
+				Box(C.HM,At(.843,0,Z),FVector(.19,.005,.004)*R,FRotator(PitchAngle,A,0));
 				CurrentMaterialID()=1;
-				Box(C.HM,At(.997,0,0),FVector(.014,.061,.047)*R,Az);
+				Box(C.HM,At(.997,0,0),FVector(.014,Surface?.042:.061,Surface?.024:.047)*R,Az);
 				CurrentMaterialID()=0;
 				Box(C.GM,At(1.005,0,0),FVector(.004,.024,.009)*R,Az);
 			}
 			else
 			{
-				const int Count=Plates.RandRange(2,Explorer?5:4);
+				const int Count=Plates.RandRange(2,Surface?3:(Explorer?5:4));
 				const double Pitch=Explorer?.014:.017;
-				const double Deck=Explorer?0.:Light?-.006:.006;
+				const double Deck=Surface?0.:.006;
 				for (int K=0; K<Count; ++K)
 				{
 					const double Y=(K-.5*(Count-1))*Pitch;
 					const bool Lit=Cabins.FRand()>.24f;
-					const bool Warm=Cabins.FRand()<.62f;
+					const bool Warm=Cabins.FRand()<(Surface?.16f:.62f);
 					CurrentMaterialID()=Lit?0:1;
 					auto* M=Lit?(Warm && C.WM?C.WM:C.GM):C.HM;
-					Box(M,At(1.,Y,Deck),FVector(.005,.009,.0065)*R,Az);
+					Box(M,At(1.,Y,Deck),FVector(.005,Surface?.007:.009,Surface?.0055:.0065)*R,Az);
 				}
 				// Short paired ID bars flank the lateral docking collars.
 				if (Bay==17 || Bay==19)
@@ -693,26 +761,26 @@ namespace
 			{
 				CurrentMaterialID()=2;
 				const double B=.644+.023*Plates.RandRange(0,4);
-				const double Z=Explorer?.09-(B-.60)*.02/.35:.105-(B-.75)*.05;
-				Box(C.HM,At(B,0,Z+.0008),FVector(.046,.009,.0026)*R,FRotator(Explorer?-3.27:-2.86,A,0));
+				const double Z=Surface?Surface->Deck(B):.105-(B-.75)*.05;
+				Box(C.HM,At(B,0,Z+.0008),FVector(.046,.009,.0026)*R,FRotator(Surface?FMath::RadiansToDegrees(FMath::Atan(Surface->Grade(B))):-2.86,A,0));
 			}
 			// Offset alternating rows of flush armour tiles between radial ribs.
 			if (J%6 && Plates.FRand()<.42f)
 			{
 				CurrentMaterialID()=2;
 				const double B=.846+.019*Plates.RandRange(0,3);
-				const double Z=Explorer?.09-(B-.6)*.02/.35:.105-(B-.75)*.017/.21;
-				Box(C.HM,At(B,0,Z+.0006),FVector(.032,.059,.0024)*R,FRotator(Explorer?-3.27:-4.63,A,0));
+				const double Z=Surface?Surface->Deck(B):.105-(B-.75)*.017/.21;
+				Box(C.HM,At(B,0,Z+.0006),FVector(.032,.059,.0024)*R,FRotator(Surface?FMath::RadiansToDegrees(FMath::Atan(Surface->Grade(B))):-4.63,A,0));
 			}
 			if (Bay%6==2 || (Explorer && Bay%6==3))
 			{
 				CurrentMaterialID()=1;
-				const FRotator Tilt(Explorer?-7:-16,A,0);
-				Box(C.HM,At(.35,0,Explorer?.177:.15),FVector(.021,.036,.005)*R,Tilt);
+				const FRotator Tilt(Surface?FMath::RadiansToDegrees(FMath::Atan(Surface->Grade(.35))):-16,A,0);
+				Box(C.HM,At(.35,0,Surface?Surface->Deck(.35):.15),FVector(.021,.036,.005)*R,Tilt);
 				CurrentMaterialID()=0;
 				for (int K : {-1,1})
 				{
-					Box(C.WM?C.WM:C.GM,At(.35,K*.008,Explorer?.18:.153),FVector(.006,.008,.002)*R,Tilt);
+					Box(C.WM?C.WM:C.GM,At(.35,K*.008,Surface?Surface->Deck(.35)+.003:.153),FVector(.006,.008,.002)*R,Tilt);
 				}
 			}
 		}
@@ -782,11 +850,15 @@ namespace
 				Box(C.GM,P(-.003,0,.215*S),FVector(.003*Len,.86*W,.131*H));
 				if (DropPod)
 				{
-					// Paired vertical intakes in the dark forward collar.
+					// Dark chamfered ducts with a pale central divider and brow.
+					CurrentMaterialID()=1;
+					Extrude(C.HM,P(1.003,S*.32,-.028),FVector::RightVector,FVector::UpVector,
+						Scaled({{-.217,-.53},{.217,-.53},{.259,-.38},{.259,.35},
+							{.19,.51},{-.19,.51},{-.259,.35},{-.259,-.38}},W,H),.002*Len);
 					CurrentMaterialID()=2;
-					Box(C.HM,P(1.003,.39*S,0),FVector(.002*Len,.065*W,1.02*H));
+					Box(C.HM,P(1.004,.31*S,.307),FVector(.002*Len,.59*W,.06*H));
 					CurrentMaterialID()=0;
-					Box(C.GM,P(1.003,.19*S,.38),FVector(.0015*Len,.11*W,.08*H));
+					Box(C.GM,P(.982,.52*S,.726),FVector(.004*Len,.103*W,.09*H));
 				}
 				else if (Refit)
 				{
@@ -818,6 +890,12 @@ namespace
 			{
 				CurrentMaterialID()=1;
 				Box(C.HM,P(.818+J*.012,.947,0),FVector(.005*Len,.142*W,.83*H),FRotator(18,0,0));
+			}
+			if (DropPod)
+			{
+				CurrentMaterialID()=0;
+				Box(C.HM,P(1.004,0,-.012),FVector(.003*Len,.142*W,1.28*H));
+				Box(C.HM,P(1.003,0,.59),FVector(.002*Len,.99*W,.114*H));
 			}
 			// A unit square keeps UVs normalized across all pod proportions.
 			// The material filters subpixel slats during a distant flyby.
@@ -923,10 +1001,11 @@ namespace
 	}
 
 	constexpr double RefitAxis=-.052;
-	constexpr double ExplorerAxis=-.040;
+	constexpr double ExplorerRise=.020;
+	constexpr double ExplorerAxis=-.046;
 	constexpr double DishRadius=.026;
-	constexpr double ExplorerBeam=1.19;
-	constexpr double ExplorerDish=.015;
+	constexpr double ExplorerBeam=1.24;
+	constexpr double ExplorerDish=.0145;
 
 	TArray<UMaterialInterface*> DriveMaterials(UObject* Owner,UMaterialInterface* Base,float Length,EStarshipClass Kind)
 	{
@@ -949,7 +1028,7 @@ namespace
 		Dish->SetScalarParameterValue(TEXT("CenterZ"),Length*(Explorer?ExplorerAxis:RefitAxis));
 		Dish->SetScalarParameterValue(TEXT("WidthCm"),Length*(Explorer?ExplorerDish*ExplorerBeam:DishRadius));
 		Dish->SetScalarParameterValue(TEXT("HeightCm"),Length*(Explorer?ExplorerDish:DishRadius));
-		Dish->SetScalarParameterValue(TEXT("Intensity"),Explorer?11.f:12.f);
+		Dish->SetScalarParameterValue(TEXT("Intensity"),Explorer?31.f:12.f);
 		Set.Add(Dish);
 		return Set;
 	}
@@ -983,7 +1062,7 @@ namespace
 
 	// The forward lip is the reference plane. Positive X faces the bow.
 	// The three optical surfaces sit inside the housing, clear of the hull cap.
-	void Deflector(FShipCtx& C,const FVector& Lip,double R,double Beam)
+	void Deflector(FShipCtx& C,const FVector& Lip,double R,double Beam,bool bSpokes=false)
 	{
 		TGuardValue<int32> Paint(CurrentMaterialID(),1);
 		auto Layer=[&](UDynamicMesh* Mesh,int Slot,std::initializer_list<FVector2D> Section)
@@ -1004,6 +1083,11 @@ namespace
 			const FVector Radial(0,Beam*FMath::Cos(A),FMath::Sin(A));
 			CylinderBetween(C.HM,Lip+(Radial*.94-FVector(.075,0,0))*R,
 				Lip+(Radial*1.12+FVector(.087,0,0))*R,.024*R,6);
+			if (bSpokes)
+			{
+				CylinderBetween(C.HM,Lip+(Radial*.39-FVector(.22,0,0))*R,
+					Lip+(Radial*.96-FVector(.06,0,0))*R,.015*R,5);
+			}
 		}
 	}
 
@@ -1180,13 +1264,11 @@ namespace
 	{
 		const float L = C.L;
 		FRandomStream& Rng = C.Rng;
-		FShipLayout& Lay = C.Lay;
 		const float R = L * 0.302f * Rng.FRandRange(.98f,1.02f);
 		const FVector SC(L*.5f-R, 0.f, 0.f);
-		RevolveZ(C.HM, SC, RefitSaucerProfile(R), 64);
-		Lay.SaucerC = SC; Lay.SaucerR = R; Lay.RimHalf = R * 0.088f;
-		Lay.TopIn = R * 0.176f; Lay.TopOut = R * 0.11f; Lay.BotIn = -R * 0.088f; Lay.BotOut = -R * 0.088f; Lay.Top = R * 0.30f; Lay.Bottom = -R * 0.115f;
-		PhaserBanks(C, SC, R, 1.f, { 40.f, -40.f, 120.f, -120.f }, 0.62f, R * 0.112f, -R * 0.088f);
+		const auto& Surface=Disc(false);
+		Surface.Build(C,SC,R);
+		PhaserBanks(C,SC,R,1.f,{40,-40,120,-120},.62f,R*Surface.Deck(.62),R*Surface.Belly(.62));
 		// A shallow, clipped afterbody carries two independent hangars.
 		const float T=.031f*L;
 		Extrude(C.HM,FVector::ZeroVector,FVector::ForwardVector,FVector::RightVector,
@@ -1236,14 +1318,27 @@ namespace
 			// Raised shoulders with a chamfered forward face and two window rows.
 			Extrude(C.HM,FVector(0,.204*S,0)*L,FVector::ForwardVector,FVector::UpVector,
 				Scaled({{-.121,.023},{.067,.023},{.045,.058},{-.087,.058},{-.121,.041}},L,L),.056*L);
-			for (int Row=0; Row<2; ++Row)
+			// Offset the apertures along the slanted shoulder. Lighting changes
+			// independently of the main geometry seed and the running lights.
+			FRandomStream Cabins(C.Rng.GetInitialSeed()^(S<0?1723:3499));
+			for (int Row=0; Row<3; ++Row)
 			{
-				const double ZRow=.040+.010*Row;
+				const double ZRow=.033+.0086*Row;
 				const double XRow=.067-(ZRow-.023)*.022/.035;
-				for (int J=-2; J<=2; ++J)
+				for (int J=-3; J<=3; ++J)
 				{
-					Box(C.WM?C.WM:C.GM,FVector(XRow,.204*S+.009*J,ZRow)*L,
-						FVector(.002,.005,.0026)*L,FRotator(32,0,0));
+					if ((Row==1 && J==0) || (Row!=1 && J==2)) { continue; }
+					const double Width=(J==-2 || J==1)?.0042:.0026;
+					const FVector P(XRow,S*(.204+.007*J+(Row==1?.002:0)),ZRow);
+					const FRotator Tilt(32,0,0);
+					CurrentMaterialID()=1;
+					Box(C.HM,P*L,FVector(.0016,Width+.0015,.0033)*L,Tilt);
+					if (Cabins.FRand()>.28f)
+					{
+						CurrentMaterialID()=0;
+						auto* Pane=(C.WM && Cabins.FRand()<.25f)?C.WM:C.GM;
+						Box(Pane,(P+Tilt.Vector()*.00094)*L,FVector(.00048,Width,.0017)*L,Tilt);
+					}
 				}
 			}
 		}
@@ -1299,11 +1394,9 @@ namespace
 		auto& Lay=C.Lay;
 		const float R=L*.207f*C.Rng.FRandRange(.988f,1.012f);
 		const FVector SC(.5*L-R,0,.044*L);
-		RevolveZ(C.HM,SC,ExcelsiorSaucerProfile(R),64);
-		Lay.SaucerC=SC; Lay.SaucerR=R; Lay.RimHalf=R*.07f;
-		Lay.TopIn=.18f*R; Lay.TopOut=.085f*R; Lay.BotIn=Lay.BotOut=-.07f*R;
-		Lay.Top=.25f*R; Lay.Bottom=-.1f*R;
-		PhaserBanks(C,SC,R,1.f,{45,-45,135,-135},.62f,.09f*R,-.07f*R);
+		const auto& Surface=Disc(true);
+		Surface.Build(C,SC,R);
+		PhaserBanks(C,SC,R,1.f,{45,-45,135,-135},.62f,R*Surface.Deck(.62),R*Surface.Belly(.62));
 		TGuardValue<int32> Paint(CurrentMaterialID(),0);
 		auto Block=[&](FVector P,FVector Size,int Slot)
 		{
@@ -1332,34 +1425,88 @@ namespace
 		// Rounded, ribbed interconnect below the impulse deck.
 		auto Neck=[&](double Z,double Height,double Flare)
 		{
-			const double Shift=.006;
+			const double Shift=-.004;
 			Extrude(C.HM,FVector(.147+Shift,0,Z)*L,FVector::ForwardVector,FVector::RightVector,
 				Scaled({{-.095,-.021},{-.062,-.030},{.039,-.030},{.069,-.024},{.079,-.014},
 					{.082,0},{.079,.014},{.069,.024},{.039,.030},{-.062,.030},{-.095,.021}},L*Flare,1.26*L*Flare),Height*L);
 		};
 		Neck(.019,.050,1.);
 		CurrentMaterialID()=1;
-		for (int J=0; J<10; ++J) { Neck(.008+.0029*J,.0013,1.021); }
-		// A wide upper lip overhangs the dish and meets the lower edge of the neck.
-		CurrentMaterialID()=0;
-		RevolveZ(C.HM,FVector(.113,0,-.003)*L,
-			Scaled({{0,-.024},{.73,-.022},{.90,-.018},{.98,-.012},{1,-.006},
-				{.985,.004},{.94,.009},{0,.009}},L,L),48,FVector(.132,.064,1));
-		CurrentMaterialID()=2;
-		RevolveZ(C.HM,FVector(.113,0,-.003)*L,
-			Scaled({{.98,-.005},{1.005,-.005},{1.002,-.002},{.98,-.002}},L,L),48,FVector(.132,.064,1));
-		CurrentMaterialID()=0;
+		for (int J=0; J<12; ++J) { Neck(.005+.0026*J,.0011,1.013); }
+		// The fantail rises into the pylon shelf. The forward sections broaden
+		// toward the waterline and the inset dish looks slightly downwards.
 		const FVector Stern=FVector(-.263,0,ExplorerAxis)*L;
-		const TArray<FVector2D> Stations={{.013,0},{.016,.038},{.017,.096},{.021,.193},
-			{.038,.293},{.049,.356},{.053,.376},{.053,.410},{.049,.443}};
-		Lay.bHull=true; Lay.HullStart=Stern; Lay.BellyStation=.81f; Lay.HullLen=.485*L; Lay.HullR=.053*L;
-		EngineeringHull(C,ExplorerBeam,Stations,{{.046,.459},{.042,.472},{.035,.483},
-			{.028,.490},{.023,.490},{.019,.486},{.015,.473},{0,.473}},ExplorerDish);
+		Lay.bHull=true; Lay.HullStart=Stern; Lay.BellyStation=.78f; Lay.SternRise=ExplorerRise*L; Lay.HullLen=.455*L; Lay.HullR=.050*L;
+		const int FirstHull=C.HM->GetMeshRef().MaxVertexID();
+		const int FirstGlow=C.GM->GetMeshRef().MaxVertexID();
+		const FVector Lip=Stern+FVector(Lay.HullLen,0,0);
+		const TArray<FVector2D> Profile=Scaled({
+			{0,0},{.012,0},{.015,.024},{.016,.071},{.0165,.129},{.017,.191},
+			{.020,.229},{.028,.258},{.040,.285},{.047,.309},{.050,.338},
+			{.050,.368},{.048,.392},{.044,.413},{.039,.432},{.033,.448},
+			{.028,.459},{.024,.465},{.021,.466},{.0195,.463},{.0188,.459},{.018,.455},{.0144,.443},{0,.443}},L,L);
+		RevolveX(C.HM,Stern,Profile,64,1,ExplorerBeam);
+		Deflector(C,Lip,ExplorerDish*L,ExplorerBeam,true);
+		// Apply the same continuous rake to the pressure hull, bezel and light.
+		// Preserve Y and Z around the aperture for the local-space material.
+		auto Shape=[&](UDynamicMesh* Part,int First)
+		{
+			auto& Mesh=Part->GetMeshRef();
+			for (int V=First; V<Mesh.MaxVertexID(); ++V)
+			{
+				FVector P=Mesh.GetVertex(V)/L;
+				const double D=P.Z-ExplorerAxis;
+				const double Rake=FMath::SmoothStep(.018,.187,P.X);
+				const double Rise=1.-FMath::SmoothStep(-.066,.068,P.X);
+				const double Shoulder=FMath::SmoothStep(.020,.048,D);
+				P.X+=Rake*(.78*D+.009*Shoulder);
+				P.Y*=1.+.13*Shoulder;
+				P.Z+=ExplorerRise*Rise;
+				Mesh.SetVertex(V,P*L);
+			}
+		};
+		Shape(C.HM,FirstHull);
+		Shape(C.GM,FirstGlow);
+		// A narrow perimeter belt ties the curved flanks into the ribbed neck.
+		auto Belt=[&](double Z,double Width,double Height,int Slot)
+		{
+			CurrentMaterialID()=Slot;
+			RevolveZ(C.HM,FVector(.096,0,Z)*L,
+				Scaled({{0,-1},{.90,-1},{.974,-.71},{1,-.22},{1,.44},{.976,1},{0,1}},L,Height*L),
+				64,FVector(.139,Width,1));
+		};
+		Belt(-.007,.065,.009,0);
+		Belt(-.003,.0658,.0013,2);
+		// Small grouped ports follow the flanks, with spaces between decks.
+		for (int Side : {-1,1})
+		{
+			for (int Row=0; Row<4; ++Row)
+			{
+				const double D=.021-.009*Row;
+				for (int J=0; J<17; ++J)
+				{
+					if ((J+Row)%5==1 || (J<3 && Row==3)) { continue; }
+					const double X=.035+J*.0055;
+					const double Local=X+.263-.78*D*FMath::SmoothStep(.018,.187,X);
+					double Radius=0;
+					for (int I=2; I<Profile.Num(); ++I)
+					{
+						const auto A=Profile[I-1]/L,B=Profile[I]/L;
+						if (Local<=B.Y) { Radius=FMath::Lerp(A.X,B.X,(Local-A.Y)/(B.Y-A.Y)); break; }
+					}
+					const double Y=FMath::Sqrt(FMath::Max(0.,Radius*Radius-D*D))*ExplorerBeam;
+					const double Z=ExplorerAxis+D+ExplorerRise*(1.-FMath::SmoothStep(-.066,.068,X));
+					CurrentMaterialID()=0;
+					Box(C.GM,FVector(X,Side*Y,Z)*L,FVector(.0022,.0024,.00125)*L);
+				}
+			}
+		}
+		CurrentMaterialID()=0;
 		// Thin horizontal shelf and rising outer knees beneath the long engines.
 		Extrude(C.HM,FVector(0,0,-.019)*L,FVector::ForwardVector,FVector::RightVector,
 			Scaled({{-.264,-.028},{-.245,-.049},{-.178,-.052},{-.065,-.029},
 				{-.065,.029},{-.178,.052},{-.245,.049},{-.264,.028}},L,L),.022*L);
-		Hangar(C,FVector(-.265,0,-.043)*L,.050*L,.030*L,12);
+		Hangar(C,FVector(-.265,0,-.032)*L,.050*L,.030*L,12);
 		const float Y=L*(C.Outfit()==1?.143f:C.Outfit()==2?.117f:.126f)*C.Rng.FRandRange(.98f,1.02f);
 		const float Z=L*(C.Outfit()==1?.052f:C.Outfit()==2?.064f:.060f);
 		Nacelles(C,Y,Z,-.5*L,.528*L,.018*L,.019*L,false);
@@ -1393,7 +1540,7 @@ namespace
 		// clear for docking, and leave the impulse deck on the centreline.
 		const bool Survey=C.Outfit()==1;
 		const double R=C.Lay.SaucerR;
-		const double Z=Class==EStarshipClass::Excelsior?.09:.11;
+		const double Z=Class==EStarshipClass::Excelsior?Disc(true).Deck(.626):.11;
 		TGuardValue<int32> Paint(CurrentMaterialID(),0);
 		for (int Side : {-1,1})
 		{
@@ -1453,17 +1600,17 @@ namespace
 		for (int Side : {-1,1})
 		{
 			const FVector Lamp=SC+FVector(.2,.055*Side,.228)*R;
-			const FVector Target=SC+FVector(.645,.135*Side,.11)*R;
+			const FVector Target=SC+FVector(.645*R,.135*Side*R,Lay.TopOut);
 			Floods.Emplace(Lamp,Target,.22*R,DockTraffic?4.f:18.f);
 		}
 		if (Lay.bHull)
 		{
 			// Engineering hull: a white strobe under the belly and an amber tail light; floods along the flanks from the stern.
 			Lights.Add(FRunningLight(Lay.HullStart + FVector(Lay.HullLen * Lay.BellyStation, 0.f, -Lay.HullR * 1.02f), RL::StrobeWhite(), ERunningLightMode::Strobe, Strobe, Ph + 0.25f, Bulb));
-			Lights.Add(FRunningLight(Lay.HullStart + FVector(-Bulb, 0.f, 0.f), RL::FormationAmber(), ERunningLightMode::Steady, 1.f, 0.f, Bulb, 0.7f));
+			Lights.Add(FRunningLight(Lay.HullStart + FVector(-Bulb, 0.f, Lay.SternRise), RL::FormationAmber(), ERunningLightMode::Steady, 1.f, 0.f, Bulb, 0.7f));
 			if (!DockTraffic) for (int32 Side = -1; Side <= 1; Side += 2)
 			{
-				Floods.Add(FHullFloodlight(Lay.HullStart + FVector(Lay.HullLen * 0.08f, Side * Lay.HullR * 1.1f, Lay.HullR * 0.1f), Lay.HullStart + FVector(Lay.HullLen * 0.75f, Side * Lay.HullR * 1.0f, 0.f), Lay.HullR * 0.7f, 14.f));
+				Floods.Add(FHullFloodlight(Lay.HullStart + FVector(Lay.HullLen * 0.08f, Side * Lay.HullR * 1.1f, Lay.SternRise + Lay.HullR * 0.1f), Lay.HullStart + FVector(Lay.HullLen * 0.75f, Side * Lay.HullR * 1.0f, 0.f), Lay.HullR * 0.7f, 14.f));
 			}
 		}
 		for (int32 i = 0; i < Lay.NacCount; ++i)
@@ -1588,6 +1735,12 @@ bool FSlonkRefitGeometry::RunTest(const FString&)
 			{
 				TestTrue(Label+TEXT(" raised drives"),Layout.NacStart[0].Z>Layout.SaucerC.Z);
 				TestTrue(Label+TEXT(" forward belly lamp"),Layout.BellyStation>.75f);
+			}
+			if (Class!=EStarshipClass::Constitution)
+			{
+				const auto& Section=Disc(Class==EStarshipClass::Excelsior);
+				TestTrue(Label+TEXT(" thin outer deck"),Section.Deck(.91)-Section.Belly(.91)<.095);
+				TestTrue(Label+TEXT(" stepped sensor dome"),Section.Belly(0)<Section.Belly(.62)-.09);
 			}
 			// Check the first visible surface at physical openings. A valid mesh
 			// can still have a hull cap hiding the emissive part behind it.
