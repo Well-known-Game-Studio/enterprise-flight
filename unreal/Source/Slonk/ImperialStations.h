@@ -25,7 +25,7 @@ namespace SlonkYards
 	}
 	EStationStyle ForSpecies(const FString& Species,int32 Seed=0);
 	const TCHAR* YardName(EStationStyle S);
-	EStarshipClass Patrol(EStationStyle S, int32 Index);
+	EStarshipClass Patrol(EStationStyle S, int32 Index, int32 StationSeed=0);
 	void Geometry(EStationStyle S,int32 Seed,double Diameter,UDynamicMesh* Hull,UDynamicMesh* Lights,UDynamicMesh* Windows);
 	void Build(ASpaceStation& Station, UDynamicMesh* Hull, UDynamicMesh* Lights, UDynamicMesh* Windows);
 	void Finish(UMaterialInstanceDynamic* Mat,EStationStyle S,float Diameter,int32 Seed,int32 Slot);

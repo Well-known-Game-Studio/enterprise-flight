@@ -56,7 +56,7 @@ namespace
 		return Hue >= 0 && Hue < (int32)UE_ARRAY_COUNT(N) ? N[Hue] : TEXT("dead or dying");
 	}
 	constexpr int32 RanksEitherWay = 2;
-	constexpr double Nearest = 9.0, Farthest = 26.0;
+	constexpr double ArkMinDistanceLy = 9.0, ArkMaxDistanceLy = 26.0;
 	constexpr int32 SpareMost = 10;
 }
 
@@ -134,7 +134,7 @@ FArkCase SlonkArk::Choose(const TArray<FArkStar>& Sky, uint32 Seed, const TSet<i
 		const FArkStar& S = Sky[i];
 		if (S.bOurs || S.Rank <= 0 || S.Hue < 0 || Not.Contains(i)) { continue; }
 		Tier[3].Add(i);
-		if (S.Hue == 0 || S.Ly < Nearest || S.Ly > Farthest) { continue; }
+		if (S.Hue == 0 || S.Ly < ArkMinDistanceLy || S.Ly > ArkMaxDistanceLy) { continue; }
 		int32 Best = 2;
 		for (int32 Spare = 0; Spare <= SpareMost; Spare += 2) for (int32 Shift = -RanksEitherWay; Shift <= RanksEitherWay; ++Shift)
 		{

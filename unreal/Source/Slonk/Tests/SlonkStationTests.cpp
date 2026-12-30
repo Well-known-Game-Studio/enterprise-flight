@@ -8,6 +8,39 @@
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "../SpaceTraffic.h"
+#include "Engine/World.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkAeriePatrolTest, "Slonk.Vessel.AeriePatrol",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FSlonkAeriePatrolTest::RunTest(const FString&)
+{
+	UWorld* World=UWorld::CreateWorld(EWorldType::Game,false,TEXT("SlonkAerieTest"));
+	if (!TestNotNull(TEXT("Patrol world"),World)) { return false; }
+	World->AddToRoot();
+	ASpaceTraffic* Traffic=World->SpawnActor<ASpaceTraffic>();
+	if (TestNotNull(TEXT("Station traffic"),Traffic))
+	{
+		Traffic->SpawnStation(TEXT("Aerie"),EStationStyle::RomulanAerie,FVector::ZeroVector,3,67);
+		TSet<EStarshipClass> Classes;
+		for (const auto& Vessel : Traffic->Spawned)
+		{
+			if (const auto* PatrolShip=Cast<AProceduralStarship>(Vessel.Get()))
+			{
+				Classes.Add(PatrolShip->ShipClass);
+				TestFalse(TEXT("Patrol starts as an unidentified contact"),PatrolShip->Declares());
+				TestEqual(TEXT("Patrol uses its class length"),PatrolShip->SizeCm,SlonkDesign::WorkingLength(PatrolShip->ShipClass));
+			}
+		}
+		TestEqual(TEXT("Station and three patrol ships"),Traffic->Spawned.Num(),4);
+		TestTrue(TEXT("Preview has all three Romulan classes"),Classes.Contains(EStarshipClass::RomulanScout) &&
+			Classes.Contains(EStarshipClass::RomulanEscort) && Classes.Contains(EStarshipClass::RomulanStormwing));
+	}
+	World->RemoveFromRoot();
+	World->DestroyWorld(false);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkStationTest, "Slonk.Vessel.StationFamilies",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FSlonkStationTest::RunTest(const FString&)
@@ -77,6 +110,8 @@ bool FSlonkImperialYardTest::RunTest(const FString&)
 		&& ForSpecies(TEXT("Other"))==EStationStyle::NativeOrbital);
 	TestTrue(TEXT("Patrols"),Patrol(K,0)==EStarshipClass::Ktinga && Patrol(K,1)==EStarshipClass::D7
 		&& Patrol(R,0)==EStarshipClass::RomulanEscort && Patrol(R,1)==EStarshipClass::RomulanScout
+		&& Patrol(R,2)==EStarshipClass::RomulanStormwing && Patrol(R,1,67)==EStarshipClass::RomulanStormwing
+		&& Patrol(R,0,68)==EStarshipClass::RomulanStormwing && Patrol(R,1,68)==EStarshipClass::RomulanEscort
 		&& Patrol(EStationStyle::NativeOrbital,0)==EStarshipClass::Visitor);
 	for(auto Style:{K,R})
 	{

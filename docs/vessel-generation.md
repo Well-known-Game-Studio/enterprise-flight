@@ -524,17 +524,17 @@ Select `KlingonFortress` or `RomulanAerie` on a station, or launch the normal ga
 -SlonkYard=Romulan -SlonkYardSeed=81
 ```
 
-The preview places one yard 6.5 km ahead of the start and assigns two patrols. The layout seed is the station's own seed. Try 67, 73 and 81 with each family. Traffic varies size and orientation. A Klingon fortress has three to five radial repair forks, segmented blast doors and a stepped command tower. A Romulan aerie has two forward approaches between tapered crescents. Wider sweeps carry an observation arc and shallow crescents have a longer ventral spindle.
+The preview places a yard 6.5 km ahead of the start. It assigns two patrol ships at the Klingon fortress and three at the Romulan aerie. The layout seed is the station's own seed. Try 67, 73 and 81 with each family. Traffic varies size and orientation. A Klingon fortress has three to five radial repair forks, segmented blast doors and a stepped command tower. A Romulan aerie has two forward approaches between tapered crescents. Wider sweeps carry an observation arc and shallow crescents have a longer ventral spindle.
 
 Remote planets whose local starfaring species is named Klingon or Romulan use the corresponding style. Generated names usually follow the existing native orbital rules. The default Starfleet station pool and the settlement styles are unchanged.
 
-These are exterior berths with fixed doors. The Spacedock reservation system, scripted traffic and animated doors still apply only to Spacedock. The `Slonk.Vessel.ImperialYards` test checks the two patrol pairs, layout repeatability, hull and emissive geometry, material indices and sample approach clearances. The vertex check does not guarantee clearance for an entire ship.
+These are exterior berths with fixed doors. The Spacedock reservation system, scripted traffic and animated doors still apply only to Spacedock. The `Slonk.Vessel.ImperialYards` test checks patrol assignments, layout repeatability, hull and emissive geometry, material indices and sample approach clearances. The vertex check does not guarantee clearance for an entire ship.
 
 ## R89 · Shipyard scale and detailing
 
 The Klingon repair arms carry lift towers, handling cranes, outside pipe runs and triangular braces. The Romulan wings have swept overlapping vanes with brass seams. The wing tips enclose luminous spindle mounts, and curved ribs connect the docking locks to the interior.
 
-Patrol assignments use the study lengths. Klingon yards receive a 214 m K’t’inga and a 228 m D7. Romulan yards receive a 246 m escort and a 96 m scout. The variation in size on other visitor hulls remains unchanged. The separate scale study places a 1,353 m D’deridex outside a 2 km station. The large warbird remains outside the smaller forward berths.
+Patrol assignments use the study lengths. Klingon yards receive a 214 m K’t’inga and a 228 m D7. Romulan yards rotate between a 246 m escort, a 96 m scout and a 340 m Stormwing as described in R121. The variation in size on other visitor hulls remains unchanged. The separate scale study places a 1,353 m D’deridex outside a 2 km station. The large warbird remains outside the smaller forward berths.
 
 The yard automation test traces three parallel approach lines against the hull triangles at each entrance. This checks for crosswalls up to the threshold. Clearance for the wings of an individual craft still depends on its size and attitude.
 
@@ -818,3 +818,13 @@ Run `Slonk.Vessel.RomulanHulls` to check the raised collector positions, feather
 Use the R119 setup for a direct comparison. Look along the underside from aft to check the pale breast, three-part tail and two rows of shorter feathers over the primaries. The fan tapers from 3.6% of nominal length at the wing to 1.8% at the trailing corners (2.36 m at 131 m). The underside stays fixed so the markings meet across the bend. The Romulan hull test also checks the thickness and width of the trailing corners.
 
 From above, the sixth hull material (slot 5) tints groups of existing disk faces without adding another surface. From behind, look for silver lips around dark exhaust cavities. The aft ends stay unlit. The forward collectors retain their separate blue emission.
+
+## R121 · Romulan patrols
+
+Launch with `-SlonkYard=Romulan -SlonkYardSeed=67` to place all three patrol classes at one aerie. Normal traffic keeps the configured ship count. At the default count of two, seeds 66, 67 and 68 select escort and scout, scout and Stormwing, and Stormwing and escort respectively. The rotation uses the station seed and preserves the existing traffic random stream. The ships start as undeclared contacts.
+
+![Stormwing, scout and escort from the front quarter, aft quarter and above](media/romulan_patrols.jpg)
+
+Each row is framed independently. The Stormwing has a forked stern with two splayed fins. The scout carries a single long survey wing with short drive pods drooping below the body. The escort has forward emitter fairings and two compact armor arches. The hull seed varies the Stormwing fin height and rake, the scout sweep and rise, and the escort's emitter reach and lower arch depth.
+
+After building the editor, use `Automation RunTests Slonk.Vessel.AeriePatrol+Slonk.Vessel.ImperialYards+Slonk.Vessel.RomulanHulls+Slonk.Watch` in the Unreal console. The patrol test spawns the station and checks vessel classes, lengths and declaration status. The hull test checks emitter placement, fins, survey pod lights, symmetry, materials and repeatability.

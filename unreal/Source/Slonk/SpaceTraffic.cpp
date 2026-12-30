@@ -144,30 +144,12 @@ void ASpaceTraffic::SpawnPatrolShip(FRandomStream& Rng, const FVector& Loc, cons
 		// is her home, and all after her would be found at another's.)
 		PassedNames.Add(NextShipName());
 		Ship->CivilizationSeed=Orbital->CivilizationSeed;
-		Ship->ShipClass=SlonkYards::Patrol(Orbital->GetBuiltStyle(),Index);
+		Ship->ShipClass=SlonkYards::Patrol(Orbital->GetBuiltStyle(),Index,Orbital->Seed);
 		Ship->bDeclares=false;   // (a people of its own owes nobody its ships' names)
 		Ship->Seed=Rng.RandRange(1,1<<20);
 		// Use the lengths from the individual hull studies for known patrols.
 		const float VisitorLength=Rng.FRandRange(23500.f,48500.f);
-		switch(Ship->ShipClass)
-		{
-		case EStarshipClass::Ktinga: Ship->SizeCm=21400.f; break;
-		case EStarshipClass::D7: Ship->SizeCm=22800.f; break;
-		case EStarshipClass::RomulanScout: Ship->SizeCm=9600.f; break;
-		case EStarshipClass::RomulanEscort: Ship->SizeCm=24600.f; break;
-		case EStarshipClass::TellariteCruiser: Ship->SizeCm=23200.f; break;
-		case EStarshipClass::TellariteFreighter: Ship->SizeCm=28200.f; break;
-		case EStarshipClass::TellariteTug: Ship->SizeCm=11600.f; break;
-		case EStarshipClass::VulcanSurvey: Ship->SizeCm=18600.f; break;
-		case EStarshipClass::VulcanCruiser: Ship->SizeCm=35200.f; break;
-		case EStarshipClass::AndorianCruiser: Ship->SizeCm=32400.f; break;
-		case EStarshipClass::AndorianEscort: Ship->SizeCm=15400.f; break;
-		case EStarshipClass::AndorianPatrol: Ship->SizeCm=9200.f; break;
-		case EStarshipClass::OrionMerchant: Ship->SizeCm=24800.f; break;
-		case EStarshipClass::OrionPirate: Ship->SizeCm=17200.f; break;
-		case EStarshipClass::OrionInterceptor: Ship->SizeCm=4800.f; break;
-		default: Ship->SizeCm=VisitorLength; break;
-		}
+		Ship->SizeCm=Ship->ShipClass==EStarshipClass::Visitor ? VisitorLength : SlonkDesign::WorkingLength(Ship->ShipClass);
 		Ship->VesselName=FString::Printf(TEXT("%s Patrol %d"),*Orbital->VesselName,Index+1);
 	}
 	else { ConfigurePatrol(*Ship, NextShipName(), Rng); }
@@ -435,7 +417,8 @@ void ASpaceTraffic::SpawnStartShips()
 		if (SlonkYards::IsYard(Style))
 		{
 			const TCHAR* Label=SlonkYards::YardName(Style);
-			SpawnStation(Label,Style,Base+Player->GetActorForwardVector()*650000.,2,YardSeed);
+			const int32 PreviewShips=Style==EStationStyle::RomulanAerie?3:2;
+			SpawnStation(Label,Style,Base+Player->GetActorForwardVector()*650000.,PreviewShips,YardSeed);
 		}
 	}
 

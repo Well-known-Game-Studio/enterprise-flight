@@ -17,7 +17,7 @@ namespace SlonkDesign
 		const bool Escort=Class==EStarshipClass::RomulanEscort;
 		const bool Large=IsWarbird(Class);
 		FRandomStream R(Seed);
-		const double Span=(Classic?.624:Heavy?.428:Large?.284:Scout?.54:Escort?.372:.423)*R.FRandRange(.97f,1.03f);
+		const double Span=(Classic?.624:Heavy?.428:Large?.284:Scout?.645:Escort?.31:.471)*R.FRandRange(.97f,1.03f);
 		const double Rise=(Large?.142:.074)*R.FRandRange(.95f,1.05f);
 		const int Count=R.RandRange(7,10);
 		const FVector X=FVector::ForwardVector, Y=FVector::RightVector, Z=FVector::UpVector;
@@ -63,8 +63,10 @@ namespace SlonkDesign
 		{
 			// A single gull wing wraps the scout. The escort has a second, shorter
 			// wing below the drives. Sample the same surface for the raised vanes.
-			const double Cant=R.FRandRange(.04f,.075f);
-			const double Sweep=R.FRandRange(.34f,.41f);
+			const double Cant=R.FRandRange(.066f,.091f);
+			const double Sweep=R.FRandRange(.39f,.46f);
+			const double Cradle=Escort?R.FRandRange(.122f,.155f):0.;
+			const double Reach=Escort?R.FRandRange(.36f,.435f):0.;
 			for (int Wing=0; Wing<(Scout?1:2); ++Wing)
 			{
 				const double Face=Wing?-1.:1.;
@@ -76,11 +78,13 @@ namespace SlonkDesign
 						const double T=End*I/28.;
 						const double U=T*T;
 						const double V=FMath::Sqrt(U+.006)-.077;
-						const double Front=Scout?.315-Sweep*V:.305-.465*V-.145*Wing*(1.-U);
-						const double Back=Scout?-.16-.13*U:-.31-.106*U+.11*Wing*(1.-U);
-						const double Arch=Scout?Cant*FMath::Sin(V*UE_DOUBLE_PI)-.039*U:
-							Face*(.098*(1.-U)+.017*FMath::Sin(V*UE_DOUBLE_PI));
-						const double Ht=(Scout?.036:.03)*(1.-.61*U);
+						// The scout carries a narrow, cranked survey wing. The escort
+						// closes two short armor arches around its drive pods.
+						const double Front=Scout?.315-Sweep*V-.093*U:.31-.452*U-.16*Wing*(1.-U);
+						const double Back=Scout?-.108-.19*U-.064*V:-.363-.064*U+.18*Wing*(1.-U);
+						const double Arch=Scout?Cant*FMath::Sin(V*UE_DOUBLE_PI)-.067*U:
+							Face*((Wing?Cradle:.108)*(1.-U)+.029*FMath::Sin(V*UE_DOUBLE_PI));
+						const double Ht=(Scout?.026:.041)*(1.-.61*U);
 						const double Lift=Cover?Face*(Ht*FMath::Sqrt(4.*F*(1.-F))+.0007):0.;
 						const double Pitch=Cover?Face*Ht*(2.-4.*F)/((Front-Back)*FMath::Sqrt(4.*F*(1.-F))):0.;
 						const FQuat Q=FQuat(Y,-FMath::Atan(Pitch))*FRotator(0,90,0).Quaternion();
@@ -89,9 +93,11 @@ namespace SlonkDesign
 					}
 					CurrentMaterialID()=Slot;
 					TArray<FVector2D> Ring;
-					for (int I=0; I<24; ++I)
+					// The thin overlays share the main arc but need fewer facets across it.
+					const int Facets=Cover?8:24;
+					for (int I=0; I<Facets; ++I)
 					{
-						const double A=I*UE_DOUBLE_PI/12.;
+						const double A=I*2.*UE_DOUBLE_PI/Facets;
 						Ring.Emplace(FMath::Cos(A),FMath::Sin(A));
 					}
 					PF::AppendSweepPolygon(H,Opts(),FTransform::Identity,Ring,Path);
@@ -110,6 +116,12 @@ namespace SlonkDesign
 				Body(0,0,{{-.5,.009,.006,.034},{-.32,.045,.036,.02},{-.07,.088,.055,.015},
 					{.21,.108,.063,0},{.37,.079,.043,-.012},{.5,.017,.014,-.044}});
 				Body(3,0,{{-.341,.013,.012,.045},{-.071,.046,.028,.059},{.181,.059,.025,.058},{.33,.026,.013,.026}});
+				// Paired receiver spines flank the long survey tail.
+				for (double Side : {-1.,1.})
+				{
+					Body(2,Side*.056,{{-.397,.004,.004,.055},{-.175,.018,.014,.043},{.034,.021,.019,.033},{.19,.009,.008,.042}});
+					Light(G,{-.397,Side*.056,.055},{.004,.007,.005});
+				}
 				// A ventral sensor canoe with a gold lip.
 				Body(2,0,{{.022,.012,.01,-.039},{.213,.066,.042,-.056},{.324,.041,.023,-.053},{.391,.02,.01,-.045}});
 				Turn(4,{.21,0,-.09},false,{{0,-.01},{.027,-.01},{.035,0},{0,0}});
@@ -129,8 +141,10 @@ namespace SlonkDesign
 			for (double S : {-1.,1.})
 			{
 				const double B=S*Span;
-				const double Z0=Scout?-.029:0.;
-				const double D=Scout?.105:0.;
+				const double Z0=Scout?-.054:0.;
+				const double D=Scout?.004:0.;
+				const int32 PodStart=H->GetMeshRef().MaxVertexID();
+				const int32 LensStart=G->GetMeshRef().MaxVertexID();
 				Body(2,B,{{-.481+D,.009,.011,Z0},{-.391+D,.036,.043,Z0},{-.249+D,.046,.055,Z0},
 					{-.134+D,.038,.036,Z0},{-.056+D,.011,.014,Z0}});
 				Body(3,B,{{-.42+D,.012,.011,Z0+.022},{-.253+D,.032,.016,Z0+.049},{-.108+D,.013,.013,Z0+.021}});
@@ -143,6 +157,26 @@ namespace SlonkDesign
 				Light(G,{-.056+D,B,Z0},{.003,.017,.011});
 				Lamps.Emplace(FVector(-.332+D,B+S*.041,Z0+.016)*L,URunningLightsComponent::FormationAmber(),
 					ERunningLightMode::Blink,2.4f,0.f,.002f*L);
+
+				if (Scout)
+				{
+					// Short survey pods follow the drooping tips. Transform the
+					// casing, light apertures and blink fixture together.
+					auto FitPod=[B,Z0,L](FVector P)
+					{
+						const FVector Pivot(-.267*L,B*L,Z0*L);
+						return Pivot+(P-Pivot)*FVector(.69,.8,.72);
+					};
+					for (auto* Part : {H,G})
+					{
+						auto& Mesh=Part->GetMeshRef();
+						for (int32 V=Part==H?PodStart:LensStart; V<Mesh.MaxVertexID(); ++V)
+						{
+							Mesh.SetVertex(V,FitPod(Mesh.GetVertex(V)));
+						}
+					}
+					Lamps.Last().LocalPosition=FitPod(Lamps.Last().LocalPosition);
+				}
 
 				const double Offset=Scout?.095:.135;
 				const FVector Eye(.309,S*Offset,-.009);
@@ -160,11 +194,17 @@ namespace SlonkDesign
 				if (Escort)
 				{
 					// Outboard weapons fairings run forward from the leading edge.
-					Body(2,S*.196,{{-.207,.018,.039,.051},{-.038,.042,.069,.042},
-						{.107,.035,.046,.017},{.266,.016,.019,-.021}});
+					Body(2,S*.196,{{-.339,.016,.024,.012},{-.207,.041,.064,.051},{-.038,.057,.083,.042},
+						{.107,.052,.063,.017},{Reach-.07,.033,.033,-.014},{Reach,.016,.016,-.031}});
 					Body(3,S*.196,{{-.154,.008,.018,.093},{-.054,.021,.023,.102},{.172,.009,.007,.02}});
-					Panel(1,{.266,S*.196,-.021},{.006,.027,.029});
-					Light(G,{.269,S*.196,-.021},{.002,.019,.009});
+					// Beveled gold rails border each recessed emitter.
+					for (double Edge : {-1.,1.})
+					{
+						Body(4,S*.196,{{Reach-.092,.012,.003,-.009+Edge*.031},
+							{Reach-.021,.019,.004,-.027+Edge*.019},{Reach+.006,.011,.002,-.031+Edge*.012}});
+					}
+					Panel(1,{Reach,S*.196,-.031},{.006,.027,.02});
+					Light(G,{Reach+.003,S*.196,-.031},{.002,.018,.006});
 				}
 			}
 			return;
@@ -414,7 +454,7 @@ namespace SlonkDesign
 			Loft(H,0,{},Vertical,Head,72);
 			// Interpolate each actual pair of rings. Windows straddle the skin,
 			// including at the rounded corners where a flat panel would float.
-			auto Row=[&](const TArray<FStation>& Rings,int K,double Blend,int First,int Last,int Step,int Phase,double Start=0.)
+			auto Row=[&](const TArray<FStation>& Rings,int K,double Blend,int FirstIndex,int LastIndex,int Step,int Phase,double Start=0.)
 			{
 				const auto& A=Rings[K];
 				const auto& B=Rings[K+1];
@@ -422,7 +462,7 @@ namespace SlonkDesign
 				{
 					return FVector(P.Center+P.Width*FMath::Cos(Angle),P.Height*FMath::Sin(Angle),P.At);
 				};
-				for (int I=First; I<=Last; I+=Step)
+				for (int I=FirstIndex; I<=LastIndex; I+=Step)
 				{
 					if ((I+Phase+260)%13==0 || (I+480)%24==0 || R.FRand()<.14f) { continue; }
 					const double Angle=Start+I*UE_DOUBLE_PI/120.;
@@ -1055,17 +1095,20 @@ namespace SlonkDesign
 				{
 					const double T=I*.05;
 					const double Sweep=FMath::Abs(T);
-					const double Arch=1.-.91*Sweep;
-					double Fore=.282-.441*Sweep;
-					double Aft=-.229-.119*Sweep-.19*FMath::Max(0.,1.-Sweep*3.2);
+					const double Arch=1.-.95*Sweep*Sweep;
+					double Fore=.246-.407*Sweep+.115*FMath::Sin(UE_DOUBLE_PI*Sweep);
+					// Two trailing lobes straddle a deep centerline notch.
+					const double Fork=1.-FMath::SmoothStep(0.,.235,FMath::Abs(Sweep-.20));
+					double Aft=-.142-.206*Sweep-.229*Fork;
 					if (Lower)
 					{
-						Fore-=.192*(1.-Sweep);
+						Fore-=.124*(1.-Sweep);
 						Aft+=.047;
 					}
-					const double Center=Side*Rise*Arch;
+					const double Center=Side*Rise*1.24*Arch;
 					const double Half=.024*(1.-.56*T*T);
 					const double F=Start+Width*.5;
+					// Ease the feather courses toward a smooth leading edge.
 					const double Mid=FMath::Lerp(Aft,Fore,F);
 					const double Lift=Depth>0 ? Side*(Half*(1.-FMath::Pow(2.*F-1.,2.))+.0006) : 0.;
 					Path.Emplace(FRotator(0,90,0).Quaternion(),FVector(Mid,T*Span,Center+Lift)*L,
@@ -1079,26 +1122,39 @@ namespace SlonkDesign
 			Shell(0,0,1,0);
 			for (int J=0; J<Count; ++J)
 			{
-				Shell(J%4==0?2:J%3==1?3:0,.072+J*.85/Count,.78/Count,.0036);
-				if (J%2==1) { Shell(2,.066+J*.85/Count,.009,.0031); }
+				Shell(J%5==1?3:0,.072+J*.85/Count,.78/Count,.0036);
+				if (J==1 || J==Count-2) { Shell(2,.066+J*.85/Count,.009,.0031); }
 			}
 		}
 
-		// Stormwing, a speculative intermediate cruiser with a low, forked tail.
+		// Stormwing. Both fins share one rake and height for this hull.
+		const double FinHeight=R.FRandRange(.157f,.205f);
+		const double FinRake=R.FRandRange(.46f,.86f);
 		Body(0,0,{{.006,.035,.024,.059},{.156,.092,.061,.042},{.289,.145,.074,.004},
 			{.387,.129,.059,-.004},{.469,.053,.032,-.016},{.5,.014,.012,-.024}});
 		Body(2,0,{{.003,.029,.018,-.069},{.136,.061,.02,-.05},{.306,.12,.037,-.029},{.401,.074,.024,-.03}});
+		Body(4,0,{{.137,.009,.006,.092},{.231,.036,.009,.094},{.341,.013,.006,.066}});
 		Body(3,0,{{.073,.014,.016,.081},{.234,.063,.031,.066},{.395,.045,.012,.046}});
-		Plate(2,{},X,Z,.027,{{-.416,.062},{-.408,.104},{-.329,.15},{-.255,.062}});
-		Body(2,0,{{-.356,.032,.026,.064},{-.20,.044,.037,.074},{-.024,.028,.027,.076},{.115,.014,.011,.08}});
+
+		Body(2,0,{{-.283,.032,.026,.064},{-.20,.044,.037,.074},{-.024,.028,.027,.076},{.115,.014,.011,.08}});
 		Light(G,{.499,0,-.023},{.003,.019,.007});
 
 		for (double S : {-1.,1.})
 		{
+			// Cant the matched stabilizers out from the fork.
+			const int32 TailStart=H->GetMeshRef().MaxVertexID();
 			Body(0,S*.079,{{-.5,.008,.018,.01},{-.429,.031,.069,0},{-.376,.027,.078,0},{-.293,.011,.018,.06}});
 			Light(G,{-.497,S*.079,.011},{.006,.014,.012});
-			Plate(0,Y*(S*.079),X,Z,.024,{{-.481,.015},{-.45,.134},{-.376,.182},{-.391,.053}});
-			Plate(4,Y*(S*.079),X,Z,.025,{{-.453,.104},{-.448,.123},{-.392,.164},{-.399,.15}});
+			Plate(0,Y*(S*.079),X,Z,.024,{{-.481,.015},{-.45,.117},{-.347,.171},{-.391,.053}});
+			Plate(4,Y*(S*.079),X,Z,.025,{{-.451,.096},{-.445,.108},{-.373,.145},{-.382,.131}});
+			auto& HullMesh=H->GetMeshRef();
+			for (int32 V=TailStart; V<HullMesh.MaxVertexID(); ++V)
+			{
+				FVector P=HullMesh.GetVertex(V);
+				P.Y+=S*FinRake*FMath::Max(0.,P.Z-.064*L);
+				P.Z+=((FinHeight-.171)/.107)*FMath::Max(0.,P.Z-.064*L);
+				HullMesh.SetVertex(V,P);
+			}
 			Body(2,S*.092,{{-.338,.009,.013,.052},{-.23,.036,.031,.054},{-.03,.031,.027,.044},{.16,.01,.011,.019}});
 			// Recessed propulsion channels are bounded above and below by the shell tips.
 			const double B=S*Span;
@@ -1277,7 +1333,38 @@ bool FRomulanHullTest::RunTest(const FString&)
 				}
 				TestEqual(TEXT("Four separate heavy drive faces"),Drives,15u);
 			}
-			if (Small) { TestEqual(TEXT("Scout has wider wings"),Bounds.Max.Y>.5*L,Class==EStarshipClass::RomulanScout); }
+			if (Class==EStarshipClass::RomulanScout)
+			{
+				TestTrue(TEXT("Wide, low survey arc"),Bounds.Max.Y>.64*L && Bounds.GetSize().Z<.24*L);
+				for (const auto& Fixture : Lamps)
+				{
+					TestTrue(TEXT("Lamp follows short drooping drive"),Fixture.LocalPosition.Z<-.03*L &&
+						FMath::Abs(Fixture.LocalPosition.Y)>.64*L);
+				}
+			}
+			if (Class==EStarshipClass::RomulanEscort)
+			{
+				int32 Emitters=0;
+				const auto& Glow=G->GetMeshRef();
+				for (int V : Glow.VertexIndicesItr())
+				{
+					const FVector P=Glow.GetVertex(V)/L;
+					if (P.X>.35 && FMath::Abs(P.Y)>.18) { Emitters|=P.Y>0?1:2; }
+				}
+				TestEqual(TEXT("Twin forward emitter fairings"),Emitters,3);
+				TestTrue(TEXT("Compact armored escort"),Bounds.Max.Y<.39*L && Bounds.GetSize().Z>.29*L);
+			}
+			if (Class==EStarshipClass::RomulanStormwing)
+			{
+				int32 Fins=0;
+				const auto& Hull=H->GetMeshRef();
+				for (int V : Hull.VertexIndicesItr())
+				{
+					const FVector P=Hull.GetVertex(V)/L;
+					if (P.X<-.3 && P.Z>.15 && FMath::Abs(P.Y)>.115) { Fins|=P.Y>0?1:2; }
+				}
+				TestEqual(TEXT("Two splayed aft fins"),Fins,3);
+			}
 			if (Class==EStarshipClass::RomulanBirdOfPrey)
 			{
 				FBox Collectors(ForceInit);

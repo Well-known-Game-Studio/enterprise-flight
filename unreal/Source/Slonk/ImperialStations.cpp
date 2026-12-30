@@ -61,10 +61,16 @@ namespace SlonkYards
 		}
 	}
 
-	EStarshipClass Patrol(EStationStyle S,int32 Index)
+	EStarshipClass Patrol(EStationStyle S,int32 Index,int32 StationSeed)
 	{
 		if (S==EStationStyle::KlingonFortress) { return Index%2 ? EStarshipClass::D7 : EStarshipClass::Ktinga; }
-		if (S==EStationStyle::RomulanAerie) { return Index%2 ? EStarshipClass::RomulanScout : EStarshipClass::RomulanEscort; }
+		if (S==EStationStyle::RomulanAerie)
+		{
+			// Rotate the regular pair by station without consuming the traffic stream.
+			constexpr EStarshipClass Ships[]={EStarshipClass::RomulanEscort,EStarshipClass::RomulanScout,EStarshipClass::RomulanStormwing};
+			constexpr uint32 N=UE_ARRAY_COUNT(Ships);
+			return Ships[(uint32(StationSeed)%N+uint32(Index)%N)%N];
+		}
 		if (IsTellariteYard(S))
 		{
 			if (Index%2) { return S==EStationStyle::TellariteMine ? EStarshipClass::TellariteFreighter : EStarshipClass::TellariteTug; }
