@@ -1,5 +1,6 @@
 #include "StarshipWeaponsComponent.h"
 #include "CloakContact.h"
+#include "FleetCompany.h"
 #include "GameClock.h"
 #include "ContactWatch.h"
 #include "ShipSystemsComponent.h"
@@ -82,6 +83,7 @@ FVector UStarshipWeaponsComponent::GetAimPoint() const
 		FHitResult Hit;
 		FCollisionQueryParams Params(SCENE_QUERY_STAT(PhaserAim), false);
 		Params.AddIgnoredActor(GetOwner());
+		for (AActor* A : UFleetCompanyComponent::SideOf(GetOwner())) { if (A != LockedTarget) { Params.AddIgnoredActor(A); } }
 		if (GetWorld() && GetWorld()->LineTraceSingleByChannel(Hit, Origin, Origin + Dir * PhaserRange * 2.0, ECC_Visibility, Params))
 		{
 			// Blind fire can still collide, but the reticle cannot range a hidden hull.
@@ -190,7 +192,7 @@ void UStarshipWeaponsComponent::UpdatePhasers(float DeltaTime)
 		ActiveBeams.Add(Beam);
 	}
 
-	bool bAnyFired = false;
+	bool bAnyFired = false; const TArray<AActor*> Side = UFleetCompanyComponent::SideOf(Owner);
 	for (int32 Slot = 0; Slot < ActiveBeams.Num(); ++Slot)
 	{
 		APhaserBeam* Beam = ActiveBeams[Slot];
@@ -209,6 +211,7 @@ void UStarshipWeaponsComponent::UpdatePhasers(float DeltaTime)
 		FHitResult Hit;
 		FCollisionQueryParams Params(SCENE_QUERY_STAT(PhaserBeam), false);
 		Params.AddIgnoredActor(Owner);
+		for (AActor* A : Side) { if (A != LockedTarget) { Params.AddIgnoredActor(A); } }
 		const FVector TraceEnd = C.Start + C.Dir * PhaserRange;
 		const bool bHit = World->LineTraceSingleByChannel(Hit, C.Start, TraceEnd, ECC_Visibility, Params);
 		const FVector End = bHit ? Hit.ImpactPoint : TraceEnd;
@@ -343,6 +346,8 @@ void UStarshipWeaponsComponent::CycleTarget()
 		return;
 	}
 
+	// (A ship that flies beside us is always the nearest, and never the one that is meant: whoever does mean it says so on the channel.)
+	const TArray<AActor*> Side = UFleetCompanyComponent::SideOf(Owner);
 	const FVector ShipLoc = Owner->GetActorLocation();
 	const FVector Forward = Owner->GetActorForwardVector();
 
@@ -351,7 +356,7 @@ void UStarshipWeaponsComponent::CycleTarget()
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
 		AActor* A = *It;
-		if (A == Owner || !IsValid(A) || !A->ActorHasTag(ASpaceTarget::TargetableTag) || !SlonkCloak::CanTrack(A))
+		if (A == Owner || !IsValid(A) || !A->ActorHasTag(ASpaceTarget::TargetableTag) || !SlonkCloak::CanTrack(A) || Side.Contains(A))
 		{
 			continue;
 		}
@@ -399,13 +404,14 @@ void UStarshipWeaponsComponent::LockNearest()
 	{
 		return;
 	}
+	const TArray<AActor*> Side = UFleetCompanyComponent::SideOf(Owner);
 	const FVector ShipLoc = Owner->GetActorLocation();
 	AActor* Best = nullptr;
 	double BestDist = TargetScanRange;
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
 		AActor* A = *It;
-		if (A == Owner || !IsValid(A) || !A->ActorHasTag(ASpaceTarget::TargetableTag) || !SlonkCloak::CanTrack(A))
+		if (A == Owner || !IsValid(A) || !A->ActorHasTag(ASpaceTarget::TargetableTag) || !SlonkCloak::CanTrack(A) || Side.Contains(A))
 		{
 			continue;
 		}

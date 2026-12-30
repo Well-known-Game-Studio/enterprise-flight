@@ -95,6 +95,16 @@ namespace SlonkMind
 		void Meet(const FOther& Other, const FOwn& Own);
 		/** A ship of her own people's has been fired on within her sight. */
 		void Alarmed();
+		/** She has been asked to fight the other, and does till the other is beaten, or gone, or she is told to leave off: she warns
+		 *  nobody, and does not make it up because it has gone quiet. She still breaks off when she is hurt. */
+		void Ordered();
+		/** That is over: she is about her own business again. */
+		void Released();
+		bool IsOrdered() const { return bOrdered; }
+		/** It has been agreed that there is to be no more of it, or was let be. */
+		bool HasTruce() const { return Truce > 0.f && (Mood == EMood::Calm || Mood == EMood::Leaving); }
+		/** She has been hit, or one of her own has, and she has not thought about it yet. */
+		bool HasBlow() const { return bStruck || bAlarmed; }
 
 		const FNature& GetNature() const { return Nature; }
 		EMood GetMood() const { return Mood; }
@@ -130,7 +140,7 @@ namespace SlonkMind
 		bool bShields = false, bCloak = false, bWeBegan = false, bSpared = false, bBetrayed = false, bAwaits = false;
 		/** Her patience running out will come to something: she is not only telling us. */
 		bool bWillAct = false;
-		bool bStruck = false, bToldLocked = false, bAlarmed = false;
+		bool bStruck = false, bToldLocked = false, bAlarmed = false, bOrdered = false;
 		float Taken = 0.f, SinceFirst = 1000.f, SinceStruck = 1000.f, InMood = 0.f, Patience = 0.f, ArmLeft = 0.f;
 		float LockedFor = 0.f, Content = 0.f, Truce = 0.f, Deaf = 0.f, CloakLeft = 0.f;
 		int32 Refusals = 0;

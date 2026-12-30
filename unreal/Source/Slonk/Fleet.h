@@ -109,6 +109,8 @@ struct FFleetShip
 	TWeakObjectPtr<AProceduralStarship> Actor;
 	/** The hull has been put where the saved record says (away, at its target, or home) since this session's load. */
 	bool bReconciled = false;
+	/** She has left it all to be with the Enterprise (FleetCompany.h): her hours stand still. Not saved: a game begun again finds her at her work. */
+	bool bWithUs = false;
 	FString TaskText() const;
 	const FFleetPerson* Head(ECrewDepartment Dept) const;
 	float Skill(ECrewSkill S) const;
@@ -151,6 +153,9 @@ class SLONK_API UFleetSubsystem : public UGameInstanceSubsystem
 	GENERATED_BODY()
 public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	static UFleetSubsystem* Get(const UObject* Context);
+	/** Tests: what Get gives in a world with no game about it. */
+	static TWeakObjectPtr<UFleetSubsystem> StandIn;
 
 	/** Driven by the mission system each tick with the same ship state. */
 	/** The factor a class cruises at (Excelsior 8, Constitution 7, Miranda 6). */
@@ -179,6 +184,12 @@ public:
 	void SupportDeclined(const FString& ShipName);
 	/** We have fired on her, and her people will not forget it soon. */
 	void NoteFiredOn(const FString& ShipName);
+	/** She leaves what she is at and comes to us; and goes back to it, having fought by us or not, with so much of her hull left (0: she
+	 *  is not there to go). bGo: her hull is sent where her record says. Whether there is a record of her, and she was sent. */
+	void Lend(const FString& ShipName, bool bNeed);
+	bool GiveBack(const FString& ShipName, bool bFought, float Hull, bool bGo);
+	/** She was lost at our side: the other captains hear of it, and think a little longer about us. */
+	void LostBesideUs(const FString& ShipName);
 	/** A hand lent to their ordinary work. */
 	void AssistResolved(const FString& ShipName, bool bSuccess);
 	/** The mission board was wiped (a reset): nothing of ours is on any ship's record any more. */
@@ -188,7 +199,7 @@ public:
 	void SetSupportMission(const FString& ShipName, int32 MissionId);
 	void SetAssistMission(const FString& ShipName, int32 MissionId);
 	/** A ship at work, no trouble, nothing of ours on it yet: a hand to lend when we are near. */
-	bool WantsAssist(const FFleetShip& S) const { return !S.bLost && S.Mission.Task == EFleetTask::OnStation && S.Mission.Trouble == EFleetTrouble::None && !S.Mission.bAssistOffered; }
+	bool WantsAssist(const FFleetShip& S) const { return !S.bLost && !S.bWithUs && S.Mission.Task == EFleetTask::OnStation && S.Mission.Trouble == EFleetTrouble::None && !S.Mission.bAssistOffered; }
 
 	// ---- people ----
 	/** One of ours goes to them (fit, not a head, the ship in range). */

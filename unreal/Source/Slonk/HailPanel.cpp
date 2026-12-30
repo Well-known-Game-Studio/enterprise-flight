@@ -2,6 +2,7 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "ContactWatch.h"
+#include "FleetCompany.h"
 #include "LcarsPanels.h"
 #include "LcarsWidgets.h"
 #include "MissionPanel.h"
@@ -11,6 +12,7 @@
 #include "Standing.h"
 #include "StarshipPawn.h"
 #include "StarshipWeaponsComponent.h"
+#include "VesselDesign.h"
 
 using namespace SlonkMind;
 
@@ -32,12 +34,12 @@ void UHailPanel::BuildContent()
 	AddFigure(TEXT("Range"), Asked([this](const AProceduralStarship& V, const UShipConductComponent&) { return SlonkWatch::SayRange(UContactWatchComponent::RangeCm(GetShip(), &V)); }));
 	AddFigure(TEXT("Shields"), Asked([](const AProceduralStarship& V, const UShipConductComponent&) { return V.bShieldsUp ? FString::Printf(TEXT("%.0f%%"), 100.f * V.Shields / FMath::Max(V.MaxShields, 1.f)) : FString(TEXT("down")); }));
 	AddFigure(TEXT("Hull"), Asked([](const AProceduralStarship& V, const UShipConductComponent&) { return FString::Printf(TEXT("%.0f%%"), 100.f * V.Health / FMath::Max(V.MaxHealth, 1.f)); }));
-	AddFigure(TEXT("Looks at us"), Asked([](const AProceduralStarship&, const UShipConductComponent& C) { return FString(SlonkPowers::RegardWord(C.Self().Regard)); }));
+	AddFigure(TEXT("Looks at us"), Asked([](const AProceduralStarship&, const UShipConductComponent& C) { return FString(SlonkPowers::RegardWord(C.RegardForUs())); }));
 
 	{
 		FLiveText L; L.Fn = [this]() { return With.IsValid() ? UContactWatchComponent::Label(this, With->GetOwner()).ToUpper() : FString(TEXT("NOBODY WITHIN HAIL")); }; L.Last = L.Fn();
 		L.Text = Lcars::MakeText(WidgetTree, L.Last, 26.f, Lcars::Orange, false, true); Put(Content, L.Text); Live.Add(MoveTemp(L));
-		FLiveText D; D.Fn = [this]() { return With.IsValid() ? With->StateText() : FString(bHad ? TEXT("She is out of hail. Next Ship looks for another.") : TEXT("A ship within three thousand kilometres can hear us.")); }; D.Last = D.Fn();
+		FLiveText D; D.Fn = [this]() { const AStarshipPawn* Us = GetShip(); const UFleetCompanyComponent::FMember* Mate = nullptr; const UFleetCompanyComponent* Company = UFleetCompanyComponent::Of(Us); if (With.IsValid() && Company) { Mate = Company->Find(With->GetOwner()); } return Mate ? Capital(Company->StateText(*Mate)) + TEXT(".") : With.IsValid() ? With->StateText() : FString(bHad ? TEXT("She is out of hail. Next Ship looks for another.") : TEXT("A ship within three thousand kilometres can hear us.")); }; D.Last = D.Fn();
 		D.Text = Lcars::MakeText(WidgetTree, D.Last, 15.f, Lcars::Ink, false, false); Put(Content, D.Text, 0.f, 10.f); Live.Add(MoveTemp(D));
 	}
 	Words = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass()); Put(Content, Words, 0.f, 12.f);
@@ -47,10 +49,19 @@ void UHailPanel::BuildContent()
 	List->Num = [this]() { return Replies.Num(); };
 	List->Row = [this](int32 i)
 	{
-		FLcarsRow R; if (!Replies.IsValidIndex(i) || !With.IsValid()) { return R; }
+		FLcarsRow R; if (!Replies.IsValidIndex(i)) { return R; }
+		const FLine& Line = Replies[i]; R.Cap = FString::FromInt(i + 1);
+		if (Line.Kind != EKind::Hail)
+		{
+			static const FLinearColor Orders[] = { Lcars::Sky, Lcars::Red, Lcars::Gold, Lcars::Lilac, Lcars::Tan };
+			R.Title = Line.Kind == EKind::Order ? SlonkAid::OrderText(Line.Order) : Line.Kind == EKind::Ask ? FString(bNeed ? TEXT("We need your help") : TEXT("Join us for a while")) : FString(bNeed ? TEXT("Any Starfleet ship: we need help") : TEXT("Any Starfleet ship: who can join us?"));
+			R.Name = R.Title; R.Sub = Line.Sub; R.Due = Line.Due; R.bDull = Line.bDull; R.Color = Line.Kind == EKind::Order ? Orders[(int32)Line.Order] : bNeed ? Lcars::Red : Lcars::Periwinkle;
+			return R;
+		}
+		if (!With.IsValid()) { return R; }
 		static const FLinearColor Colors[] = { Lcars::Sky, Lcars::Lilac, Lcars::Red, Lcars::Gold, Lcars::Tan };
 		const EHail H = Replies[i].Hail; const EMood M = With->GetMind().GetMood();
-		R.Cap = FString::FromInt(i + 1); R.Title = HailText(H, M); R.Name = R.Title; R.Color = Colors[(int32)H];
+		R.Title = HailText(H, M); R.Name = R.Title; R.Color = Colors[(int32)H];
 		R.Sub = H == EHail::Greet ? TEXT("Says who we are, and asks who she is") : H == EHail::Peace ? TEXT("If she takes it, that is the end of it")
 			: H == EHail::StandDown ? TEXT("Better odds the worse she is hurt, and the more there are of us") : H == EHail::Withdraw ? TEXT("She holds her fire while we go, and only while we go") : TEXT("She stops; and takes what she likes");
 		R.Due = H == EHail::Greet || H == EHail::Strike ? FString() : FString(UMissionPanel::OddsWord(Replies[i].Odds)); R.bDull = !With->CouldHail(H);
@@ -74,6 +85,12 @@ void UHailPanel::NativeOnActivated()
 	Super::NativeOnActivated();
 }
 
+TArray<FString> UHailPanel::RowNames() const
+{
+	TArray<FString> Out; for (int32 i = 0; List && i < Replies.Num(); ++i) { Out.Add(List->Row(i).Name); }
+	return Out;
+}
+
 bool UHailPanel::ShowsWords() const { return Words && Words->GetChildrenCount() > 0; }
 
 void UHailPanel::Next()
@@ -94,7 +111,8 @@ bool UHailPanel::OnKey(const FKey& Key, bool bShift)
 void UHailPanel::Gather()
 {
 	Replies.Reset();
-	const AStarshipPawn* S = GetShip();
+	// (The Enterprise's company, from a craft of hers as well.)
+	const AStarshipPawn* S = GetShip(); const UFleetCompanyComponent* Company = UFleetCompanyComponent::Of(S); const AStarshipPawn* Ours = Company ? Cast<AStarshipPawn>(Company->GetOwner()) : nullptr;
 	// (Gone to warp, or out of sight or of reach, she is off the channel; and nobody else is put on it under the captain's hand.)
 	bHad = bHad || With.IsValid();
 	if (With.IsValid() && (!S || !UShipConductComponent::InHail(*S).Contains(With.Get()))) { With = nullptr; }
@@ -102,7 +120,38 @@ void UHailPanel::Gather()
 	{
 		// (One that has just said no is still listed, dull, or the list would jump about under the hand.)
 		const float Skill = UShipConductComponent::SkillOf(*S); const EMood M = With->GetMind().GetMood();
-		for (int32 h = 0; h < (int32)EHail::Count; ++h) { const EHail H = (EHail)h; if (FMind::HasSense(H, M)) { Replies.Add({ H, With->OddsOf(H, Skill) }); } }
+		const AProceduralStarship* V = CastChecked<AProceduralStarship>(With->GetOwner());
+		const UFleetCompanyComponent::FMember* Mate = Company ? Company->Find(V) : nullptr;
+		if (Mate)
+		{
+			// (What she is at already is told, and need not be asked again.)
+			for (int32 o = 0; o < (int32)SlonkAid::EOrder::Count; ++o)
+			{
+				const SlonkAid::EOrder O = (SlonkAid::EOrder)o; if (!Mate->bHere && O != SlonkAid::EOrder::Go) { continue; }
+				FLine L; L.Kind = EKind::Order; L.Order = O; L.Sub = SlonkAid::OrderMeans(O); L.bDull = O == With->GetOrder();
+				if (L.bDull) { L.Due = TEXT("NOW"); }
+				if (O == SlonkAid::EOrder::Attack && !(Ours->Weapons && Ours->Weapons->LockedTarget)) { L.bDull = true; L.Sub = TEXT("We have nothing locked"); }
+				Replies.Add(L);
+			}
+		}
+		else
+		{
+			for (int32 h = 0; h < (int32)EHail::Count; ++h) { const EHail H = (EHail)h; if (FMind::HasSense(H, M)) { FLine L; L.Hail = H; L.Odds = With->OddsOf(H, Skill); Replies.Add(L); } }
+			if (Company && !With->IsAboutUs() && SlonkDesign::IsFleetClass(V->GetBuiltClass()) && !V->bStays) { FLine L; L.Kind = EKind::Ask; L.Sub = TEXT("She leaves what she is at, if she can, and keeps company with us"); Replies.Add(L); }
+		}
+	}
+	// Whoever we are talking to, there may be somebody else to be called.
+	if (Company)
+	{
+		CallTimer -= 0.25f;
+		if (CallTimer <= 0.f)
+		{
+			CallTimer = 1.f; bNeed = Company->InNeed();
+			const TArray<UFleetCompanyComponent::FOffer> All = Company->Offers(bNeed); const bool bAny = All.Num() > 0 && All[0].Reply.Answer == SlonkAid::EAnswer::Coming && All[0].Ship.IsValid();
+			CallSub = Company->GetMembers().Num() >= SlonkAid::Most ? FString(TEXT("As many are with us as can be spared")) : bAny ? FString::Printf(TEXT("The %s could be here in about %.0f seconds"), *All[0].Ship->GetDisplayName().RightChop(4), FMath::Max(5.0, FMath::GridSnap(All[0].Seconds, 5.0)))
+				: All.Num() > 0 && All[0].Reply.Answer == SlonkAid::EAnswer::Wrong ? FString(TEXT("It is one of their own that we are fighting")) : All.Num() > 0 ? FString(TEXT("They all have their hands full, by the look of it")) : FString(TEXT("There is no other Starfleet ship at this star"));
+		}
+		FLine L; L.Kind = EKind::Call; L.Sub = CallSub; L.bDull = !CallSub.StartsWith(TEXT("The ")); Replies.Add(L);
 	}
 	if (List) { List->Renew(); }
 	const FString Said = With.IsValid() ? With->GetLastWords() : FString();
@@ -115,7 +164,19 @@ void UHailPanel::Gather()
 
 void UHailPanel::Press(int32 Index)
 {
-	AStarshipPawn* S = GetShip(); if (!S || !Replies.IsValidIndex(Index) || !With.IsValid()) { return; }
+	AStarshipPawn* S = GetShip(); if (!S || !Replies.IsValidIndex(Index)) { return; }
+	const FLine Line = Replies[Index]; CallTimer = 0.f;
+	UFleetCompanyComponent* Company = UFleetCompanyComponent::Of(S);
+	if (Line.Kind == EKind::Call) { if (Company) { const bool bComes = Company->Call(); Say(bComes ? TEXT("Somebody is coming.") : TEXT("Nobody is coming."), bComes); } Gather(); return; }
+	if (!With.IsValid()) { return; }
+	if (Line.Kind != EKind::Hail)
+	{
+		AProceduralStarship* V = Cast<AProceduralStarship>(With->GetOwner()); if (!V || !Company) { return; }
+		if (Line.Kind == EKind::Order && Line.Order == With->GetOrder() && Line.Order != SlonkAid::EOrder::Attack) { Say(TEXT("That's what she is doing.")); return; }
+		const bool bDone = Line.Kind == EKind::Ask ? Company->Ask(*V) : Company->Give(*V, Line.Order);
+		Say(bDone ? TEXT("She will.") : TEXT("She won't."), bDone);
+		Gather(); return;
+	}
 	if (!With->CouldHail(Replies[Index].Hail)) { Say(With->GetMind().DeafLeft() > 0.f ? TEXT("She isn't listening. Give her a moment.") : TEXT("There's no answer."), false); return; }
 	const bool bTaken = UShipConductComponent::HailFrom(*S, *With, Replies[Index].Hail);
 	Say(bTaken ? TEXT("She has heard us.") : TEXT("She won't have it."), bTaken);

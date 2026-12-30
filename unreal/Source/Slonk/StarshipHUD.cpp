@@ -1,6 +1,7 @@
 #include "StarshipHUD.h"
 #include "CloakContact.h"
 #include "ContactWatch.h"
+#include "FleetCompany.h"
 #include "ShipConduct.h"
 #include "Missions.h"
 #include "Exploration.h"
@@ -480,6 +481,16 @@ void AStarshipHUD::ReadShip(const AStarshipPawn& Ship, FFlightReadout& Out)
 	{
 		const float Left = Caller->GetMind().PatienceLeft();
 		Arms.Add(TEXT("Hail"), UContactWatchComponent::Label(this, Caller->GetOwner()).ToUpper(), 0, Gold).With(Left > 0.f ? FString::Printf(TEXT("waits for an answer, %.0f s; Backspace"), Left) : FString(TEXT("waits for an answer; Backspace")));
+	}
+	// Whoever is with us, or on her way.
+	if (const UFleetCompanyComponent* Company = UFleetCompanyComponent::Of(&Ship))
+	{
+		bool bFirst = true;
+		for (const UFleetCompanyComponent::FMember& M : Company->GetMembers())
+		{
+			if (!M.Ship.IsValid()) { continue; }
+			Arms.Add(bFirst ? TEXT("Company") : TEXT(""), M.Name.RightChop(4).ToUpper(), 1, M.Ship->Health < M.Ship->MaxHealth * 0.5f ? Orange : Ink).With(Company->StateText(M)); bFirst = false;
+		}
 	}
 	if (Weapons)
 	{

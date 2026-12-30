@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "FleetAid.h"
 #include "ShipMind.h"
 #include "ShipConduct.generated.h"
 
@@ -42,6 +43,8 @@ public:
 	/** It is the Enterprise that she is about. */
 	bool IsAboutUs() const;
 	EVesselPosture GetPosture() const;
+	/** The same towards whoever it is that she is fighting. */
+	EVesselPosture GetPostureOf() const;
 	/** Any ship that the Enterprise has something to settle with, now: the nearest. */
 	static UShipConductComponent* AboutUs(const UObject* Context);
 
@@ -61,6 +64,8 @@ public:
 	/** What she is about, for a line on a board. */
 	FString StateText() const;
 
+	/** What she thinks of us, whoever she is about: her people's mind and her own, and for a ship of the fleet's what is between her and us. */
+	float RegardForUs() const;
 	SlonkMind::FOther Look() const;
 	SlonkMind::FOwn Self() const;
 	/** The Enterprise's worth in a fight as she is, by the measure of FNature::Might. */
@@ -69,6 +74,26 @@ public:
 	void HasWords() { bHasWords = true; }
 	/** No beam outlives the ship that fires it, nor her being here. */
 	void StopBeam();
+	/** She keeps company with the Enterprise from now on (FleetCompany.h): she does as she is asked, and flies in this place beside us
+	 *  (0 to starboard, 1 to port, 2 ahead and over us). */
+	void Join(SlonkAid::EOrder InOrder, int32 InPlace);
+	void Give(SlonkAid::EOrder InOrder, AActor* InMark = nullptr);
+	/** She goes back to being nobody's. */
+	void Part();
+	/** Somebody that she can fight: there, in reach, and not beaten. */
+	bool IsFit(const AActor* A) const;
+	/** Somebody that has hit us and not made it up, or is at us now. */
+	static bool IsAtUs(const ASpaceVessel& V);
+	/** She has made her peace with us, whether she stays or is on her way. */
+	bool IsSettled() const;
+	/** She moves after we have, and we go by each other; or as before. */
+	void GoWithUs(bool bGo);
+	/** She is keeping her place by us, and goes as we go. */
+	bool IsBeside() const { return bCompany && bBeside; }
+	bool IsCompany() const { return bCompany; }
+	SlonkAid::EOrder GetOrder() const { return Order; }
+	/** The place she keeps, as seen from the Enterprise (cm). */
+	static FVector PlaceOf(int32 Place);
 	/** Tests: no thinking of her own till she is told of somebody. */
 	void SetFoe(AActor* InFoe);
 
@@ -86,6 +111,17 @@ private:
 	/** Under way out of here at warp, once she is clear. */
 	void TickDeparture(float Dt);
 	void LookAbout();
+	/** What she was asked to do, done: whom she fights for us, if anybody. */
+	void Obey();
+	AActor* Whom() const;
+	/** She is done with whom she was sent at, and what she has in flight goes no further. */
+	void Drop();
+	/** It has been settled with this one, and at once: a beam that is on her for one breath longer would begin it again. */
+	void CallOff(const AActor* At);
+	/** Beside us, wherever we go. */
+	bool KeepPlace(float Dt);
+	/** Not down into the air of a world. */
+	FVector Above(const FVector& At) const;
 
 	SlonkMind::FMind Mind;
 	SlonkMind::FHelm Helm;
@@ -102,4 +138,12 @@ private:
 	bool bDefied = false;
 	/** She asked us to go: it was not that we had our weapons on her. */
 	bool bAsked = false;
+	bool bCompany = false, bOnOrders = false;
+	SlonkAid::EOrder Order = SlonkAid::EOrder::WithUs;
+	TWeakObjectPtr<AActor> Mark;
+	int32 Place = 0;
+	/** Where she is from us, and which way we have been heading, a moment behind. */
+	FVector Beside = FVector::ZeroVector;
+	FQuat Heading = FQuat::Identity;
+	bool bBeside = false;
 };

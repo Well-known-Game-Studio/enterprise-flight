@@ -57,6 +57,7 @@
 #include "CrewPanel.h"
 #include "ContactWatch.h"
 #include "ShipConduct.h"
+#include "FleetCompany.h"
 #include "HailPanel.h"
 #include "SpaceTraffic.h"
 #include "Standing.h"
@@ -157,6 +158,7 @@ AStarshipPawn::AStarshipPawn()
 	Scanner = CreateDefaultSubobject<UScienceScannerComponent>(TEXT("Scanner"));
 	Systems = CreateDefaultSubobject<UShipSystemsComponent>(TEXT("Systems"));
 	Watch = CreateDefaultSubobject<UContactWatchComponent>(TEXT("Watch"));
+	Company = CreateDefaultSubobject<UFleetCompanyComponent>(TEXT("Company"));
 
 	// Chase camera on a spring arm. Location lag is deliberately off: at impulse speeds the lag
 	// distance would already be kilometres; rotation lag gives the weighty feel instead.
@@ -4923,6 +4925,17 @@ void AStarshipPawn::ProcessDebugCommand()
 			for (int32 i = 1; i < (int32)SlonkPowers::EPower::Count; ++i) { const FName Key = SlonkPowers::KeyOf((SlonkPowers::EPower)i); UE_LOG(LogTemp, Log, TEXT("standing: %-10s %+.2f (at first %+.2f)"), *Key.ToString(), Standing->With(Key), SlonkPowers::FirstRegard(Key)); }
 			for (const FShipMemory& M : Standing->GetShips()) { UE_LOG(LogTemp, Log, TEXT("standing: the %s, %s: %s, at %s, stardate %.1f; %+.2f%s"), *M.Name, *M.Power.ToString(), *M.Last, *M.System, M.Stardate, M.Regard, M.bLost ? TEXT(", lost") : TEXT("")); }
 		}
+	}
+	else if (Op == TEXT("company") && Company)
+	{
+		// company [call|with|attack|hold|cover|go]: Starfleet called for help or for company; an order to all who are with us; or who they are.
+		static const TCHAR* Orders[] = { TEXT("with"), TEXT("attack"), TEXT("hold"), TEXT("cover"), TEXT("go") }; int32 Order = INDEX_NONE;
+		for (int32 i = 0; i < (int32)UE_ARRAY_COUNT(Orders); ++i) { if (ArgStr(1) == Orders[i]) { Order = i; } }
+		if (ArgStr(1) == TEXT("call")) { Company->Call(); }
+		TArray<AProceduralStarship*> Mates; for (const UFleetCompanyComponent::FMember& M : Company->GetMembers()) { if (M.Ship.IsValid()) { Mates.Add(M.Ship.Get()); } }
+		if (Order != INDEX_NONE) { for (AProceduralStarship* M : Mates) { Company->Give(*M, (SlonkAid::EOrder)Order); } }
+		for (const UFleetCompanyComponent::FMember& M : Company->GetMembers()) { UE_LOG(LogTemp, Log, TEXT("company: %s, %s, %.0f km off"), *M.Name, *Company->StateText(M), M.Ship.IsValid() ? FVector::Dist(M.Ship->GetActorLocation(), GetActorLocation()) / 1.0e5 : 0.0); }
+		for (const UFleetCompanyComponent::FOffer& O : Company->Offers(Company->InNeed())) { UE_LOG(LogTemp, Log, TEXT("company: %s could be asked: answer %d, %.0f s"), O.Ship.IsValid() ? *O.Ship->GetDisplayName() : TEXT("?"), (int32)O.Reply.Answer, O.Seconds); }
 	}
 	else if (Op == TEXT("hail"))
 	{

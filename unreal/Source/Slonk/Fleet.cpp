@@ -12,6 +12,7 @@
 #include "StarSystem.h"
 #include "PlanetBody.h"
 #include "ScienceScannerComponent.h"
+#include "ShipConduct.h"
 
 const TCHAR* UFleetSubsystem::SlotName = TEXT("Fleet");
 
@@ -364,11 +365,20 @@ void UFleetSubsystem::AdvanceSeconds(float Seconds, const FMissionShipState& Shi
 
 void UFleetSubsystem::LiveHour(FFleetShip& S)
 {
+	if (S.bWithUs) { return; }
+	// (What a fight has done to her hull is on her books.)
+	AProceduralStarship* Hull = S.Actor.Get(); if (Hull && (Hull->MaxHealth <= 0.f || Hull->IsDying())) { Hull = nullptr; }
+	if (Hull) { S.Condition = FMath::Min(S.Condition, FMath::Max(Hull->Health / Hull->MaxHealth, 0.15f)); }
 	FFleetMission& M = S.Mission;
 	switch (M.Task)
 	{
 	case EFleetTask::Idle:
-		S.Condition = FMath::Min(1.f, S.Condition + 0.04f);   // alongside, the yard works on her
+		// Alongside, the yard works on her, and on her hull as much as on what is written of it. (Not on one that is in a fight.)
+		if (!(Hull && Hull->Conduct && Hull->Conduct->IsEngaged()))
+		{
+			S.Condition = FMath::Min(1.f, S.Condition + 0.04f);
+			if (Hull) { Hull->Health = FMath::Min(Hull->MaxHealth, Hull->Health + Hull->MaxHealth * 0.04f); }
+		}
 		S.Morale = FMath::Lerp(S.Morale, 0.6f, 0.05f);
 		if (Hours() >= S.NextMissionHours) { BeginMission(S); }
 		break;
@@ -569,6 +579,43 @@ void UFleetSubsystem::NoteFiredOn(const FString& ShipName)
 	S->Relation = FMath::Max(-1.f, S->Relation - 0.4f); S->Morale = FMath::Max(0.f, S->Morale - 0.1f);
 	Log(*S, TEXT("Fired on by the Enterprise."));
 	Dirty();
+}
+
+void UFleetSubsystem::Lend(const FString& ShipName, bool bNeed)
+{
+	FFleetShip* S = FindMutable(ShipName); if (!S || S->bLost) { return; }
+	S->bWithUs = true;
+	Log(*S, bNeed ? TEXT("Went to the help of the Enterprise.") : TEXT("Joined the Enterprise."));
+	Dirty();
+}
+
+bool UFleetSubsystem::GiveBack(const FString& ShipName, bool bFought, float Hull, bool bGo)
+{
+	FFleetShip* S = FindMutable(ShipName); if (!S || !S->bWithUs) { return false; }
+	S->bWithUs = false;
+	if (S->bLost || Hull <= 0.f) { return false; }
+	S->Condition = FMath::Min(S->Condition, FMath::Max(Hull, 0.15f));
+	if (bFought) { S->Relation = FMath::Min(1.f, S->Relation + 0.1f); Log(*S, TEXT("Fought beside the Enterprise.")); }
+	Dirty();
+	if (bGo && S->Actor.IsValid()) { SendActor(*S, S->Mission.IsActive() && S->Mission.Task != EFleetTask::Returning); return S->Actor->IsInWarp() || S->Actor->IsAway(); }
+	return false;
+}
+
+void UFleetSubsystem::LostBesideUs(const FString& ShipName)
+{
+	FFleetShip* S = FindMutable(ShipName); if (!S) { return; }
+	S->bWithUs = false;
+	Log(*S, TEXT("Lost at the side of the Enterprise."));
+	for (FFleetShip& O : Ships) { if (&O != S && !O.bLost) { O.Relation = FMath::Max(-1.f, O.Relation - 0.05f); } }
+	Dirty();
+}
+
+TWeakObjectPtr<UFleetSubsystem> UFleetSubsystem::StandIn;
+
+UFleetSubsystem* UFleetSubsystem::Get(const UObject* Context)
+{
+	const UWorld* W = Context ? Context->GetWorld() : nullptr; const UGameInstance* G = W ? W->GetGameInstance() : nullptr;
+	return G ? G->GetSubsystem<UFleetSubsystem>() : StandIn.Get();
 }
 
 void UFleetSubsystem::SupportDeclined(const FString& ShipName)

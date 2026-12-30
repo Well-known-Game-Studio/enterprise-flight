@@ -4,16 +4,23 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "../SpaceVessel.h"
 #include "../CrewRoster.h"
+#include "../Fleet.h"
+#include "../FleetCompany.h"
+#include "../FloatingOriginComponent.h"
 #include "../GameClock.h"
 #include "../PhotonTorpedo.h"
 #include "../ShipConduct.h"
 #include "../ShipSystemsComponent.h"
+#include "../ShuttlecraftPawn.h"
 #include "../SpaceTraffic.h"
 #include "../Standing.h"
+#include "../StarSystem.h"
 #include "../StarshipPawn.h"
 #include "../StarshipWeaponsComponent.h"
 #include "../VesselDesign.h"
 #include "../Visitors.h"
+#include "Components/BoxComponent.h"
+#include "Components/DynamicMeshComponent.h"
 #include "Engine/DamageEvents.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -403,4 +410,419 @@ bool FSlonkConductVisitors::RunTest(const FString&)
 	M.Run(10.f); TestEqual(TEXT("once"), M.Said(*Friend->GetDisplayName()), 1);
 	return true;
 }
+namespace
+{
+	/** The same, with the ships that are with us seen to, and time going by for those at warp. */
+	struct FCompanyStage : FMeeting
+	{
+		using FMeeting::FMeeting;
+		void Go(float Seconds, TFunctionRef<void()> Each = []() {})
+		{
+			UGameClockSubsystem* Clock = UGameClockSubsystem::Get(Us);
+			Run(Seconds, [&]() { Each(); Us->Company->TickComponent(0.05f, LEVELTICK_All, nullptr); if (Clock) { Clock->PassForTest(0.05); } });
+		}
+		/** How far she is from the place she is to keep, in kilometres. */
+		double OffPlace(const AProceduralStarship* S) const { const UFleetCompanyComponent::FMember* M = Us->Company->Find(S); return M ? (S->GetActorLocation() - Us->GetActorTransform().TransformPositionNoScale(UShipConductComponent::PlaceOf(M->Place))).Size() / 1.0e5 : -1.0; }
+		/** To somewhere else in no time, with the world shifted so that we are in the middle of it, as the nav computer's jump does. */
+		void Jump(const FVector& To) { Us->SetActorLocation(To); NewObject<UFloatingOriginComponent>(Us)->ShiftWorld(-To); }
+		/** Here and with us at once. */
+		void Join(AProceduralStarship* S) { Us->Company->Ask(*S); S->SetActorLocation(Us->GetActorLocation() + FVector(0.0, 4.0e5, 0.0)); Go(14.f); }
+		/** One that is at us, and began it. */
+		AProceduralStarship* Raider(const TCHAR* Name, const FVector& Km) { AProceduralStarship* S = Add(EStarshipClass::D7, Name, Km); Hit(S, 40.f); Run(2.f); S->bWeBegan = false; S->bHasHitUs = true; return S; }
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCompanyRecord, "Slonk.Company.Record", SLONK_TEST_FLAGS)
+bool FSlonkCompanyRecord::RunTest(const FString&)
+{
+	// The fleet's own books: what she was at waits for her, and what we did together is written down.
+	UGameInstance* Outer = NewObject<UGameInstance>(GetTransientPackage()); Outer->AddToRoot();
+	UFleetSubsystem* F = NewObject<UFleetSubsystem>(Outer); F->AddToRoot();
+	UCrewRosterSubsystem* Crew = NewObject<UCrewRosterSubsystem>(Outer); Crew->AddToRoot(); Crew->InitForTest(7); F->InitForTest(Crew, nullptr); UFleetSubsystem::StandIn = F;
+	{
+		FCompanyStage M(TEXT("SlonkCompanyRecord"));
+		AProceduralStarship* Hood = M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(0.0, 60.0, 0.0));
+		F->RegisterShip(TEXT("USS Hood"), TEXT("Excelsior"), TEXT("Starbase 11"), TEXT("Sol")); F->RegisterShip(TEXT("USS Reliant"), TEXT("Miranda"), TEXT("Starbase 11"), TEXT("Sol"));
+		FFleetShip* R = const_cast<FFleetShip*>(F->Find(TEXT("USS Hood"))), *Other = const_cast<FFleetShip*>(F->Find(TEXT("USS Reliant")));
+		if (!TestTrue(TEXT("Both are on the books"), R && Other)) { UFleetSubsystem::StandIn = nullptr; F->RemoveFromRoot(); Crew->RemoveFromRoot(); Outer->RemoveFromRoot(); return false; }
+		R->Relation = 0.f; R->Condition = 1.f; R->Mission = FFleetMission(); R->Mission.Task = EFleetTask::OnStation; R->Mission.Kind = EMissionKind::Patrol; R->Mission.Title = TEXT("a patrol"); R->Mission.TargetName = TEXT("Starbase 11"); R->Mission.HoursLeft = 5.f; Other->Mission = R->Mission;
+		// For company she does not leave her work; for a fight she does.
+		TestFalse(TEXT("She has work"), M.Us->Company->Ask(*Hood)); TestTrue(TEXT("and is not ours"), !R->bWithUs && M.Us->Company->GetMembers().Num() == 0);
+		AProceduralStarship* A = M.Raider(TEXT("IKS Gorkon"), FVector(30.0, 0.0, 0.0)); TestTrue(TEXT("We are in need"), M.Us->Company->InNeed());
+		TestTrue(TEXT("Now she comes"), M.Us->Company->Ask(*Hood)); TestTrue(TEXT("and it is written down"), R->bWithUs && R->Log.Num() > 0);
+		FMissionShipState Here; Here.SystemName = TEXT("Sol");
+		auto Hours = [&](int32 N) { F->AdvanceSeconds(1.f, Here); FCrewShipState Quiet; Crew->DevAdvanceHours(N, Quiet); F->AdvanceSeconds(1.f, Here); };
+		Hours(3); TestTrue(TEXT("Three hours pass for another ship"), Other->Mission.HoursLeft < 4.f || Other->Mission.Trouble != EFleetTrouble::None);
+		TestTrue(TEXT("Her work waits for her"), R->Mission.Task == EFleetTask::OnStation && FMath::IsNearlyEqual(R->Mission.HoursLeft, 5.f) && R->Mission.Title == TEXT("a patrol"));
+		M.Go(40.f); const UFleetCompanyComponent::FMember* Mate = M.Us->Company->Find(Hood); const bool bFought = Mate && Mate->bFought;
+		TestTrue(TEXT("She fought by us"), bFought);
+		Hood->Health = Hood->MaxHealth * 0.6f; TestTrue(TEXT("Told to go she goes"), M.Us->Company->Give(*Hood, SlonkAid::EOrder::Go));
+		TestTrue(TEXT("thinking better of us, and with what the fight did to her"), !R->bWithUs && FMath::IsNearlyEqual(R->Relation, 0.1f, 0.001f) && FMath::IsNearlyEqual(R->Condition, 0.6f, 0.01f));
+		Hours(3); TestTrue(TEXT("and her own life goes on"), R->Mission.HoursLeft < 4.f || R->Mission.Trouble != EFleetTrouble::None);
+		// Alongside, the yard mends her hull as it mends what is written of it.
+		R->Mission = FFleetMission(); R->NextMissionHours = 1.0e9; R->Actor = Hood; const float Hurt = Hood->Health; Hours(5); R->Actor = nullptr; AddInfo(FString::Printf(TEXT("The yard: %.2f of her on the books, %.2f of her hull"), R->Condition, Hood->Health / Hood->MaxHealth));
+		TestTrue(TEXT("Her hull is mended with her record"), Hood->Health > Hurt + Hood->MaxHealth * 0.1f && FMath::IsNearlyEqual(Hood->Health / Hood->MaxHealth, R->Condition, 0.01f));
+		{
+			R->Condition = 1.f; R->Actor = Hood; R->Mission = Other->Mission; R->Mission.Task = EFleetTask::OnStation; R->Mission.HoursLeft = 500.f; Hood->Health = Hood->MaxHealth * 0.05f; Hours(1);
+			TestTrue(TEXT("Out at her work nobody mends her"), Hood->Health < Hood->MaxHealth * 0.06f && R->Condition < 0.2f);
+			// (Nor with no work, in the middle of a fight.)
+			R->Mission = FFleetMission(); R->NextMissionHours = 1.0e9; Hood->RecallTo(A->GetActorLocation() + FVector(0.0, 2.0e6, 0.0), 0.0); M.Hit(Hood, 1.f, A); M.Go(0.4f); TestTrue(TEXT("In a fight"), Hood->Conduct->IsEngaged()); const float Now = Hood->Health; Hours(1); TestEqual(TEXT("nor in a fight"), Hood->Health, Now);
+			Hood->Conduct->SetFoe(nullptr); R->Actor = nullptr;
+		}
+		// Nobody asked her: she saw it, came in, and when it has been quiet for a minute goes back to what she left.
+		{
+			A->Destroy(); M.Ships.Remove(A); R->Condition = 1.f; Hood->Health = Hood->MaxHealth; R->Mission = Other->Mission; R->Mission.Task = EFleetTask::OnStation; R->Mission.Trouble = EFleetTrouble::None; R->Mission.Kind = EMissionKind::Patrol; R->Mission.HoursLeft = 500.f; R->Mission.bAssistOffered = false;
+			TestTrue(TEXT("At her work she could be offered a hand"), F->WantsAssist(*R));
+			// (Those who were sent away stay away for a while.)
+			M.Go(185.f); Hood->bCanWarp = false; Hood->RecallTo(M.Us->GetActorLocation() + FVector(0.0, 1.0e7, 0.0), 0.0);
+			AProceduralStarship* B = M.Raider(TEXT("IKS Kruge"), FVector(30.0, 0.0, 0.0)); M.Go(3.f); const UFleetCompanyComponent::FMember* Came = M.Us->Company->Find(Hood);
+			if (TestTrue(TEXT("She comes in of her own accord"), Came && Came->bLeftWork && Came->bNeed && R->bWithUs))
+			{
+				TestFalse(TEXT("and with us needs no other hand"), F->WantsAssist(*R));
+				B->Destroy(); M.Ships.Remove(B); M.Us->Company->Give(*Hood, SlonkAid::EOrder::Hold); M.Go(40.f); TestNotNull(TEXT("She stays a while"), M.Us->Company->Find(Hood));
+				M.Go(30.f); TestTrue(TEXT("and then goes back, told to hold or not"), M.Us->Company->GetMembers().Num() == 0 && !R->bWithUs);
+			}
+			// One that cannot fight is not left so soon.
+			M.Go(185.f); Hood->bCanWarp = false; Hood->RecallTo(M.Us->GetActorLocation() + FVector(0.0, 1.0e7, 0.0), 0.0);
+			AProceduralStarship* K = M.Add(EStarshipClass::D7, TEXT("IKS Klaa"), FVector(5.0e6, 0.0, 0.0)); M.Us->Systems->Beaten(*K, false); TestTrue(TEXT("Crippled"), M.Us->Systems->IsCrippled() && M.Us->Company->InNeed() && !M.Us->Company->UnderAttack());
+			R->Mission.Task = EFleetTask::OnStation; R->Mission.Trouble = EFleetTrouble::None; TestTrue(TEXT("She comes for that too"), M.Us->Company->Ask(*Hood)); M.Go(110.f);
+			TestTrue(TEXT("and stays longer than a minute"), M.Us->Company->Find(Hood) && M.Us->Company->Find(Hood)->bHere);
+			M.Us->Company->Give(*Hood, SlonkAid::EOrder::Go);
+		}
+		// Lost with us.
+		R->Mission = FFleetMission(); R->Condition = 1.f; Hood->Health = Hood->MaxHealth; Hood->SetActorLocation(M.Us->GetActorLocation() + FVector(0.0, 5.0e6, 0.0));
+		const float Thought = Other->Relation; M.Join(Hood); TestTrue(TEXT("With us again"), R->bWithUs && M.Us->Company->Find(Hood) && M.Us->Company->Find(Hood)->bHere);
+		M.Hit(Hood, 1.0e6f); M.Go(0.5f);
+		TestTrue(TEXT("Gone, and off our company"), M.Us->Company->GetMembers().Num() == 0 && !R->bWithUs); TestTrue(TEXT("It is said"), M.Us->Systems->GetLog().ContainsByPredicate([](const auto& E) { return E.Text.Contains(TEXT("We've lost the Hood")); }));
+		TestTrue(TEXT("and the other captains have heard"), FMath::IsNearlyEqual(Other->Relation, Thought - 0.05f, 0.001f));
+	}
+	UFleetSubsystem::StandIn = nullptr; F->RemoveFromRoot(); Crew->RemoveFromRoot(); Outer->RemoveFromRoot();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCompanyCalled, "Slonk.Company.Called", SLONK_TEST_FLAGS)
+bool FSlonkCompanyCalled::RunTest(const FString&)
+{
+	{
+		FCompanyStage M(TEXT("SlonkCompanyNobody"));
+		TestFalse(TEXT("With nobody at this star nobody comes"), M.Us->Company->Call());
+		TestTrue(TEXT("and we are told"), M.Us->Systems->GetLog().Num() >= 2 && M.Us->Company->GetMembers().Num() == 0);
+	}
+	FCompanyStage M(TEXT("SlonkCompanyCalled"));
+	AProceduralStarship* Far = M.Add(EStarshipClass::Miranda, TEXT("USS Reliant"), FVector(9.0e8, 0.0, 0.0)), *Hood = M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(0.0, 2.0e4, 0.0));
+	M.Add(EStarshipClass::Freighter, TEXT("SS Botany"), FVector(0.0, 100.0, 0.0));
+	AProceduralStarship* Kept = M.Add(EStarshipClass::Constitution, TEXT("USS Yorktown"), FVector(0.0, 50.0, 0.0)); Kept->bStays = true;
+	const TArray<UFleetCompanyComponent::FOffer> All = M.Us->Company->Offers(false);
+	TestTrue(TEXT("Two could be asked: not a freighter, nor one that is there for the sake of something else"), All.Num() == 2 && All[0].Ship.Get() == Hood && All[1].Ship.Get() == Far);
+	TestTrue(TEXT("Called"), M.Us->Company->Call()); TestEqual(TEXT("she answers"), M.Said(TEXT("USS Hood")), 1);
+	TestFalse(TEXT("Nobody is called twice in a breath"), M.Us->Company->Call());
+	M.Go(5.f); TestTrue(TEXT("She takes a moment to get under way"), M.Km(Hood) > 1.0e4);
+	M.Go(20.f);
+	const UFleetCompanyComponent::FMember* Mate = M.Us->Company->Find(Hood);
+	if (!TestTrue(TEXT("She is with us"), Mate && Mate->bHere && Hood->Conduct->IsCompany())) { return false; }
+	M.Go(30.f); AddInfo(FString::Printf(TEXT("%.2f km from her place beside us"), M.OffPlace(Hood)));
+	TestTrue(TEXT("and in her place"), M.OffPlace(Hood) < 0.3);
+	// As we go, she goes: slowly, and very fast.
+	double Worst = 0.0, Speed = 0.0;
+	// (We move first, as in the game she is made to wait for us.)
+	for (int32 i = 0; i < 400; ++i) { Speed = FMath::Min(Speed * 1.05 + 1.0e3, 1.0e9); M.Us->SetActorLocation(M.Us->GetActorLocation() + FVector(Speed * 0.05, 0.0, 0.0)); M.Go(0.05f); Worst = FMath::Max(Worst, M.OffPlace(Hood)); }
+	TestTrue(TEXT("She waits for us to move"), Hood->PrimaryActorTick.GetPrerequisites().ContainsByPredicate([&M](const FTickPrerequisite& P) { const UObject* O = P.PrerequisiteObject.Get(); return O == (const UObject*)M.Us || O == (const UObject*)M.Us->Movement.Get(); }));
+	AddInfo(FString::Printf(TEXT("%.2f km from it at %.0f km/s"), Worst, Speed / 1.0e5));
+	TestTrue(TEXT("She stays there whatever we do"), Worst < 0.5 && Speed > 1.0e8);
+	// With the clock run fast we go tens of thousands of kilometres in a frame, and whoever looks in the middle of it finds her that far off.
+	bool bWarped = false; Worst = 0.0;
+	for (int32 i = 0; i < 60; ++i) { M.Us->SetActorLocation(M.Us->GetActorLocation() + FVector(3.0e9, 0.0, 0.0)); M.Us->Company->TickComponent(0.25f, LEVELTICK_All, nullptr); M.Go(0.05f); Worst = FMath::Max(Worst, M.OffPlace(Hood)); bWarped |= Hood->IsInWarp(); }
+	TestTrue(TEXT("nor does she lose us with the clock run fast"), Worst < 0.5 && !bWarped && Hood->Conduct->IsBeside());
+	double Nearest = 1.0e9;
+	M.Go(20.f, [&]() { M.Us->SetActorRotation((M.Us->GetActorQuat() * FQuat(FVector::UpVector, 0.02)).GetNormalized()); Nearest = FMath::Min(Nearest, M.Km(Hood)); });
+	TestTrue(TEXT("and does not run us down when we turn"), Nearest > 0.6);
+	// (Nor we her: at speed we go further in a frame than she is from us, and she has not moved yet.)
+	{
+		Hood->Hull->bUseAsyncCooking = false; Hood->Rebuild(); Hood->FitOut(); M.World->bActorsInitialized = true;
+		const FVector At = M.Us->GetActorLocation(), Through = (Hood->GetActorLocation() - At) * 2.0; FHitResult Hit;
+		M.Us->SetActorLocation(At + Through, true, &Hit); TestFalse(TEXT("Going past where she was we do not run into her"), Hit.bBlockingHit); M.Us->SetActorLocation(At);
+		// (As we would if she were anybody else.)
+		Hood->Conduct->GoWithUs(false); M.Us->SetActorLocation(At + Through, true, &Hit); TestTrue(TEXT("as we would into anybody else"), Hit.bBlockingHit); M.Us->SetActorLocation(At); Hood->Conduct->GoWithUs(true); M.Go(1.f);
+	}
+	// Gone somewhere else at this star, we are come after.
+	M.Us->SetActorLocation(M.Us->GetActorLocation() + FVector(0.0, 0.0, 3.0e9)); M.Go(40.f);
+	TestTrue(TEXT("She comes after us"), M.Us->Company->Find(Hood) && M.OffPlace(Hood) < 1.0);
+	// From a craft of ours it is the same company, and a craft has none of its own.
+	{
+		AShuttlecraftPawn* Boat = M.World->SpawnActor<AShuttlecraftPawn>(M.Us->GetActorLocation() + FVector(0.0, 0.0, 1.0e7), FRotator::ZeroRotator);
+		if (TestNotNull(TEXT("A craft"), Boat)) { TestTrue(TEXT("The Enterprise's company"), UFleetCompanyComponent::Of(Boat) == M.Us->Company); TestFalse(TEXT("Nobody is asked to keep company with a shuttle"), Boat->Company && Boat->Company->Ask(*Far)); Boat->Destroy(); }
+	}
+	// Let go, she goes back.
+	TestTrue(TEXT("Let go"), M.Us->Company->Give(*Hood, SlonkAid::EOrder::Go)); TestFalse(TEXT("She is nobody's"), Hood->Conduct->IsCompany()); M.Go(8.f);
+	TestTrue(TEXT("she goes"), M.Us->Company->GetMembers().Num() == 0 && FVector::Dist(Hood->GetActorLocation(), FVector(0.0, 2.0e9, 0.0)) < 1.0e6);
+	TestTrue(TEXT("and is solid to us again"), !M.Us->CollisionBox->GetMoveIgnoreActors().Contains(Hood));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCompanyMet, "Slonk.Company.Met", SLONK_TEST_FLAGS)
+bool FSlonkCompanyMet::RunTest(const FString&)
+{
+	{
+		// We do not stop for her: a quarter of the speed of light, and she comes out of warp by us and stays.
+		FCompanyStage M(TEXT("SlonkCompanyMoving")); AProceduralStarship* Hood = M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(0.0, 2.0e5, 0.0));
+		TestTrue(TEXT("Asked"), M.Us->Company->Ask(*Hood)); double Worst = 0.0; int32 Warps = 0; bool bWas = false; float Here = 0.f;
+		M.Go(60.f, [&]()
+		{
+			M.Us->SetActorLocation(M.Us->GetActorLocation() + FVector(7.5e9 * 0.05, 0.0, 0.0));
+			if (Hood->IsInWarp() && !bWas) { ++Warps; } bWas = Hood->IsInWarp();
+			const UFleetCompanyComponent::FMember* Mate = M.Us->Company->Find(Hood); if (Mate && Mate->bHere) { Here += 0.05f; }
+		});
+		// (Seen when she has moved and we not yet again.)
+		M.Go(5.f, [&]() { Worst = FMath::Max(Worst, M.OffPlace(Hood)); M.Us->SetActorLocation(M.Us->GetActorLocation() + FVector(7.5e9 * 0.05, 0.0, 0.0)); });
+		AddInfo(FString::Printf(TEXT("%d warps, with us for %.0f s, %.2f km from her place"), Warps, Here, Worst));
+		TestTrue(TEXT("She finds us on the move, the first time"), Warps == 1 && Here > 20.f); TestTrue(TEXT("and is beside us"), Hood->Conduct->IsBeside() && Worst >= 0.0 && Worst < 1.0);
+	}
+	{
+		// She comes into a fight, and is not whisked back to our side at the end of it.
+		FCompanyStage M(TEXT("SlonkCompanyIntoIt")); AProceduralStarship* Hood = M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(0.0, 2.0e5, 0.0));
+		AProceduralStarship* Foe = M.Raider(TEXT("IKS Test"), FVector(15.0, 0.0, 0.0)); TestTrue(TEXT("Called for help"), M.Us->Company->Ask(*Hood));
+		float Fought = 0.f; bool bStill = false; M.Go(40.f, [&]() { const UFleetCompanyComponent::FMember* Mate = M.Us->Company->Find(Hood); if (Mate && Mate->bHere && Hood->Conduct->IsEngaged()) { Fought += 0.05f; bStill |= Fought > 0.5f && Hood->IsMeeting(); } });
+		TestTrue(TEXT("She is in it"), Fought > 5.f); TestFalse(TEXT("and flies there herself"), bStill);
+		if (!Foe->IsDying()) { Foe->Destroy(); } M.Ships.Remove(Foe); Hood->SetActorLocation(M.Us->GetActorLocation() + FVector(0.0, -6.0e6, 0.0));
+		FVector Was = Hood->GetActorLocation(); double Jump = 0.0; M.Go(3.f, [&]() { Jump = FMath::Max(Jump, FVector::Dist(Was, Hood->GetActorLocation())); Was = Hood->GetActorLocation(); });
+		AddInfo(FString::Printf(TEXT("The fight over, she goes no more than %.2f km in a frame"), Jump / 1.0e5)); TestTrue(TEXT("It is over, and she comes back to us as a ship does"), !Hood->Conduct->IsEngaged() && Hood->Conduct->IsBeside() && Jump > 0.0 && Jump < 3.0e5);
+	}
+	{
+		// Two stars: nobody is asked from the other, and nobody follows us there.
+		FCompanyStage M(TEXT("SlonkCompanyStars"));
+		for (const TPair<FString, FVector>& At : { TPair<FString, FVector>(TEXT("Sol"), FVector(0.0, 0.0, -1.0e12)), TPair<FString, FVector>(TEXT("Vega"), FVector(1.0e18, 0.0, 0.0)) }) { AStarSystem* Star = M.World->SpawnActor<AStarSystem>(At.Value, FRotator::ZeroRotator); Star->SystemName = At.Key; }
+		AProceduralStarship* Hood = M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(0.0, 60.0, 0.0)); M.Add(EStarshipClass::Miranda, TEXT("USS Reliant"), FVector(1.0e13, 0.0, 0.0));
+		const TArray<UFleetCompanyComponent::FOffer> All = M.Us->Company->Offers(true); TestTrue(TEXT("Only who is at this star"), All.Num() == 1 && All[0].Ship.Get() == Hood);
+		M.Join(Hood); TestTrue(TEXT("With us"), Hood->Conduct->IsCompany());
+		M.Us->Company->Give(*Hood, SlonkAid::EOrder::Hold); M.Go(1.f); M.Us->SetActorLocation(FVector(1.0e18, 0.0, 5.0e9)); M.Go(1.f);
+		TestTrue(TEXT("Gone to another, we have left her behind"), M.Us->Company->GetMembers().Num() == 0 && !Hood->Conduct->IsCompany()); TestTrue(TEXT("and she says so"), M.Us->Systems->GetLog().ContainsByPredicate([](const auto& E) { return E.Text.Contains(TEXT("left us behind")); }));
+		// And the same from one moment to the next, with her at our side (the world is shifted, and she is out of all sight).
+		M.Us->SetActorLocation(FVector::ZeroVector); Hood->SetActorLocation(FVector(0.0, 4.0e5, 0.0)); M.Join(Hood); M.Go(5.f); TestTrue(TEXT("Beside us again"), Hood->Conduct->IsBeside());
+		M.Jump(FVector(1.0e18, 0.0, 5.0e9)); TestTrue(TEXT("Out of all sight"), Hood->IsBeyondHorizon()); M.Go(1.f); TestTrue(TEXT("Jumped away from, she is left behind as well"), M.Us->Company->GetMembers().Num() == 0);
+	}
+	{
+		// In a fight of her own, she leaves it at that when we are gone.
+		FCompanyStage M(TEXT("SlonkCompanyHerOwn")); AProceduralStarship* Hood = M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(0.0, 60.0, 0.0)); M.Join(Hood);
+		AProceduralStarship* Foe = M.Add(EStarshipClass::D7, TEXT("IKS Test"), FVector(20.0, 0.0, 0.0)); M.Hit(Foe, 40.f, Hood); M.Hit(Hood, 40.f, Foe); M.Go(3.f);
+		TestTrue(TEXT("The two of them are at it"), Hood->Conduct->GetFoe() == Foe && Foe->Conduct->GetFoe() == Hood && Hood->Conduct->IsEngaged());
+		M.Jump(FVector(0.0, 0.0, 4.0e13)); M.Go(60.f); TestTrue(TEXT("Jumped away from, she comes after us"), M.Us->Company->Find(Hood) && Hood->Conduct->IsBeside() && M.OffPlace(Hood) < 1.0);
+	}
+	{
+		// Gone on to another star while she is on her way, we are not come upon there.
+		FCompanyStage M(TEXT("SlonkCompanyOn")); for (const TPair<FString, FVector>& At : { TPair<FString, FVector>(TEXT("Sol"), FVector(0.0, 0.0, -1.0e12)), TPair<FString, FVector>(TEXT("Vega"), FVector(1.0e18, 0.0, 0.0)) }) { AStarSystem* Star = M.World->SpawnActor<AStarSystem>(At.Value, FRotator::ZeroRotator); Star->SystemName = At.Key; }
+		AProceduralStarship* Hood = M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(0.0, 3.0e8, 0.0)); TestTrue(TEXT("Asked"), M.Us->Company->Ask(*Hood));
+		for (int32 i = 0; i < 80 && Hood->GetWarpPhase() != EShipWarpPhase::Travelling; ++i) { M.Go(0.25f); } TestTrue(TEXT("On her way"), Hood->GetWarpPhase() == EShipWarpPhase::Travelling);
+		M.Us->SetActorLocation(FVector(1.0e18, 0.0, 5.0e9)); M.Go(60.f); TestTrue(TEXT("She is not there"), M.Us->Company->GetMembers().Num() == 0 && M.Km(Hood) > 1.0e10);
+	}
+	{
+		// Lost before she was with us, nothing of it is left.
+		FCompanyStage M(TEXT("SlonkCompanyBefore")); AProceduralStarship* Hood = M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(0.0, 2.0e4, 0.0)); TestTrue(TEXT("Asked"), M.Us->Company->Ask(*Hood)); M.Go(1.f);
+		TestTrue(TEXT("We go by each other from the first"), M.Us->CollisionBox->GetMoveIgnoreActors().Contains(Hood)); M.Hit(Hood, 1.0e6f, Hood); M.Go(0.5f);
+		TestTrue(TEXT("Gone, and no more so"), M.Us->Company->GetMembers().Num() == 0 && !M.Us->CollisionBox->GetMoveIgnoreActors().Contains(Hood));
+	}
+	{
+		// The same within one system: she comes after us.
+		FCompanyStage M(TEXT("SlonkCompanyJump")); AProceduralStarship* Hood = M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(0.0, 60.0, 0.0)); M.Join(Hood); M.Go(5.f); TestTrue(TEXT("Beside us"), Hood->Conduct->IsBeside());
+		M.Jump(FVector(0.0, 0.0, 4.0e13)); TestTrue(TEXT("and then out of all sight"), Hood->IsBeyondHorizon()); bool bCame = false;
+		M.Go(60.f, [&]() { bCame |= Hood->IsInWarp(); }); TestTrue(TEXT("Jumped away from, she comes after"), bCame && M.Us->Company->Find(Hood) && Hood->Conduct->IsBeside() && M.OffPlace(Hood) < 1.0);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCompanyOrders, "Slonk.Company.Orders", SLONK_TEST_FLAGS)
+bool FSlonkCompanyOrders::RunTest(const FString&)
+{
+	using SlonkAid::EOrder;
+	{
+		// Beside us in a fight that somebody else began.
+		FCompanyStage M(TEXT("SlonkCompanyFight")); AProceduralStarship* Mate = M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(0.0, 60.0, 0.0)); M.Join(Mate);
+		if (!TestTrue(TEXT("With us"), Mate->Conduct->IsCompany())) { return false; }
+		TestTrue(TEXT("and minding nobody"), M.Mood(Mate) == EMood::Calm && !Mate->Conduct->IsEngaged());
+		M.Us->Weapons->LockedTarget = Mate; M.Go(8.f); TestTrue(TEXT("Our lock on her is nothing to her"), !Mate->Conduct->IsEngaged()); M.Us->Weapons->LockedTarget = nullptr;
+		M.Us->Company->Give(*Mate, EOrder::Hold);
+		AProceduralStarship* Foe = M.Raider(TEXT("IKS Test"), FVector(12.0, 0.0, 0.0));
+		M.Go(3.f); TestTrue(TEXT("Told to hold, she holds"), !Mate->Conduct->IsEngaged() && Foe->Conduct->IsAboutUs());
+		M.Us->Company->Give(*Mate, EOrder::WithUs);
+		const float Was = Foe->Shields + Foe->Health; bool bPeace = false;
+		M.Go(25.f, [&]() { bPeace |= !Foe->IsDying() && Foe->Conduct->IsAboutUs() && !Foe->HadStruck() && !Mate->Conduct->IsEngaged() && Mate->Conduct->GetFoe() == nullptr; });
+		TestFalse(TEXT("nor leaves off while they are still at us"), bPeace);
+		TestTrue(TEXT("With us, she fights whoever fights us"), Foe->IsDying() || Foe->Shields + Foe->Health < Was * 0.9f);
+		TestTrue(TEXT("and had fought"), M.Us->Company->Find(Mate) && M.Us->Company->Find(Mate)->bFought);
+	}
+	{
+		// She is beside us, and our weapons are for somebody else.
+		FCompanyStage M(TEXT("SlonkCompanyAim")); AProceduralStarship* Mate = M.Add(EStarshipClass::Constitution, TEXT("USS Potemkin"), FVector(0.0, 60.0, 0.0)); M.Join(Mate); M.Go(20.f);
+		TestTrue(TEXT("She is the nearest"), M.Km(Mate) < 3.0);
+		UStarshipWeaponsComponent* Guns = M.Us->Weapons; Guns->LockNearest(); TestNull(TEXT("With nobody else about we lock nobody"), Guns->LockedTarget.Get());
+		AProceduralStarship* Trader = M.Add(EStarshipClass::Freighter, TEXT("SS Botany"), FVector(20.0, 0.0, 0.0));
+		Guns->LockNearest(); TestTrue(TEXT("The nearest that is not with us"), Guns->LockedTarget == Trader);
+		Guns->CycleTarget(); TestTrue(TEXT("and there is no other"), Guns->LockedTarget == Trader);
+		const TArray<AActor*> Side = UFleetCompanyComponent::SideOf(Mate); TestTrue(TEXT("We are of one side, whichever is asked"), Side.Num() == 2 && Side.Contains(M.Us) && Side.Contains(Mate) && UFleetCompanyComponent::SideOf(M.Us).Num() == 2 && UFleetCompanyComponent::SideOf(Trader).Num() == 0);
+		// (Of something that can be hit.)
+		for (AProceduralStarship* V : { Mate, Trader }) { V->Hull->bUseAsyncCooking = false; V->Rebuild(); V->FitOut(); }
+		M.World->bActorsInitialized = true;
+		// She has come between us and what we fire at.
+		{
+			const FVector Kept = Mate->GetActorLocation(); Mate->SetActorLocation(M.Us->GetActorLocation() + FVector(5.0e5, 0.0, 0.0)); Trader->SetActorLocation(M.Us->GetActorLocation() + FVector(1.0e6, 0.0, 0.0));
+			const float Hers = Mate->Health + Mate->Shields, Theirs = Trader->Health + Trader->Shields;
+			// (Her banks are found on her hull when play begins; here she is given the one that bears ahead.)
+			Guns->PhaserBanks = { FPhaserBank(TEXT("Fwd"), FVector(1.06e4, 0.0, 2.0e3), FVector::ForwardVector) };
+			Guns->LockedTarget = Trader; Guns->StartPhasers(); for (int32 i = 0; i < 20; ++i) { Guns->TickComponent(0.05f, LEVELTICK_All, nullptr); }
+			Guns->StopPhasers();
+			TestEqual(TEXT("Our beam goes by her"), Mate->Health + Mate->Shields, Hers); TestTrue(TEXT("and to where it was meant to go"), Trader->Health + Trader->Shields < Theirs);
+			Mate->SetActorLocation(Kept); Trader->SetActorLocation(FVector(2.0e6, 0.0, 0.0));
+		}
+		// A torpedo that bursts beside her does her no harm, unless it was meant for her.
+		for (const bool bMeant : { false, true })
+		{
+			FActorSpawnParameters P; P.Owner = M.Us; APhotonTorpedo* T = M.World->SpawnActor<APhotonTorpedo>(Mate->GetActorLocation() + FVector(3.0e4, 0.0, 0.0), FRotator::ZeroRotator, P);
+			const float Was = Mate->Health + Mate->Shields; T->DamageRadius = 1.0e5f; T->Launch(FVector::ForwardVector, 0.0, bMeant ? (AActor*)Mate : Trader, FVector::ForwardVector); T->BurstForTest();
+			TestEqual(bMeant ? TEXT("Meant for her it hurts her") : TEXT("Not meant for her it does not"), Mate->Health + Mate->Shields < Was, bMeant);
+		}
+		TestTrue(TEXT("What her people think of us does not hang on whether she is busy with us"), M.Add(EStarshipClass::Miranda, TEXT("USS Reliant"), FVector(0.0, 0.0, 90.0))->Conduct->RegardForUs() > 0.35f);
+	}
+	{
+		// Whom she will not fire on.
+		FCompanyStage M(TEXT("SlonkCompanyWill")); AProceduralStarship* Mate = M.Add(EStarshipClass::Constitution, TEXT("USS Potemkin"), FVector(0.0, 60.0, 0.0)); M.Join(Mate);
+		AProceduralStarship* Trader = M.Add(EStarshipClass::Freighter, TEXT("SS Botany"), FVector(20.0, 0.0, 0.0)), *Friend = M.Add(EStarshipClass::Miranda, TEXT("USS Reliant"), FVector(20.0, 20.0, 0.0));
+		TestFalse(TEXT("Nothing, with nothing locked"), M.Us->Company->Give(*Mate, EOrder::Attack));
+		M.Us->Weapons->LockedTarget = Trader; TestFalse(TEXT("Not a trader"), M.Us->Company->Give(*Mate, EOrder::Attack));
+		M.Us->Weapons->LockedTarget = Friend; TestFalse(TEXT("nor one of our own"), M.Us->Company->Give(*Mate, EOrder::Attack));
+		M.Us->Weapons->LockedTarget = nullptr; M.Go(4.f); TestTrue(TEXT("She has fired on nobody"), !Mate->Conduct->IsEngaged() && Trader->Health == Trader->MaxHealth && Friend->Health == Friend->MaxHealth);
+		// Fired on by us, she is with us no longer.
+		M.Hit(Mate, 30.f); M.Go(1.f); TestTrue(TEXT("Nor does she stay to be shot at by us"), M.Us->Company->GetMembers().Num() == 0 && !Mate->Conduct->IsCompany() && Mate->Conduct->IsAboutUs());
+	}
+	{
+		// Two at us: one for us, and one for her.
+		FCompanyStage M(TEXT("SlonkCompanyTwo")); AProceduralStarship* Mate = M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(0.0, 60.0, 0.0)); M.Join(Mate);
+		AProceduralStarship* A = M.Raider(TEXT("IKS One"), FVector(10.0, 3.0, 0.0)), *B = M.Raider(TEXT("IKS Two"), FVector(14.0, -3.0, 0.0));
+		M.Us->Weapons->LockedTarget = A; M.Us->Company->Give(*Mate, EOrder::Cover); M.Go(1.f); TestTrue(TEXT("To cover us she takes the other"), Mate->Conduct->GetFoe() == B);
+		M.Us->Company->Give(*Mate, EOrder::WithUs); M.Go(1.f); TestTrue(TEXT("With us she takes ours"), Mate->Conduct->GetFoe() == A);
+		M.Us->Weapons->LockedTarget = B; TestTrue(TEXT("Sent for one of them"), M.Us->Company->Give(*Mate, EOrder::Attack)); M.Us->Weapons->LockedTarget = A; M.Go(1.f); TestTrue(TEXT("she keeps at that one, whatever we are at"), Mate->Conduct->GetFoe() == B);
+		B->Destroy(); M.Ships.Remove(B); M.Go(1.f); TestTrue(TEXT("and with that one gone she is with us again"), Mate->Conduct->GetOrder() == EOrder::WithUs && Mate->Conduct->GetFoe() == A);
+		// Badly hurt, she breaks off.
+		Mate->Health = Mate->MaxHealth * (Mate->Conduct->GetMind().GetNature().BreakAt - 0.01f); M.Go(2.f); TestTrue(TEXT("Hurt, she breaks off and says so"), M.Us->Company->GetMembers().Num() == 0 && !Mate->Conduct->IsCompany());
+		TestTrue(TEXT("and means it"), M.Mood(Mate) == EMood::Leaving); const double Was = M.Km(Mate); bool bBack = false;
+		M.Go(30.f, [&]() { bBack |= Mate->Conduct->IsCompany(); });
+		AddInfo(FString::Printf(TEXT("Breaking off she went from %.0f to %.0f km"), Was, M.Km(Mate)));
+		TestTrue(TEXT("She is not back the next moment, but on her way out of it"), !bBack && M.Km(Mate) > Was + 20.0);
+	}
+	{
+		// One that sees it comes without being asked; not if we began it.
+		FCompanyStage M(TEXT("SlonkCompanySees")); AProceduralStarship* Near = M.Add(EStarshipClass::Constitution, TEXT("USS Potemkin"), FVector(0.0, 200.0, 0.0));
+		AProceduralStarship* Foe = M.Raider(TEXT("IKS Test"), FVector(12.0, 0.0, 0.0)); Foe->bWeBegan = true;
+		M.Go(3.f); TestTrue(TEXT("We began it, and she stays out of it"), !Near->Conduct->IsCompany());
+		Foe->bWeBegan = false; M.Go(3.f); TestTrue(TEXT("They began it, and she comes in"), Near->Conduct->IsCompany());
+		// Sent away in the middle of it, she goes, and does not come in again for having seen it.
+		TestTrue(TEXT("Sent away"), M.Us->Company->Give(*Near, EOrder::Go)); bool bBack = false; M.Go(10.f, [&]() { bBack |= Near->Conduct->IsCompany(); }); TestFalse(TEXT("she stays away"), bBack);
+	}
+	{
+		// It is over between them and us, and so for her as well.
+		FCompanyStage M(TEXT("SlonkCompanyPeace")); AProceduralStarship* Mate = M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(0.0, 60.0, 0.0)); M.Join(Mate);
+		AProceduralStarship* Foe = M.Raider(TEXT("IKS Test"), FVector(20.0, 0.0, 0.0)); M.Us->Weapons->LockedTarget = Foe;
+		TestTrue(TEXT("Sent at her"), M.Us->Company->Give(*Mate, EOrder::Attack)); M.Go(1.f); TestTrue(TEXT("she goes at her"), Mate->Conduct->GetFoe() == Foe && Mate->Conduct->GetOrder() == EOrder::Attack);
+		M.Us->Weapons->LockedTarget = nullptr;
+		FActorSpawnParameters P; P.Owner = Mate; APhotonTorpedo* T = M.World->SpawnActor<APhotonTorpedo>(Mate->GetActorLocation() + FVector(3.0e5, 0.0, 0.0), FRotator::ZeroRotator, P); T->Launch(FVector::ForwardVector, 0.0, Foe, FVector::ForwardVector);
+		bool bTook = false; for (int32 i = 0; i < 40 && !bTook; ++i) { if (Foe->Conduct->CanHail(EHail::Peace)) { bTook = Foe->Conduct->Hail(EHail::Peace, 0.f, 0.9f); } if (!bTook) { M.Go(0.5f); } }
+		if (TestTrue(TEXT("They take our word"), bTook))
+		{
+			M.Go(1.f); TestTrue(TEXT("What our friend had on its way goes no further"), !IsValid(T) && APhotonTorpedo::StandDown(*Mate, *Foe) == 0);
+			TestTrue(TEXT("and she leaves off, without being told"), Mate->Conduct->GetOrder() == EOrder::WithUs && Mate->Conduct->GetFoe() == nullptr && !Mate->Conduct->IsEngaged());
+			M.Hit(Foe, 5.f, Mate); M.Go(2.f); TestTrue(TEXT("One last hit from her does not begin it again"), !Foe->Conduct->IsEngaged() && Foe->Conduct->GetFoe() != Mate);
+		}
+	}
+	{
+		// Peace with one that is on her way out of it already.
+		FCompanyStage M(TEXT("SlonkCompanyLeaving")); AProceduralStarship* Mate = M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(0.0, 60.0, 0.0)); M.Join(Mate);
+		AProceduralStarship* Foe = M.Raider(TEXT("IKS Test"), FVector(20.0, 0.0, 0.0)); M.Us->Weapons->LockedTarget = Foe; M.Us->Company->Give(*Mate, EOrder::Attack);
+		Foe->Health = Foe->MaxHealth * (Foe->Conduct->GetMind().GetNature().BreakAt - 0.02f); M.Go(0.5f); TestTrue(TEXT("She runs"), M.Mood(Foe) == EMood::Leaving && Foe->Conduct->IsAboutUs());
+		TestTrue(TEXT("and our friend is after her"), Mate->Conduct->GetFoe() == Foe && Mate->Conduct->GetOrder() == EOrder::Attack);
+		bool bTook = false; for (int32 i = 0; i < 10 && !bTook; ++i) { bTook = Foe->Conduct->CanHail(EHail::Peace) && Foe->Conduct->Hail(EHail::Peace, 0.f, 0.9f); if (!bTook) { M.Go(0.2f); } }
+		if (TestTrue(TEXT("They take our word"), bTook))
+		{
+			M.Go(0.5f); TestTrue(TEXT("Our friend lets her go"), Mate->Conduct->GetOrder() == EOrder::WithUs && Mate->Conduct->GetFoe() == nullptr);
+			M.Us->Weapons->LockedTarget = Foe; TestFalse(TEXT("and is not to be sent after her again"), M.Us->Company->Give(*Mate, EOrder::Attack));
+		}
+	}
+	{
+		// One that has struck to a friend of ours has struck to us, and to fire on her is what it always is.
+		FCompanyStage M(TEXT("SlonkCompanyToHer")); AProceduralStarship* Mate = M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(0.0, 60.0, 0.0)); M.Join(Mate);
+		AProceduralStarship* Foe = M.Add(EStarshipClass::OrionPirate, TEXT("Fair Share"), FVector(20.0, 0.0, 0.0)); M.Hit(Foe, 10.f, Mate); M.Go(2.f);
+		Foe->Shields = 0.f; Foe->Health = Foe->MaxHealth * 0.05f; M.Hit(Foe, 1.f, Mate);
+		FActorSpawnParameters P; P.Owner = M.Us; APhotonTorpedo* T = M.World->SpawnActor<APhotonTorpedo>(M.Us->GetActorLocation() + FVector(-3.0e5, 0.0, 0.0), FRotator::ZeroRotator, P); T->Launch(FVector::ForwardVector, 0.0, Foe, FVector::ForwardVector);
+		M.Go(0.5f);
+		if (TestTrue(TEXT("She strikes to our friend"), M.Mood(Foe) == EMood::Yielded && Foe->Conduct->GetFoe() == Mate))
+		{
+			TestFalse(TEXT("Our torpedo is stood down"), IsValid(T));
+			M.Go(2.f); M.Hit(Foe, 0.5f); M.Go(0.5f); TestTrue(TEXT("Fired on by us she has been betrayed, and runs"), M.Mood(Foe) == EMood::Leaving && Foe->HadStruck());
+		}
+	}
+	{
+		// Told that we are going, a raider holds her fire, and our friend with her.
+		FCompanyStage M(TEXT("SlonkCompanyGoing")); AProceduralStarship* Mate = M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(0.0, 60.0, 0.0)); M.Join(Mate);
+		AProceduralStarship* Foe = M.Raider(TEXT("IKS Test"), FVector(20.0, 0.0, 0.0)); M.Us->Weapons->LockedTarget = Foe; M.Us->Company->Give(*Mate, EOrder::Attack); M.Go(1.f);
+		bool bTook = false; for (int32 i = 0; i < 20 && !bTook; ++i) { bTook = Foe->Conduct->CanHail(EHail::Withdraw) && Foe->Conduct->Hail(EHail::Withdraw, 0.f, 0.9f); if (!bTook) { M.Go(0.2f); } }
+		if (TestTrue(TEXT("She will let us go"), bTook)) { TestTrue(TEXT("Our friend leaves off at once"), Mate->Conduct->GetFoe() == nullptr && Mate->Conduct->GetOrder() == EOrder::WithUs); M.Go(3.f); TestTrue(TEXT("and does not begin it again"), M.Mood(Foe) == EMood::Warning && Foe->Conduct->GetFoe() == M.Us && !Mate->Conduct->IsEngaged()); }
+	}
+	{
+		// One that thinks no more of our friend is still whom our torpedo was meant for.
+		FCompanyStage M(TEXT("SlonkCompanyStill")); AProceduralStarship* Mate = M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(0.0, 60.0, 0.0)); M.Join(Mate); M.Us->Company->Give(*Mate, EOrder::Hold);
+		AProceduralStarship* Foe = M.Add(EStarshipClass::D7, TEXT("IKS Test"), FVector(30.0, 0.0, 0.0)); Foe->Conduct->Alarm(Mate); M.Go(0.4f); TestTrue(TEXT("She has words with our friend"), M.Mood(Foe) == EMood::Warning && Foe->Conduct->GetFoe() == Mate);
+		FActorSpawnParameters P; P.Owner = M.Us; APhotonTorpedo* T = M.World->SpawnActor<APhotonTorpedo>(FVector(-3.0e5, 0.0, 0.0), FRotator::ZeroRotator, P); T->Launch(FVector::ForwardVector, 0.0, Foe, FVector::ForwardVector);
+		for (int32 i = 0; i < 60 && M.Mood(Foe) == EMood::Warning; ++i) { M.Go(0.5f); }
+		TestTrue(TEXT("She thinks no more of it"), M.Mood(Foe) == EMood::Calm); TestTrue(TEXT("and what we sent goes on"), IsValid(T));
+	}
+	{
+		// A craft of ours is of our side: nor does its beam go for a friend.
+		FCompanyStage M(TEXT("SlonkCompanyCraft")); AProceduralStarship* Mate = M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(0.0, 60.0, 0.0)); M.Join(Mate);
+		AShuttlecraftPawn* Boat = M.World->SpawnActor<AShuttlecraftPawn>(Mate->GetActorLocation() + FVector(0.0, 0.0, 1.0e5), FRotator::ZeroRotator); const TArray<AActor*> Side = UFleetCompanyComponent::SideOf(Boat);
+		TestTrue(TEXT("The ship, the friend and the craft"), Side.Num() == 3 && Side.Contains(M.Us) && Side.Contains(Mate) && Side.Contains(Boat));
+		if (Boat->Weapons) { Boat->Weapons->LockNearest(); TestNull(TEXT("The craft locks on neither"), Boat->Weapons->LockedTarget.Get()); }
+	}
+	{
+		// Busy with a raider, she sees all the same that we fire on a friend of hers.
+		FCompanyStage M(TEXT("SlonkCompanySeen")); AProceduralStarship* Mate = M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(0.0, 60.0, 0.0)); M.Join(Mate);
+		AProceduralStarship* Foe = M.Raider(TEXT("IKS Test"), FVector(20.0, 0.0, 0.0)), *Hers = M.Add(EStarshipClass::AndorianCruiser, TEXT("Kumari"), FVector(0.0, -30.0, 0.0)); M.Go(3.f); TestTrue(TEXT("She fights for us"), Mate->Conduct->GetFoe() == Foe);
+		M.Hit(Hers, 40.f); M.Go(1.f); TestTrue(TEXT("and leaves us for that"), !Mate->Conduct->IsCompany() && M.Us->Company->GetMembers().Num() == 0);
+	}
+	{
+		// Hit by us in the middle of a fight, she has done with us.
+		FCompanyStage M(TEXT("SlonkCompanyWronged")); AProceduralStarship* Mate = M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(0.0, 60.0, 0.0)); M.Join(Mate);
+		AProceduralStarship* Foe = M.Raider(TEXT("IKS Test"), FVector(20.0, 0.0, 0.0)); M.Go(4.f); TestTrue(TEXT("She fights for us"), Mate->Conduct->GetFoe() == Foe && Mate->Conduct->IsEngaged());
+		M.Hit(Mate, 40.f); M.Go(1.f); TestTrue(TEXT("and leaves us for it"), !Mate->Conduct->IsCompany() && M.Us->Company->GetMembers().Num() == 0 && Mate->Conduct->IsAboutUs());
+	}
+	{
+		// A friend of hers and a Klingon at us together: the Klingon is enough to bring her in, whichever is seen first.
+		FCompanyStage M(TEXT("SlonkCompanyBoth")); AProceduralStarship* Hers = M.Add(EStarshipClass::AndorianCruiser, TEXT("Kumari"), FVector(20.0, 5.0, 0.0)); M.Hit(Hers, 40.f); M.Go(3.f); Hers->bHasHitUs = true; Hers->bWeBegan = false;
+		AProceduralStarship* Near = M.Add(EStarshipClass::Constitution, TEXT("USS Potemkin"), FVector(0.0, 200.0, 0.0)); M.Go(2.f); TestTrue(TEXT("The Andorian is at us"), Hers->GetPosture() != EVesselPosture::Passive && Hers->bHasHitUs); TestFalse(TEXT("Not for the friend"), Near->Conduct->IsCompany());
+		M.Raider(TEXT("IKS Test"), FVector(12.0, 0.0, 0.0)); Hers->bWeBegan = false; M.Go(2.f); TestTrue(TEXT("for the Klingon she comes"), Near->Conduct->IsCompany());
+		// (The Andorian began it.)
+		M.Hit(Hers, 40.f); M.Go(1.f); TestTrue(TEXT("and does not hold it against us that we fire back at the Andorian"), Near->Conduct->IsCompany() && Near->Conduct->GetFoe() != M.Us && Near->Conduct->GetFoe() != Hers);
+	}
+	{
+		// One that strikes to us has struck to her too.
+		FCompanyStage M(TEXT("SlonkCompanyStrikes")); AProceduralStarship* Mate = M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(0.0, 60.0, 0.0)); M.Join(Mate);
+		AProceduralStarship* Foe = M.Add(EStarshipClass::OrionPirate, TEXT("Fair Share"), FVector(20.0, 0.0, 0.0)); M.Hit(Foe, 10.f); M.Go(2.f); Foe->bHasHitUs = true; Foe->bWeBegan = false; M.Go(1.f);
+		Foe->Shields = 0.f; Foe->Health = Foe->MaxHealth * 0.05f; M.Hit(Foe, 1.f); M.Go(0.5f);
+		if (TestTrue(TEXT("She strikes"), M.Mood(Foe) == EMood::Yielded)) { M.Go(2.f); TestTrue(TEXT("and is let be"), !Mate->Conduct->IsEngaged()); M.Hit(Foe, 0.5f, Mate); M.Go(1.f); TestTrue(TEXT("What was on its way does not undo it"), M.Mood(Foe) == EMood::Yielded && Foe->Conduct->GetFoe() == M.Us); }
+	}
+	{
+		// Friends of hers: she fires on none of them, and does not come to us against them.
+		FCompanyStage M(TEXT("SlonkCompanyFriends")); AProceduralStarship* Mate = M.Add(EStarshipClass::Constitution, TEXT("USS Potemkin"), FVector(0.0, 60.0, 0.0)); M.Join(Mate);
+		AProceduralStarship* Hers = M.Add(EStarshipClass::AndorianCruiser, TEXT("Kumari"), FVector(20.0, 0.0, 0.0));
+		// (She is a long way off when it begins, and does not see it.)
+		M.Us->Company->Give(*Mate, EOrder::Hold); Mate->SetActorLocation(FVector(0.0, UShipConductComponent::HelpCm * 3.0, 0.0)); M.Hit(Hers, 40.f); M.Go(4.f);
+		Mate->SetActorLocation(FVector(0.0, 4.0e5, 0.0)); M.Us->Company->Give(*Mate, EOrder::WithUs); M.Go(1.f); TestTrue(TEXT("Still with us"), Mate->Conduct->IsCompany());
+		TestTrue(TEXT("We have fired on an Andorian, and she is at us"), Hers->Conduct->IsAboutUs() && Hers->bWeBegan); Hers->bHasHitUs = true; M.Go(2.f);
+		TestTrue(TEXT("Who is with us does not fire on her"), Mate->Conduct->GetFoe() == nullptr);
+		M.Us->Weapons->LockedTarget = Hers; TestFalse(TEXT("nor when she is told to"), M.Us->Company->Give(*Mate, EOrder::Attack));
+		AProceduralStarship* Other = M.Add(EStarshipClass::Miranda, TEXT("USS Reliant"), FVector(0.0, -300.0, 0.0));
+		if (Hers->GetPosture() != EVesselPosture::Passive) { TestFalse(TEXT("Nobody comes to us against a friend"), M.Us->Company->Ask(*Other)); TestTrue(TEXT("and it is said why"), M.Us->Systems->GetLog().ContainsByPredicate([](const auto& E) { return E.Text.Contains(TEXT("one of our own")); })); }
+		else { AddError(TEXT("The Andorian let us be")); }
+		// With her there to see it, she is with us no longer.
+		M.Hit(Hers, 40.f); M.Go(1.f); TestTrue(TEXT("Seeing it done she leaves us"), !Mate->Conduct->IsCompany() && M.Us->Company->GetMembers().Num() == 0 && Mate->Conduct->GetFoe() != Hers);
+	}
+	return true;
+}
+
 #endif

@@ -111,6 +111,9 @@ protected:
 	void OnHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
 
 	void Detonate(const FVector& Location);
+public:
+	/** Tests: here and now. */
+	void BurstForTest() { Detonate(GetActorLocation()); }
 
 private:
 	float Age = 0.f;

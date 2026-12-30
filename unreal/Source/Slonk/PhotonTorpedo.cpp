@@ -1,4 +1,5 @@
 #include "PhotonTorpedo.h"
+#include "FleetCompany.h"
 #include "CloakContact.h"
 #include "StarshipPawn.h"
 #include "EngineUtils.h"
@@ -133,6 +134,8 @@ void APhotonTorpedo::Launch(const FVector& Direction, double InheritedSpeed, AAc
 	{
 		Collision->IgnoreActorWhenMoving(MyOwner, true);
 		Collision->MoveIgnoreActors.AddUnique(MyOwner);
+		// (Nor does it burst on one of our own that happens to be in the way.)
+		for (AActor* A : UFleetCompanyComponent::SideOf(MyOwner)) { if (A != HomingTarget) { Collision->IgnoreActorWhenMoving(A, true); Collision->MoveIgnoreActors.AddUnique(A); } }
 	}
 }
 
@@ -266,6 +269,8 @@ void APhotonTorpedo::Detonate(const FVector& Location)
 	{
 		Ignore.Add(MyOwner);
 	}
+	// (One of our own that is beside it takes no harm, unless it was meant for her.)
+	for (AActor* A : UFleetCompanyComponent::SideOf(GetOwner())) { if (A != SeekTarget.Get()) { Ignore.AddUnique(A); } }
 	// The starships take the burst directly. The engine's radial damage traces the visibility channel to each
 	// victim, which a hull's box ignores, so it fakes its contact at the box's centre and then scales the damage by
 	// the distance to that centre: a hull three hundred metres long takes nothing from a burst off its rim. Each hull
@@ -275,7 +280,7 @@ void APhotonTorpedo::Detonate(const FVector& Location)
 		for (TActorIterator<AStarshipPawn> It(World); It; ++It)
 		{
 			AStarshipPawn* Ship = *It;
-			if (!Ship || Ship == GetOwner() || !Ship->CollisionBox || Ship->IsActorBeingDestroyed()) { continue; }
+			if (!Ship || Ignore.Contains(Ship) || !Ship->CollisionBox || Ship->IsActorBeingDestroyed()) { continue; }
 			const FTransform& BoxT = Ship->CollisionBox->GetComponentTransform();
 			const FVector E = Ship->CollisionBox->GetUnscaledBoxExtent();
 			const FVector L = BoxT.InverseTransformPosition(Location);

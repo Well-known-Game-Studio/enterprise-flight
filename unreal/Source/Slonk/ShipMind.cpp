@@ -124,6 +124,18 @@ void FMind::Alarmed()
 	if ((Mood == EMood::Calm || Mood == EMood::Warning) && Nature.IsArmed()) { bAlarmed = true; SinceStruck = 0.f; }
 }
 
+void FMind::Ordered()
+{
+	if (!Nature.IsArmed() || Mood == EMood::Leaving || Mood == EMood::Yielded) { return; }
+	if (Mood != EMood::Fighting) { Enter(EMood::Fighting); ArmLeft = Nature.ArmSeconds; }
+	bOrdered = true;
+}
+
+void FMind::Released()
+{
+	if (Mood == EMood::Warning || Mood == EMood::Fighting) { Enter(EMood::Calm); Truce = 0.f; }
+}
+
 void FMind::Meet(const FOther& Other, const FOwn& Own)
 {
 	if (Mood != EMood::Calm || !Unwelcome(Other, Own) || Nature.Temper == ETemper::Meek || Nature.Temper == ETemper::Wary) { return; }
@@ -135,9 +147,11 @@ void FMind::Enter(EMood To)
 {
 	if (To == Mood) { return; }
 	Mood = To; InMood = 0.f; bAwaits = false; Refusals = 0; Deaf = 0.f; bWillAct = false; Content = 0.f;
-	bCloak = false; ArmLeft = 0.f;
+	bCloak = bOrdered = false; ArmLeft = 0.f;
 	Move = To == EMood::Fighting ? EMove::Attack : To == EMood::Leaving ? EMove::Away : To == EMood::Calm ? EMove::Own : EMove::Stand;
 	if (To == EMood::Yielded) { bShields = false; } else if (To != EMood::Calm) { bShields = true; }
+	// (Whatever had been agreed is not worth much now.)
+	if (To == EMood::Fighting) { Truce = 0.f; }
 	// It is over, and what comes after is another matter.
 	if (To == EMood::Calm) { bWeBegan = bSpared = bBetrayed = false; Promises = 0; }
 }
@@ -197,7 +211,7 @@ bool FMind::WouldFire(const FOther& Other) const
 
 void FMind::Provoked(const FOther& Other, const FOwn& Own)
 {
-	bWeBegan = true;
+	bWeBegan = true; Truce = 0.f;
 	switch (Nature.Temper)
 	{
 	case ETemper::Proud: case ETemper::Sly: Fight(); break;
@@ -256,13 +270,15 @@ void FMind::Think(float Dt, const FOther& Other, const FOwn& Own)
 	{
 		if (CloakLeft > 0.f) { CloakLeft -= Dt; if (CloakLeft <= 0.f) { bCloak = false; } }
 		if (ArmLeft > 0.f) { ArmLeft -= Dt; }
+		// (One who fights because she was asked to has done what she was asked.)
+		if (bOrdered && (Other.bBeaten || Other.bGone || Other.RangeCm > 3.0e8)) { Released(); return; }
 		if (Other.bBeaten) { Leave(ESay::Won); return; }
 		// (However far off they are, whoever is still hitting her is not gone.)
-		if (Other.bGone || (Other.RangeCm > Nature.SpaceCm * 1.5 + 2.0e7 && SinceStruck > 10.f)) { Enter(EMood::Calm); Truce = 60.f; return; }
+		if (!bOrdered && (Other.bGone || (Other.RangeCm > Nature.SpaceCm * 1.5 + 2.0e7 && SinceStruck > 10.f))) { Enter(EMood::Calm); Truce = 60.f; return; }
 		if (Own.Hull < Nature.YieldAt) { Yield(); return; }
 		if (Own.Hull < Nature.BreakAt || (Own.Shields < 0.15f && Other.Might > 2.2f)) { Leave(ESay::Leave); return; }
 		// Those who never wanted it leave off as soon as we do.
-		const bool bUnwilling = Nature.Temper == ETemper::Steady || Nature.Temper == ETemper::Wary;
+		const bool bUnwilling = !bOrdered && (Nature.Temper == ETemper::Steady || Nature.Temper == ETemper::Wary);
 		if (bUnwilling && SinceStruck > 8.f && !bLocked) { Peace(ESay::Truce, 60.f); }
 	}
 	else if (Mood == EMood::Leaving)
@@ -272,7 +288,7 @@ void FMind::Think(float Dt, const FOther& Other, const FOwn& Own)
 		if (bHit && Own.Hull < Nature.YieldAt && !bSpared && !bBetrayed) { Yield(); return; }
 		// She does not need to be hidden to be gone, and cannot go to warp till she can be seen.
 		if (bCloak && InMood > 14.f && SinceStruck > 6.f && Other.RangeCm > 4.0e6) { bCloak = false; }
-		if (Other.bGone || Other.RangeCm > 3.0e8) { Enter(EMood::Calm); Truce = 120.f; }
+		if (Other.bGone || Other.RangeCm > 3.0e8) { Enter(EMood::Calm); Truce = FMath::Max(Truce, 120.f); }
 	}
 	else
 	{
@@ -354,6 +370,8 @@ bool FMind::Hear(EHail Hail, float Roll, float Skill, const FOther& Other, const
 	case EHail::Strike: Leave(ESay::Won); break;
 	default: break;
 	}
+	// (She goes because it was agreed that she should.)
+	if (Mood == EMood::Leaving) { Truce = FMath::Max(Truce, 120.f); }
 	return true;
 }
 

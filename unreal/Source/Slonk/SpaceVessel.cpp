@@ -445,8 +445,8 @@ FCrewExperience ASpaceVessel::LossExperience(bool bOurs) const
 	// that says who she is; and one that keeps to herself and did nothing is a stranger, whom it was no victory to destroy.
 	const AProceduralStarship* Ship = Cast<AProceduralStarship>(this);
 	const EStarshipClass Class = Ship ? Ship->GetBuiltClass() : EStarshipClass::Auto;
-	// (And one that only fired back at us, or had struck, is no enemy that we can be proud of.)
-	const bool bStruckTo = HadStruck(), bHostile = IsSwornFoe() || ((bHasHitUs || GetPosture() != EVesselPosture::Passive) && !bWeBegan && !bStruckTo), bFriend = !bHostile && Declares();
+	// (And one that only fired back at us, or had struck, or was let go on her word, is no enemy that we can be proud of.)
+	const bool bStruckTo = HadStruck(), bHostile = IsSwornFoe() || (UShipConductComponent::IsAtUs(*this) && !bWeBegan && !bStruckTo), bFriend = !bHostile && Declares();
 	const bool bNamed = UContactWatchComponent::KnownOf(this, this) == EContactKnown::Name;
 	FString Who = TEXT("The ") + GetDisplayName();
 	if (!bNamed && !IsSwornFoe()) { Who = SlonkWatch::WithArticle(SlonkWatch::KindOf(*this)); Who = Who.Left(1).ToUpper() + Who.Mid(1); }
@@ -2852,6 +2852,7 @@ void AProceduralStarship::Tick(float DeltaTime)
 			return;
 		}
 	}
+	if (FVector There; TakeMeet(There)) { PlaceNow(There); return; }
 	if (bBeyondHorizon || bTractored)
 	{
 		Velocity = FVector::ZeroVector;
@@ -2952,7 +2953,7 @@ bool AProceduralStarship::WarpToRandomStation()
 
 void AProceduralStarship::RecallTo(const FVector& Loc, double Patrol)
 {
-	WarpPhase = EShipWarpPhase::None; ResetImages(); SetMainVisible(true);
+	WarpPhase = EShipWarpPhase::None; Meet = nullptr; ResetImages(); SetMainVisible(true);
 	Velocity = FVector::ZeroVector; bHasWaypoint = false;
 	HomeLocation = Loc; HomeUniverse = ToUniverse(Loc); PatrolRadiusCm = Patrol;
 	PlaceNow(Loc);
@@ -2964,7 +2965,7 @@ void AProceduralStarship::SetAway(bool bAway)
 {
 	if (bAwayRun == bAway) { return; }
 	bAwayRun = bAway;
-	if (bAway) { if (Conduct) { Conduct->StopBeam(); } WarpPhase = EShipWarpPhase::None; ResetImages(); SetMainVisible(true); Velocity = FVector::ZeroVector; }
+	if (bAway) { if (Conduct) { Conduct->StopBeam(); } WarpPhase = EShipWarpPhase::None; Meet = nullptr; ResetImages(); SetMainVisible(true); Velocity = FVector::ZeroVector; }
 	ApplyHidden();
 	SetActorEnableCollision(!bAway);
 	SetActorTickEnabled(!bAway);
@@ -2991,7 +2992,7 @@ void AProceduralStarship::WarpTo(const FVector& DestinationWorld)
 	{
 		return;
 	}
-	ResetCloak();
+	ResetCloak(); Meet = nullptr;
 	WarpDirection = Delta / Dist;
 	WarpStartUniverse = ToUniverse(Here);
 	WarpEndUniverse = ToUniverse(DestinationWorld);
@@ -3008,6 +3009,13 @@ void AProceduralStarship::WarpTo(const FVector& DestinationWorld)
 	SetActorRotation(FRotationMatrix::MakeFromXZ(WarpDirection, FVector::UpVector).ToQuat());
 	HomeUniverse = ToUniverse(DestinationWorld);
 	bHasWaypoint = false;
+}
+
+void AProceduralStarship::WarpToMeet(TFunction<bool(FVector&)> Where)
+{
+	FVector There; if (!Where || !Where(There)) { return; }
+	WarpTo(There);
+	if (WarpPhase == EShipWarpPhase::Spooling) { Meet = MoveTemp(Where); }
 }
 
 double AProceduralStarship::SimNow() const
@@ -3090,6 +3098,7 @@ void AProceduralStarship::TickWarp(float DeltaTime)
 		if (Hull) { Hull->ComponentVelocity = Velocity; }
 		if (Now >= WarpArriveTime)
 		{
+			if (FVector There; TakeMeet(There)) { WarpEndUniverse = HomeUniverse = ToUniverse(There); }
 			EndTravel();
 		}
 		break;
@@ -3105,6 +3114,7 @@ void AProceduralStarship::TickWarp(float DeltaTime)
 	default:
 		break;
 	}
+	if (WarpPhase == EShipWarpPhase::Arriving || WarpPhase == EShipWarpPhase::Afterimages) { if (FVector There; TakeMeet(There)) { PlaceNow(There); } }
 	UpdateWarpVisuals();
 }
 

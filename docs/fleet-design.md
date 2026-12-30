@@ -57,6 +57,11 @@ On the ship's clock each ship lives an hour at a time (the same clock as the cre
   the place her name; her regard for us is a number on her record, -1 to 1, that gates whether she will give us
   people.
 
+- **Company**: any ship of the fleet at our star can be asked to join us, for company or for help in a fight. Whether she
+  comes goes by what she is at, her condition and her regard for us, with no luck in it (`FleetAid.h`). Her hours stand still
+  while she is with us, so her mission is where she left it when she goes back; her condition comes home as the fight left
+  it, the yard mends hull and record together, and a fight fought together raises her regard by a tenth.
+
 ## 4. People between ships
 
 - **Ties become people.** A crew member's family or friend "aboard the USS Hood" (the roster's ties, now bound to

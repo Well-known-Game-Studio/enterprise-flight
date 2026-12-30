@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "FleetAid.h"
 #include "LcarsPanel.h"
 #include "ShipMind.h"
 #include "HailPanel.generated.h"
@@ -20,6 +21,9 @@ public:
 	/** Who is on the channel, if anybody; and whether anything that she said is shown. */
 	const UShipConductComponent* OnChannel() const { return With.Get(); }
 	bool ShowsWords() const;
+	/** Tests: what there is to say, by the names of the rows; and one of them said. */
+	TArray<FString> RowNames() const;
+	void PressForTest(const FString& Name) { Press(RowNames().IndexOfByKey(Name)); }
 
 protected:
 	virtual void BuildContent() override;
@@ -39,9 +43,13 @@ private:
 	UPROPERTY() TObjectPtr<ULcarsList> List;
 	FString Shown;
 	float Timer = 0.f;
-	/** What there is any sense in saying to her now, and the odds of each. */
-	struct FReply { SlonkMind::EHail Hail; float Odds; };
-	TArray<FReply> Replies;
+	/** What there is any sense in saying now: something to a captain, and the odds of it; an order to a ship that is with us; a ship of
+	 *  the fleet's asked to join us; or a call to all who can hear. */
+	enum class EKind : uint8 { Hail, Order, Ask, Call };
+	struct FLine { EKind Kind = EKind::Hail; SlonkMind::EHail Hail = SlonkMind::EHail::Greet; float Odds = 0.f; SlonkAid::EOrder Order = SlonkAid::EOrder::WithUs; FString Sub, Due; bool bDull = false; };
+	TArray<FLine> Replies;
+	/** How long till somebody could be here, looked for now and then. */
+	FString CallSub; float CallTimer = 0.f; bool bNeed = false;
 	void Gather();
 	/** Whoever has most to say to us is put on the channel. */
 	void Pick();
