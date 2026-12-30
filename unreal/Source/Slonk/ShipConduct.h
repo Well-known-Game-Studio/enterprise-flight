@@ -183,6 +183,9 @@ private:
 	bool bAbreast = false;
 	float AbreastFor = 0.f;
 	void FallBack();
+	/** Held in a beam, where she was a moment ago: let go, she has the way on her that she was towed at. */
+	FVector TowedFrom = FVector::ZeroVector;
+	bool bTowed = false;
 	bool LieStill(float Dt);
 	/** She is where she can see us: what she came for. */
 	void Out(bool bStrikes);

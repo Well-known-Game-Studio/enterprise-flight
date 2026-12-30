@@ -360,12 +360,12 @@ public:
 	bool IsStormComing() const;
 	/** The ship is at a burned world and somebody else is on the way to it: as with a storm, the clock runs at x1. */
 	bool IsAtInquest() const;
-	/** She has something on her hands that nobody else is to break in upon: held in time, company alongside, or an inquest. */
-	bool HasHandsFull() const { return IsHeldInTime() || IsCompanyAlongside() || IsAtInquest(); }
 	/** The ship is by something that still runs over a burned world: hours spent by what is done, at x1. */
 	bool IsAtSentry() const;
 	/** She lies by a ship full of people who got away from a burned world. */
 	bool IsAtArk() const;
+	/** She has something on her hands that nobody else is to break in upon: any of those that hold the clock at x1. */
+	bool HasHandsFull() const { return IsHeldInTime() || IsCompanyAlongside() || IsOffGlassWorld() || IsHourComing() || IsBeforeTheBench() || IsStormComing() || IsAtInquest() || IsAtSentry() || IsAtArk(); }
 	/** One of them is by this star, and has not been found yet. */
 	bool IsArkBy(const FString& Star) const;
 	/** Those who burned a world live by this star, and have not been asked about it yet (whether or not anybody has read what they wrote:

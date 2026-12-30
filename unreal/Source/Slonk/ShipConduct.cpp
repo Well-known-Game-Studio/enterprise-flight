@@ -402,6 +402,8 @@ bool UShipConductComponent::Hail(EHail Hail, float Roll, float Skill)
 	if (!CanHail(Hail)) { return false; }
 	const EMood Was = Mind.GetMood();
 	const bool bTaken = Mind.Hear(Hail, Roll, Skill, Look(), Self());
+	// (Let go, we are not gone along with.)
+	if (bTaken && Hail == EHail::Withdraw) { FallBack(); }
 	Follow(Was, bTaken && Hail != EHail::Greet, bTaken && (Hail == EHail::Peace || Hail == EHail::Withdraw));
 	return bTaken;
 }
@@ -469,6 +471,15 @@ bool UShipConductComponent::Fly(float Dt)
 {
 	AProceduralStarship* S = Ship(); const AActor* F = Foe.Get();
 	const EMove Move = Mind.GetMove();
+	// (Held by somebody else, she goes nowhere by herself, and how we go while she is held is nothing to her.)
+	if (!F || S->bStays || S->IsTractored()) { FallBack(); bFoeSeen = false; }
+	if (S->IsTractored() && Dt > 0.f)
+	{
+		const FVector Now = S->UniverseOf(S->GetActorLocation()), V = bTowed ? (Now - TowedFrom) / Dt : FVector::ZeroVector;
+		if (V.Size() < 8.0e9) { S->SetVelocityOf(V); }
+		TowedFrom = Now; bTowed = true;
+	}
+	else if (!S->IsTractored()) { bTowed = false; }
 	if (!F || S->bStays || S->IsTractored() || Move == EMove::Own || Dt <= 0.f) { bFlying = false; return S->bStays || Move != EMove::Own; }
 	const FVector Here = S->GetActorLocation(), There = F->GetActorLocation(), Known = S->UniverseOf(There);
 	// How they move, from where they were: carried round with a world, or under way, it is all one. (A jump is not a speed.)

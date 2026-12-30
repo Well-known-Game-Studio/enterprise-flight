@@ -43,6 +43,10 @@ public:
 	bool HasSuspicion() const;
 	/** What the bridge makes of it, for a board; empty with nothing. */
 	FString Text() const;
+	/** The same for the tactical board, which has a word for it when there is nothing too: the same word whether there is nothing or nobody has
+	 *  noticed anything, or it would be the board that gave them away. */
+	FString Board() const;
+	static constexpr const TCHAR* NothingText = TEXT("Nothing out there but what is listed, as far as we know.");
 
 	/** What we can do about it: call to whoever is out there; ask a ship that calls to prove herself; or tell her that we know. Whether
 	 *  it came to anything. */
@@ -65,6 +69,9 @@ private:
 	TArray<TWeakObjectPtr<AProceduralStarship>> Ships;
 	TWeakObjectPtr<AProceduralStarship> Caller;
 	TWeakObjectPtr<APlanetBody> World;
+	/** She who calls is to be marked for the helm, as soon as the watch has her. */
+	bool bMark = false;
+	class AStarshipHUD* Display() const;
 	bool bOn = false, bToldAside = false, bToldFaint = false;
 	/** We have fired on the ship that calls. They are on their way; and the ship that calls is free of them. */
 	bool bWronged = false, bParting = false, bFree = false;

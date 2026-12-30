@@ -196,7 +196,8 @@ void UHailPanel::Press(int32 Index)
 	if (Line.Kind >= EKind::Dark)
 	{
 		USnareComponent* Snares = USnareComponent::Of(S); if (!Snares) { return; }
-		const bool bHeard = Line.Kind == EKind::Prove && Snares->Get().HasAnswered(); if (Line.bDull) { Say(bHeard ? TEXT("We have heard enough to know.") : TEXT("Nobody is listening. Give them a moment."), false); return; }
+		const SlonkSnare::FSnare& Of = Snares->Get();
+		if (Line.bDull) { Say(Line.Kind == EKind::Prove && Of.HasAnswered() ? TEXT("We have heard enough to know.") : Line.Kind == EKind::Accuse && !Of.CanAccuse() ? TEXT("She has been told so. We need something new to put to her.") : TEXT("Nobody is listening. Give them a moment."), false); return; }
 		const bool bSo = Line.Kind == EKind::Dark ? Snares->CallOut() : Line.Kind == EKind::Prove ? Snares->Prove() : Snares->Accuse();
 		Say(Line.Kind == EKind::Prove ? (bSo ? TEXT("That tells us something.") : TEXT("That tells us nothing.")) : bSo ? TEXT("There they are.") : Line.Kind == EKind::Accuse ? TEXT("She says that there is nobody.") : TEXT("Nobody answers to it."), bSo);
 		Gather(); return;

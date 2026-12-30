@@ -107,6 +107,8 @@ bool FSlonkSnareCalls::RunTest(const FString&)
 	TestTrue(*FString::Printf(TEXT("Asked: clear %d and %d times of 100, wrong %d"), Clear[0], Clear[1], Lies), Lies == 0 && Clear[0] > 40 && Clear[0] == Clear[1] && Clear[0] < 90);
 	{ FPlay P(EKind::Call, ETemper::Meek, false, 5, 0.5f); P.Now.RangeCm = 1.0e6; P.Run(15.f); const float Half = P.S.Aside(); P.Now.RangeCm = 1.0e9; P.Run(60.f); TestTrue(TEXT("What was done stays done"), Half > 0.5f && P.S.Aside() == Half); P.Now.RangeCm = 1.0e6; P.Run(11.f); TestTrue(TEXT("and is finished"), P.S.GetEnd() == EEnd::Helped); }
 	{ FSnare S; S.Begin(EKind::Call, ETemper::Meek, false, 1); TestTrue(TEXT("Accused for nothing she is still there, and does not forget it"), !S.WasDoubted() && !S.Accuse(0.f, 1.f) && S.IsOn() && S.WasDoubted()); S.Begin(EKind::Call, ETemper::Greedy, true, 1); TestTrue(TEXT("and one that was a trap is one no more"), S.Accuse(0.f, 1.f) && S.GetStage() == EStage::Found); }
+	// What she thinks of what we said she thinks however busy we are, whether she means it or not.
+	for (const bool bMeans : { true, false }) { FSnare S; S.Begin(EKind::Call, ETemper::Greedy, bMeans, 1); S.Accuse(0.99f, 0.5f); const float Was = S.DeafLeft(); FNow N; N.bHeld = true; for (int32 i = 0; i < 20; ++i) { S.Look(0.25f, N); } TestTrue(TEXT("Five seconds are five seconds"), Was > 10.f && FMath::IsNearlyEqual(S.DeafLeft(), Was - 5.f, 0.01f) && S.GetAge() == 0.f); }
 	// With nothing to go by it is a guess, and the same guess twice is no better; with everything told it is nearly sure.
 	{
 		FSnare S; S.Begin(EKind::Call, ETemper::Greedy, true, 1); const float Blind = S.CallOdds(0.5f); TestTrue(TEXT("They sit it out"), !S.Accuse(0.99f, 0.5f) && S.IsOn() && !S.WasDoubted());
@@ -235,6 +237,14 @@ bool FSlonkSnareLurk::RunTest(const FString&)
 	// With nobody there, it says so. And with nothing there, none goes.
 	{ FSnareStage M(TEXT("SlonkSnareNobody")); M.Snares()->SendProbe(); const int32 Was = M.Said(TEXT("")); M.Go(20.f); bool bNobody = false; for (const FBridgeLogEntry& L : M.Us->Systems->GetLog()) { bNobody = bNobody || L.Text.Contains(TEXT("nobody there")); } TestTrue(TEXT("Nobody there"), bNobody); }
 	{ FSnareStage M(TEXT("SlonkSnareNowhere"), false); TestTrue(TEXT("Nowhere to send it, nowhere to hide"), !M.Snares()->SendProbe() && M.Snares()->ProbeText().IsEmpty() && !M.Set(EKind::Lurk, true)); }
+	// The board says what it always says until somebody has noticed something, and nothing more once they are here.
+	for (const EKind K : { EKind::Shadow, EKind::Lurk })
+	{
+		FSnareStage M(K == EKind::Shadow ? TEXT("SlonkSnareBoardA") : TEXT("SlonkSnareBoardB")); const FString Before = M.Snares()->Board(); M.Set(K, true); bool bGaveAway = M.Snares()->Board() != Before;
+		for (float T = 0.f; T < 400.f && M.Snares()->IsOn() && !M.Snares()->HasSuspicion(); T += 0.5f) { bGaveAway = bGaveAway || M.Snares()->Board() != Before; M.Go(0.5f); }
+		TestTrue(TEXT("Nobody is given away by the board"), Before == USnareComponent::NothingText && !bGaveAway); TestTrue(TEXT("and it says so when there is something"), M.Snares()->Board() != Before && !M.Snares()->Board().IsEmpty());
+		TestTrue(TEXT("They come"), M.Strikes()); M.Go(20.f); TestTrue(TEXT("With them at us it does not say that there is nobody"), M.Snares()->Board().IsEmpty() || !M.Snares()->IsOn());
+	}
 	// Called to, they sit it out, and are given time to think; or there they are.
 	{
 		FSnareStage M(TEXT("SlonkSnareCalled")); M.Set(EKind::Lurk, true); while (!M.Snares()->HasSuspicion() && M.Snares()->IsOn()) { M.Go(0.5f); }
@@ -352,6 +362,12 @@ bool FSlonkSnareHelp::RunTest(const FString&)
 		M.Us->SetActorLocation(Ship->GetActorLocation() - FVector(1.0e6, 0.0, 0.0)); M.Go(27.f); const FShipMemory* Kept = St->Remembers(Name);
 		TestTrue(*FString::Printf(TEXT("Helped, and she says so: regard %.2f"), Kept ? Kept->Regard : -9.f), !M.Snares()->IsOn() && Kept && (EShipDeed)Kept->LastDeed == EShipDeed::Helped && Kept->Regard > 0.3f && Kept->Regard < 0.7f && M.Heard(TEXT("nobody behind us, Captain, as you see")) == 1);
 	}
+	// Nobody the wiser for how she answered, it was the same answer that the other would have given; and somebody wiser, it was not.
+	for (const float Roll : { 0.99f, 0.f })
+	{
+		FString Said[2]; for (const bool bMeans : { false, true }) { FSnareStage M(*FString::Printf(TEXT("SlonkSnareAsked%d%d"), Roll > 0.f, bMeans), false); M.Set(EKind::Call, bMeans); M.Go(1.f); M.Snares()->RollForTest = Roll; TestEqual(TEXT("Heard, or not"), M.Snares()->Prove(), Roll == 0.f); const FString Name = M.Snares()->GetCaller()->GetDisplayName(); for (const FBridgeLogEntry& L : M.Us->Systems->GetLog()) { if (L.Speaker.Contains(Name)) { Said[bMeans] = L.Text; } } }
+		TestTrue(*FString::Printf(TEXT("She said \"%s\" and \"%s\""), *Said[0], *Said[1]), !Said[0].IsEmpty() && !Said[1].IsEmpty() && (Said[0] == Said[1]) == (Roll > 0.f));
+	}
 	// Whose the freighter is when it is over goes by what became of them, and not by where we are.
 	enum class EEnding : uint8 { Peace, Withdraw, Destroyed, Fled, Stray };
 	auto Ends = [&](const TCHAR* World, EEnding How)
@@ -420,6 +436,18 @@ bool FSlonkSnareUnderWay::RunTest(const FString&)
 			M.GoAt(60.f, KmS); const FShipMemory* Kept = St->Remembers(Name); TestFalse(TEXT("Nobody asked us to go"), Kept && (EShipDeed)Kept->LastDeed == EShipDeed::Withdrew);
 		}
 	}
+	// Told that we are going, and going, we are let go: she does not come along to see whether we do.
+	{
+		FSnareStage M(TEXT("SlonkSnareWayGo"), false); M.Set(EKind::Shadow, true); AProceduralStarship* S = M.Ships[0]; M.Go(3.f); M.Snares()->Swept(*S); M.Go(2.f); auto Hurt = [&]() { M.Us->HullIntegrity = 30.f; for (float& F : M.Us->ShieldFacing) { F = 0.f; } }; M.Go(1.f, Hurt);
+		TestTrue(*(TEXT("She has us where she wants us, and lets us go: ") + M.How()), M.Mood(S) == EMood::Warning && S->Conduct->Hail(SlonkMind::EHail::Withdraw, 0.f, 1.f)); bool bFought = false; M.GoAt(90.f, 1000.0, [&]() { Hurt(); bFought = bFought || M.Mood(S) == EMood::Fighting; });
+		TestTrue(*(TEXT("We went, and nothing came of it: ") + M.How()), !bFought && (!M.Snares()->IsOn() || M.Km(S) > 1000.0));
+	}
+	// Held in a beam and towed off, she is here still; and let go she is where she was let go.
+	{
+		FSnareStage M(TEXT("SlonkSnareWayTow"), false); M.Set(EKind::Shadow, true); AProceduralStarship* S = M.Ships[0]; M.GoAt(3.f, 1000.0); M.Snares()->Swept(*S); M.GoAt(2.f, 1000.0); S->SetTractored(true);
+		auto Tow = [&](float Seconds, double KmS) { M.Go(Seconds, []() {}, [&]() { const FVector By(KmS * 5.0e3, 0.0, 0.0); M.Us->SetActorLocation(M.Us->GetActorLocation() + By); S->SetActorLocation(S->GetActorLocation() + By); }); };
+		Tow(5.f, 3000.0); TestTrue(*(TEXT("In the beam: ") + M.How()), M.Mood(S) == EMood::Warning); Tow(1.f, 0.0); const double Was = M.Km(S); S->SetTractored(false); M.Go(2.f); TestTrue(*FString::Printf(TEXT("Let go at rest she is where she was, %.0f km off: %s"), Was, *M.How()), FMath::Abs(M.Km(S) - Was) < 10.0);
+	}
 	// So with those who come round a world to us.
 	{
 		FSnareStage M(TEXT("SlonkSnareWayRound")); if (!TestTrue(TEXT("Set"), M.SetBehind(1))) { return false; } TestTrue(TEXT("She comes"), M.Strikes());
@@ -441,6 +469,7 @@ bool FSlonkSnareUnderWay::RunTest(const FString&)
 	{
 		FSnareStage M(TEXT("SlonkSnareSince"), false); const float Was = M.Traffic->SinceAmbush(); M.Go(10.f); TestTrue(TEXT("It is counted"), FMath::IsNearlyEqual(M.Traffic->SinceAmbush(), Was + 10.f, 0.5f));
 		M.Set(EKind::Shadow, true); M.Go(5.f); TestEqual(TEXT("not while one is there"), M.Traffic->SinceAmbush(), 0.f); M.Snares()->Clear(); M.Ships.Reset(); M.Go(20.f); TestTrue(TEXT("and from then on"), FMath::IsNearlyEqual(M.Traffic->SinceAmbush(), 20.f, 0.5f));
+		M.Set(EKind::Call, false); M.Go(5.f); TestTrue(TEXT("One who needs help is no ambush"), M.Traffic->SinceAmbush() > 20.f); M.Snares()->Clear(); M.Ships.Reset(); M.Set(EKind::Call, true); M.Go(5.f); TestEqual(TEXT("and one who does not is"), M.Traffic->SinceAmbush(), 0.f);
 	}
 	// Who stays to talk when she is found, and who would fight: by what she is, and what we are.
 	{

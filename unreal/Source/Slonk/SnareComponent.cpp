@@ -7,6 +7,7 @@
 #include "FleetCompany.h"
 #include "Kismet/GameplayStatics.h"
 #include "Missions.h"
+#include "StarshipHUD.h"
 #include "PlanetBody.h"
 #include "ShipConduct.h"
 #include "ShipSystemsComponent.h"
@@ -131,14 +132,16 @@ bool USnareComponent::Set(EKind Kind, FRandomStream& From, TOptional<bool> Means
 		AProceduralStarship* Ship = Make(C::Freighter, At); if (!Ship) { return false; }
 		// (She lies where she is, whatever is done about her, till it is over.)
 		Ship->bStays = true; Caller = Ship;
+		// (With a course for somewhere else laid in, that is not to be meddled with.)
+		FNavObject Laid; AStarshipHUD* H = Display(); bMark = H && !H->GetNavTargetInfo(Laid);
 		if (bMeans)
 		{
 			const FVector Off = (At - Here).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector); FVector Side, Up; Off.FindBestAxisVectors(Side, Up);
 			for (int32 i = 0; i < 2; ++i) { if (AProceduralStarship* One = Make(i == 0 || Rng.FRand() < 0.5f ? C::OrionPirate : C::OrionInterceptor, At + Off * 9.0e5 + Side * (i == 0 ? 7.0e5 : -7.0e5) + Up * 2.0e5)) { One->Conduct->LieInWait(ELie::Dark); Ships.Add(One); } }
 			if (Ships.Num() == 0) { Ship->Destroy(); return false; }
 		}
-		Say(EStation::Operations, FString::Printf(TEXT("Distress call, Captain: the freighter %s, %s, %s. No engines, she says, and the air going. She is on the nav list."), *Ship->GetDisplayName(),
-			*SlonkWatch::SayBearing(S->GetActorTransform().InverseTransformPositionNoScale(At)), *SlonkWatch::SayRange(FVector::Dist(At, Here))));
+		Say(EStation::Operations, FString::Printf(TEXT("Distress call, Captain: the freighter %s, %s, %s. No engines, she says, and the air going. %s"), *Ship->GetDisplayName(),
+			*SlonkWatch::SayBearing(S->GetActorTransform().InverseTransformPositionNoScale(At)), *SlonkWatch::SayRange(FVector::Dist(At, Here)), bMark ? TEXT("I'm marking her for the helm.") : TEXT("She is on the nav list.")));
 	}
 	else { return false; }
 	const SlonkMind::ETemper Temper = Ships.Num() > 0 ? SlonkMind::NatureOf(Ships[0]->GetBuiltClass(), Ships[0]->Seed).Temper : SlonkMind::ETemper::Meek;
@@ -187,9 +190,9 @@ FNow USnareComponent::Now(float Dt)
 	const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
 	const bool bBusy = (S->Movement && (S->Movement->bLanded || S->Movement->IsLow())) || (S->Systems && S->Systems->IsCrippled()) || (S->Watch && S->Watch->IsThreatened()) || (Player && Player != S);
 	// (And with something on her hands that nobody is to break in upon, nothing else goes on at all.)
-	const UGameInstance* Game = GetWorld()->GetGameInstance(); const UMissionSubsystem* Orders = Game ? Game->GetSubsystem<UMissionSubsystem>() : nullptr; const bool bCall = Snare.GetKind() == EKind::Call;
-	ElseTimer -= Dt; if (ElseTimer <= 0.f) { ElseTimer = 1.f; const ASpaceTraffic* T = bCall ? nullptr : Traffic(); bElsewhere = T && T->IsElsewhere(*S); }
-	N.bHeld = (Orders && Orders->HasHandsFull()) || bElsewhere || (bBusy && (!bCall || Snare.MeansHarm()));
+	const bool bCall = Snare.GetKind() == EKind::Call;
+	ElseTimer -= Dt; if (ElseTimer <= 0.f) { ElseTimer = 1.f; const ASpaceTraffic* T = bCall ? nullptr : Traffic(); bElsewhere = (T && T->IsElsewhere(*S)) || ASpaceTraffic::HasHandsFull(*S); }
+	N.bHeld = bElsewhere || (bBusy && (!bCall || Snare.MeansHarm()));
 	// Turning: how far her bow has come round in the last second or so.
 	const FVector Ahead = S->GetActorForwardVector();
 	Heading = (Heading + (Ahead - Heading) * FMath::Min(1.f, Dt * 0.8f)).GetSafeNormal(UE_SMALL_NUMBER, Ahead);
@@ -217,6 +220,7 @@ void USnareComponent::Run(float Dt)
 	for (const TWeakObjectPtr<AProceduralStarship>& W : Ships) { if (W->bDark && FVector::Dist(W->GetActorLocation(), S->GetActorLocation()) < 4.0e5) { Snare.Show(); Found(); return; } }
 
 	if (bWronged && Caller.IsValid()) { Wronged(); return; }
+	if (bMark) { FNavObject Laid; AStarshipHUD* H = Display(); if (!H || !Caller.IsValid() || H->GetNavTargetInfo(Laid) || H->SetNavTargetActor(Caller.Get())) { bMark = false; } }
 	const FNow N = Now(Dt);
 	Snare.Look(Dt, N);
 	Tell();
@@ -248,6 +252,13 @@ void USnareComponent::Tell()
 }
 
 bool USnareComponent::HasSuspicion() const { return bOn && Snare.IsOn() && Snare.GetKind() != EKind::Call && Snare.Suspicion() > 0.f; }
+
+FString USnareComponent::Board() const
+{
+	const FString T = Text();
+	// (While it comes to blows there is no more to be said of it.)
+	return !T.IsEmpty() || (bOn && Snare.GetStage() != EStage::Waiting) ? T : FString(NothingText);
+}
 
 FString USnareComponent::Text() const
 {
@@ -360,7 +371,7 @@ void USnareComponent::Settle()
 			SeeOff(V, How == EParting::Struck ? 20.f : 0.f);
 		}
 	}
-	if (Caller.IsValid())
+	if (Caller.IsValid() && !Caller->IsDying())
 	{
 		// (She does not say it with them beside her yet.)
 		const int32 Here = NumHere(); if (bFree && Here > 0 && Done < 30.f) { return; }
@@ -375,6 +386,8 @@ void USnareComponent::Settle()
 	}
 	Ships.Reset(); Caller = nullptr; World = nullptr; bOn = false;
 }
+
+AStarshipHUD* USnareComponent::Display() const { const APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0); return PC ? Cast<AStarshipHUD>(PC->GetHUD()) : nullptr; }
 
 int32 USnareComponent::NumHere() const
 {
@@ -443,14 +456,15 @@ bool USnareComponent::Prove()
 	if (Snare.DeafLeft() > 0.f) { Say(EStation::Operations, TEXT("They're still thinking about the last question, Captain."), 0); return false; }
 	if (Snare.HasAnswered()) { Say(EStation::Medical, TEXT("I've heard enough to know, Captain."), 0); return false; }
 	// What she is asked, what her captain says to it, and what one says who has been told what to say.
-	static const TCHAR* Asks[][3] = {
-		{ TEXT("Before we come any nearer: who loaded you, and what is your cook's name?"), TEXT("Who - it was the yard at Vega, and Maro does the cooking, and she's down there with the pumps! What does it matter?"), TEXT("The - we don't - there's no time for that, Enterprise! Please hurry.") },
-		{ TEXT("What do your own people call that ship, when her owners aren't listening?"), TEXT("The Bathtub. We call her the Bathtub, all right? Because of the pumps. Are you coming or not?"), TEXT("Call her? She's called - she's called what she's called. Enterprise, how long till you are here?") },
-		{ TEXT("Tell me the last port that you were glad to see the back of, and why."), TEXT("Rigel! They charged us double for the pumps. The pumps, Enterprise! They're why I'm talking to you at all!"), TEXT("We're not - I was only to say that we've no engines. We have no engines. Please come.") } };
-	const TCHAR* const* Ask = Asks[Snare.GetAsked() % 3];
+	static const TCHAR* Asks[][4] = {
+		{ TEXT("Before we come any nearer: who loaded you, and what is your cook's name?"), TEXT("Who - it was the yard at Vega, and Maro does the cooking, and she's down there with the pumps! What does it matter?"), TEXT("The - we don't - there's no time for that, Enterprise! Please hurry."), TEXT("The cook? I can hardly see my own hands in here, and he asks about the cook! Enterprise, please!") },
+		{ TEXT("What do your own people call that ship, when her owners aren't listening?"), TEXT("The Bathtub. We call her the Bathtub, all right? Because of the pumps. Are you coming or not?"), TEXT("Call her? She's called - she's called what she's called. Enterprise, how long till you are here?"), TEXT("Now? You want to know that now? Come and help us, and I'll tell you anything you like!") },
+		{ TEXT("Tell me the last port that you were glad to see the back of, and why."), TEXT("Rigel! They charged us double for the pumps. The pumps, Enterprise! They're why I'm talking to you at all!"), TEXT("We're not - I was only to say that we've no engines. We have no engines. Please come."), TEXT("I can't think of ports! The air is going, Enterprise, I can't think of anything!") } };
+	const TCHAR* const* Ask = Asks[Snare.GetAsked() % UE_ARRAY_COUNT(Asks)];
 	S->Systems->ReportAs(TEXT("Captain"), TEXT("\u201c") + FString(Ask[0]) + TEXT("\u201d"), FLinearColor(0.75f, 0.9f, 1.f));
 	const EProof P = Snare.Prove(Roll(), UShipConductComponent::SkillOf(*S));
-	const TCHAR* Answer = Ask[Snare.MeansHarm() ? 2 : 1];
+	// (When nobody can tell what it means, it is what either of them would say.)
+	const TCHAR* Answer = Ask[P == EProof::Unclear ? 3 : Snare.MeansHarm() ? 2 : 1];
 	S->Systems->ReportAs(Caller->GetDisplayName(), TEXT("\u201c") + FString(Answer) + TEXT("\u201d"), FLinearColor(0.85f, 0.85f, 1.f));
 	if (P == EProof::Unclear) { Say(EStation::Medical, TEXT("I couldn't tell you, Captain. People sound like that for all sorts of reasons."), 0); }
 	Tell();

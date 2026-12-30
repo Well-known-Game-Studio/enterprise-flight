@@ -161,8 +161,10 @@ void FSnare::Look(float Dt, const FNow& Now)
 {
 	if (!IsOn()) { return; }
 	if (Now.bLeft) { Finish(EEnd::LeftBehind); return; }
+	// (What she thinks of what we said she thinks whatever we are at: or that would tell one that means it from one that does not.)
+	Deaf = FMath::Max(0.f, Deaf - Dt);
 	if (Now.bHeld) { return; }
-	Age += Dt; Deaf = FMath::Max(0.f, Deaf - Dt);
+	Age += Dt;
 	if (Suspicion() >= Telling) { First += Dt; }
 
 	const bool bCall = Kind == EKind::Call, bNear = bCall && Now.RangeCm < ReadCm;

@@ -421,6 +421,9 @@ bool FSlonkUIHailTest::RunTest(const FString& Parameters)
 	Us->Snares->RollForTest = 0.f; P->PressKey(EKeys::Down); for (int32 i = 0; i < 40 && P->HeldName() != Prove; ++i) { P->PressKey(P->HeldName().IsEmpty() ? EKeys::Right : EKeys::Down); }
 	if (TestEqual(TEXT("The keys are on it"), P->HeldName(), Prove)) { P->PressKey(EKeys::Enter); TestTrue(TEXT("She has answered"), Us->Snares->Get().HasAnswered() && P->HeldName() == Prove); P->PressKey(EKeys::Enter); P->PressKey(EKeys::Enter); TestTrue(TEXT("and has not been accused"), Us->Snares->Get().IsOn() && P->HeldName() == Prove && P->RowNames().Contains(Accuse)); }
 	for (int32 i = 0; i < 200; ++i) { Us->Snares->Run(0.1f); }
+	Us->Snares->RollForTest = 0.99f; P->DeactivateWidget(); P->ActivateWidget(); P->PressForTest(Accuse); TestTrue(TEXT("They sit it out"), Us->Snares->Get().IsOn() && !Us->Snares->Get().CanAccuse()); auto Told = [Us]() { int32 N = 0; for (const FBridgeLogEntry& L : Us->Systems->GetLog()) { N += L.Text.Contains(TEXT("This has gone on long enough")); } return N; };
+	const int32 Once = Told(); P->PressForTest(Accuse); TestTrue(TEXT("and are not told the same again at once"), Once > 0 && Told() == Once);
+	Us->Snares->Clear(); Us->Snares->RollForTest = 0.f; TestTrue(TEXT("Somebody else calls"), Us->Snares->Set(SlonkSnare::EKind::Call, Rng, true));
 	P->DeactivateWidget(); P->ActivateWidget(); P->PressForTest(Accuse); TestTrue(TEXT("and those behind her come out"), Us->Snares->Get().GetStage() == SlonkSnare::EStage::Found && !P->RowNames().Contains(Accuse));
 	P->DeactivateWidget(); Us->Snares->Clear(); TestTrue(TEXT("Somebody follows us"), Us->Snares->Set(SlonkSnare::EKind::Shadow, Rng, true)); P->ActivateWidget(); TestFalse(TEXT("Nothing to go by, nobody to call to"), P->RowNames().Contains(Dark));
 	for (int32 i = 0; i < 4000 && !Us->Snares->HasSuspicion(); ++i) { Us->Snares->Run(0.1f); }

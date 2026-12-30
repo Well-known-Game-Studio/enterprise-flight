@@ -58,7 +58,9 @@ public:
 	void TickVisitors(float Dt);
 	/** There is something else out here for her to look at: a ship that is there for the sake of a mission, a derelict, a rock on its way down. */
 	bool IsElsewhere(const class AStarshipPawn& Us) const;
-	/** Seconds since anybody last lay in wait for us. */
+	/** A mission keeps the ship busy with something that nobody else is to break in upon. */
+	static bool HasHandsFull(const class AStarshipPawn& Us);
+	/** Seconds since anybody last lay in wait for us, by a ship that calls or not. */
 	float SinceAmbush() const { return SinceSnare; }
 
 	UPROPERTY(BlueprintReadOnly, Category = "Traffic") TArray<TObjectPtr<ASpaceVessel>> Spawned;

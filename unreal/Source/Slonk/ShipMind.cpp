@@ -526,7 +526,7 @@ FString Speech(EVoice Voice, ESay What, int32 Pick)
 			{ TEXT("Starfleet! Whatever you've heard, it wasn't us."), TEXT("Good day to you, Captain. Nothing to declare.") },
 			{ TEXT("We gave up! That's not how it's done!"), TEXT("Hey! There are rules!") },
 			{ TEXT("Surprise, Starfleet! Hands up, holds open!"), TEXT("Now, boys, now, while their shields are down!") },
-			{ TEXT("Ah. You saw us. We were only resting, friend. It is a very restful rock."), TEXT("All right, all right, there you have us. No law against sitting in the dark, is there?") },
+			{ TEXT("Ah. You saw us. We were only resting, friend. It is a very restful spot."), TEXT("All right, all right, there you have us. No law against sitting in the dark, is there?") },
 		},
 		{	// Andorian
 			{ TEXT("You crowd us, Enterprise. Stand off."), TEXT("That is close enough.") },

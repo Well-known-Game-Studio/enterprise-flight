@@ -690,7 +690,7 @@ void UTacticalPanel::BuildContent()
 	AddHeading(Right, TEXT("Contacts"), 0.f);
 	{
 		// What there is to be wary of that is on no list.
-		FLiveText L; L.Fn = [this]() { const USnareComponent* S = USnareComponent::Of(GetShip()); const FString T = S ? S->Text() : FString(); return T.IsEmpty() && !(S && S->IsOn()) ? FString(TEXT("Nothing out there but what is listed, as far as we know.")) : T; }; L.Last = L.Fn();
+		FLiveText L; L.Fn = [this]() { const USnareComponent* S = USnareComponent::Of(GetShip()); return S ? S->Board() : FString(USnareComponent::NothingText); }; L.Last = L.Fn();
 		L.Text = Lcars::MakeText(WidgetTree, L.Last, 15.f, Lcars::Ink, false, false); Put(Right, L.Text, 0.f, 6.f); Live.Add(MoveTemp(L));
 	}
 	List = MakeList();
