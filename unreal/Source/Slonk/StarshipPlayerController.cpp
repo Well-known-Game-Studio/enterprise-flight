@@ -441,6 +441,7 @@ void AStarshipPlayerController::PlayerTick(float DeltaTime)
 	Super::PlayerTick(DeltaTime);
 	UpdateGroundAntiAliasing(DeltaTime);
 	TickPointer();
+	const FVector2D Looked = UIRoot && UIRoot->IsMenuOpen() ? FVector2D::ZeroVector : LookDeltaThisFrame; LookDeltaThisFrame = FVector2D::ZeroVector;
 
 	if (GetPerson())
 	{
@@ -462,6 +463,7 @@ void AStarshipPlayerController::PlayerTick(float DeltaTime)
 	float Pitch = 0.f;
 	float Yaw = 0.f;
 
+	if (!Looked.IsNearlyZero()) { Ship->AddLookInput(Looked.X * MouseLookSensitivity, Looked.Y * MouseLookSensitivity); }
 	if (bFreeLookHeld)
 	{
 		// Mouse drives the camera instead of the ship; stick keeps steering.
@@ -590,7 +592,7 @@ void AStarshipPlayerController::PointerPress(const FKey& Button, const FVector2D
 void AStarshipPlayerController::PointerMove(const FVector2D& At, const FVector2D& By)
 {
 	// (Up is towards the top of the screen, as the mouse's own axis has it.)
-	if (IsPointerHeld()) { MouseDeltaThisFrame += FVector2D(By.X, -By.Y); return; }
+	if (IsPointerHeld()) { (bLookHeld ? LookDeltaThisFrame : MouseDeltaThisFrame) += FVector2D(By.X, -By.Y); return; }
 	PointerAt = At; bPointerIn = true;
 	if (bPressed && FVector2D::Distance(At, PressedAt) > ClickSlack) { bPressed = false; }
 }

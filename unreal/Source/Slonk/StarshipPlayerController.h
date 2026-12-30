@@ -158,6 +158,9 @@ public:
 	void PointerLetGo();
 	/** Held to steer or to look: it is not shown. */
 	bool IsPointerHeld() const { return bSteerHeld || bLookHeld; }
+	/** How far the mouse has gone since the last frame: to steer by, and to look round by. */
+	FVector2D GoneToSteer() const { return MouseDeltaThisFrame; }
+	FVector2D GoneToLook() const { return LookDeltaThisFrame; }
 	/** What is under it. */
 	AActor* GetPointed() const { return Pointed.Get(); }
 	/** What a click does (for the console and the tests as well): on a thing, or on the empty view. */
@@ -257,6 +260,8 @@ protected:
 
 private:
 	FVector2D MouseDeltaThisFrame = FVector2D::ZeroVector;
+	/** (Kept by itself, so that what is left of a look when the button comes up does not turn the ship.) */
+	FVector2D LookDeltaThisFrame = FVector2D::ZeroVector;
 	FVector2D MouseStick = FVector2D::ZeroVector;
 	FVector2D StickInput = FVector2D::ZeroVector;
 	FVector2D LookStickInput = FVector2D::ZeroVector;

@@ -45,7 +45,7 @@ In flight the mouse is a pointer.
 - **Hold the right button** and the mouse steers; the left button is then the trigger for the phasers. **Hold the middle button** to look round, with the wheel for zoom. Otherwise the wheel is the throttle.
 - **The corner display** at the bottom right has a tab for the map and one for each station: tactical, systems, comms, science and the mission. What stands on them can be clicked: a contact to lock on, a shield to reinforce, a system to repair or to give power to, an answer to a ship that hails us. It turns to tactical in a fight and to comms when somebody waits for an answer, and back after; a tab you have just picked stays.
 
-Whoever would rather fly with the mouse all the time can have that in the settings (The flight display, The mouse), and the corner display can be told to stay where it is put. The left stick steers as well, A and D roll, Q and E turn her flat; H opens the controls panel with the full key list. How an order is made and given is in [orders](orders-design.md).
+Whoever would rather fly with the mouse all the time can have that in the settings (The flight display, The mouse); there is then no pointer to click with, and the corner display turns by itself or by `ship say show tactical`. It can be told to stay where it is put as well. The left stick steers as well, A and D roll, Q and E turn her flat; H opens the controls panel with the full key list. How an order is made and given is in [orders](orders-design.md).
 
 | | |
 |---|---|

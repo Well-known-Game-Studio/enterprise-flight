@@ -94,6 +94,9 @@ bool FSlonkPointerPickTest::RunTest(const FString& Parameters)
 	C.PointerPress(EKeys::RightMouseButton, Sky); TestTrue(TEXT("Held to steer"), C.IsPointerHeld()); Us.Weapons->LockedTarget = Haul; C.PointerPress(EKeys::LeftMouseButton, Sky); C.PointerRelease(EKeys::LeftMouseButton, Sky); TestFalse(TEXT("With the right button down the left one is the trigger, and picks nothing"), Us.IsComingAbout());
 	C.PointerRelease(EKeys::RightMouseButton, Sky); TestFalse(TEXT("Let go"), C.IsPointerHeld() || Us.IsComingAbout()); Us.Weapons->ClearTarget();
 	C.PointerPress(EKeys::RightMouseButton, Sky); C.PointerLetGo(); TestFalse(TEXT("Taken away with the button down: let go as well"), C.IsPointerHeld());
+	// The middle button looks round, and none of it goes to the helm, not even when the button is up again before the next frame.
+	const FVector2D Was = C.GoneToSteer(); C.PointerPress(EKeys::MiddleMouseButton, Sky); C.PointerMove(Sky, FVector2D(120.0, 40.0)); C.PointerRelease(EKeys::MiddleMouseButton, Sky); TestTrue(TEXT("Looked, and not steered"), C.GoneToLook().Equals(FVector2D(120.0, -40.0)) && C.GoneToSteer().Equals(Was));
+	C.PointerPress(EKeys::RightMouseButton, Sky); C.PointerMove(Sky, FVector2D(50.0, 10.0)); C.PointerRelease(EKeys::RightMouseButton, Sky); TestTrue(TEXT("Steered, and not looked"), (C.GoneToSteer() - Was).Equals(FVector2D(50.0, -10.0)) && C.GoneToLook().Equals(FVector2D(120.0, -40.0)));
 	// On a thing it is no order to turn; and in a held orbit she is asked about first.
 	C.PickAt(AtHaul); TestFalse(TEXT("A click on her turns nobody"), Us.IsComingAbout());
 	Us.SetActorLocation(World->GetActorLocation() - FVector(World->GetRadiusCm() * 2.0, 0.0, 0.0)); Us.SetOrbitHold(true); if (TestTrue(TEXT("In orbit"), Us.Movement->bOrbitHold)) { C.PickAt(FVector2D(30.0, 30.0)); TestTrue(TEXT("Not out of an orbit by one click"), Us.Movement->bOrbitHold && !Us.IsComingAbout()); }
