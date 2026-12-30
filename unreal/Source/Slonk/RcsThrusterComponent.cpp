@@ -155,6 +155,13 @@ void URcsThrusterComponent::EnsureMaterial()
 	}
 }
 
+void URcsThrusterComponent::SetPlumeTint(FLinearColor Tint)
+{
+	PlumeColor=Tint;
+	if(MID) { MID->SetVectorParameterValue(TEXT("Color"),Tint); }
+	if(FlareMID) { FlareMID->SetVectorParameterValue(TEXT("Color"),Tint); }
+}
+
 void URcsThrusterComponent::SetNozzles(const TArray<FRcsNozzle>& InNozzles)
 {
 	ClearInstances();

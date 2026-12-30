@@ -13,6 +13,7 @@
 enum class EShipDeed : uint8;
 class AStarshipPawn;
 class UDynamicMeshComponent;
+class UInstancedStaticMeshComponent;
 class UDynamicMesh;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
@@ -173,8 +174,21 @@ protected:
 	TArray<FRunningLight> PendingLights;
 	TArray<FHullFloodlight> PendingFloods;
 
+	/** Reserve clearance for moving parts outside the static mesh, during OnMeshesBuilt. */
+	void IncludeMovingExtent(float RadiusCm) { MeshRadiusCm=FMath::Max(MeshRadiusCm,RadiusCm); }
+
 	/** Called at the end of Rebuild once the meshes and materials are in place. */
 	virtual void OnMeshesBuilt() {}
+
+	// Shared visual transition only. Ships own combat, sensor and warp decisions.
+	bool PrepareCloak();
+	void ApplyCloak();
+	void ReleaseCloakVisuals();
+	float CloakPhase = 0.f;
+	float RevealWeight = 0.f;
+	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> CloakHullMIDs;
+	UPROPERTY(Transient) TObjectPtr<UDynamicMeshComponent> CloakField;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> CloakFieldMID;
 
 	/** Where the vessel appears to be; the horizon test uses this (a warping ship's images are not at its true position). */
 	virtual FVector GetVisualLocation() const { return GetActorLocation(); }
@@ -444,6 +458,10 @@ protected:
 	virtual void OnStruck(float Applied, AActor* By) override;
 
 private:
+	TArray<FIntPoint> WarbirdTrim;
+	bool bDistantWarbird=false;
+	void UpdateWarbirdDetail();
+	UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> WarbirdFlares;
 	UPROPERTY(Transient) TObjectPtr<UDynamicMeshComponent> VulcanRotor;
 	UPROPERTY(Transient) TObjectPtr<UDynamicMeshComponent> VulcanLiner;
 	UPROPERTY(Transient) TObjectPtr<UDynamicMeshComponent> LaunchHull;
@@ -484,8 +502,6 @@ private:
 	void ComputeImages(const FVector& Observer, double Now, FShipImage Out[4]) const;
 	void ApplyImage(int32 Slot, const FShipImage& Image);
 	virtual void SetMainVisible(bool bVisible) override;
-	bool PrepareCloak();
-	void ApplyCloak();
 	void ResetCloak();
 	void TickCloakAI(float DeltaTime);
 	void StartAmbush(AStarshipPawn* Pilot);
@@ -505,11 +521,6 @@ private:
 	float EvadeRemaining = 0.f;
 	float EvadeCooldown = 0.f;
 	bool bCloakRequested = false;
-	float CloakPhase = 0.f;
-	float RevealWeight = 0.f;
-	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> CloakHullMIDs;
-	UPROPERTY(Transient) TObjectPtr<UDynamicMeshComponent> CloakField;
-	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> CloakFieldMID;
 	void SetMainStretch(float Stretch, float GlowBoost);
 	void ResetImages();
 
@@ -550,6 +561,20 @@ enum class EStationStyle : uint8
 	/** Long-range communications platform with an open truss. */
 	Relay,
 	NativeOrbital,
+	KlingonFortress,
+	RomulanAerie,
+	OrionExchange,
+	OrionRefuge,
+	OrionSalvage,
+	AndorianRampart,
+	AndorianForge,
+	AndorianWatch,
+	VulcanConsulate,
+	VulcanShipyard,
+	VulcanObservatory,
+	TellariteFoundry,
+	TellariteTerminal,
+	TellariteMine,
 };
 
 /** A space station after one of the film-era installations; spins slowly. */

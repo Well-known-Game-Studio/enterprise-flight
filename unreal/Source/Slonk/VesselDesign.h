@@ -56,6 +56,9 @@ namespace SlonkDesign
 			Class==EStarshipClass::AndorianPatrol;
 	}
 
+	void TellariteFinish(UMaterialInstanceDynamic* Mat,float Length,int32 Seed,int Slot);
+	void VulcanFinish(UMaterialInstanceDynamic* Mat,float Length,int32 Seed,int Slot);
+	void AndorianFinish(UMaterialInstanceDynamic* Mat,float Length,int32 Seed,int Slot);
 	void BuildAndorian(EStarshipClass Class, int32 Seed, float Length, UDynamicMesh* Hull,
 		UDynamicMesh* Glow, UDynamicMesh* Warm, TArray<FRunningLight>& Lamps);
 
@@ -102,7 +105,8 @@ namespace SlonkDesign
 	}
 
 	void BuildRomulan(EStarshipClass Class, int32 Seed, float Length, UDynamicMesh* Hull,
-		UDynamicMesh* Glow, UDynamicMesh* Warm, TArray<FRunningLight>& Lamps, TArray<FHullFloodlight>& Floods);
+		UDynamicMesh* Glow, UDynamicMesh* Warm, TArray<FRunningLight>& Lamps, TArray<FHullFloodlight>& Floods,
+		TArray<FIntPoint>* FineRanges=nullptr);
 
 	void BuildKlingon(EStarshipClass Class, int32 Seed, float Length, UDynamicMesh* Hull,
 		UDynamicMesh* Glow, UDynamicMesh* Warm, TArray<FRunningLight>& Lamps, TArray<FHullFloodlight>& Floods);

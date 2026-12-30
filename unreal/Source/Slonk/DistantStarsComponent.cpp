@@ -51,10 +51,9 @@ void UDistantStarsComponent::Rescan()
 			Planets.Add(*It);
 		}
 		Sunlight.Reset();
-		for (TActorIterator<ADirectionalLight> It(World); It; ++It)
+		if (TActorIterator<ADirectionalLight> FirstLight(World); FirstLight)
 		{
-			Sunlight = Cast<UDirectionalLightComponent>(It->GetLightComponent());
-			break;
+			Sunlight = Cast<UDirectionalLightComponent>(FirstLight->GetLightComponent());
 		}
 	}
 }
