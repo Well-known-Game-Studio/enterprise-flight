@@ -53,14 +53,25 @@ void FCornerTurn::Tick(float Dt, uint32 Needs, bool bByItself, uint32 Fresh)
 	Leaving = 0.f; Shown = Open ? (ECornerTab)FMath::CountTrailingZeros(Open) : Home;
 }
 
-TArray<AActor*> FCornerPlaces::Settle(ECornerTab For, const TArray<AActor*>& Likeliest, int32 Room)
+TArray<AActor*> FCornerPlaces::Settle(ECornerTab For, const TArray<FWho>& Likeliest, int32 Room)
 {
 	Turn(For);
-	TArray<AActor*> Now(Likeliest.GetData(), FMath::Clamp(Room, 0, Likeliest.Num())), Out;
-	for (const TWeakObjectPtr<AActor>& Was : In) { AActor* A = Was.Get(); Out.Add(A && Now.Remove(A) ? A : nullptr); }
-	for (AActor*& Place : Out) { if (!Place && Now.Num()) { Place = Now[0]; Now.RemoveAt(0); } }
-	Out.Append(Now); Out.Remove(nullptr);
-	In.Reset(); for (AActor* A : Out) { In.Add(A); }
+	// Where each of them stands in the list of the likeliest, for every row that there was.
+	TArray<int32> At; TArray<bool> bIn; bIn.Init(false, Likeliest.Num()); int32 Here = 0; const int32 Most = FMath::Clamp(Room, 0, Likeliest.Num());
+	for (const TWeakObjectPtr<AActor>& Was : In) { const AActor* A = Was.Get(); const int32 i = A ? Likeliest.IndexOfByPredicate([A](const FWho& X) { return X.A == A; }) : INDEX_NONE; At.Add(i); if (i != INDEX_NONE) { bIn[i] = true; ++Here; } }
+	auto Least = [&] { int32 p = 0; for (int32 k = 1; k < At.Num(); ++k) { if (At[k] > At[p]) { p = k; } } return p; };
+	auto Put = [&](int32 p, int32 i) { if (At[p] != INDEX_NONE) { bIn[At[p]] = false; --Here; } At[p] = i; if (i != INDEX_NONE) { bIn[i] = true; ++Here; } };
+	while (Here > Most) { Put(Least(), INDEX_NONE); }
+	for (int32 p = 0; p < At.Num() && Here < Most; ++p) { if (At[p] == INDEX_NONE) { Put(p, bIn.Find(false)); } }
+	while (Here < Most) { Put(At.Add(INDEX_NONE), bIn.Find(false)); }
+	// Somebody who matters more than the least of them. (Half as far off, and not only nearer: two that keep abreast would change places for ever.)
+	for (int32 i = bIn.Find(false); Most > 0 && i != INDEX_NONE; i = bIn.Find(false))
+	{
+		const int32 p = Least(); const FWho& New = Likeliest[i]; const FWho& Old = Likeliest[At[p]];
+		if (i > At[p] || !(New.Rank < Old.Rank || (New.Rank == Old.Rank && New.Far < Old.Far * 0.5))) { break; }
+		Put(p, i);
+	}
+	TArray<AActor*> Out; In.Reset(); for (const int32 i : At) { if (i != INDEX_NONE) { Out.Add(Likeliest[i].A); In.Add(Likeliest[i].A); } }
 	return Out;
 }
 

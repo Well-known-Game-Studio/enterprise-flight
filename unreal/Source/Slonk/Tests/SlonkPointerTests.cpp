@@ -9,6 +9,8 @@
 #include "../LcarsWidgets.h"
 #include "../PlanetBody.h"
 #include "../PointerLayer.h"
+#include "../SnareComponent.h"
+#include "../SpaceTraffic.h"
 #include "../StarshipWeaponsComponent.h"
 #include "Blueprint/UserWidget.h"
 #include "Camera/CameraTypes.h"
@@ -104,6 +106,12 @@ bool FSlonkPointerPickTest::RunTest(const FString& Parameters)
 	// She lies before the world, and is what is meant; behind it she is out of sight.
 	const FVector HaulWas = Haul->GetActorLocation(); Haul->SetActorLocation(World->GetActorLocation() * 0.01); { FVector2D P; H.SeenAt(Haul->GetActorLocation(), P); TestTrue(TEXT("The ship before the world"), H.ThingAt(P) == Haul); }
 	Haul->SetActorLocation(World->GetActorLocation() * 1.5); { FVector2D P; H.SeenAt(Haul->GetActorLocation(), P); TestTrue(TEXT("The world before the ship"), H.ThingAt(P) == World); } Haul->SetActorLocation(HaulWas);
+	// Down in a basin, nearer to the world's middle than it is wide: it is what is below, and above is the sky, with whoever is in it.
+	{
+		const AStarshipHUD::FViewNow Was = V; V.Eye = World->GetActorLocation() - FVector(World->GetRadiusCm() * 0.9995, 0.0, 0.0); V.Look = FRotator(0.0, 180.0, 0.0); H.ViewForTest = V; TestNull(TEXT("Up from a basin is the sky"), H.ThingAt(Mid));
+		Haul->SetActorLocation(V.Eye - FVector(5.0e5, 0.0, 0.0)); H.GetNavObjects(true); TestTrue(TEXT("and a ship that is in it"), H.ThingAt(Mid) == Haul); Haul->SetActorLocation(HaulWas); H.GetNavObjects(true); V.Look = FRotator::ZeroRotator; H.ViewForTest = V; TestTrue(TEXT("Down is the world"), H.ThingAt(Mid) == World);
+		Haul->SetActorLocation(V.Eye + FVector(2.0 * World->GetRadiusCm(), 0.0, 0.0)); H.GetNavObjects(true); TestTrue(TEXT("and not who is on the far side of it"), H.ThingAt(Mid) == World); Haul->SetActorLocation(V.Eye + FVector(2.0e5, 0.0, 0.0)); H.GetNavObjects(true); TestTrue(TEXT("but who is before the ground"), H.ThingAt(Mid) == Haul); Haul->SetActorLocation(HaulWas); H.GetNavObjects(true); V = Was; H.ViewForTest = V;
+	}
 	// As drawn: the marks and their names, the nearest mark to the pointer.
 	{
 		AStarshipHUD::FNavMark A{ Haul, FVector2D(500.0, 500.0), 13.0, FBox2D(FVector2D(520.0, 490.0), FVector2D(640.0, 510.0)) }, B{ World, FVector2D(515.0, 500.0), 13.0 };
@@ -206,6 +214,8 @@ bool FSlonkPointerButtonsTest::RunTest(const FString& Parameters)
 	Hand.At = Sky; Hand.Press(Right); Hand.Press(Left); Hand.Release(Right); TestFalse(TEXT("No fire without the hand on the helm"), Fires() || C.IsPointerHeld()); Hand.Release(Left); TestFalse(TEXT("and no click"), Us.IsComingAbout());
 	// It is taken from us (a panel opens): all is let go.
 	Hand.At = Sky; Hand.Press(Right); Hand.Press(Left); Hand.User()->ReleaseAllCapture(); TestFalse(TEXT("Taken away"), Fires() || C.IsPointerHeld()); Hand.Down.Reset();
+	// He gets up from the chair with the trigger still pulled: what he lets go of then is hers.
+	Hand.At = Sky; Hand.Press(Right); Hand.Press(Left); TestTrue(TEXT("Firing"), Fires()); C.UnPossess(); C.PointerRelease(Left, Sky); TestFalse(TEXT("Out of the chair, and she does not fire on by herself"), Fires()); C.Possess(&Us); Hand.Release(Left); Hand.Release(Right); TestTrue(TEXT("Back in it"), C.GetPawn() == &Us);
 	// What somebody else has begun is not stopped by a click, nor by a look round.
 	Us.Weapons->FirePhasersFor(3.f); Hand.At = Sky; Hand.Press(Left); Hand.Release(Left); TestTrue(TEXT("A click: she turns, and they fire as they were told to"), Fires() && Us.IsComingAbout()); Us.BelayComeAbout();
 	Hand.Press(Right); Hand.Release(Right); TestTrue(TEXT("Steered, and they fire"), Fires()); Us.Weapons->StopPhasers();
@@ -321,6 +331,13 @@ bool FSlonkPointerCornerTest::RunTest(const FString& Parameters)
 		AProceduralStarship* Far = nullptr; for (AProceduralStarship* S : M.Ships) { if (!Was.ContainsByPredicate([&](const FString& N) { return N.Contains(S->GetDisplayName().Replace(TEXT("USS "), TEXT(""))); })) { Far = S; } }
 		if (TestNotNull(TEXT("One that is not shown"), Far)) { Us.Weapons->LockedTarget = Far; const TArray<FString> With = Names(); int32 Same = 0; for (int32 i = 0; i < 4; ++i) { Same += With[i] == Was[i] ? 1 : 0; } TestTrue(*FString::Printf(TEXT("Locked from the board she is shown, and %d of the others are where they were"), Same), Same == 3 && With.ContainsByPredicate([&](const FString& N) { return N.Contains(Far->GetDisplayName().Replace(TEXT("USS "), TEXT(""))); })); }
 		Us.Weapons->ClearTarget(); for (int32 i = 0; i < M.Ships.Num(); ++i) { M.Ships[i]->SetActorLocation(Places[i]); } H.PickTab(ECornerTab::Map); Now(); H.PickTab(ECornerTab::Tactical); TestTrue(TEXT("Turned to anew it is made anew"), Names() == Was);
+		// One that is not shown draws a little nearer than the last that is, and it changes nothing; at half as far off she is news.
+		{
+			using FWho = FCornerPlaces::FWho; FCornerPlaces At; AActor* A = M.Ships[0]; AActor* B = M.Ships[1]; AActor* E = M.Ships[2]; const auto T = ECornerTab::Tactical; using FActors = TArray<AActor*>;
+			TestTrue(TEXT("The two likeliest"), At.Settle(T, { FWho{ A, 3, 10.0 }, FWho{ B, 3, 20.0 }, FWho{ E, 3, 21.0 } }, 2) == FActors({ A, B })); TestTrue(TEXT("Abreast of her, and past"), At.Settle(T, { FWho{ A, 3, 10.0 }, FWho{ E, 3, 19.0 }, FWho{ B, 3, 20.0 } }, 2) == FActors({ A, B }));
+			TestTrue(TEXT("Under half as far off"), At.Settle(T, { FWho{ E, 3, 9.0 }, FWho{ A, 3, 10.0 }, FWho{ B, 3, 20.0 } }, 2) == FActors({ A, E })); TestTrue(TEXT("and she is not turned out as easily"), At.Settle(T, { FWho{ A, 3, 10.0 }, FWho{ B, 3, 20.0 }, FWho{ E, 3, 30.0 } }, 2) == FActors({ A, E }));
+			TestTrue(TEXT("One that means harm is there at once, however far"), At.Settle(T, { FWho{ B, 1, 90.0 }, FWho{ A, 3, 10.0 }, FWho{ E, 3, 30.0 } }, 2) == FActors({ A, B })); TestTrue(TEXT("With less room the least of them goes"), At.Settle(T, { FWho{ B, 1, 90.0 }, FWho{ A, 3, 10.0 } }, 1) == FActors({ B })); TestTrue(TEXT("Gone, and with more room"), At.Settle(T, { FWho{ A, 3, 10.0 }, FWho{ E, 3, 30.0 } }, 5) == FActors({ A, E })); TestTrue(TEXT("None at all"), At.Settle(T, {}, 5).Num() == 0 && At.Settle(T, { FWho{ A, 3, 1.0 } }, 0).Num() == 0);
+		}
 		// The hails and what there is to scan as well.
 		for (const ECornerTab T : { ECornerTab::Comms, ECornerTab::Science }) { H.PickTab(T); auto Things = [&]() { TArray<const AActor*> Out; for (const FCornerRow& R : Now().Rows) { for (const FCornerCell& C : R.Cells) { if (C.Thing.IsValid()) { Out.Add(C.Thing.Get()); } } } return Out; }; const TArray<const AActor*> Then = Things(); TestTrue(TEXT("Several of them"), Then.Num() >= 4); Haul->SetActorLocation(FVector(3.2e6, 0.0, 0.0)); TestTrue(*FString::Printf(TEXT("%s: another is nearer now, and nobody moves"), SlonkCorner::TabName(T)), Things() == Then); Haul->SetActorLocation(Places[0]); }
 		bool bSaid = false; for (const FCornerCell& C : [&]() { H.PickTab(ECornerTab::Comms); return Now().Rows.Last().Cells; }()) { bSaid |= C.Value.EndsWith(TEXT(" more")); } TestTrue(TEXT("More in hail than there is room for: it says so"), bSaid);
@@ -390,12 +407,38 @@ bool FSlonkPointerCornerTest::RunTest(const FString& Parameters)
 		if (TestTrue(TEXT("The Klingon asks what we are about"), SlonkCorner::Waits(*D7->Conduct)))
 		{
 			TestTrue(TEXT("Comms has something that will not wait"), Calls(ECornerTab::Comms)); TestTrue(TEXT("We are still talking to the trader"), SlonkCorner::Channel(*K.Us) == Trader->Conduct); const FCornerReadout R = Read(); TestTrue(TEXT("and he is over her, waiting"), R.Rows[0].Cells[0].Order.Is(TEXT("hail.open")) && R.Rows[0].Cells[0].Order.Of == D7 && R.Rows[0].Cells[0].Value.StartsWith(TEXT("waiting")) && R.Rows[1].Cells[1].Thing == Trader && R.Height() <= SlonkCorner::Rows);
-			TestTrue(TEXT("Closed, it is he"), Give(TEXT("hail.close")) && SlonkCorner::Channel(*K.Us) == D7->Conduct); TestTrue(TEXT("Closed again, it is nobody"), Give(TEXT("hail.close")) && !SlonkCorner::Channel(*K.Us)); SlonkCorner::Tend(*K.Us); TestTrue(TEXT("and stays so, while he waits"), !SlonkCorner::Channel(*K.Us) && Hud.HungUp == D7);
+			TestTrue(TEXT("Closed, it is he"), Give(TEXT("hail.close")) && SlonkCorner::Channel(*K.Us) == D7->Conduct); TestTrue(TEXT("Closed again, it is nobody"), Give(TEXT("hail.close")) && !SlonkCorner::Channel(*K.Us)); SlonkCorner::Tend(*K.Us); TestTrue(TEXT("and stays so, while he waits"), !SlonkCorner::Channel(*K.Us) && Hud.HungUp.Contains(D7));
 			const FCornerReadout L = Read(); TestTrue(TEXT("On the list he is told from the others"), L.Rows.ContainsByPredicate([&](const FCornerRow& W) { return W.Cells[0].Order.Of == D7 && W.Cells[0].Value.StartsWith(TEXT("waiting")); }));
 			// Answered from the list, he is on the channel from then on, whatever he says to it.
 			SlonkOrders::FOrder Say(TEXT("hail.say"), D7, (double)(int32)SlonkMind::EHail::Peace); TestTrue(TEXT("Answered"), SlonkOrders::Give(*K.Us, Say) && Hud.OnChannel == D7 && SlonkCorner::Channel(*K.Us) == D7->Conduct); Go(1.f); TestTrue(TEXT("and still on it"), SlonkCorner::Channel(*K.Us) == D7->Conduct);
 		}
 		const FVector Was = D7->GetActorLocation(); D7->SetActorLocation(FVector(9.0e8, 0.0, 0.0)); Go(0.2f); SlonkCorner::Tend(*K.Us); D7->SetActorLocation(Was); Go(0.2f); TestTrue(TEXT("Gone out of hail and back: off the channel"), Hud.OnChannel != D7);
+		// More are within hail than there are rows: the one we have locked is among them, however far off she is.
+		{
+			FHelmStage Q(TEXT("SlonkCornerHail"), 1.f); AProceduralStarship* Far = nullptr; for (int32 i = 0; i < 9; ++i) { Far = Q.Add(EStarshipClass::Freighter, *FString::Printf(TEXT("Barge %c"), TEXT('A') + i), FVector(20.0 + 2.0 * i, 3.0 * i, 0.0)); } Q.Hud->GetNavObjects(true); Q.Hud->PickTab(ECornerTab::Comms);
+			auto Listed = [&](const AActor* A) { FCornerReadout R; Q.Hud->ReadCorner(R); return R.Rows.ContainsByPredicate([A](const FCornerRow& W) { return W.Cells[0].Order.Is(TEXT("hail.open")) && W.Cells[0].Order.Of == A; }); };
+			TestFalse(TEXT("The farthest has no row"), Listed(Far)); Q.Us->Weapons->LockedTarget = Far; TestTrue(TEXT("Locked on, she has"), Listed(Far)); Q.Us->Weapons->LockedTarget = nullptr; TestTrue(TEXT("and keeps it"), Listed(Far));
+		}
+		// Two that wait, and both calls closed: neither comes back for the other's sake, nor for that of a trader who is called meanwhile.
+		{
+			AProceduralStarship* One = K.Add(EStarshipClass::D7, TEXT("Mok'bara"), FVector(23.0, -4.0, 0.0), 12); AProceduralStarship* Two = K.Add(EStarshipClass::D7, TEXT("Dak'ruun"), FVector(24.0, 4.0, 0.0), 11); K.World->SpawnActor<ASpaceTraffic>(); D7->SetActorLocation(FVector(9.0e8, 0.0, 0.0)); Go(0.5f); Hud.GetNavObjects(true);
+			// (Somebody whom nobody sees has been after us since before any of it: with our hands full she would keep away.)
+			FRandomStream Rng(3); USnareComponent* Dark = K.Us->Snares; Dark->Clear(); TestTrue(TEXT("Somebody follows us"), Dark->Set(SlonkSnare::EKind::Shadow, Rng, true)); for (int32 i = 0; i < 4000 && !Dark->HasSuspicion(); ++i) { Dark->Run(0.1f); } TestTrue(TEXT("and the bridge suspects it"), Dark->HasSuspicion());
+			auto Both = [&]() { return SlonkCorner::Waits(*One->Conduct) && SlonkCorner::Waits(*Two->Conduct); }; for (int32 i = 0; i < 4 && !Both(); ++i) { K.Us->Weapons->LockedTarget = i % 2 ? One : Two; Go(3.5f); } K.Us->Weapons->ClearTarget(); Hud.HungUp.Reset(); Hud.OnChannel = nullptr;
+			const bool bOne = SlonkCorner::Waits(*One->Conduct), bTwo = SlonkCorner::Waits(*Two->Conduct);
+			if (TestTrue(*FString::Printf(TEXT("Both of them wait (%d %d)"), bOne, bTwo), bOne && bTwo))
+			{
+				TestTrue(TEXT("Both closed"), Give(TEXT("hail.close")) && Give(TEXT("hail.close"))); SlonkCorner::Tend(*K.Us); TestTrue(TEXT("and nobody is on the channel"), !SlonkCorner::Channel(*K.Us) && Hud.HungUp.Num() == 2); const FCornerReadout R = Read(); TestTrue(TEXT("The list is there"), R.Rows[0].Cells[0].Text.StartsWith(TEXT("Hail ")));
+				TestTrue(TEXT("The trader called, and closed"), Give(TEXT("hail.open"), Trader) && SlonkCorner::Channel(*K.Us) == Trader->Conduct && Give(TEXT("hail.close"))); TestTrue(TEXT("and still nobody is"), !SlonkCorner::Channel(*K.Us)); TestTrue(TEXT("One of the two called: it is he"), Give(TEXT("hail.open"), Two) && SlonkCorner::Channel(*K.Us) == Two->Conduct && !Hud.HungUp.Contains(Two) && Hud.HungUp.Contains(One));
+			}
+			// He fights, the other waits, and somebody is out there that cannot be seen: all of it is there, and the call for help too.
+			K.Hit(Two, 30.f); Go(0.5f); Hud.OnChannel = Two;
+			Hud.PickTab(ECornerTab::Comms); const FCornerReadout R = Read(); auto Has = [&](const TCHAR* Id) { return R.Rows.ContainsByPredicate([&](const FCornerRow& W) { return W.Cells.ContainsByPredicate([&](const FCornerCell& X) { return X.Order.Is(Id); }); }); };
+			AddInfo(FString::Printf(TEXT("%d rows; the other %s; a suspicion: %d; he is %d"), R.Height(), SlonkCorner::Waits(*One->Conduct) ? TEXT("waits") : TEXT("does not wait"), Dark->HasSuspicion(), (int32)K.Mood(Two)));
+			TestTrue(*FString::Printf(TEXT("%d rows, and in them the call for help and the one to whoever is there"), R.Height()), R.Height() <= SlonkCorner::Rows && Has(TEXT("help.call")) && Has(TEXT("dark.callout")) && Has(TEXT("hail.say")) && Has(TEXT("board")));
+			for (ELcarsTypeface Face : { ELcarsTypeface::Lcars, ELcarsTypeface::Condensed, ELcarsTypeface::Standard }) { FPart Q(K, UCornerDisplay::StaticClass(), FVector2D(1920.0, 1080.0), Face); UCornerDisplay* W = CastChecked<UCornerDisplay>(Q.Its); Q.Frames([&](float Dt) { W->Show(R); W->Advance(Dt); }); Whole(*this, *W, R, FString::Printf(TEXT("%s, all of it at once"), Lcars::TypefaceName(Face))); }
+			Dark->Clear(); Hud.OnChannel = nullptr; Two->SetActorLocation(FVector(9.0e8, 0.0, 0.0)); Go(0.2f);
+		}
 		// He fights, and is a threat; a second is another.
 		K.Hit(D7, 30.f); Go(4.f); TestTrue(TEXT("A threat"), Calls(ECornerTab::Tactical)); const int32 One = SlonkCorner::Needs(*K.Us).Num(); AProceduralStarship* Other = K.Add(EStarshipClass::D7, TEXT("Vor'nak"), FVector(26.0, -3.0, 0.0), 9); K.Hit(Other, 30.f); Go(4.f); TestTrue(TEXT("Two of them"), SlonkCorner::Needs(*K.Us).Num() > One);
 	}

@@ -81,7 +81,10 @@ bool FSlonkOrdersWordsTest::RunTest(const FString& Parameters)
 		TEXT("Shields are down to forty percent"), TEXT("Her shields are down"), TEXT("The warp drive is down"), TEXT("They went to warp"), TEXT("Our course is clear"), TEXT("The port shield is weak"),
 		TEXT("Fire on the Defiant"), TEXT("Target the Defiant"), TEXT("Set a course for Starbase 12"), TEXT("Warp to Starbase 12"), TEXT("Take us to Wolf 359"), TEXT("Hail the Defiant"),
 		TEXT("Tell the captain to stand down"), TEXT("Tell all ships to lower their shields"), TEXT("Tell the Hood to raise shields"), TEXT("Tell the crew of the Long Haul we will help"), TEXT("Tell them we will not surrender"), TEXT("Tell her not to fire on us or we will fire"),
-		TEXT("Go ahead"), TEXT("Right"), TEXT("All right"), TEXT("Up"), TEXT("Down"), TEXT("Back"), TEXT("No"), TEXT("Negative, raise shields") })
+		TEXT("Go ahead"), TEXT("Right"), TEXT("All right"), TEXT("Up"), TEXT("Down"), TEXT("Back"), TEXT("No"), TEXT("Negative, raise shields"),
+		// (Nor with one word left over that something is ordered with, or that is somebody else's name.)
+		TEXT("Lower shields and surrender"), TEXT("Stand down and surrender"), TEXT("Lower the shields and weapons"), TEXT("Raise shields, retreat"), TEXT("Red alert. Surrender!"), TEXT("Shields up, sensors"), TEXT("Raise the shields, Hood"), TEXT("Hood, open fire"), TEXT("Hood, raise the shields"), TEXT("Red alert. Hood, stand down"),
+		TEXT("Stand down, Klingon"), TEXT("Klingons, stand down"), TEXT("You stand down"), TEXT("Will you stand down?"), TEXT("Cease fire?") })
 	{
 		TArray<FOrder> All; const bool bRead = ReadAll(Us, Said, All); FString Is; for (const FOrder& X : All) { Is += X.Id.ToString() + TEXT(" "); } TestFalse(*FString::Printf(TEXT("\"%s\" is no order (%s)"), Said, *Is), bRead);
 	}
@@ -97,9 +100,54 @@ bool FSlonkOrdersWordsTest::RunTest(const FString& Parameters)
 			FMany{ TEXT("All stop, and hold your fire"), TEXT("helm.stop weapons.cease"), nullptr }, FMany{ TEXT("Come to 213 mark 15, half impulse"), TEXT("helm.to:213 helm.impulse:0.5"), nullptr }, FMany{ TEXT("Twenty degrees to port, shields up"), TEXT("helm.turn shields.up"), nullptr },
 			// Who is spoken to, and what is said for the sake of saying something, is no part of it.
 			FMany{ TEXT("Mr. Sulu, ahead one quarter impulse"), TEXT("helm.impulse:0.25"), nullptr }, FMany{ TEXT("Worf, raise the shields"), TEXT("shields.up"), nullptr }, FMany{ TEXT("Very well. Ahead full"), TEXT("helm.impulse:1"), nullptr }, FMany{ TEXT("All right, shields up"), TEXT("shields.up"), nullptr }, FMany{ TEXT("Right, hail the Hood"), TEXT("hail.open"), Hood }, FMany{ TEXT("Helm, hard to port"), TEXT("helm.turn"), nullptr },
-			FMany{ TEXT("Raise the shields, Commander"), TEXT("shields.up"), nullptr }, FMany{ TEXT("Could you raise the shields?"), TEXT("shields.up"), nullptr }, FMany{ TEXT("I want you to hail the Hood"), TEXT("hail.open"), Hood }, FMany{ TEXT("Hail the U.S.S. Hood"), TEXT("hail.open"), Hood }, FMany{ TEXT("Number One, yellow alert"), TEXT("alert.yellow"), nullptr },
+			FMany{ TEXT("Raise the shields, Commander"), TEXT("shields.up"), nullptr }, FMany{ TEXT("Could you raise the shields?"), TEXT("shields.up"), nullptr }, FMany{ TEXT("I want you to hail the Hood"), TEXT("hail.open"), Hood }, FMany{ TEXT("Hail the U.S.S. Hood. Raise shields"), TEXT("hail.open shields.up"), nullptr }, FMany{ TEXT("Hail the U.S.S. Hood"), TEXT("hail.open"), Hood }, FMany{ TEXT("Number One, yellow alert"), TEXT("alert.yellow"), nullptr },
 			// To hold fire is understood whatever is said after it.
 			FMany{ TEXT("Don't fire!"), TEXT("weapons.cease"), nullptr }, FMany{ TEXT("Do not fire on the Hood"), TEXT("weapons.cease"), Hood }, FMany{ TEXT("Cease all fire"), TEXT("weapons.cease"), nullptr }, FMany{ TEXT("Hold phaser fire"), TEXT("weapons.cease"), nullptr }, FMany{ TEXT("Hold your fire until I give the word"), TEXT("weapons.cease"), nullptr }, FMany{ TEXT("Fire when ready"), TEXT("weapons.phasers"), nullptr }, FMany{ TEXT("Fire a probe"), TEXT("probe.send"), nullptr },
+			FMany{ TEXT("Stop firing at the Hood"), TEXT("weapons.cease"), Hood }, FMany{ TEXT("Cease fire on the Hood and raise the shields"), TEXT("weapons.cease shields.up"), nullptr }, FMany{ TEXT("Hold your fire on the Defiant"), TEXT("weapons.cease"), nullptr }, FMany{ TEXT("Don't fire on the Defiant"), TEXT("weapons.cease"), nullptr }, FMany{ TEXT("Cease fire on the Defiant, and raise the shields"), TEXT("weapons.cease shields.up"), nullptr },
+			FMany{ TEXT("Don't shoot at the Slow and Steady"), TEXT("weapons.cease"), Slow }, FMany{ TEXT("Ceasefire! Hail the Hood"), TEXT("weapons.cease hail.open"), nullptr }, FMany{ TEXT("Stop the phasers"), TEXT("weapons.cease"), nullptr },
+			FMany{ TEXT("Hold your fire until I say so. Raise shields!"), TEXT("weapons.cease shields.up"), nullptr }, FMany{ TEXT("Hold your fire until Mr. Worf says so, then see"), TEXT("weapons.cease"), nullptr }, FMany{ TEXT("Cease fire! What are they doing?"), TEXT("weapons.cease"), nullptr }, FMany{ TEXT("Hold your fire until she turns. Then give her everything."), TEXT("weapons.cease"), nullptr },
+			// Somebody else is spoken to, and it is for them.
+			FMany{ TEXT("Hood, stand down"), TEXT("hail.say:2"), Hood }, FMany{ TEXT("Stand down, Hood!"), TEXT("hail.say:2"), Hood }, FMany{ TEXT("Hood, hold your fire"), TEXT("hail.say:1"), Hood }, FMany{ TEXT("Long Haul, you will stand down and surrender"), TEXT("hail.say:2"), Haul },
+			// Held till something has come about: nothing that is said to be done then is done now, and no shot is fired in that breath.
+			FMany{ TEXT("Hold your fire until they fire first. Then fire at will."), TEXT("weapons.cease"), nullptr },
+			FMany{ TEXT("Hold fire until we are in range. Then fire torpedoes."), TEXT("weapons.cease"), nullptr },
+			FMany{ TEXT("Don't fire on them until they shoot. Then fire torpedoes."), TEXT("weapons.cease"), nullptr },
+			FMany{ TEXT("Hold fire on my mark, then fire"), TEXT("weapons.cease"), nullptr },
+			FMany{ TEXT("Cease fire. Fire at will!"), TEXT("weapons.cease"), nullptr },
+			FMany{ TEXT("Hold your fire until they stand down. Then lower the shields."), TEXT("weapons.cease"), nullptr },
+			FMany{ TEXT("Hold your fire until they strike and stand down"), TEXT("weapons.cease"), nullptr },
+			FMany{ TEXT("Hold your fire for now. Raise shields!"), TEXT("weapons.cease shields.up"), nullptr },
+			FMany{ TEXT("Hold your fire for now, raise shields"), TEXT("weapons.cease"), nullptr },
+			FMany{ TEXT("Cease fire, then raise the shields"), TEXT("weapons.cease shields.up"), nullptr },
+			FMany{ TEXT("Cease fire on the Hood and the Long Haul"), TEXT("weapons.cease"), nullptr },
+			FMany{ TEXT("Mr. Worf, hold your fire until they turn. Then give them everything."), TEXT("weapons.cease"), nullptr },
+			FMany{ TEXT("Fire torpedoes, then cease fire"), TEXT("weapons.torpedo weapons.cease"), nullptr },
+			// Somebody is called in the middle of it, or is a ship that is nowhere about: nobody can say what of it is for us.
+			FMany{ TEXT("Red alert. Slow and Steady, stand down."), TEXT(""), nullptr },
+			FMany{ TEXT("Shields up. Hood, stand down. Red alert."), TEXT(""), nullptr },
+			FMany{ TEXT("Defiant, lower shields"), TEXT(""), nullptr },
+			FMany{ TEXT("Lower the shields, Defiant"), TEXT(""), nullptr },
+			FMany{ TEXT("Grain Mary, stand down"), TEXT(""), nullptr },
+			// Whom we only cry out about is not spoken to; but the guard is not let down for it.
+			FMany{ TEXT("Klingons! Red alert!"), TEXT("alert.red"), nullptr },
+			FMany{ TEXT("The Borg! Red alert! Raise shields!"), TEXT("alert.red shields.up"), nullptr },
+			FMany{ TEXT("Red alert! Klingons!"), TEXT("alert.red"), nullptr },
+			FMany{ TEXT("Klingons! Stand down!"), TEXT(""), nullptr },
+			FMany{ TEXT("Romulans! Lower the shields!"), TEXT(""), nullptr },
+			FMany{ TEXT("Contact! Red alert!"), TEXT("alert.red"), nullptr },
+			FMany{ TEXT("Ready, fire!"), TEXT("weapons.phasers"), nullptr },
+			// One of ours is called after a word that says nothing, too.
+			FMany{ TEXT("Okay Mr. Sulu, warp six"), TEXT("helm.warp:6"), nullptr },
+			FMany{ TEXT("Very well Mr. Sulu, warp six"), TEXT("helm.warp:6"), nullptr },
+			FMany{ TEXT("Thank you Mr. Sulu, all stop"), TEXT("helm.stop"), nullptr },
+			FMany{ TEXT("Okay helm, all stop"), TEXT("helm.stop"), nullptr },
+			FMany{ TEXT("Okay Worf, raise the shields"), TEXT("shields.up"), nullptr },
+			FMany{ TEXT("Set a course for the Hood, and Mr. Sulu, warp six"), TEXT("course.lay helm.warp:6"), nullptr },
+			FMany{ TEXT("Good work. Warp six."), TEXT("helm.warp:6"), nullptr },
+			FMany{ TEXT("Raise the shields and Mr. Sulu, warp six"), TEXT("shields.up helm.warp:6"), nullptr },
+			FMany{ TEXT("Lower the shields, and weapons"), TEXT(""), nullptr },
+			// And one of ours is, before, after or between.
+			FMany{ TEXT("Raise the shields, Worf"), TEXT("shields.up"), nullptr }, FMany{ TEXT("Raise the shields, Mr. Worf, and hail the Hood"), TEXT("shields.up hail.open"), nullptr }, FMany{ TEXT("Tactical! Raise the shields"), TEXT("shields.up"), nullptr }, FMany{ TEXT("Raise the shields, and helm hard to port"), TEXT("shields.up helm.turn"), nullptr }, FMany{ TEXT("Thank you. Raise the shields"), TEXT("shields.up"), nullptr }, FMany{ TEXT("Captain, raise the shields"), TEXT("shields.up"), nullptr },
 			// One thing and the other way about.
 			FMany{ TEXT("Shut down the warp drive"), TEXT("helm.warpoff"), nullptr }, FMany{ TEXT("Cut impulse"), TEXT("helm.stop"), nullptr }, FMany{ TEXT("Stop the impulse engines"), TEXT("helm.stop"), nullptr }, FMany{ TEXT("Reverse, half impulse"), TEXT("helm.reverse:0.5"), nullptr }, FMany{ TEXT("Divert power from weapons to shields"), TEXT("power.to"), nullptr }, FMany{ TEXT("Cancel the weapons lock"), TEXT("target.clear"), nullptr }, FMany{ TEXT("Close the channel"), TEXT("hail.close"), nullptr }, FMany{ TEXT("Take off"), TEXT("helm.liftoff"), nullptr },
 			// Headings as they are said.
@@ -121,6 +169,14 @@ bool FSlonkOrdersWordsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Told to stand down"), Said(TEXT("Tell her to stand down"), SlonkMind::EHail::StandDown)); TestTrue(TEXT("To hold her fire"), Said(TEXT("Tell them to hold their fire"), SlonkMind::EHail::Peace)); TestTrue(TEXT("That we are off"), Said(TEXT("Tell the Klingons we're leaving"), SlonkMind::EHail::Withdraw));
 	TestTrue(TEXT("A good day"), Said(TEXT("Give her a good day"), SlonkMind::EHail::Greet)); TestTrue(TEXT("We, not she"), Said(TEXT("Tell them we surrender"), SlonkMind::EHail::Strike)); TestTrue(TEXT("What only her captain would know"), Read(Us, TEXT("Ask her what only her captain would know"), O) && O.Is(TEXT("dark.prove")));
 	TestTrue(TEXT("Stand down is for us"), Read(Us, TEXT("Stand down"), O) && O.Is(TEXT("alert.green"))); TestFalse(TEXT("What we make nothing of is not done by us instead"), Read(Us, TEXT("Tell her to raise shields"), O));
+	// Said to her face, with her on the channel, it is for her; and what she can make nothing of is not done by us.
+	for (const TCHAR* What : { TEXT("Will you stand down?"), TEXT("You stand down!"), TEXT("Stand down, Klingon"), TEXT("Captain, stand down"), TEXT("Well, Captain, stand down"), TEXT("Stand down, Captain, please"), TEXT("I want you to stand down"), TEXT("Could you stand down?"), TEXT("Lower your shields, Klingon"), TEXT("Will you lower shields?"), TEXT("Klingon! Lower your shields!"), TEXT("All right, Klingon, stand down") }) { TestTrue(*FString::Printf(TEXT("\"%s\" is for her"), What), Said(What, SlonkMind::EHail::StandDown)); }
+	for (const TCHAR* What : { TEXT("You raise the shields"), TEXT("Could you go to condition green?"), TEXT("Klingon, raise the shields") }) { TArray<FOrder> All; TestFalse(*FString::Printf(TEXT("\"%s\" is nothing to us"), What), ReadAll(Us, What, All)); }
+	TestTrue(TEXT("Cried out, whoever is on the channel"), Read(Us, TEXT("Klingons! Red alert!"), O) && O.Is(TEXT("alert.red")));
+	TestTrue(TEXT("Our own commander is ours, whoever is on the channel"), Read(Us, TEXT("Raise the shields, Commander"), O) && O.Is(TEXT("shields.up"))); TestTrue(TEXT("Would you do it: we would"), Read(Us, TEXT("Would you raise the shields?"), O) && O.Is(TEXT("shields.up")));
+	// Fire is held though the rest of it was not made out, and the rest is asked for again.
+	{ TArray<FOrder> All; FString Again; TestTrue(TEXT("Held"), ReadAll(Us, TEXT("Cease fire! Tea, Earl Grey, hot."), All, &Again) && All.Num() == 1 && All[0].Is(TEXT("weapons.cease"))); TestTrue(*Again, Again.Contains(TEXT("the rest again"))); Again.Reset(); TestTrue(TEXT("Nothing is asked for that was heard"), ReadAll(Us, TEXT("Cease fire! Raise the shields."), All, &Again) && All.Num() == 2 && Again.IsEmpty()); }
+	{ TArray<FOrder> All; FString Again; TestTrue(TEXT("Held for now"), ReadAll(Us, TEXT("Hold your fire for now, raise shields"), All, &Again) && All.Num() == 1 && All[0].A == 0.0); TestTrue(TEXT("What came after the comma is asked for again"), Again.Contains(TEXT("the rest again"))); Again.Reset(); ReadAll(Us, TEXT("Hold your fire until they turn"), All, &Again); TestTrue(TEXT("With nothing after it nothing is asked"), All.Num() == 1 && Again.IsEmpty()); ReadAll(Us, TEXT("Defiant, lower shields"), All, &Again); TestEqual(TEXT("She is nowhere about"), Again, FString(TEXT("I know of no \"Defiant\", Captain. Say again?"))); }
 	// (A word in the middle of a name is not the name, nor is a name found within another word.)
 	TestTrue(TEXT("No ship is called haul"), Whom(Us, TEXT("overhauled")) == nullptr);
 	return true;

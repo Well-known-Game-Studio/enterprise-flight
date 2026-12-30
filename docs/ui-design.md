@@ -118,7 +118,8 @@ was when it went down.
 What is under the pointer is looked for in the order that the eye would: the marks, the nearest first; their names; and
 then the things themselves, the first that lies that way. A ship before a world is the ship, and a world before a ship is
 the world. A ship near enough to be seen as one is met by the box that she is built in, so past her bow is the sky; one
-whose mark has been put away, and that is too far off to be seen, is not there to be clicked. What it is on is ringed and
+whose own mark has been put away, and that is too far off to be seen, is not there to be clicked. With all the marks off
+(N) a ship is as large to the pointer as her mark would be, so that she can still be found. What it is on is ringed and
 named in white.
 
 The list opens beside the place, wholly in the window. Its rows stay where they are while it is up: what can no longer be
@@ -132,10 +133,12 @@ Eight rows and six tabs. Each row has one to four cells; a cell with a ground of
 anew only when what it does has changed, and never between a button going down and coming up. A click on any of it goes no
 further, though there be nothing there to press: behind it is the view, and there the button is a trigger.
 
-A list has the likeliest in it: who we have locked, those who mean us harm, then the nearest. Once in it a thing keeps its
-row, whatever it does, until it is gone or something that matters more needs the room; turned to anew, the list is made
-anew. What there is no room for is counted ("6 more"), and the count opens the board that has all of it. "..." opens the
-list of all that can be ordered of the thing in that row. Prose has as many rows as it is given, and ends in dots.
+A list has the likeliest in it: who we have locked, those who mean us harm, then the nearest. (On Comms: who waits for an
+answer, who has something to do with us, who we have locked, then the nearest.) Once in it a thing keeps its row, whatever
+it does, until it is gone or something that matters more needs the room: a ship that has turned on us, or one of the same
+sort at less than half the distance. Turned to anew, the list is made anew. What there is no room for is counted
+("6 more"), and the count opens the board that has all of it. "..." opens the list of all that can be ordered of the thing
+in that row. Prose has as many rows as it is given, and ends in dots.
 
 A tab comes up by itself for somebody new: a second ship that opens fire is news, though we have been in a fight for a
 minute. It goes back when it is over. It does not come up in the middle of something that was picked, nor late for what

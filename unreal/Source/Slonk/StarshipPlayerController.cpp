@@ -304,7 +304,7 @@ void AStarshipPlayerController::BeginPlay()
 	{
 		UIRoot = CreateWidget<USlonkUIRoot>(this, USlonkUIRoot::StaticClass());
 		if (UIRoot) { UIRoot->SetPointing(WantsPointer()); UIRoot->AddToPlayerScreen(100); }
-		if (FSlateApplication::IsInitialized()) { FSlateApplication::Get().OnApplicationActivationStateChanged().AddWeakLambda(this, [this](bool bActive) { if (bActive) { CameBackAt = FPlatformTime::Seconds(); } else { PointerLetGo(); } }); }
+		if (FSlateApplication::IsInitialized()) { FSlateApplication::Get().OnApplicationActivationStateChanged().AddWeakLambda(this, [this](bool bActive) { if (bActive) { CameBackAt = FPlatformTime::Seconds(); } else { PointerLetGo(); if (UPointerLayer* Pane = UIRoot ? UIRoot->GetPointer() : nullptr) { Pane->Forget(); } } }); }
 	}
 }
 
@@ -840,20 +840,15 @@ void AStarshipPlayerController::OnFirePhasersStarted()
 	{
 		if (Ship->Weapons)
 		{
-			Ship->Weapons->StartPhasers();
+			Firing = Ship->Weapons.Get(); Ship->Weapons->StartPhasers();
 		}
 	}
 }
 
 void AStarshipPlayerController::OnFirePhasersCompleted()
 {
-	if (AStarshipPawn* Ship = GetStarship())
-	{
-		if (Ship->Weapons)
-		{
-			Ship->Weapons->StopPhasers();
-		}
-	}
+	if (UStarshipWeaponsComponent* Its = Firing.Get()) { Its->StopPhasers(); }
+	Firing = nullptr;
 }
 
 void AStarshipPlayerController::OnFireTorpedo()

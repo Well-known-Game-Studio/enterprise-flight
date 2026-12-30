@@ -57,6 +57,8 @@ public:
 	virtual bool Initialize() override;
 	/** There to take the mouse, or as if it were not. */
 	void SetTaking(bool bTake);
+	/** The window has been left: the pointer is somebody else's now, and is not to be put back where it was. */
+	void Forget() { Stood.Reset(); bTakenAgain = false; }
 
 protected:
 	virtual FReply NativeOnMouseButtonDown(const FGeometry& G, const FPointerEvent& E) override;

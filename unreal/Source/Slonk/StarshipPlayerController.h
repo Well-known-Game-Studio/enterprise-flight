@@ -181,6 +181,8 @@ public:
 	/** The phasers are firing by its left button: it stops those, and not what somebody else has begun. */
 	bool bTrigger = false;
 	void LetGoTrigger() { if (bTrigger) { bTrigger = false; OnFirePhasersCompleted(); } }
+	/** Whose phasers were started, by the mouse or by a key: whoever gets up from the chair with the trigger held still lets go of those. */
+	TWeakObjectPtr<class UStarshipWeaponsComponent> Firing;
 	/** When the window was last come back to: the click that did it is no order. */
 	double CameBackAt = -1.0;
 

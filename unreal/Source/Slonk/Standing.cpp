@@ -83,7 +83,7 @@ FString PowerName(EPower Power)
 	}
 }
 
-FString ShipName(EStarshipClass Class, int32 Seed)
+static TConstArrayView<const TCHAR*> NamesOf(EPower P)
 {
 	static const TCHAR* Klingons[] = { TEXT("Qor'vath"), TEXT("Mek'tal"), TEXT("Jaghar"), TEXT("Hov'ruk"), TEXT("Batlek"), TEXT("Ghoqan"), TEXT("Tor'chal"), TEXT("Vaq'mor"), TEXT("Kesh'dar"), TEXT("Ro'qul"), TEXT("Dargath"), TEXT("Hegh'mar"), TEXT("Lok'tan"), TEXT("Nuq'bel"), TEXT("Pagh'tor"), TEXT("Sutvagh"), TEXT("Wo'rik"), TEXT("Yintal"), TEXT("Chal'dun"), TEXT("Mur'ghos") };
 	static const TCHAR* Romulans[] = { TEXT("Valdrex"), TEXT("Senhar"), TEXT("Talmirok"), TEXT("Aevenus"), TEXT("Dhiemm"), TEXT("Rhiessan"), TEXT("Khellirn"), TEXT("Orendis"), TEXT("Varikhan"), TEXT("Mnhallis"), TEXT("Terrhan"), TEXT("Ilyarak"), TEXT("Sevaneth"), TEXT("Tharrok"), TEXT("Lhoranth"), TEXT("Nevairis") };
@@ -92,18 +92,29 @@ FString ShipName(EStarshipClass Class, int32 Seed)
 	static const TCHAR* Vulcans[] = { TEXT("Suvak"), TEXT("T'Lenn"), TEXT("Sorath"), TEXT("Navar"), TEXT("T'Mirak"), TEXT("Solketh"), TEXT("Vorin"), TEXT("T'Sura"), TEXT("Kolvar"), TEXT("Senvik"), TEXT("Tavel"), TEXT("Syrran's Rest") };
 	static const TCHAR* Tellarites[] = { TEXT("Point of Order"), TEXT("Rebuttal"), TEXT("Gorvash"), TEXT("As I Was Saying"), TEXT("Brakh"), TEXT("Flat Contradiction"), TEXT("Your Mother's Opinion"), TEXT("Mud and Glory"), TEXT("Harrumph"), TEXT("Grolk's Reply"), TEXT("On the Contrary"), TEXT("Louder") };
 	static const TCHAR* Traders[] = { TEXT("Annabel Lee"), TEXT("Long Haul"), TEXT("Grain Mary"), TEXT("Bright Morning"), TEXT("Patient Ox"), TEXT("Halfway Home"), TEXT("Cape Clear"), TEXT("Plain Sailing"), TEXT("Two Sisters"), TEXT("Good Intent"), TEXT("Slow and Steady"), TEXT("Penelope"), TEXT("Ballast Point"), TEXT("Windfall") };
-	auto Pick = [Seed](TConstArrayView<const TCHAR*> Names) { return FString(Names[(uint32)FCrc::MemCrc32(&Seed, sizeof(Seed)) % Names.Num()]); };
-	switch (Of(Class))
+	switch (P)
 	{
-	case EPower::Klingon: return Pick(Klingons);
-	case EPower::Romulan: return Pick(Romulans);
-	case EPower::Orion: return Pick(Orions);
-	case EPower::Andorian: return Pick(Andorians);
-	case EPower::Vulcan: return Pick(Vulcans);
-	case EPower::Tellarite: return Pick(Tellarites);
-	case EPower::Starfleet: return Class == EStarshipClass::Freighter ? Pick(Traders) : FString();
-	default: return FString();
+	case EPower::Klingon: return Klingons;
+	case EPower::Romulan: return Romulans;
+	case EPower::Orion: return Orions;
+	case EPower::Andorian: return Andorians;
+	case EPower::Vulcan: return Vulcans;
+	case EPower::Tellarite: return Tellarites;
+	case EPower::Starfleet: return Traders;
+	default: return {};
 	}
+}
+
+FString ShipName(EStarshipClass Class, int32 Seed)
+{
+	const EPower P = Of(Class); const TConstArrayView<const TCHAR*> Names = P == EPower::Starfleet && Class != EStarshipClass::Freighter ? TConstArrayView<const TCHAR*>() : NamesOf(P);
+	return Names.Num() > 0 ? FString(Names[(uint32)FCrc::MemCrc32(&Seed, sizeof(Seed)) % Names.Num()]) : FString();
+}
+
+bool IsShipName(const FString& Name)
+{
+	for (int32 p = 0; p < (int32)EPower::Count; ++p) { for (const TCHAR* N : NamesOf((EPower)p)) { if (Name.Equals(N, ESearchCase::IgnoreCase)) { return true; } } }
+	return false;
 }
 
 FWorth WorthOf(EShipDeed Deed, EPower Power)

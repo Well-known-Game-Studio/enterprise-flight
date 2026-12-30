@@ -103,6 +103,8 @@ void ASpaceTraffic::PopulatePlanets(const TArray<TObjectPtr<APlanetBody>>& Plane
 	PopulateWith(List, Rng, true);
 }
 
+bool ASpaceTraffic::IsShipName(const FString& Name) { for (const TCHAR* N : ShipNames) { if (Name.Equals(N, ESearchCase::IgnoreCase)) { return true; } } return false; }
+
 FString ASpaceTraffic::SpareShipName() const
 {
 	for (int32 i = UE_ARRAY_COUNT(ShipNames) - 1; i >= 0; --i)

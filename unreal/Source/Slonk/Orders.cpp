@@ -241,13 +241,13 @@ namespace SlonkOrders
 
 		// ---- What is said to other ships, and asked of them.
 		Add(TEXT("hail.open"), Ops, TEXT("Hail"), [](const FAsk& K) { return FString::Printf(TEXT("Hail %s"), *K.The()); }, [](const FAsk& K) { return WhyNoHail(K, -1); },
-			[](const FAsk& K, FString& Reply) { if (K.Hud) { K.Hud->OnChannel = K.Of; K.Hud->HungUp = nullptr; K.Hud->PickTab(ECornerTab::Comms); } Reply = TEXT("Hailing frequencies open, Captain."); return true; });
+			[](const FAsk& K, FString& Reply) { if (K.Hud) { K.Hud->OnChannel = K.Of; K.Hud->HungUp.Remove(K.Of); K.Hud->PickTab(ECornerTab::Comms); } Reply = TEXT("Hailing frequencies open, Captain."); return true; });
 		Add(TEXT("hail.close"), Ops, TEXT("Close the channel"), T(TEXT("Close the channel")), [](const FAsk& K) { return K.Hud && SlonkCorner::Channel(K.Us) ? FString() : FString(TEXT("There's no channel open, Captain.")); },
 			// (One that waits for an answer goes on waiting; but the captain has heard her.)
-			[](const FAsk& K, FString& Reply) { K.Hud->HungUp = SlonkCorner::Channel(K.Us)->GetOwner(); K.Hud->OnChannel = nullptr; Reply = TEXT("Channel closed."); return true; });
+			[](const FAsk& K, FString& Reply) { K.Hud->HungUp.AddUnique(SlonkCorner::Channel(K.Us)->GetOwner()); K.Hud->OnChannel = nullptr; Reply = TEXT("Channel closed."); return true; });
 		Add(TEXT("hail.say"), Ops, TEXT("Say it"), [](const FAsk& K) { const UShipConductComponent* C = Mind(K.Of); return C ? SlonkMind::HailText((SlonkMind::EHail)(int32)K.Order.A, C->GetMind().GetMood()) : FString(TEXT("Say it")); },
 			[](const FAsk& K) { return WhyNoHail(K, FMath::Clamp((int32)K.Order.A, 0, (int32)SlonkMind::EHail::Count - 1)); },
-			[](const FAsk& K, FString&) { if (K.Hud) { K.Hud->OnChannel = K.Of; K.Hud->HungUp = nullptr; } UShipConductComponent::HailFrom(K.Us, *Mind(K.Of), (SlonkMind::EHail)(int32)K.Order.A); return true; });   // (taken or not, it has been said, and she answers for herself)
+			[](const FAsk& K, FString&) { if (K.Hud) { K.Hud->OnChannel = K.Of; K.Hud->HungUp.Remove(K.Of); } UShipConductComponent::HailFrom(K.Us, *Mind(K.Of), (SlonkMind::EHail)(int32)K.Order.A); return true; });   // (taken or not, it has been said, and she answers for herself)
 		Add(TEXT("help.call"), Ops, TEXT("Call for help"), T(TEXT("Call for help")), [](const FAsk& K) { const UFleetCompanyComponent* C = UFleetCompanyComponent::Of(&K.Us); return !C ? FString(TEXT("There's nobody to call, Captain.")) : C->IsCalling() ? FString(TEXT("We're calling now, Captain.")) : FString(); },
 			[](const FAsk& K, FString&) { return UFleetCompanyComponent::Of(&K.Us)->Call(); });
 		Add(TEXT("company.ask"), Ops, TEXT("Ask her to join us"), [](const FAsk& K) { return FString::Printf(TEXT("Ask %s to join us"), *K.The()); },
@@ -525,6 +525,7 @@ namespace SlonkOrders
 		{
 			// One after another; and what cannot be done is no reason to leave the others undone, for each is judged by itself.
 			bool bDone = true; for (const FOrder& O : All) { UE_LOG(LogTemp, Log, TEXT("Heard \"%s\": %s"), *Said, *Say(Us, O)); bDone &= Give(Us, O); }
+			if (!No.IsEmpty()) { Answer(Us, EStation::Operations, No, false); return false; }
 			return bDone;
 		}
 		UE_LOG(LogTemp, Log, TEXT("Heard \"%s\", and made nothing of it: %s"), *Said, *No);

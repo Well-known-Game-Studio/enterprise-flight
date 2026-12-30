@@ -236,7 +236,7 @@ AActor* AStarshipHUD::ThingAt(const FVector2D& Px)
 		if (IsOnDisplay(Px)) { return nullptr; }
 	}
 	// Then the things themselves: the first that the eye meets that way. (Without the marks a ship is as large as one would be.)
-	const FViewNow V = ViewNow(); const FVector Way = WayAt(Px); double First = TNumericLimits<double>::Max();
+	const FViewNow V = ViewNow(); const FVector Way = WayAt(Px); double First = TNumericLimits<double>::Max(), Deep = 0.0, Down = 0.0; AActor* Under = nullptr;
 	for (const FNavObject& O : GetNavObjects())
 	{
 		if (!O.Actor || O.Kind == ENavObjectKind::Belt || O.Kind == ENavObjectKind::Nebula) { continue; }
@@ -246,13 +246,17 @@ AActor* AStarshipHUD::ThingAt(const FVector2D& Px)
 		if (!bGlobe && bDrawn && bShowNavMarkers && (Looks < 4.0 * UnitScale() || Marks.ContainsByPredicate([&](const FNavMark& M) { return M.Of == O.Actor && M.Reach <= Large; }))) { continue; }
 		// Near by, she is as she is built, and past her on every side is the sky.
 		if (const ASpaceVessel* Ship = bGlobe || Looks <= Large ? nullptr : Cast<ASpaceVessel>(O.Actor)) { const double Meets = Ship->MeetsHull(V.Eye, Way); if (Meets >= 0.0 && Meets < First) { First = Meets; Best = O.Actor; } continue; }
-		if (Dist <= O.RadiusCm) { if (bGlobe) { First = 0.0; Best = O.Actor; } continue; }
+		// (Down in a basin we are nearer to its middle than the world is wide: then it is all that is below us, and above is the sky.)
+		if (Dist <= O.RadiusCm) { if (bGlobe && Along > 0.0) { Under = O.Actor; Deep = Dist; Down = Along; } continue; }
 		const double Reach = bGlobe ? O.RadiusCm : FMath::Max(O.RadiusCm, Dist * 12.0 * UnitScale() / V.Focal);
 		if (Along <= 0.0 || (To - Way * Along).Size() > Reach) { continue; }
 		const double Meets = Along - FMath::Sqrt(FMath::Max(Reach * Reach - (To - Way * Along).SizeSquared(), 0.0));
 		if (Meets < First) { First = Meets; Best = O.Actor; }
 	}
-	return Best;
+	if (!Under || !Best) { return Under ? Under : Best; }
+	// (A ship that way is before the ground, or she is on the far side of all of it: how much nearer to its middle does the way to her go?)
+	const double To = FMath::Min(First, Down), Low = FMath::Sqrt(FMath::Max(Deep * Deep - 2.0 * To * Down + To * To, 0.0));
+	return (Best->IsA<ASpaceVessel>() || Best->IsA<AStarshipPawn>()) && Deep - Low < 1.0e6 ? Best : Under;
 }
 
 void AStarshipHUD::DrawHelm(const AStarshipPawn& Ship, float UIScale)

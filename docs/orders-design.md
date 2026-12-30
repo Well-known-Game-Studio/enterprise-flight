@@ -43,12 +43,24 @@ said back: "Fire on the Potemkin" is answered with "I know of no Potemkin", and 
 - **Several at once.** "Red alert, raise shields", "Set a course for the Hood, warp six. Engage." Each part has to be
   understood, or none of it is done. Then each is judged by itself, and what one of them hangs on is settled before any is
   carried out: "Target the Hood and fire" with the Hood too far off fires at nobody.
-- **Manners** are passed over: "please", "Mister Sulu", "now", "would you". Any other question is no order.
+- **To hold fire does not wait.** "Cease fire", whoever is named with it and whether we know them or not. If the rest
+  is not understood fire is held all the same, and only the rest is asked for again.
+- **Nobody fires in the breath that held it.** "Hold your fire until they shoot. Then fire at will" holds fire and asks
+  for the rest again: what is to be done *then* is not done now.
+- **Manners** are passed over: "please", "Mister Sulu", "now", "would you". Any other question is no order. A name that we
+  do not know is somebody of ours if commas set it off ("Worf, raise the shields"); a word that something is ordered with
+  never is, so "lower shields and surrender" is asked for again.
 - **Our own side** is never fired on, whatever is said. "Fire" with nothing locked is answered with "At what?"
 
 What another ship is to be told is said to her: "Tell her to stand down", "Ask the Hood to join us", "Tell them we mean no
-harm". "Her" is then whoever is on the channel. "Stand down" by itself is for our own crew, and what we can make nothing of
-in a message to somebody else is never carried out by us instead.
+harm". "Her" is then whoever is on the channel. So is what is said to her face: "Hood, stand down", "stand down, Klingon",
+"will you stand down?", "I want you to stand down". "Stand down" by itself is for our own crew, and what we can make
+nothing of in a message to somebody else is never carried out by us instead. That goes for a ship that is nowhere about,
+too: "Defiant, lower shields" is answered with "I know of no Defiant". When somebody else is called in the middle of
+several sentences, nothing of it is done, for nobody can say which of them was for whom.
+
+"Klingons! Red alert!" only cries out about them, and is an order to us. But the shields are not lowered, nor the alert
+called off, in a sentence with anybody else's name in it.
 
 `ship say <words>` in the console gives one.
 

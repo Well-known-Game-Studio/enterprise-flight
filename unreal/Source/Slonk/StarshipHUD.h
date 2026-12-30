@@ -99,8 +99,8 @@ public:
 
 	/** The ship that the captain is speaking to, as the corner display has it. */
 	TWeakObjectPtr<AActor> OnChannel;
-	/** One that waits for an answer, and whose call the captain has closed: she is on the list with the others till she has something new to say. */
-	TWeakObjectPtr<AActor> HungUp;
+	/** Those that wait for an answer, and whose calls the captain has closed: each is on the list with the others till she has something new to say. */
+	TArray<TWeakObjectPtr<AActor>> HungUp;
 	/** Who stands where on the corner display's lists. */
 	FCornerPlaces CornerPlaces;
 	/** The corner display: the captain picks a tab. */

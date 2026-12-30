@@ -44,10 +44,14 @@ private:
 };
 
 /** Who stands in which row of a list. Whoever is there stays there, and somebody new takes the place of one who has gone: nobody changes
- *  places under the hand because he has come nearer, or been aimed at. Turned to anew, the list is made anew, the likeliest first. */
+ *  places under the hand because he has come nearer, or been aimed at. With no room left somebody new takes the place of the least of
+ *  them, if he matters more, or is less than half as far off. Turned to anew, the list is made anew, the likeliest first. */
 struct FCornerPlaces
 {
-	SLONK_API TArray<AActor*> Settle(ECornerTab For, const TArray<AActor*>& Likeliest, int32 Room);
+	/** One that might be on it. The lower the rank the more he matters. */
+	struct FWho { AActor* A = nullptr; int32 Rank = 0; double Far = 0.0; };
+	/** (The likeliest first: by rank, and then the nearer.) */
+	SLONK_API TArray<AActor*> Settle(ECornerTab For, const TArray<FWho>& Likeliest, int32 Room);
 	/** This tab is up now. */
 	void Turn(ECornerTab To) { if (Tab != To) { Tab = To; In.Reset(); } }
 private:
