@@ -56,10 +56,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Explosion")
 	float Intensity = 30.f;
 
+	static AExplosionEffect* Containment(UWorld* World, const FTransform& At, float Length);
+	bool IsContainment() const { return bContainment; }
+
 	/** Spawn helper. */
 	static AExplosionEffect* SpawnExplosion(UWorld* World, const FVector& Location, float Radius, float InDuration = 0.9f);
 
 private:
+	bool bContainment = false;
 	float Age = 0.f;
 	float Seed = 0.f;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> ShellMID;

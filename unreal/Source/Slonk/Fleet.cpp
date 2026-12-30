@@ -1,6 +1,7 @@
 // Slonk - the fleet: the other ships' crews and missions, their troubles and our hand in them.
 
 #include "Fleet.h"
+#include "StarshipPawn.h"
 #include "Engine/GameInstance.h"
 #include "Misc/Crc.h"
 #include "Misc/AutomationTest.h"
@@ -72,6 +73,7 @@ void UFleetSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 	Load();
+	FWorldDelegates::OnWorldBeginTearDown.AddUObject(this, &UFleetSubsystem::OnWorldClosing);
 	Rng.Initialize((int32)(FDateTime::Now().GetTicks() % 1000003));
 }
 
@@ -106,6 +108,7 @@ int32 UFleetSubsystem::ReserveHull(const FString& Key)
 
 void UFleetSubsystem::RestoreRegistry(const USlonkFleetSaveGame& Data)
 {
+	FlagshipDamage = Data.FlagshipDamage;
 	Ships=Data.Ships;
 	ReservedHulls=Data.ReservedHulls;
 	NextPersonId=Data.NextPersonId;
@@ -135,11 +138,57 @@ void UFleetSubsystem::Load()
 	++Revision;
 }
 
+void UFleetSubsystem::BindFlagship(AStarshipPawn* Ship)
+{
+	if (!Ship || Ship->IsShuttle() || Flagship.IsValid()) { return; }
+	Flagship = Ship;
+	UHullScarComponent::Restore(Ship, FlagshipDamage);
+}
+
+void UFleetSubsystem::SampleDamage()
+{
+	// Compare the actual hull fraction so cooling alone never schedules disk writes.
+	auto Sample = [this](AActor* Ship, float Fraction, FHullDamage& Record)
+	{
+		if (Fraction <= 0.f || (Fraction == 1.f && Record.Integrity == 1.f)) { return; }
+		if (Fraction != 1.f && FMath::IsNearlyEqual(Fraction, Record.Integrity, 1.e-6f)) { return; }
+		UHullScarComponent::Capture(Ship, Record);
+		if (!bSaveWanted) { bSaveWanted = true; SaveDelaySeconds = 3.f; }
+	};
+	if (auto* Player = Flagship.Get()) { Sample(Player, Player->HullIntegrity / 100.f, FlagshipDamage); }
+	for (auto& Ship : Ships)
+	{
+		if (auto* Actor = Ship.DamageOwner.Get(); Actor && !Ship.bLost && Actor->MaxHealth > 0.f)
+		{
+			Sample(Actor, Actor->Health / Actor->MaxHealth, Ship.Damage);
+		}
+	}
+}
+
+void UFleetSubsystem::OnWorldClosing(UWorld* World)
+{
+	if (!World || World->GetGameInstance() != GetGameInstance() || World != GetWorld()) { return; }
+	SampleDamage();
+	if (bSaveWanted) { Save(); }
+	Flagship.Reset();
+	for (auto& Ship : Ships) { Ship.DamageOwner.Reset(); }
+}
+
+void UFleetSubsystem::Deinitialize()
+{
+	FWorldDelegates::OnWorldBeginTearDown.RemoveAll(this);
+	SampleDamage();
+	if (bSaveWanted) { Save(); }
+	Super::Deinitialize();
+}
+
 void UFleetSubsystem::Save()
 {
 	if (bNoDisk) { bSaveWanted = false; return; }
 	USlonkFleetSaveGame* S = Cast<USlonkFleetSaveGame>(UGameplayStatics::CreateSaveGameObject(USlonkFleetSaveGame::StaticClass()));
 	if (!S) { return; }
+	SampleDamage();
+	S->FlagshipDamage = FlagshipDamage;
 	S->Ships = Ships; S->NextPersonId = NextPersonId; S->ReservedHulls = ReservedHulls;
 	UGameplayStatics::SaveGameToSlot(S, SlotName, 0);
 	bSaveWanted = false;
@@ -241,6 +290,12 @@ void UFleetSubsystem::ScanShips()
 			Dirty();
 		}
 		if (!S->Actor.IsValid()) { S->Actor = *It; }
+		if (S->Actor.Get() == *It && S->DamageOwner.Get() != *It && S->HullSeed == It->Seed
+			&& FMath::IsNearlyEqual(S->HullLengthCm, It->SizeCm, 1.f) && S->ShipClass == SlonkDesign::ClassName(It->GetBuiltClass()))
+		{
+			S->DamageOwner = *It;
+			UHullScarComponent::Restore(*It, S->Damage);
+		}
 		if (!S->bReconciled) { Reconcile(*S); }
 	}
 	if (New > 0) { UE_LOG(LogTemp, Log, TEXT("Fleet: %d ships registered (%d in all)"), New, Ships.Num()); bBindWanted = true; Dirty(); }
@@ -341,6 +396,8 @@ void UFleetSubsystem::AdvanceSeconds(float Seconds, const FMissionShipState& Shi
 {
 	if (RealSeconds < 0.f) { RealSeconds = Seconds; }
 	Last = Ship;
+	DamageTimer -= RealSeconds;
+	if (DamageTimer <= 0.f) { DamageTimer = 1.f; SampleDamage(); }
 	ScanTimer -= RealSeconds;
 	if (ScanTimer <= 0.f) { ScanTimer = 5.f; ScanShips(); }
 	// Ties from our crew become people aboard whenever either side is new: the roster's ties change only with
@@ -373,11 +430,23 @@ void UFleetSubsystem::LiveHour(FFleetShip& S)
 	switch (M.Task)
 	{
 	case EFleetTask::Idle:
-		// Alongside, the yard works on her, and on her hull as much as on what is written of it. (Not on one that is in a fight.)
-		if (!(Hull && Hull->Conduct && Hull->Conduct->IsEngaged()))
+		// An idle ship can still be fighting or outside her home yard.
+		if (!Hull)
 		{
 			S.Condition = FMath::Min(1.f, S.Condition + 0.04f);
-			if (Hull) { Hull->Health = FMath::Min(Hull->MaxHealth, Hull->Health + Hull->MaxHealth * 0.04f); }
+		}
+		else if (!Hull->IsAway() && !(Hull->Conduct && Hull->Conduct->IsEngaged())
+			&& (S.Condition < 1.f || Hull->Health < Hull->MaxHealth))
+		{
+			for (TActorIterator<ASpaceStation> Yard(Hull->GetWorld()); Yard; ++Yard)
+			{
+				if (!Yard->IsDying() && Yard->GetDisplayName() == S.HomeStation && Yard->InHarbour(Hull->GetActorLocation()))
+				{
+					S.Condition = FMath::Min(1.f, S.Condition + 0.04f);
+					Hull->Health = FMath::Min(Hull->MaxHealth, Hull->Health + .04f * Hull->MaxHealth);
+					break;
+				}
+			}
 		}
 		S.Morale = FMath::Lerp(S.Morale, 0.6f, 0.05f);
 		if (Hours() >= S.NextMissionHours) { BeginMission(S); }
@@ -814,7 +883,9 @@ bool FSlonkRegistryPersistence::RunTest(const FString&)
 	TestNotEqual(TEXT("Replacement gets a new number"),Replacement,First);
 	const int32 Local=Fleet->ReserveHull(TEXT("dock/17/2"));
 	auto* Data=NewObject<USlonkFleetSaveGame>();
+	Data->FlagshipDamage.Integrity=.61f;
 	Data->Ships=Fleet->Ships;
+	Data->Ships[0].Damage.Integrity=.34f;
 	Data->ReservedHulls=Fleet->ReservedHulls;
 	Data->Ships.AddDefaulted_GetRef().Name=TEXT("USS Legacy");
 	TArray<uint8> Bytes;
@@ -822,6 +893,9 @@ bool FSlonkRegistryPersistence::RunTest(const FString&)
 	auto* Loaded=Cast<USlonkFleetSaveGame>(UGameplayStatics::LoadGameFromMemory(Bytes));
 	if (!TestNotNull(TEXT("Deserialize"),Loaded)) { return false; }
 	Fleet->RestoreRegistry(*Loaded);
+	TestEqual(TEXT("Flagship restored"),Fleet->FlagshipDamage.Integrity,.61f);
+	TestEqual(TEXT("Old commission retains its own damage"),Fleet->Ships[0].Damage.Integrity,.34f);
+	TestEqual(TEXT("Legacy hull defaults to intact"),Fleet->Ships[1].Damage.Integrity,1.f);
 	TestEqual(TEXT("Retired record"),Fleet->Ships[0].RegistryNumber,First);
 	TestEqual(TEXT("Pending replacement"),Fleet->ReserveHull(Key),Replacement);
 	TestEqual(TEXT("Dock identity"),Fleet->ReserveHull(TEXT("dock/17/2")),Local);

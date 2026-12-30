@@ -1,5 +1,6 @@
 #include "ShipConduct.h"
 #include "Components/BoxComponent.h"
+#include "HullScarComponent.h"
 #include "ContactWatch.h"
 #include "CrewRoster.h"
 #include "EngineUtils.h"
@@ -496,7 +497,7 @@ bool UShipConductComponent::Fly(float Dt)
 	const double Theirs = FV ? FV->GetBoundingRadiusCm() : F->GetComponentsBoundingBox().GetExtent().GetMax(), Keep = S->GetBoundingRadiusCm() + Theirs + 1.0e4;
 	FVector Rel = Here + Carried * Dt - There, Vel = S->Velocity - (bAbreast ? CarriedWas : Carried), Face = FVector::ForwardVector;
 	const FVector Before = Vel;
-	Helm.Fly(Dt, N, Move, Keep, Rel, Vel, Face);
+	Helm.Fly(Dt, N, Move, Keep, Rel, Vel, Face, UHullScarComponent::Thrust(S));
 	FVector To = There + Rel;
 	// Not down into the air of a world, and not through anybody.
 	if (const APlanetBody* World = Over.Get())
@@ -833,9 +834,9 @@ void UShipConductComponent::Fire(float Dt)
 			B->BeamColor = N.Weapon; B->BeamThickness = FMath::Clamp(S->SizeCm * 0.015f, 180.f, 700.f);
 			B->FinishSpawning(FTransform(Bow)); Beam = B;
 		}
-		B->SetBeam(Bow, Hit.ImpactPoint, true);
+		B->SetBeam(Bow, SlonkImpact::BeamEnd(F, Hit.ImpactPoint, Dir), true);
 		FiredAgo = 0.f;
-		UGameplayStatics::ApplyPointDamage(F, N.BeamDps * Hard * Dt, Dir, Hit, nullptr, S, nullptr);
+		B->ApplyHit(F, N.BeamDps * Hard * Dt, Dir, Hit, nullptr, S);
 	}
 	if (bTorpedo)
 	{

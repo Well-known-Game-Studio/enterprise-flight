@@ -4,7 +4,22 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Engine/DamageEvents.h"
 #include "PhaserBeam.generated.h"
+
+class UHullScarComponent;
+
+// The regular point-damage path keeps the firing ship as damage causer.
+// Each emitter carries only its last uninterrupted, penetrating contact.
+struct FPhaserContact final : FPointDamageEvent
+{
+	using FPointDamageEvent::FPointDamageEvent;
+	static constexpr int32 BeamID = 0x534C5048;
+	virtual int32 GetTypeID() const override { return BeamID; }
+	virtual bool IsOfType(int32 Id) const override { return Id == BeamID || FPointDamageEvent::IsOfType(Id); }
+	TWeakObjectPtr<UHullScarComponent> Previous;
+	mutable TWeakObjectPtr<UHullScarComponent> Next;
+};
 
 class UStaticMeshComponent;
 class UPointLightComponent;
@@ -16,6 +31,7 @@ class SLONK_API APhaserBeam : public AActor
 
 public:
 	APhaserBeam();
+	void ApplyHit(AActor* Target, float Strength, const FVector& Direction, const FHitResult& Hit, AController* Controller, AActor* Source);
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
@@ -47,6 +63,7 @@ public:
 	TObjectPtr<UPointLightComponent> ImpactLight;
 
 private:
+	TWeakObjectPtr<UHullScarComponent> LastContact;
 	float Age = 0.f;
 	FVector CachedStart = FVector::ZeroVector;
 	FVector CachedEnd = FVector::ZeroVector;

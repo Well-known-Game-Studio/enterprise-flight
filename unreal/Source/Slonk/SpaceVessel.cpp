@@ -1,4 +1,6 @@
 #include "SpaceVessel.h"
+#include "HullScarComponent.h"
+#include "PhotonTorpedo.h"
 #include "ImperialStations.h"
 #include "Misc/AutomationTest.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
@@ -344,6 +346,26 @@ void ASpaceVessel::Rebuild()
 		}
 		MeshRadiusCm = FMath::Max(MeshRadiusCm, FMath::CeilToFloat(FMath::Sqrt(RadiusSquared)));
 	}
+	// Keep the old horizontal clearance. Solve the ellipsoid equation for
+	// the smallest vertical axis enclosing every hull and light vertex.
+	double ShieldHeight = 0.;
+	if (Shield && IsA<AProceduralStarship>())
+	{
+		const double R = FMath::Max(1., GetBoundingRadiusCm() * 1.15);
+		double HeightSquared = FMath::Square(.29 * R);
+		for (UDynamicMesh* Part : { HM, GM, WarmMesh })
+		{
+			if (!Part) { continue; }
+			const auto& Mesh = Part->GetMeshRef();
+			for (const int32 Vertex : Mesh.VertexIndicesItr())
+			{
+				const FVector P = Mesh.GetVertex(Vertex);
+				const double Room = 1. - P.SizeSquared2D() / (R * R);
+				HeightSquared = FMath::Max(HeightSquared, P.Z * P.Z / FMath::Max(Room, .001));
+			}
+		}
+		ShieldHeight = FMath::Min(R, 1.19 * FMath::Sqrt(HeightSquared));
+	}
 	const auto* Orbital=Cast<ASpaceStation>(this);
 	const bool Crystalline=Orbital && Orbital->GetBuiltStyle()==EStationStyle::NativeOrbital &&
 		SlonkCulture::FamilyIndex(CivilizationSeed)==3;
@@ -363,7 +385,8 @@ void ASpaceVessel::Rebuild()
 	OnMeshesBuilt();
 	if (Shield)
 	{
-		Shield->SetShellExtent(FVector(GetBoundingRadiusCm() * 1.15f));
+		const double Radius = GetBoundingRadiusCm() * 1.15;
+		Shield->SetShellExtent(FVector(Radius, Radius, ShieldHeight > 0. ? ShieldHeight : Radius));
 	}
 }
 
@@ -412,26 +435,50 @@ void ASpaceVessel::TakeHit(float Applied, const FDamageEvent& DamageEvent, AActo
 	if (Health <= 0.f) { return; }
 	SinceStruck = 0.f;
 	const float Stopped = bShieldsUp ? FMath::Min(Applied, Shields) : 0.f;
-	// (A vessel that is not said to have shields shows them all the same, as it always did.)
-	if (Shield && (Stopped > 0.f || MaxShields <= 0.f))
+	FVector Point = GetActorLocation();
+	FVector Incoming = FVector::ZeroVector;
+	const bool bBlast = DamageEvent.IsOfType(FRadialDamageEvent::ClassID);
+	const bool bPoint = DamageEvent.IsOfType(FPointDamageEvent::ClassID);
+	if (bPoint)
 	{
-		FVector Point = GetActorLocation();
-		if (DamageEvent.IsOfType(FPointDamageEvent::ClassID))
-		{
-			Point = static_cast<const FPointDamageEvent&>(DamageEvent).HitInfo.ImpactPoint;
-		}
-		else if (DamageEvent.IsOfType(FRadialDamageEvent::ClassID))
-		{
-			Point = static_cast<const FRadialDamageEvent&>(DamageEvent).Origin;
-		}
-		else if (DamageCauser)
-		{
-			Point = DamageCauser->GetActorLocation();
-		}
-		Shield->RegisterImpact(Point, FMath::Clamp(Applied / 20.f, 0.3f, 2.5f));
+		const auto& Shot = static_cast<const FPointDamageEvent&>(DamageEvent);
+		Point = Shot.HitInfo.ImpactPoint;
+		Incoming = Shot.ShotDirection;
+	}
+	else if (bBlast || DamageCauser)
+	{
+		Point = bBlast ? static_cast<const FRadialDamageEvent&>(DamageEvent).Origin : DamageCauser->GetActorLocation();
+		const auto* Photon = Cast<APhotonTorpedo>(DamageCauser);
+		Incoming = Photon && Photon->StruckDirectly(this) ? Photon->GetActorForwardVector() : (GetActorLocation() - Point).GetSafeNormal();
+	}
+	if (Shield && Stopped > 0.f)
+	{
+		const FVector Contact = SlonkImpact::ShellPoint(Shield->GetComponentTransform(), Point, Incoming);
+		Shield->RegisterImpact(Contact, FMath::Clamp(Stopped / 20.f, .3f, 2.5f));
 	}
 	Shields -= Stopped;
 	Health -= Applied - Stopped;
+	if (Applied > Stopped && (bPoint || bBlast))
+	{
+		LastHullHit = GetActorTransform().InverseTransformPosition(Point);
+		bHasHullHit = true;
+		// A direct, lethal path through the engineering compartment can
+		// rupture containment. Proximity blasts and unlocated kills cannot.
+		auto* Craft = Cast<AProceduralStarship>(this);
+		const auto* Weapon = Cast<APhotonTorpedo>(DamageCauser);
+		if (Health<=0.f && Craft && Craft->bCanWarp && (bPoint || (Weapon && Weapon->StruckDirectly(this)))
+			&& (SlonkDesign::IsFleetClass(Craft->GetBuiltClass()) || SlonkDesign::IsKlingon(Craft->GetBuiltClass())))
+		{
+			const FVector Axis = GetActorQuat().UnrotateVector(Incoming).GetSafeNormal();
+			const FVector Core = Craft->CoreLocation();
+			bCoreFailure = !Axis.IsNearlyZero() && FMath::PointDistToSegment(Core,LastHullHit-Axis*SizeCm*.015,
+				LastHullHit+Axis*SizeCm*.19) < .042*SizeCm;
+		}
+	}
+	if (Health > 0.f && Applied > Stopped && (bBlast || bPoint))
+	{
+		UHullScarComponent::Strike(Hull, Point, Incoming, Applied - Stopped, bBlast, &DamageEvent);
+	}
 	if (DamageCauser) { LastDamageCauser = DamageCauser; }
 	if (Health <= 0.f && !bDying) { BeginDying(); return; }
 	// (Whoever fired it did it, not the torpedo.)
@@ -465,7 +512,8 @@ EShipDeed ASpaceVessel::LossDeed() const { return HadStruck() ? EShipDeed::Murde
 void ASpaceVessel::BeginDying()
 {
 	bDying = true;
-	DeathTimer = DeathSeconds;
+	CascadeTime = bCoreFailure ? FMath::Max(DeathSeconds,2.65f) : DeathSeconds;
+	DeathTimer = CascadeTime;
 	// The ship's people live it: an enemy destroyed, or a friend lost, and by whose hand.
 	if (UWorld* W = GetWorld())
 	{
@@ -498,32 +546,64 @@ void ASpaceVessel::BeginDying()
 			}
 		}
 	}
-	DeathFlashTimer = 0.f;
+	DeathFlashTimer = .20f;
 	DeathRng.Initialize(Seed * 13 + 5);
 	Tags.Remove(ASpaceTarget::TargetableTag);
 	if (Shield) { Shield->SetVisibility(false); }
 	// The first blast right away so the kill reads immediately.
-	AExplosionEffect::SpawnExplosion(GetWorld(), GetActorLocation() + DeathRng.GetUnitVector() * SizeCm * 0.25f, SizeCm * 0.6f, 0.8f);
+	const FVector Site = bHasHullHit && IsA<AProceduralStarship>() ?
+		GetActorTransform().TransformPosition(LastHullHit) : AHullDebris::BlastSite(this,DeathRng);
+	AExplosionEffect::SpawnExplosion(GetWorld(), Site, SizeCm * (bCoreFailure ? .14f : .33f), 0.64f);
 }
 
 void ASpaceVessel::TickDying(float DeltaTime)
 {
+	if (DeathTimer > CascadeTime*.55f && DeathTimer-DeltaTime <= CascadeTime*.55f)
+	{
+		UHullScarComponent::Blackout(this);
+		if (auto* Ship = Cast<AProceduralStarship>(this)) { Ship->ShedEngine(); }
+	}
 	DeathTimer -= DeltaTime;
 	DeathFlashTimer -= DeltaTime;
 	if (DeathFlashTimer <= 0.f && DeathTimer > 0.f)
 	{
 		// Secondary explosions ripple across the hull.
 		DeathFlashTimer = DeathRng.FRandRange(0.12f, 0.3f);
-		const FVector At = GetActorLocation() + GetActorTransform().TransformVector(FVector(DeathRng.FRandRange(-0.45f, 0.45f), DeathRng.FRandRange(-0.3f, 0.3f), DeathRng.FRandRange(-0.15f, 0.15f)) * SizeCm);
-		AExplosionEffect::SpawnExplosion(GetWorld(), At, SizeCm * DeathRng.FRandRange(0.25f, 0.5f), DeathRng.FRandRange(0.5f, 0.9f));
+		if (const auto* Ship = Cast<AProceduralStarship>(this))
+		{
+			const float Progress = 1.f - DeathTimer / FMath::Max(CascadeTime,.001f);
+			FVector At = AHullDebris::BlastSite(this,DeathRng);
+			if (bHasHullHit)
+			{
+				const FVector Target = bCoreFailure ? Ship->CoreLocation() : FVector::ZeroVector;
+				const FVector Path = FMath::Lerp(LastHullHit,Target,double(Progress));
+				At = GetActorTransform().TransformPosition(Path+DeathRng.GetUnitVector()*SizeCm*.038);
+			}
+			AExplosionEffect::SpawnExplosion(GetWorld(), At, SizeCm * (.072f+.16f*Progress), DeathRng.FRandRange(.38f,.62f));
+		}
+		else
+		{
+			const FVector At = GetActorLocation() + GetActorTransform().TransformVector(FVector(DeathRng.FRandRange(-0.45f, 0.45f), DeathRng.FRandRange(-0.3f, 0.3f), DeathRng.FRandRange(-0.15f, 0.15f)) * SizeCm);
+			AExplosionEffect::SpawnExplosion(GetWorld(), At, SizeCm * DeathRng.FRandRange(0.25f, 0.5f), DeathRng.FRandRange(0.5f, 0.9f));
+		}
 	}
 	if (DeathTimer <= 0.f)
 	{
 		UWorld* World = GetWorld();
 		const FVector Here = GetActorLocation();
-		AExplosionEffect::SpawnExplosion(World, Here, SizeCm * 2.2f, 2.0f);
-		AExplosionEffect::SpawnExplosion(World, Here, SizeCm * 1.2f, 1.2f);
+		auto* Ship = Cast<AProceduralStarship>(this);
+		if (Ship && bCoreFailure)
+		{
+			const FVector Center = GetActorTransform().TransformPosition(Ship->CoreLocation());
+			AExplosionEffect::Containment(World,FTransform(GetActorQuat(),Center),SizeCm);
+		}
+		else
+		{
+			AExplosionEffect::SpawnExplosion(World, Here, SizeCm * 2.2f, 2.0f);
+			AExplosionEffect::SpawnExplosion(World, Here, SizeCm * 1.2f, 1.2f);
+		}
 		UMaterialInterface* Mat = HullMID ? static_cast<UMaterialInterface*>(HullMID) : SlonkMaterials::LoadOrFallback(HullMaterial, TEXT("Hull"), true);
+		AHullDebris::BreakApart(Cast<AProceduralStarship>(this),WreckVelocity);
 		AHullDebris::Scatter(World, Here, WreckVelocity, SizeCm, Mat, HullColor, FMath::Clamp((int32)(SizeCm / 2500.f), 10, 40), Seed);
 		Destroy();
 	}
@@ -570,6 +650,7 @@ namespace
 		float TailInset = 0.f;
 		float NacLen = 0.f, NacH = 0.f, NacW = 0.f;
 		FVector PylonRoot[4];
+		TArray<FIntPoint> DriveFaces[4];
 	};
 
 	struct FShipCtx
@@ -873,6 +954,7 @@ namespace
 			const FVector Start(X0,Side*Y,Z);
 			const int HullBegin=C.HM->GetMeshRef().MaxVertexID();
 			const int GlowBegin=C.GM->GetMeshRef().MaxVertexID();
+			const int32 FirstFace=C.HM->GetMeshRef().MaxTriangleID();
 			C.Lay.NacStart[C.Lay.NacCount++]=Start;
 			auto P=[&](double X,double B,double V){return Start+FVector(X*Len,Side*B*W,V*H);};
 			CurrentMaterialID()=0;
@@ -1015,6 +1097,7 @@ namespace
 				ShapePod(C.HM,HullBegin);
 				ShapePod(C.GM,GlowBegin);
 			}
+			C.Lay.DriveFaces[C.Lay.NacCount-1].Emplace(FirstFace,C.HM->GetMeshRef().MaxTriangleID());
 		}
 		C.Lay.NacLen=Len; C.Lay.NacH=H; C.Lay.NacW=W;
 	}
@@ -1023,6 +1106,7 @@ namespace
 	// pylons so they cannot project beyond the opposite side of the pod.
 	void Pylon(FShipCtx& C, int32 Idx, const FVector& Root, const FVector& Tip, float RootAft, float RootFwd, float TipAft, float TipFwd, float Thick)
 	{
+		const int32 FirstFace=C.HM->GetMeshRef().MaxTriangleID();
 		const FVector D(0.,Tip.Y-Root.Y,Tip.Z-Root.Z);
 		const double Len=D.Size();
 		const FVector V=D.GetSafeNormal(),U=FVector::ForwardVector;
@@ -1062,6 +1146,7 @@ namespace
 			}
 		}
 		C.Lay.PylonRoot[Idx]=Root+U*((RootAft+RootFwd)*.5);
+		C.Lay.DriveFaces[Idx].Emplace(FirstFace,C.HM->GetMeshRef().MaxTriangleID());
 	}
 
 	// A closed fan of leaves. Each sweep section lies in the vertical
@@ -2128,6 +2213,59 @@ void AProceduralStarship::UpdateWarbirdDetail()
 	Hull->NotifyMeshUpdated();
 }
 
+FVector AProceduralStarship::CoreLocation() const
+{
+	const auto Built = GetBuiltClass();
+	if (SlonkDesign::IsKlingon(Built)) { return FVector(-.26,0,.012)*SizeCm; }
+	if (Built==EStarshipClass::Miranda) { return FVector(-.083,0.,-.009)*SizeCm; }
+	if (Built==EStarshipClass::Excelsior) { return FVector(-.047,0.,ExplorerAxis)*SizeCm; }
+	return FVector(-.05,0.,RefitAxis)*SizeCm;
+}
+
+void AProceduralStarship::FailContainment()
+{
+	if (IsDying() || Health<=0.f) { return; }
+	bCoreFailure=true;
+	if (!bHasHullHit) { LastHullHit=CoreLocation(); bHasHullHit=true; }
+	Health=0.f;
+	BeginDying();
+}
+
+bool AProceduralStarship::IsSeveredFace(int32 Face) const
+{
+	if (!DriveZones.IsValidIndex(LostDrive)) { return false; }
+	for (const auto& Range : DriveZones[LostDrive].Structure)
+	{
+		if (Face>=Range.X && Face<Range.Y) { return true; }
+	}
+	return false;
+}
+
+void AProceduralStarship::ShedEngine()
+{
+	if (DriveZones.Num()!=2 || DriveZones[0].Structure.IsEmpty() || LostDrive!=INDEX_NONE) { return; }
+	const int32 Side = LastHullHit.Y < 0. ? 0 : 1;
+	if (!AHullDebris::Shed(this,Side)) { return; }
+	LostDrive = Side;
+	const auto& Engine = DriveZones[Side];
+	Hull->SetRenderMeshPostProcessor(MakeUnique<FWarbirdDistanceMesh>(Engine.Structure));
+	Hull->NotifyMeshUpdated();
+	// The drive's glow, nav lights and local effects cannot remain in space.
+	Glow->SetVisibility(false);
+	GlowWarm->SetVisibility(false);
+	RunningLights->SetLights({});
+	RunningLights->SetFloodlights({});
+	TInlineComponentArray<UHullScarComponent*> Marks(this);
+	for (auto* Mark : Marks)
+	{
+		if (FMath::PointDistToSegment(Mark->GetRelativeLocation(),Engine.A,Engine.B)<1.3*Engine.Radius)
+		{
+			Mark->DestroyComponent();
+		}
+	}
+	AExplosionEffect::SpawnExplosion(GetWorld(),GetActorTransform().TransformPosition(Engine.Root),SizeCm*.135f,.46f);
+}
+
 void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRandomStream& Rng)
 {
 	if (bDistantWarbird) { Hull->SetRenderMeshPostProcessor(nullptr); bDistantWarbird=false; }
@@ -2135,6 +2273,7 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 	if (WarbirdFlares) { WarbirdFlares->DestroyComponent(); WarbirdFlares=nullptr; }
 	// Everything in units of the ship length L, nose at +X, up +Z, origin at the ship's middle.
 	const float L = SizeCm;
+	DriveZones.Reset();
 	FShipLayout Lay;
 	FShipCtx C{ HM, GM, WarmMesh, Rng, L, Lay };
 	const EStarshipClass BuiltClass = SlonkDesign::ResolveShip(ShipClass, Rng);
@@ -2327,7 +2466,7 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 		GlowIntensity = Refit ? 26.f : 2.5f;
 		GlowColor = Refit ? FLinearColor(1.f,.045f,.013f) : FLinearColor(.27f,.33f,.36f);
 		WarmGlowColor = FLinearColor(1.f,.56f,.22f);
-		SlonkDesign::BuildKlingon(BuiltClass,Seed,L,HM,GM,WarmMesh,PendingLights,PendingFloods);
+		SlonkDesign::BuildKlingon(BuiltClass,Seed,L,HM,GM,WarmMesh,PendingLights,PendingFloods,this);
 		return;
 	}
 	if (BuiltClass==EStarshipClass::Visitor && CivilizationSeed!=0)
@@ -2356,6 +2495,11 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 		}
 	}
 	BuildFamily(C,BuiltClass);
+	for (int32 i=0; i<Lay.NacCount; ++i)
+	{
+		const FVector A = Lay.NacStart[i];
+		DriveZones.Add({A, A + FVector(Lay.NacLen,0,0), 1.55 * FMath::Max(Lay.NacH,Lay.NacW),MoveTemp(Lay.DriveFaces[i]),Lay.PylonRoot[i]});
+	}
 	// Window zones for the hull material: the saucer rim and the engineering hull's flanks (the Miranda's slab sides).
 	WindowSaucerCenter = Lay.SaucerC;
 	WindowSaucerRadius = Lay.SaucerR * (1.f + Lay.SaucerStretch) * 0.5f;
@@ -2884,7 +3028,7 @@ void AProceduralStarship::Tick(float DeltaTime)
 	const double TargetSpeed = FMath::Min(CruiseSpeed, FMath::Max(Remaining / 20.0, CruiseSpeed * 0.15));
 	const FVector DesiredV = ToWp * TargetSpeed;
 	const FVector DeltaV = DesiredV - Velocity;
-	const double MaxDv = Acceleration * SimDt;
+	const double MaxDv = Acceleration * SimDt * UHullScarComponent::Thrust(this);
 	Velocity += DeltaV.Size() > MaxDv ? DeltaV.GetSafeNormal() * MaxDv : DeltaV;
 	SetActorLocation(Here + Velocity * SimDt);
 	if (Root) { Root->ComponentVelocity = Velocity; }

@@ -237,6 +237,10 @@ protected:
 	bool bBeyondHorizon = false;
 	bool bTractored = false;
 	bool bDying = false;
+	bool bCoreFailure = false;
+	FVector LastHullHit = FVector::ZeroVector;
+	bool bHasHullHit = false;
+	float CascadeTime = 0.f;
 	TWeakObjectPtr<AActor> LastDamageCauser;
 	float DeathTimer = 0.f;
 	float DeathFlashTimer = 0.f;
@@ -350,6 +354,25 @@ public:
 	/** The class actually built (resolved from the seed when ShipClass is Auto). */
 	UFUNCTION(BlueprintPure, Category = "Ship")
 	EStarshipClass GetBuiltClass() const;
+
+	// Local engine axes, authored alongside the actual seeded nacelle geometry.
+	struct FDriveZone
+	{
+		FVector A, B;
+		double Radius;
+		TArray<FIntPoint> Structure = {};
+		FVector Root = FVector::ZeroVector;
+	};
+	int32 LostDrive = INDEX_NONE;
+	void ShedEngine();
+	FVector CoreLocation() const;
+	bool IsSeveredFace(int32 Face) const;
+	bool HasContainmentFailure() const { return bCoreFailure; }
+
+	/** Explicit catastrophic loss of containment for scripted failures. */
+	UFUNCTION(BlueprintCallable, Category="Ship|Damage")
+	void FailContainment();
+	TArray<FDriveZone> DriveZones;
 
 	/** Run a complete local launch, circuit and recovery from the deployed pose. */
 	UFUNCTION(BlueprintCallable, Category = "Ship|Vulcan")

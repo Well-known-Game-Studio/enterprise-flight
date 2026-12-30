@@ -76,13 +76,14 @@ void AExplosionEffect::BeginPlay()
 		CoreMID = UMaterialInstanceDynamic::Create(Mat, this);
 		CoreMID->SetScalarParameterValue(TEXT("Seed"), Seed + 37.f);
 		CoreMID->SetScalarParameterValue(TEXT("Intensity"), Intensity * 3.f);
-		CoreMID->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.f, 0.85f, 0.6f));
+		CoreMID->SetVectorParameterValue(TEXT("Color"), bContainment ? FLinearColor(.31f,.82f,1.f) : FLinearColor(1.f, 0.85f, 0.6f));
 		Core->SetMaterial(0, CoreMID);
 	}
 	if (UMaterialInterface* Mat = SlonkMaterials::LoadOrFallback(ShockwaveMaterial, TEXT("Shockwave")))
 	{
 		RingMID = UMaterialInstanceDynamic::Create(Mat, this);
 		RingMID->SetVectorParameterValue(TEXT("Color"), Color);
+		RingMID->SetScalarParameterValue(TEXT("Seed"), Seed);
 		Shockwave->SetMaterial(0, RingMID);
 	}
 	Light->SetLightColor(Color);
@@ -100,19 +101,25 @@ void AExplosionEffect::Tick(float DeltaTime)
 	// Fireball: grows quickly, lingers as it dissipates; core flashes and dies; ring races outward.
 	const float Grow = 1.f - FMath::Pow(1.f - A, 3.f);
 	const float ShellRadius = MaxRadius * (0.25f + 0.75f * Grow);
-	const float CoreRadius = MaxRadius * 0.5f * FMath::Max(1.f - A * 2.2f, 0.f);
+	const float CoreRadius = MaxRadius * (bContainment ? .21f : .5f) * FMath::Max(1.f - A * 2.2f, 0.f);
 	Shell->SetRelativeScale3D(FVector(FMath::Max(ShellRadius, 1.f) / 50.f));
 	Core->SetRelativeScale3D(FVector(FMath::Max(CoreRadius, 1.f) / 50.f));
 	Core->SetVisibility(CoreRadius > 1.f);
-	Light->SetIntensity(LightIntensity * (1.f - A) * (1.f - A));
+	// Brief local flash. Let the cooling gas remain visible after the white peak.
+	const float Falloff = FMath::Square(1.f - A) * (.035f + .965f * FMath::Exp(-12.f * A));
+	Light->SetIntensity(LightIntensity * Falloff);
 	if (ShellMID) { ShellMID->SetScalarParameterValue(TEXT("Age"), A); }
 	if (CoreMID) { CoreMID->SetScalarParameterValue(TEXT("Age"), FMath::Min(A * 2.2f, 1.f)); }
 	if (Shockwave)
 	{
-		// Engine plane is 100 cm; the ring reaches 2.5 radii.
-		const float RingSize = MaxRadius * 2.5f;
+		// The 100 cm plane spans five radii across. The edge stays inside its UV disc.
+		const float RingSize = MaxRadius * 5.f;
 		Shockwave->SetRelativeScale3D(FVector(RingSize / 100.f));
-		if (const APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
+		if (bContainment)
+		{
+			Shockwave->SetWorldRotation(GetActorRotation());
+		}
+		else if (const APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
 		{
 			if (PC->PlayerCameraManager)
 			{
@@ -138,6 +145,25 @@ AExplosionEffect* AExplosionEffect::SpawnExplosion(UWorld* World, const FVector&
 		Fx->MaxRadius = Radius;
 		Fx->Duration = InDuration;
 		Fx->FinishSpawning(FTransform(Location));
+	}
+	return Fx;
+}
+
+AExplosionEffect* AExplosionEffect::Containment(UWorld* World, const FTransform& At, float Length)
+{
+	if (!World || Length<=0.f) { return nullptr; }
+	auto* Fx = World->SpawnActorDeferred<AExplosionEffect>(StaticClass(),At);
+	if (Fx)
+	{
+		Fx->bContainment = true;
+		Fx->MaxRadius = 4.6f*Length;
+		Fx->Duration = 4.4f;
+		Fx->Intensity = 23.f;
+		Fx->LightIntensity = 1.6e7f;
+		Fx->Color = FLinearColor(.074f,.38f,1.f);
+		Fx->ShellMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_Containment.M_Containment")));
+		Fx->ShockwaveMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_SubspaceFront.M_SubspaceFront")));
+		Fx->FinishSpawning(At);
 	}
 	return Fx;
 }

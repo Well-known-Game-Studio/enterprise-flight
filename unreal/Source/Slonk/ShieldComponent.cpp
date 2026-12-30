@@ -47,6 +47,11 @@ void UShieldComponent::EnsureMaterial()
 	}
 	if (UMaterialInterface* Mat = SlonkMaterials::LoadOrFallback(ShieldMaterial, TEXT("Shield")))
 	{
+		// This soft-loaded additive material can still be compiling during the first volley.
+		// Finish its editor shader map at initialization, never in the per-frame path.
+#if WITH_EDITOR
+		if (GetWorld() && GetWorld()->IsGameWorld() && FApp::CanEverRender()) { Mat->EnsureIsComplete(); }
+#endif
 		MID = UMaterialInstanceDynamic::Create(Mat, this);
 		MID->SetVectorParameterValue(TEXT("ShieldColor"), ShieldColor);
 		MID->SetScalarParameterValue(TEXT("Intensity"), Intensity);
@@ -58,6 +63,7 @@ void UShieldComponent::EnsureMaterial()
 			MID->SetScalarParameterValue(StrengthParams[i], 0.f);
 		}
 		SetMaterial(0, MID);
+		PrecachePSOs();
 	}
 }
 
@@ -79,6 +85,8 @@ void UShieldComponent::RegisterImpact(const FVector& WorldPoint, float Strength)
 	FVector Local = GetComponentTransform().InverseTransformPosition(WorldPoint);
 	Local = Local.GetSafeNormal() * 50.0;
 	const float Now = World->GetTimeSeconds();
+	// Match the damage clock even when the view time differs (fixed-step captures, time dilation).
+	MID->SetScalarParameterValue(TEXT("Clock"), Now);
 	Strength = FMath::Clamp(Strength, 0.1f, 3.f);
 	// A phaser beam reports a hit every frame. Restarting a slot each time kept its ring at age zero (invisible)
 	// until the beam stopped, so a hit near a ring that is still young only tops up that ring; once the ring is
@@ -93,7 +101,11 @@ void UShieldComponent::RegisterImpact(const FVector& WorldPoint, float Strength)
 			if (Age < ImpactDuration * 0.55f)
 			{
 				// Each frame of a held beam carries little damage; let the ring brighten while the beam stays on it.
-				SlotStrength[i] = FMath::Min(FMath::Max(SlotStrength[i], Strength) + Strength * 0.35f, 2.5f);
+				const float Rise = Strength * 12.f * FMath::Min(World->GetDeltaSeconds(), .1f);
+				SlotStrength[i] = FMath::Min(FMath::Max(SlotStrength[i], Strength) + Rise, 3.f);
+				// Let a moving beam carry its active contact along the shell.
+				SlotPoint[i] = Local;
+				MID->SetVectorParameterValue(ImpactParams[i], FLinearColor(Local.X, Local.Y, Local.Z, 0.f));
 				MID->SetScalarParameterValue(StrengthParams[i], SlotStrength[i]);
 				LastImpactTime = Now;
 				return;
@@ -129,8 +141,13 @@ bool UShieldComponent::IsFlaring() const
 void UShieldComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
-	if (IsVisible() && !IsFlaring())
+	if (!IsVisible()) { return; }
+	if (!IsFlaring())
 	{
 		SetVisibility(false);
+	}
+	else if (MID)
+	{
+		MID->SetScalarParameterValue(TEXT("Clock"), GetWorld()->GetTimeSeconds());
 	}
 }

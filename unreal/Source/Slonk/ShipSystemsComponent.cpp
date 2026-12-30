@@ -1,4 +1,5 @@
 #include "ShipSystemsComponent.h"
+#include "HullScarComponent.h"
 #include "BorgCube.h"
 #include "Standing.h"
 #include "CloakContact.h"
@@ -545,6 +546,7 @@ bool UShipSystemsComponent::CanResupply(FString& OutWhy, AActor** OutStation) co
 	AActor* Best = nullptr; double BestD = ResupplyRangeKm * 1e5;
 	for (TActorIterator<ASpaceStation> It(S->GetWorld()); It; ++It)
 	{
+		if (It->IsDying()) { continue; }
 		const double D = FVector::Dist(It->GetActorLocation(), S->GetActorLocation());
 		if (D < BestD) { BestD = D; Best = *It; }
 	}
@@ -557,7 +559,8 @@ bool UShipSystemsComponent::CanResupply(FString& OutWhy, AActor** OutStation) co
 bool UShipSystemsComponent::CanResupplyAt(const AActor* Station, FString& OutWhy) const
 {
 	AStarshipPawn* S = Ship();
-	if (!S || !Station) { OutWhy = TEXT("no station"); return false; }
+	const auto* Yard = Cast<ASpaceStation>(Station);
+	if (!S || !IsValid(Yard) || Yard->IsDying()) { OutWhy = TEXT("no active station"); return false; }
 	if (FVector::Dist(Station->GetActorLocation(), S->GetActorLocation()) > ResupplyRangeKm * 1e5) { OutWhy = FString::Printf(TEXT("we've pulled away from the station, more than %.0f km out"), ResupplyRangeKm); return false; }
 	if (S->Movement && S->Movement->GetSpeed() > 2e5) { OutWhy = TEXT("too fast to take on stores, come to all stop"); return false; }
 	return true;
@@ -579,6 +582,12 @@ bool UShipSystemsComponent::BeginResupply()
 	return true;
 }
 
+namespace
+{
+	// Only completion of station service replaces the temporary plating.
+	constexpr float FieldHullLimit = 95.f;
+}
+
 void UShipSystemsComponent::TickResupply(float DeltaTime)
 {
 	if (ResupplyLeft <= 0.f) { return; }
@@ -594,7 +603,7 @@ void UShipSystemsComponent::TickResupply(float DeltaTime)
 	// Station teams on top of our own: every system four times the team's pace, the hull 1.5 points a second.
 	// (A crippled ship is not made whole till the job is done: breaking off leaves her as our own people can have her.)
 	for (int32 i = 0; i < Systems.Num(); ++i) { FShipSystemState& St = Systems[i]; St.Integrity = FMath::Max(St.Integrity, FMath::Min(MendsTo((EShipSystem)i), St.Integrity + RepairPerSecond * 4.f * DeltaTime)); }
-	S->HullIntegrity = FMath::Max(S->HullIntegrity, FMath::Min(bCrippled ? 40.f : 100.f, S->HullIntegrity + 1.5f * DeltaTime));
+	S->HullIntegrity = FMath::Max(S->HullIntegrity, FMath::Min(bCrippled ? 40.f : FieldHullLimit, S->HullIntegrity + 1.5f * DeltaTime));
 	ResupplyLeft -= DeltaTime;
 	if (ResupplyLeft <= 0.f) { FinishResupply(); }
 }
@@ -723,15 +732,20 @@ void UShipSystemsComponent::TickRepairs(float DeltaTime)
 	{
 		if (AStarshipPawn* S = Ship())
 		{
-			const float Whole = bCrippled ? 40.f : 100.f;
+			const float Whole = bCrippled ? 40.f : FieldHullLimit;
+			const float PartsK = Stores.SpareParts > 0.f ? 1.f : 0.25f;
+			const float Work = RepairPerSecond * 25.f * CrewFactor() * PartsK * DeltaTime;
 			if (S->HullIntegrity < Whole)
 			{
-				const float PartsK = Stores.SpareParts > 0.f ? 1.f : 0.25f;
 				const float Before = S->HullIntegrity;
-				S->HullIntegrity = FMath::Min(Whole, S->HullIntegrity + RepairPerSecond * 25.f * CrewFactor() * PartsK * DeltaTime);
+				S->HullIntegrity = FMath::Min(Whole, S->HullIntegrity + Work);
 				Stores.SpareParts = FMath::Max(0.f, Stores.SpareParts - (S->HullIntegrity - Before) / 100.f * 0.12f);
 				if (Stores.SpareParts <= 0.f && !bPartsOutReported) { bPartsOutReported = true; Report(EStation::Engineering, TEXT("We're out of spare parts. I'm stripping what I can from the shuttles and the lounge."), FLinearColor(1.f, 0.6f, 0.4f)); }
-				if (S->HullIntegrity >= 100.f) { Report(EStation::Engineering, TEXT("Hull patched. She's whole again."), FLinearColor(0.6f, 1.f, 0.6f)); }
+				if (S->HullIntegrity >= Whole) { Report(EStation::Engineering, TEXT("Hull stabilized. We'll need station service to replace the temporary plating."), FLinearColor(0.6f, 1.f, 0.6f)); }
+			}
+			else if (S->HullIntegrity<100.f && !IsUnderFire())
+			{
+				UHullScarComponent::PlateAtSea(S,Work);
 			}
 		}
 	}
