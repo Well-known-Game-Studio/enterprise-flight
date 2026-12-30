@@ -28,7 +28,7 @@ void UHailPanel::BuildContent()
 	AddSidebarButton(TEXT("Tactical"), Lcars::Red, [this]() { if (USlonkUIRoot* UI = GetUIRoot()) { Close(); UI->PushMenu<UTacticalPanel>(); } });
 	AddSidebarButton(TEXT("Main Menu"), Lcars::Lavender, [this]() { if (USlonkUIRoot* UI = GetUIRoot()) { Close(); UI->PushMenu<UMainMenuPanel>(); } });
 
-	auto Asked = [this, Ship](TFunction<FString(const AProceduralStarship&, const UShipConductComponent&)> F) { return [this, Ship, F]() { const AProceduralStarship* V = Ship(); return V ? F(*V, *With) : FString(TEXT("nobody")); }; };
+	auto Asked = [this, Ship](TFunction<FString(const AProceduralStarship&, const UShipConductComponent&)> F) { return [this, Ship, F]() { const AProceduralStarship* V = Ship(); return V ? F(*V, *With) : FString(TEXT("-")); }; };
 	AddFigure(TEXT("Range"), Asked([this](const AProceduralStarship& V, const UShipConductComponent&) { return SlonkWatch::SayRange(UContactWatchComponent::RangeCm(GetShip(), &V)); }));
 	AddFigure(TEXT("Shields"), Asked([](const AProceduralStarship& V, const UShipConductComponent&) { return V.bShieldsUp ? FString::Printf(TEXT("%.0f%%"), 100.f * V.Shields / FMath::Max(V.MaxShields, 1.f)) : FString(TEXT("down")); }));
 	AddFigure(TEXT("Hull"), Asked([](const AProceduralStarship& V, const UShipConductComponent&) { return FString::Printf(TEXT("%.0f%%"), 100.f * V.Health / FMath::Max(V.MaxHealth, 1.f)); }));
@@ -58,16 +58,30 @@ void UHailPanel::BuildContent()
 	};
 	List->OnClick = [this](int32 i) { Press(i); };
 	Put(Content, List, 0.f, 0.f, true);
-	if (const AStarshipPawn* S = GetShip()) { const TArray<UShipConductComponent*> All = UShipConductComponent::InHail(*S); if (All.Num() > 0) { With = All[0]; } }
 	Gather();
 }
+
+void UHailPanel::Pick()
+{
+	const AStarshipPawn* S = GetShip(); const TArray<UShipConductComponent*> All = S ? UShipConductComponent::InHail(*S) : TArray<UShipConductComponent*>();
+	With = All.Num() > 0 ? All[0] : nullptr;
+}
+
+void UHailPanel::NativeOnActivated()
+{
+	// (The panel is kept and shown again, and whoever was on it the last time may be long gone.)
+	bHad = false; Timer = 0.f; Pick(); Gather();
+	Super::NativeOnActivated();
+}
+
+bool UHailPanel::ShowsWords() const { return Words && Words->GetChildrenCount() > 0; }
 
 void UHailPanel::Next()
 {
 	const AStarshipPawn* S = GetShip(); if (!S) { return; }
 	const TArray<UShipConductComponent*> All = UShipConductComponent::InHail(*S);
 	With = All.Num() > 0 ? All[(All.IndexOfByKey(With.Get()) + 1) % All.Num()] : nullptr;
-	bHad = With.IsValid(); Shown.Reset(); Gather();
+	bHad = With.IsValid(); Gather();
 }
 
 bool UHailPanel::OnKey(const FKey& Key, bool bShift)
@@ -114,6 +128,6 @@ void UHailPanel::Refresh()
 	if (Timer > 0.f || IsPressing()) { return; }
 	Timer = 0.25f;
 	// (With nobody on the channel, whoever comes within hail is.)
-	if (!With.IsValid() && !bHad) { if (const AStarshipPawn* S = GetShip()) { const TArray<UShipConductComponent*> All = UShipConductComponent::InHail(*S); if (All.Num() > 0) { With = All[0]; } } }
+	if (!With.IsValid() && !bHad) { Pick(); }
 	Gather();
 }

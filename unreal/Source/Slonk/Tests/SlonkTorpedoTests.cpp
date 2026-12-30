@@ -2,6 +2,7 @@
 #include "CoreMinimal.h"
 #include "Misc/AutomationTest.h"
 #if WITH_DEV_AUTOMATION_TESTS
+#include "../GameClock.h"
 #include "../PhotonTorpedo.h"
 #include "../SpaceVessel.h"
 #include "../StarshipPawn.h"
@@ -141,6 +142,20 @@ bool FSlonkTorpedoKept::RunTest(const FString&)
 	R.S->SetActorLocation(FVector(80.0e5, 0.0, 0.0)); W->LockedTarget = R.S;
 	TestFalse(TEXT("Not at eighty kilometres"), W->FireTorpedo()); TestEqual(TEXT("with none spent"), W->TorpedoesCarried, 20);
 	R.S->SetActorLocation(FVector(40.0e5, 0.0, 0.0)); TestTrue(TEXT("At forty, yes"), W->FireTorpedo()); TestEqual(TEXT("and one the fewer"), W->TorpedoesCarried, 19);
+	// How she moves is told by the clock that she moves by: at sixty times the pace a slow one is still slow, and one that runs is still not to be caught.
+	{
+		FRange Q; UStarshipWeaponsComponent* G = Q.Us->Weapons; UGameClockSubsystem* Clock = UGameClockSubsystem::Get(Q.Us);
+		if (!TestNotNull(TEXT("A clock"), Clock)) { return false; }
+		for (const float Scale : { 1.f, 60.f })
+		{
+			for (const double Speed : { 60.0, 20000.0 })
+			{
+				Clock->ScaleForTest(Scale); G->LockedTarget = nullptr; G->TickComponent(10.f, LEVELTICK_All, nullptr); G->LockedTarget = Q.S;
+				for (int32 k = 60; k >= 0; --k) { Q.S->SetActorLocation(FVector(30.0e5 - Speed * 100.0 * k * Scale / 24.0, 0.0, 0.0)); G->TickComponent(1.f / 24.f, LEVELTICK_All, nullptr); }
+				TestEqual(*FString::Printf(TEXT("At x%.0f, one that makes %.0f m/s is fired at"), Scale, Speed), G->FireTorpedo(), Speed < 1000.0);
+			}
+		}
+	}
 	// Stood down, they are gone, hers and ours, and those after somebody else are not.
 	FRange::Start(*R.InFlight()); W->TickComponent(10.f, LEVELTICK_All, nullptr); W->LockedTarget = nullptr; TestTrue(TEXT("Another, at nobody"), W->FireTorpedo());
 	AProceduralStarship* Else = R.World->SpawnActor<AProceduralStarship>(FVector(0.0, 30.0e5, 0.0), FRotator::ZeroRotator); W->LockedTarget = Else; W->TickComponent(10.f, LEVELTICK_All, nullptr); W->LockedTarget = Else; TestTrue(TEXT("and a third at somebody else"), W->FireTorpedo());

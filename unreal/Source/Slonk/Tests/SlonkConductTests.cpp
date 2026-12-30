@@ -210,13 +210,23 @@ bool FSlonkConductDeeds::RunTest(const FString&)
 		TestTrue(TEXT("She strikes"), M.Mood(S) == EMood::Yielded && S->HasYielded() && S->HadStruck()); TestEqual(TEXT("and it is called off"), Torpedoes(M), 0);
 		M.Us->Weapons->LockedTarget = nullptr; M.Run(63.f);
 		TestTrue(TEXT("Let go"), M.Mood(S) == EMood::Leaving); TestEqual(TEXT("which is written down"), Last(TEXT("Fair Share")), (int32)EShipDeed::Spared);
-		TestTrue(TEXT("She is nobody's prisoner now, and to shoot her would be murder"), !S->HasYielded() && S->HadStruck() && S->LossExperience(true).Tag != TEXT("Combat.EnemyDestroyed"));
+		// (Though it had been she who began it.)
+		S->bWeBegan = false; S->bHasHitUs = true;
+		TestTrue(TEXT("She is nobody's prisoner now, and to shoot her would be murder"), !S->HasYielded() && S->HadStruck() && S->LossDeed() == EShipDeed::Murdered && S->LossExperience(true).Tag != TEXT("Combat.EnemyDestroyed"));
 	}
 	{
 		// Fired on after she has struck, she runs, and is not at our mercy any more; but she struck.
 		FMeeting M(TEXT("SlonkDeedsBetrayed")); AProceduralStarship* S = M.Add(EStarshipClass::OrionPirate, TEXT("Even Odds"), FVector(30.0, 0.0, 0.0));
 		S->Shields = 0.f; S->Health = S->MaxHealth * 0.12f; for (int32 k = 0; k < 20 && M.Mood(S) != EMood::Yielded; ++k) { M.Hit(S, 0.5f); M.Run(0.3f); }
 		M.Run(3.f); M.Hit(S, 0.5f); M.Run(0.5f); TestTrue(TEXT("She runs, with her shields up"), M.Mood(S) == EMood::Leaving && !S->HasYielded() && S->HadStruck());
+	}
+	{
+		// A shot fired into a warning is not called back because she has thought no more of it; and one who never struck is an enemy like another.
+		FMeeting M(TEXT("SlonkDeedsShot")); AProceduralStarship* S = M.Add(EStarshipClass::Constitution, TEXT("USS Farragut"), FVector(30.0, 0.0, 0.0));
+		M.Us->Weapons->LockedTarget = S; M.Run(6.f); TestTrue(TEXT("She asks why"), M.Mood(S) == EMood::Warning);
+		M.Us->Weapons->TickComponent(0.05f, LEVELTICK_All, nullptr); TestTrue(TEXT("We fire"), M.Us->Weapons->FireTorpedo()); M.Us->Weapons->LockedTarget = nullptr;
+		M.Run(8.f); TestTrue(TEXT("She is satisfied, too soon"), M.Mood(S) == EMood::Calm); TestEqual(TEXT("and it is still on its way"), Torpedoes(M), 1);
+		TestTrue(TEXT("Not one that struck"), !S->HadStruck() && S->LossDeed() == EShipDeed::Destroyed);
 	}
 	{
 		// Asked to go, by one with a grudge, and gone.
@@ -384,8 +394,10 @@ bool FSlonkConductVisitors::RunTest(const FString&)
 	for (int32 Try = 0; Try < 20 && !(Friend && FVector::Dist(Friend->HomeLocation, M.Us->GetActorLocation()) > 0.0 && Friend->PatrolRadiusCm < 2.0e7); ++Try) { Friend = Traffic->CallVisitor(*M.Us, Rng, nullptr, EStarshipClass::AndorianCruiser); }
 	if (!TestNotNull(TEXT("Somebody comes"), Friend)) { return false; }
 	TestTrue(TEXT("under a name of her own, at warp"), Friend->GetBuiltClass() == EStarshipClass::AndorianCruiser && !Friend->GetDisplayName().IsEmpty() && Friend->IsInWarp());
-	const FShipMemory Again = *Back; AProceduralStarship* Known = Traffic->CallVisitor(*M.Us, Rng, &Again);
-	TestTrue(TEXT("and one that we have met is who she was"), Known && Known->GetDisplayName() == TEXT("Fair Share") && Known->Seed == Raider->Seed && Known->GetBuiltClass() == EStarshipClass::OrionPirate);
+	const FShipMemory Again = *Back; const int32 HerSeed = Raider->Seed;
+	TestNull(TEXT("Nobody comes who is here already"), Traffic->CallVisitor(*M.Us, Rng, &Again));
+	Raider->Destroy(); AProceduralStarship* Known = Traffic->CallVisitor(*M.Us, Rng, &Again);
+	TestTrue(TEXT("and one that we have met is who she was"), Known && Known->GetDisplayName() == TEXT("Fair Share") && Known->Seed == HerSeed && Known->GetBuiltClass() == EStarshipClass::OrionPirate);
 	Friend->FitOut(); Friend->SetActorLocation(FVector(4.0e7, 0.0, 0.0)); Friend->RecallTo(FVector(4.0e7, 0.0, 0.0), 1.0e7); M.Ships.Add(Friend); M.Run(2.f);
 	TestEqual(TEXT("A friend says good day"), M.Said(*Friend->GetDisplayName()), 1);
 	M.Run(10.f); TestEqual(TEXT("once"), M.Said(*Friend->GetDisplayName()), 1);

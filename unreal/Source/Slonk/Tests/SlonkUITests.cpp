@@ -17,6 +17,11 @@
 #include "../MissionPanel.h"
 #include "../Missions.h"
 #include "../Sentry.h"
+#include "../ShipConduct.h"
+#include "../ShipSystemsComponent.h"
+#include "../SpaceVessel.h"
+#include "../StarshipPawn.h"
+#include "../VesselDesign.h"
 #include "../Ark.h"
 #include "../Hand.h"
 #include "../MsdPanel.h"
@@ -362,6 +367,34 @@ bool FSlonkUIPanelsTest::RunTest(const FString& Parameters)
 			S.ByTheKeys(*this, FString::Printf(TEXT("A dialog, %d more, %.0f wide"), Crowd, Size.X));
 		}
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkUIHailTest, "Slonk.UI.Hail", UITestFlags)
+bool FSlonkUIHailTest::RunTest(const FString& Parameters)
+{
+	// The channel, opened, turned from one ship to another, closed, and opened again upon other company.
+	FUIStage S(5);
+	AStarshipPawn* Us = S.World->SpawnActor<AStarshipPawn>(FVector::ZeroVector, FRotator::ZeroRotator); Us->Systems->bCrewModel = false; ULcarsPanel::StandInShip = Us;
+	auto Add = [&S](EStarshipClass Class, const TCHAR* Name, double Km)
+	{
+		AProceduralStarship* V = S.World->SpawnActor<AProceduralStarship>(FVector(Km * 1.0e5, 0.0, 0.0), FRotator::ZeroRotator);
+		V->ShipClass = Class; V->Seed = 7; V->VesselName = Name; V->SizeCm = SlonkDesign::WorkingLength(Class); V->bCanWarp = false; V->PatrolRadiusCm = 0.0; V->CruiseSpeed = 0.0; V->FitOut(); return V;
+	};
+	AProceduralStarship* A = Add(EStarshipClass::Miranda, TEXT("USS Reliance"), 50.0), *B = Add(EStarshipClass::Constitution, TEXT("USS Potemkin"), 100.0);
+	UHailPanel* P = S.Open<UHailPanel>();
+	TestTrue(TEXT("The nearer of two"), P->OnChannel() == A->Conduct && !P->ShowsWords());
+	TestTrue(TEXT("She answers us"), UShipConductComponent::HailFrom(*Us, *A->Conduct, SlonkMind::EHail::Greet));
+	P->Next(); TestTrue(TEXT("The other, who has said nothing"), P->OnChannel() == B->Conduct && !P->ShowsWords());
+	P->Next(); TestTrue(TEXT("The first again, and what she said"), P->OnChannel() == A->Conduct && P->ShowsWords());
+	P->Next(); TestTrue(TEXT("which is not the other's"), P->OnChannel() == B->Conduct && !P->ShowsWords());
+	P->Next(); S.Reachable(*this, TEXT("Hailing, with somebody there"));
+	// Closed with the one on it, and she is gone when it is opened again.
+	P->DeactivateWidget(); A->SetActorLocation(FVector(9.0e8, 0.0, 0.0)); P->ActivateWidget();
+	TestTrue(TEXT("Opened again it is whoever is there now"), P->OnChannel() == B->Conduct && !P->ShowsWords());
+	// And nobody is changed for another under the captain's hand.
+	P->DeactivateWidget(); A->SetActorLocation(FVector(2.0e6, 0.0, 0.0)); P->ActivateWidget(); TestTrue(TEXT("The nearer, back again"), P->OnChannel() == A->Conduct);
+	ULcarsPanel::StandInShip = nullptr;
 	return true;
 }
 

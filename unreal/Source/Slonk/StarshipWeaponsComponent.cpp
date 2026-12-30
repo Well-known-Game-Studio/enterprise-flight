@@ -1,5 +1,6 @@
 #include "StarshipWeaponsComponent.h"
 #include "CloakContact.h"
+#include "GameClock.h"
 #include "ContactWatch.h"
 #include "ShipSystemsComponent.h"
 #include "SpaceVessel.h"
@@ -466,7 +467,11 @@ void UStarshipWeaponsComponent::FollowLock(float DeltaTime)
 	const FVector Rel = T->GetActorLocation() - GetOwner()->GetActorLocation();
 	const bool bNew = LockWas.Get() != T;
 	if (bNew) { LockWas = T; LockVelocity = FVector::ZeroVector; }
-	// (A leap is not a course.)
-	else if (const FVector V = DeltaTime > 0.f ? (Rel - LockLast) / DeltaTime : FVector::ZeroVector; DeltaTime > 0.f && V.Size() < 1.0e7) { LockVelocity += (V + OwnVelocity() - LockVelocity) * FMath::Min(1.f, DeltaTime * 4.f); }
+	else if (const float Went = UGameClockSubsystem::Sim(this, DeltaTime); Went > 0.f)
+	{
+		// (By the clock that ships move by, which may be running fast. And a leap is not a course.)
+		const FVector V = (Rel - LockLast) / Went;
+		if (V.Size() < 1.0e7) { LockVelocity += (V + OwnVelocity() - LockVelocity) * FMath::Min(1.f, DeltaTime * 4.f); }
+	}
 	LockLast = Rel;
 }

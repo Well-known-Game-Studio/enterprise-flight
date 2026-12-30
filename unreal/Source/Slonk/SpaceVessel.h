@@ -10,6 +10,7 @@
 #include "Spacedock.h"
 #include "SpaceVessel.generated.h"
 
+enum class EShipDeed : uint8;
 class AStarshipPawn;
 class UDynamicMeshComponent;
 class UDynamicMesh;
@@ -66,6 +67,8 @@ public:
 	virtual bool HadStruck() const { return HasYielded(); }
 	/** What the end of her is to our crew: an enemy destroyed, a friend lost, or a stranger; and by our hand or not. */
 	struct FCrewExperience LossExperience(bool bOurs) const;
+	/** And what her people will call it, if it was us. */
+	EShipDeed LossDeed() const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vessel")
 	int32 Seed = 0;

@@ -125,6 +125,8 @@ const FShipMemory* WhoComesBack(const TArray<FShipMemory>& Ships, double Stardat
 AProceduralStarship* ASpaceTraffic::CallVisitor(const AStarshipPawn& Us, FRandomStream& Rng, const FShipMemory* Back, TOptional<EStarshipClass> Class)
 {
 	UWorld* World = GetWorld(); if (!World) { return nullptr; }
+	// (She cannot come by while she is here.)
+	if (Back) { for (TActorIterator<ASpaceVessel> It(World); It; ++It) { if (!It->IsDying() && It->GetDisplayName() == Back->Name) { UE_LOG(LogTemp, Log, TEXT("Visitors: the %s is here already"), *Back->Name); return nullptr; } } }
 	const double T0 = FPlatformTime::Seconds();
 	const FVector Here = Us.GetActorLocation(), Ly = AStarSystem::LyFromHome(World, Here);
 	const EStarshipClass What = Back ? (EStarshipClass)Back->Class : Class.Get(SlonkVisits::Caller(Ly, Rng));

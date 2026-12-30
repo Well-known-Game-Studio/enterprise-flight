@@ -17,9 +17,13 @@ class SLONK_API UHailPanel : public ULcarsPanel
 public:
 	/** The next ship that could hear us. */
 	void Next();
+	/** Who is on the channel, if anybody; and whether anything that she said is shown. */
+	const UShipConductComponent* OnChannel() const { return With.Get(); }
+	bool ShowsWords() const;
 
 protected:
 	virtual void BuildContent() override;
+	virtual void NativeOnActivated() override;
 	virtual void Refresh() override;
 	virtual FString PanelTitle() const override { return TEXT("Hailing"); }
 	virtual FLinearColor FrameColor() const override { return Lcars::Periwinkle; }
@@ -39,5 +43,7 @@ private:
 	struct FReply { SlonkMind::EHail Hail; float Odds; };
 	TArray<FReply> Replies;
 	void Gather();
+	/** Whoever has most to say to us is put on the channel. */
+	void Pick();
 	void Press(int32 Index);
 };

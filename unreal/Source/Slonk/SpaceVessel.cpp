@@ -455,6 +455,8 @@ FCrewExperience ASpaceVessel::LossExperience(bool bOurs) const
 	return E;
 }
 
+EShipDeed ASpaceVessel::LossDeed() const { return HadStruck() ? EShipDeed::Murdered : EShipDeed::Destroyed; }
+
 void ASpaceVessel::BeginDying()
 {
 	bDying = true;
@@ -486,7 +488,7 @@ void ASpaceVessel::BeginDying()
 			if (bOurs && !IsSwornFoe())
 			{
 				const AStarSystem* In = AStarSystem::Nearest(W, GetActorLocation());
-				if (UStandingSubsystem* Standing = UStandingSubsystem::Get(this)) { Standing->Note(HadStruck() ? EShipDeed::Murdered : EShipDeed::Destroyed, *this, In ? In->SystemName : FString()); }
+				if (UStandingSubsystem* Standing = UStandingSubsystem::Get(this)) { Standing->Note(LossDeed(), *this, In ? In->SystemName : FString()); }
 				UShipConductComponent::RaiseAlarm(*this, Ship);
 			}
 		}

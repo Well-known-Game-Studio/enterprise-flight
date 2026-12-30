@@ -236,7 +236,8 @@ void UShipConductComponent::Follow(EMood Was, bool bAgreed, bool bTalked)
 	{
 		APhotonTorpedo::StandDown(*S, *F);
 		const AStarshipPawn* Us = Cast<AStarshipPawn>(F);
-		if (const int32 Ours = APhotonTorpedo::StandDown(*F, *S); Ours > 0 && Us && Us->Systems) { Us->Systems->Report(EStation::Tactical, Ours > 1 ? TEXT("Our torpedoes are stood down, Captain.") : TEXT("Our torpedo is stood down, Captain.")); }
+		// (But that she has thought no more of a warning is no order of ours: a shot that is on its way to her is not called back for it.)
+		if (const int32 Ours = bAgreed || Was != EMood::Warning ? APhotonTorpedo::StandDown(*F, *S) : 0; Ours > 0 && Us && Us->Systems) { Us->Systems->Report(EStation::Tactical, Ours > 1 ? TEXT("Our torpedoes are stood down, Captain.") : TEXT("Our torpedo is stood down, Captain.")); }
 	}
 	if (Cast<AStarshipPawn>(Foe.Get()))
 	{

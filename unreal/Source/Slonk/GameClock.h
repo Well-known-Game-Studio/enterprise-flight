@@ -53,6 +53,8 @@ public:
 	static FString Format(float Scale);
 	/** Tests, whose worlds have no frames of their own: time goes by. */
 	void PassForTest(double Seconds) { Frame(); SimSeconds += Seconds; }
+	/** (And goes by faster.) */
+	void ScaleForTest(float To) { Frame(); Effective = To; }
 
 	UPROPERTY(EditAnywhere, Category = "Clock") float MaxScale = 3600.f;
 	UPROPERTY(EditAnywhere, Category = "Clock") float DefaultRequested = 60.f;

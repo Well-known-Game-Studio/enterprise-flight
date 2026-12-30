@@ -117,6 +117,8 @@ public:
 	template <typename T> T* System() const { return Cast<T>(SystemOf(T::StaticClass())); }
 	UGameInstanceSubsystem* SystemOf(UClass* Class) const;
 	static TArray<TWeakObjectPtr<UGameInstanceSubsystem>> StandIns;
+	/** (And a ship of its own, with no player to fly her.) */
+	static TWeakObjectPtr<AStarshipPawn> StandInShip;
 
 	AStarshipPawn* GetShip() const;
 	AStarshipHUD* GetHUD() const;
