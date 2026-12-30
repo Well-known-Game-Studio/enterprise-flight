@@ -18,6 +18,10 @@ class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UShieldComponent;
 
+/** What a ship is about, as far as another ship could see it: her own business, coming for somebody, her weapons coming up, or
+ *  firing them. */
+enum class EVesselPosture : uint8 { Passive, Closing, Charging, Firing };
+
 UCLASS(Abstract)
 class SLONK_API ASpaceVessel : public AActor, public IFarBody
 {
@@ -37,6 +41,8 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
 	virtual void PreRegisterAllComponents() override;
+	/** She stands by the player's ship over a world, and is carried round with it as that ship is (none: she is not). */
+	void KeepBy(class AStarshipPawn* With, const AActor* Over);
 	/** Moved in one jump (an arrival, a recall, a stride of warp): whether it is past the render horizon settled now, not
 	 *  at the next half-second check, or it is drawn for that long where the GPU's coordinates cannot hold its place. */
 	void PlaceNow(const FVector& Location);
@@ -44,6 +50,19 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vessel")
 	FString VesselName;
+
+	/** She answers anybody who asks with her name, so she is on every list from the first. One that does not has to be found by
+	 *  the sensors, made out, and known by a scan or from close by (ContactWatch.h). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vessel")
+	bool bDeclares = true;
+	virtual bool Declares() const { return bDeclares; }
+	virtual EVesselPosture GetPosture() const { return EVesselPosture::Passive; }
+	/** An enemy of everybody's, whatever she is doing. */
+	virtual bool IsSwornFoe() const { return false; }
+	/** She has fired on the Enterprise and hit her. */
+	bool bHasHitUs = false;
+	/** What the end of her is to our crew: an enemy destroyed, a friend lost, or a stranger; and by our hand or not. */
+	struct FCrewExperience LossExperience(bool bOurs) const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vessel")
 	int32 Seed = 0;
@@ -207,6 +226,11 @@ protected:
 	void BeginDying();
 	void TickDying(float DeltaTime);
 	float HorizonTimer = 0.f;
+
+private:
+	TWeakObjectPtr<class AStarshipPawn> KeptBy;
+	TWeakObjectPtr<const AActor> KeptOver;
+	void TakenRound(const AActor& World, const FQuat& Turn);
 };
 
 UENUM(BlueprintType)
@@ -271,6 +295,9 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
 	virtual FVector GetVisualLocation() const override;
+	/** (Klingons, Romulans and Orions tell nobody who they are.) */
+	virtual bool Declares() const override;
+	virtual EVesselPosture GetPosture() const override;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship")
 	EStarshipClass ShipClass = EStarshipClass::Auto;

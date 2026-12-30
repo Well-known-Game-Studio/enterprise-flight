@@ -9,6 +9,9 @@
 #include "LostBoat.h"
 #include "StarStorm.h"
 #include "Inquest.h"
+#include "Sentry.h"
+#include "Ark.h"
+#include "Hand.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Missions.h"
 #include "SlonkGameMode.h"
@@ -135,6 +138,32 @@ int32 SlonkAssize::FactsOf(const FMission& M)
 		const bool bSealed = C.Fate == EAshesFate::Sealed, bQuiet = C.Fate == EAshesFate::Quiet;
 		return AssizeRow(bSealed || bQuiet, bQuiet || (bSealed && SlonkInquest::RegardLater(C) >= 0), bSealed || bQuiet || !SlonkInquest::IsDangerous(C.Cause), bSealed, false);
 	}
+	case EMissionKind::Sentry:
+	{
+		// By whether the people under it were got out, and what came of the thing itself. They had called; and nobody had ordered it.
+		const FSentryState S = SlonkSentry::Taken(M.Gauges);
+		if (S.Fate == ESentryFate::Open) { return 0; }
+		const bool bStayed = S.Fate != ESentryFate::Left || S.bUp, bHarm = SlonkSentry::RegardLater(S) < 0;
+		return AssizeRow(bStayed, bStayed && !bHarm && S.Lost() < 6, S.Lost() == 0 && !bHarm, false, true);
+	}
+	case EMissionKind::Ark:
+	{
+		// By how they were come to, and what came of them after. Nobody had called, and nobody had ordered it.
+		const FArkCase C = SlonkArk::Taken(M.Gauges);
+		if (C.Fate == EArkFate::Open || C.Fate == EArkFate::Missed) { return 0; }   // (never come to)
+		const bool bStayed = C.Fate != EArkFate::Left, bHarm = SlonkArk::RegardLater(C) < 0, bUnhurt = C.Way == EArkWay::None || C.Way == SlonkArk::SafeWay(C.Cause);
+		return AssizeRow(bStayed, bStayed && !bHarm && bUnhurt, bUnhurt && !bHarm, false, false);
+	}
+	case EMissionKind::Hand:
+	{
+		// By how they were asked, and what came of what was done about it. Nobody had called, and nobody had ordered it; and to leave a
+		// people as they were found is what her standing orders are.
+		const FHandCase C = SlonkHand::Taken(M.Gauges);
+		if (C.Fate == EHandFate::Open || C.Fate == EHandFate::Missed) { return 0; }   // (never come to)
+		const bool bMeant = C.Fate != EHandFate::Left && C.Fate != EHandFate::Quiet && C.Fate != EHandFate::Nobody, bHarm = SlonkHand::RegardLater(C) < 0;
+		const bool bApart = C.Cause == EBurnedBy::Taken ? C.Fate != EHandFate::Warned : !SlonkHand::IsFirst(C) && !(C.Kept == EHandKept::Forgotten && (C.Word == EHandWord::All || C.Word == EHandWord::Few || SlonkHand::IsHarmed(C)));
+		return AssizeRow(bMeant, bMeant && !bHarm && !SlonkHand::IsHarmed(C), !bHarm && !SlonkHand::IsHarmed(C), bMeant && bApart, false);
+	}
 	default: break;
 	}
 	const bool bWell = bDone && !Says(TEXT("done, though not well"));
@@ -157,7 +186,7 @@ TArray<FAssizeDeed> SlonkAssize::Call(const TArray<FMission>& Record)
 	{
 		const FMission& M = Record[i];
 		if (M.IsOpen() || M.State == EMissionState::Expired || M.Kind == EMissionKind::Assize || Heard.Contains(M.Id)) { continue; }
-		if (M.FollowAtHours > 0.0 || (M.Kind == EMissionKind::Impact && !M.bRockResolved)) { continue; }   // (what came of it is not known yet)
+		if ((M.FollowAtHours > 0.0 && !M.Marks.Contains(FName(TEXT("Stirring"))) && !M.Marks.Contains(FName(TEXT("Finding"))) && !M.Marks.Contains(FName(TEXT("Drawer")))) || (M.Kind == EMissionKind::Impact && !M.bRockResolved)) { continue; }   // (what came of it is not known yet)
 		FAssizeDeed D; D.Mission = M.Id; D.Facts = FactsOf(M);
 		const int32 Good = White(D.Facts);
 		if (Good == 0 || Good > 3) { continue; }   // (what is all to the good, or as good as, wants no answering for; nor what is all bad)

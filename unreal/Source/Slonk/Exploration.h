@@ -15,6 +15,18 @@ struct FCivilization;
 UENUM(BlueprintType)
 enum class EChartState : uint8 { Unknown = 0, Charted, Surveyed, Count UMETA(Hidden) };
 
+/** A people of a world that has been counted: which, how long a year is there, and how far along they are (ETechAge). */
+USTRUCT()
+struct FPeopleThere
+{
+	GENERATED_BODY()
+	UPROPERTY() FString World;
+	UPROPERTY() double YearDays = 365.25;
+	UPROPERTY() int32 Age = 0;
+	/** What they call themselves. */
+	UPROPERTY() FString Species;
+};
+
 /** One star of the catalogue: a designation and a bearing until the ship goes there. */
 USTRUCT(BlueprintType)
 struct FCatalogueEntry
@@ -39,6 +51,9 @@ struct FCatalogueEntry
 	/** The worlds with ground, the habitable ones first; and those a colony could live on (terrestrial, ocean). */
 	UPROPERTY() TArray<FString> SolidWorlds;
 	UPROPERTY() TArray<FString> HabitableWorlds;
+	/** The peoples of its own worlds, and whether anybody has counted them. */
+	UPROPERTY() TArray<FPeopleThere> Peoples;
+	UPROPERTY() bool bPeoplesCounted = false;
 	/** The people met there, if any. */
 	UPROPERTY(BlueprintReadOnly) FString Contact;
 	/** What the sector rolled for it, raised once each. */
@@ -118,6 +133,11 @@ public:
 	const FCatalogueEntry* Find(const FString& NameOrDesignation) const;
 	/** The entry whose worlds include this one (by the revealed lists, else the name's prefix), or null. */
 	const FCatalogueEntry* EntryForWorld(const FString& World) const;
+	/** The peoples native to a star's worlds; they are counted now, if nobody has yet. What else there is at a star that nobody has been to
+	 *  is not put in the chart by it: that is still to be told of, or to be gone to. */
+	TArray<FPeopleThere> PeoplesAt(const FString& NameOrDesignation);
+	/** Tests: the peoples a revealed system would have had counted. */
+	void SetPeoplesForTest(const FString& NameOrDesignation, const TArray<FPeopleThere>& Peoples);
 	/** Tests: the worlds a revealed system would have listed. */
 	void SetWorldsForTest(const FString& NameOrDesignation, const TArray<FString>& Solid, const TArray<FString>& Habitable, const FString& PreWarp = FString(), const TArray<FString>& Lit = {});
 	/** The entry the ship is in by the last state, or null. */
@@ -139,6 +159,8 @@ public:
 	static const FCivilization* PickSpacefarers(const TArray<const FCivilization*>& Peoples, const TArray<FContactRecord>& Met, const FString& Species = FString());
 	void RecordContact(const FString& Species, const FString& System, int32 Relation, const FString& Note);
 	const FContactRecord* ContactWith(const FString& Species) const;
+	/** The same for the people of a world, who may be in the records by the name of it. */
+	const FContactRecord* ContactWith(const FString& Species, const FString& World) const;
 	const TArray<FContactRecord>& GetContacts() const { return Contacts; }
 
 	void DrainReports(TArray<FCrewReport>& Out) { Out = MoveTemp(Reports); Reports.Reset(); }

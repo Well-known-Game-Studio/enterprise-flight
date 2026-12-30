@@ -15,6 +15,7 @@ class UCanvasPanel;
 class UVerticalBox;
 class UHorizontalBox;
 class UBorder;
+class UTextLayoutWidget;
 class UButton;
 class UScrollBox;
 class UTextBlock;
@@ -223,6 +224,12 @@ protected:
 
 private:
 	void BuildFrame();
+	/** Text that wraps goes by the width it was last painted at, and has none till it has been: it would be measured as one
+	 *  long line, and what is under it drawn over the rest of it, for a frame. Told here what width it is to have, if any was
+	 *  put in since; it goes by its own again once it has been painted. True when the frame is to be measured again. */
+	bool WrapNew();
+	TArray<TWeakObjectPtr<UTextLayoutWidget>> Told;
+	bool bPutIn = false;
 	/** Size the column's buttons: full height when they fit; between that and the least that can be read, evenly, when
 	 *  they do not; and past that the column scrolls, with a block at each end that tells how many are out of sight. */
 	void FitSidebar();

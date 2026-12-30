@@ -1,0 +1,130 @@
+# Crew and missions
+
+[Back to the README](../README.md) · [All the docs](README.md)
+
+The campaign is saved as you go: the crew, the missions, the fleet, the chart and the science log.
+
+## The crew
+
+Everyone aboard is a person: five hundred and two records with a name, species and home, a rank, department, posting and
+watch, skills that grow with use, facets of character, traits, needs, mood and stress, desires and fears, bonds
+with others, family and friends elsewhere (on worlds, aboard other ships, at stations: letters come from them,
+a ship in range is a channel home, a station alongside an evening ashore), a personal log and a service record.
+
+The ship's day runs on the game's clock, in real time at ×1 (8 and 9 change it): three watches
+rotate through postings, quarters, mess and rec deck, and every hour each person lives a little: needs drift,
+experience accrues, memories fade, moments happen (friendships, quarrels, letters, breakthroughs, a scare at red
+alert, a birthday in the mess). Hits wound and kill people by name from the compartment struck, friends grieve,
+heads of department who fall are succeeded by their seconds, and a starbase offers recruits for the vacancies.
+
+Each person reads what happens through who they are: an enemy destroyed or spared, a first contact, a rescue,
+civilians lost, a promise kept or broken, the captain's fairness, all land as their own memories and move their
+trust in the captain and their dispositions toward peoples and powers; grudges slow friendships and start
+incidents the captain is asked to answer, and count against a parley with that people.
+
+The crew panel (`=`) lists the roster by department with a personnel file for each, and the captain's hand is the
+sidebar: commend, reprimand, promote, leave, a word. `ship crew ...` does the same from the console, with
+`check <skill> <difficulty>` for the mission checks. The design is in [crew-design.md](crew-design.md).
+
+## Missions
+
+Missions come three ways. Starfleet's orders arrive over subspace as messages in the inbox, the first a few ship's
+hours out and more every six to fourteen (9 puts the clock on): surveys, parleys, outbreaks, patrols, supply runs, each
+with an admiral's name and a deadline in stardates;
+a starbase posts its own board as soon as the ship comes alongside (and both ask for charts of new space; see
+[exploration](#exploration)); and space brings the rest unasked while under way: a
+distress call, a derelict across the course, an Orion freighter with her transponder dark, a reading the sensors
+cannot place, now and then a ship of no known design, the ones with a hull spawning one off the bow; and, rarely, a puzzle
+(below).
+
+Each mission points at a real place in the galaxy and runs through one to three situations with two or three options; an option
+is a check on the crew (the captain's named party or the department's head, second and best hands), read through
+their skills, mood and biases toward the people concerned, and either way the crew live the outcome as their own
+experience, a failed risky option may wound or kill someone of the party by name, science points pay into the
+science log, and Starfleet's regard rises or falls.
+
+`-` opens the board (the open missions, the inbox, the log, the
+selected mission's options as buttons, Set Course to its target); the HUD shows the mission to steer by; `ship
+mission ...` does it all from the console. The design is in [missions-design.md](missions-design.md).
+
+### The puzzles
+
+Most missions are one to three situations and a few choices. A rarer kind is a puzzle on the board, spent in hours, with several ways out and a price on each:
+
+| Mission | |
+|---|---|
+| A fold in time | five hours that come round again, till somebody works out why |
+| A leviathan alongside | something nine kilometres long has come up beside the ship and wants one thing of her |
+| A world under glass | a century goes by down there to the ship's hour |
+| One of our own boats | one of the ship's own shuttles comes home from an hour in which she was lost |
+| The assize | a court that judges the ship, and hears her on her own log |
+| A storm on its way | a star has flared, and a world with cities is in the way |
+| Who burned them | every city on a world went to glass, and there are ten hours to work out why |
+| What still runs | people are digging on that world, and something over it fires on whatever it does not know |
+| Where they went | four thousand of them got away, and their book says to which star, by the names that they had for the stars |
+| The same hand | every people round about wrote down the night that a new star came, and one of them wrote it down too soon |
+
+## Science
+
+Every world, star, station, ship, belt and nebula can be scanned into a science log. Pick it as the nav target (or lock it with T), close to sensor range, which the HUD shows, and press Enter: the scan runs for a few seconds while the target stays ahead of the ship, then the readings go on screen and into the log with the points they earned. Planets report their class, size, gravity, day, orbit and zone, atmosphere, oceans, ice, rings, moons and city lights; stars their spectral class and planets; stations and ships their type and condition. Some scans turn up a discovery, dilithium, ruins, life, a protostar, worth extra.
+
+Points add up to a Starfleet Science rating, from Field Researcher to Daystrom Fellow, and scanning every star and planet of a system completes its survey for a bonus. Land the shuttle and Enter surveys the ground instead: elevation, slope, a core sample and the air, a record of its own on top of the orbital scan. The log is saved between sessions; `/` opens the catalogue.
+
+![Scanning a planet, a held scan, the science log and a surface survey from the shuttle](https://github.com/user-attachments/assets/3ab08e46-2304-4a96-90c0-8d6876c8adcf)
+
+## The fleet
+
+The other Starfleet ships are crewed ships with lives of their own. Each USS gets a record the first time it is
+seen: a captain and senior staff from the same name pools as our crew, a home station, morale, condition and a
+regard for us; on the ship's clock she takes missions of her own (a survey, a supply run, talks, a patrol, a
+distress call) at the worlds and stations of her system, warping there and patrolling about the place, or out of
+sight to another star for the long runs.
+
+At work she can run into trouble, an engineering failure, a medical
+crisis, hostiles, a party pinned down, and sends a request for support over subspace that lands on our board with
+a day to answer; when we are in range of a ship at work the board offers a way to lend a hand. Our crew's family
+and friends aboard these ships are named people in their records; news of the ship reaches them, a loss aboard
+her is a bereavement by name.
+
+People transfer either way, one of ours to her with her thanks, one of hers to us
+when there is family aboard or her captain thinks well of us. The missions panel's Fleet view lists the ships
+and their files; `ship fleet ...` does the rest. The design is in [fleet-design.md](fleet-design.md).
+
+## Exploration
+
+Beyond the three charted neighbours the sky holds sixteen uncharted stars within thirty light-years, the same in
+every game, each a point with a catalogue number (`UFC 2461`) in the nav list and the star chart's sector view
+until the ship goes there. Within a light-year its worlds are generated from its seed, with nothing of Starfleet
+in them; arriving charts it, mission or not: the science officer reports the star and its worlds, the chart earns
+regard and science, and the captain can name it (`ship chart name <name>`).
+
+Starfleet's most common order while
+unknown stars remain is a chart, carried by the real survey (the star and every world scanned) or a shuttle down,
+and filed under the captain's name for the system or the catalogue's own.
+
+What the sector holds there comes as
+events: a first contact with a people nobody has met, a vessel of no known design off the bow and three situations
+from the approach through the exchange to terms, the people named, recorded as friendly, wary or hostile for the
+next ship to meet them, and the crew's biases toward them beginning from nothing; a pre-warp civilisation on a lit
+world under the Prime Directive, observed, visited in disguise, or contacted at the risk of a breach; and an
+ancient beacon whose decoded coordinates point at the next unknown star, one chain into the dark. The HUD's CHART
+line reads the system's state and the survey's progress; `ship chart` lists the sector and the peoples met. The
+design is in [exploration-design.md](exploration-design.md).
+
+## The frontier
+
+What the Federation does with charted space, and what the ship does when a world is in danger. Starfleet's orders
+(and a starbase's board, and the captain's own proposal, `ship frontier propose <kind> [<system>]`) found
+**outposts** (a small station off a solid world, loaded at a starbase and raised in the system), **colonies**
+(eight hundred settlers carried from a starbase to a habitable world that is nobody's, lit from their first night
+and growing every ship's day) and **starbases** (a Spacedock with its own patrol ships, three days of works from
+the keel to the commissioning, where Starfleet's regard for the ship is high); each order is carried in stages
+with a place of its own (the starbase to load at, then the system), the settlements are saved and replayed, and
+the chart's CHART line shows them.
+
+And **impact**: an asteroid or comet on a course for an inhabited world (a
+colony, a pre-warp world, a lit world of the home system), a real rock in the nav list moving under the game clock,
+with a day or two to its landing; tracked and the world warned, then diverted at the rock by the crew's checks, or
+by the ship herself: the tractor beam held on it pushes it off its course the longer it holds, phasers and
+torpedoes break it. A rock that lands dims the world, empties a colony and costs Starfleet's regard. `ship
+frontier` and `ship impact` on the console; the design is in [frontier-design.md](frontier-design.md).

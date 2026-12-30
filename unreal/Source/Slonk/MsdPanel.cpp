@@ -459,7 +459,9 @@ int32 UMsdWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Geo, cons
 			const bool bRe = S->Systems->GetReinforcedFacing() == F, bHov = HoveredFacing == F;
 			const float Fl = FacingFlash[F];
 			const FLinearColor Track = FMath::Lerp(FLinearColor(0.3f, 0.4f, 0.6f, bHov ? 0.9f : 0.5f), FLinearColor(1.f, 1.f, 1.f, 1.f), Fl);
-			const FLinearColor Fill = FMath::Lerp(bRe ? Lcars::Orange : Frac > 0.33f ? Lcars::Sky : Lcars::Red, FLinearColor::White, Fl * 0.7f);
+			// (Down, the arcs are what the grid would have: a shadow of it.)
+			const FLinearColor Lit = bRe ? Lcars::Orange : Frac > 0.33f ? Lcars::Sky : Lcars::Red;
+			const FLinearColor Fill = FMath::Lerp(S->ShieldsOrdered() ? Lit : Lcars::Darker(Lit, 0.45f), FLinearColor::White, Fl * 0.7f);
 			TArray<FVector2f> Whole = Runs[r];
 			Lines(MoveTemp(Whole), Track, bHov || Fl > 0.f ? 8.f : 6.f, L1);
 			const int32 M = Runs[r].Num(), Half = FMath::RoundToInt(Frac * (M - 1) * 0.5f);
@@ -475,7 +477,7 @@ int32 UMsdWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Geo, cons
 		}
 	}
 	// Title line: the ship and her condition.
-	Text(FString::Printf(TEXT("%s   HULL %d%%   SHIELDS %d%%   %s   %s"), *S->GetCraftName().ToUpper(), FMath::RoundToInt(S->GetHullFraction() * 100.f), FMath::RoundToInt(S->MaxShieldStrength > 0.f ? S->ShieldStrength / S->MaxShieldStrength * 100.f : 0.f), *UShipSystemsComponent::AlertName(S->Systems->GetAlert()), bPlan ? TEXT("PLAN") : TEXT("ELEVATION")), FVector2D(14.0, 8.0), Big, Lcars::Peach, L4);
+	Text(FString::Printf(TEXT("%s   HULL %d%%   SHIELDS %s   %s   %s"), *S->GetCraftName().ToUpper(), FMath::RoundToInt(S->GetHullFraction() * 100.f), *S->ShieldText().ToUpper(), *UShipSystemsComponent::AlertName(S->Systems->GetAlert()), bPlan ? TEXT("PLAN") : TEXT("ELEVATION")), FVector2D(14.0, 8.0), Big, Lcars::Peach, L4);
 	if (bPlan) { Text(TEXT("click a facing to reinforce it"), FVector2D(Size.X - 14.0, 10.0), Small, Lcars::Lilac, L4, true); }
 	return L4;
 }

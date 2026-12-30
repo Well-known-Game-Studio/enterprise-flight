@@ -15,6 +15,9 @@
 #include "../LcarsWidgets.h"
 #include "../MissionPanel.h"
 #include "../Missions.h"
+#include "../Sentry.h"
+#include "../Ark.h"
+#include "../Hand.h"
 #include "../MsdPanel.h"
 #include "../SlonkUIRoot.h"
 #include "../StarChartPanel.h"
@@ -23,6 +26,7 @@
 #include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
+#include "Components/RichTextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -118,7 +122,7 @@ namespace
 			}
 		}
 		/** The ship in the Sol system, with this in hailing range. */
-		void At(const FString& Name) { FMissionShipState Here; Here.SystemName = TEXT("Sol"); Here.Nearby.Add(Name); Missions->AdvanceSeconds(0.f, Here); }
+		void At(const FString& Name, const FString& System = TEXT("Sol")) { FMissionShipState Here; Here.SystemName = System; Here.Nearby.Add(Name); Missions->AdvanceSeconds(System == TEXT("Sol") ? 0.f : 1.5f, Here); }
 		static FSlateRect Rect(const UWidget* W) { return W->GetCachedGeometry().GetLayoutBoundingRect(); }
 		static bool Within(const FSlateRect& A, const FSlateRect& B, float Slack = 1.5f) { return A.Left >= B.Left - Slack && A.Top >= B.Top - Slack && A.Right <= B.Right + Slack && A.Bottom <= B.Bottom + Slack; }
 		static FString Said(const FSlateRect& R) { return FString::Printf(TEXT("(%.0f, %.0f to %.0f, %.0f)"), R.Left, R.Top, R.Right, R.Bottom); }
@@ -212,6 +216,13 @@ namespace
 		{
 			bool bFound = false;
 			Panel->WidgetTree->ForEachWidget([&](UWidget* W) { const UTextBlock* T = Cast<UTextBlock>(W); bFound = bFound || (T && Out(T) && T->GetText().ToString().Equals(Words, ESearchCase::IgnoreCase)); });
+			return bFound;
+		}
+		/** And these somewhere in the text of the page, a paragraph of it or its line of what is due. */
+		bool Tells(const FString& Words) const
+		{
+			bool bFound = false;
+			Panel->WidgetTree->ForEachWidget([&](UWidget* W) { const UTextBlock* T = Cast<UTextBlock>(W); const URichTextBlock* P = Cast<URichTextBlock>(W); bFound = bFound || (T && T->GetText().ToString().Contains(Words)) || (P && P->GetText().ToString().Contains(Words)); });
 			return bFound;
 		}
 		/** The rows of a list cover all of the place it has, each where it is seen to be. */
@@ -648,12 +659,23 @@ bool FSlonkUIMissionsTest::RunTest(const FString& Parameters)
 		UMissionPanel* P = S.Open<UMissionPanel>();
 		for (int32 k = 0; k < (int32)EMissionKind::Count; ++k)
 		{
-			// (The inquest first: its hours are not begun in a loop in time, and the loop, once here, stays.)
-			const EMissionKind Kind = k == 0 ? EMissionKind::Inquest : (EMissionKind)(k - (k <= (int32)EMissionKind::Inquest ? 1 : 0));
+			// (The inquest first, what still runs, where they went, and the same hand: their hours are not begun in a loop in time, and the loop, once
+			// here, stays.)
+			static_assert((int32)EMissionKind::Inquest + 4 == (int32)EMissionKind::Count, "the four that are opened first are the last four there are");
+			const EMissionKind Kind = k == 0 ? EMissionKind::Inquest : k == 1 ? EMissionKind::Sentry : k == 2 ? EMissionKind::Ark : k == 3 ? EMissionKind::Hand : (EMissionKind)(k - 4);
 			// (There is no burned world here to find one at: one is named.)
-			const int32 Id = Kind == EMissionKind::Inquest ? S.Missions->DevSpawnAt(Kind, EMissionSource::Event, TEXT("Ashfall II"), FString()) : S.Missions->DevSpawn(Kind, EMissionSource::Event);
+			const bool bBurned = Kind == EMissionKind::Inquest || Kind == EMissionKind::Sentry || Kind == EMissionKind::Ark || Kind == EMissionKind::Hand;
+			if (Kind == EMissionKind::Hand)
+			{
+				// (Nor is there anybody by any of the stars, till somebody is.)
+				TArray<FString> Stars; for (const FCatalogueEntry& E : S.Exploration->GetCatalogue()) { Stars.Add(E.Designation); }
+				for (int32 n = 0; n < Stars.Num(); ++n) { TArray<FPeopleThere> There; if (n > 0) { FPeopleThere& One = There.AddDefaulted_GetRef(); One.World = Stars[n] + TEXT(" III"); One.YearDays = 40.0 + 97.3 * (n * 5 % 11); One.Age = n % 5; } S.Exploration->SetPeoplesForTest(Stars[n], There); }
+				IConsoleManager::Get().FindConsoleVariable(TEXT("slonk.Hand.Kept"))->Set((int32)EHandKept::Hidden, ECVF_SetByCode);
+			}
+			const int32 Id = bBurned ? S.Missions->DevSpawnAt(Kind, EMissionSource::Event, Kind == EMissionKind::Inquest ? FString(TEXT("Ashfall II")) : Kind == EMissionKind::Sentry ? FString(TEXT("Ashfall III")) : S.Exploration->GetCatalogue()[0].Designation + TEXT(" II"), FString()) : S.Missions->DevSpawn(Kind, EMissionSource::Event);
+			IConsoleManager::Get().FindConsoleVariable(TEXT("slonk.Hand.Kept"))->Set(-1, ECVF_SetByCode);
 			const FMission* M = S.Missions->Find(Id);
-			if (!M) { TestTrue(*FString::Printf(TEXT("%s: one to open"), *UMissionSubsystem::KindName(Kind)), Kind != EMissionKind::Inquest); continue; }
+			if (!M) { TestTrue(*FString::Printf(TEXT("%s: one to open"), *UMissionSubsystem::KindName(Kind)), !bBurned); continue; }
 			const FString Name = FString::Printf(TEXT("%s, %d more"), *UMissionSubsystem::KindName(Kind), Crowd);
 			S.At(M->TargetName);
 			P->ShowPage(UMissionPanel::Board); P->SetOpen(false); P->Select(Id); S.Frames(1.2f);
@@ -689,6 +711,80 @@ bool FSlonkUIMissionsTest::RunTest(const FString& Parameters)
 				TestTrue(*FString::Printf(TEXT("%s: it is given (now \"%s\")"), *Name, *St->Options[i].Text), UMissionSubsystem::IsGiven(*M, St->Options[i]) && St->Options[i].Text != Was);
 				TestTrue(*(Name + TEXT(": it can be taken back")), S.Reads(TEXT("Take it back")));
 				break;
+			}
+			// What is to be shown the thing over a burned world is given so too, and says how it stands, either way.
+			if (Kind == EMissionKind::Sentry)
+			{
+				TestTrue(*(Name + TEXT(": the hours there are")), S.Reads(TEXT("8 hours left")));
+				const FMissionOption& Lamps = St->Options[0]; const FString Was = Lamps.Text, Stood = UMissionSubsystem::StandsNow(*M, Lamps);
+				TestTrue(*(Name + TEXT(": how the lamps are")), !Stood.IsEmpty() && S.Reads(*Stood));
+				// The page is read on where it was, and is laid out in its first frame as it stays: neither typed out again nor heaped up.
+				auto Places = [&]() { TArray<float> T; TMap<const SWidget*, FGeometry> Known; FSlateRect R; for (const UVerticalBox* In : { P->GetReading(), P->GetAside() }) { for (const UWidget* W : In->GetAllChildren()) { T.Add(P->WhereIs(W, R, Known) ? R.Top : -1.f); T.Add(R.GetSize().Y); } } return T; };
+				P->GetReadScroll()->SetScrollOffset(40.f); S.Frames(0.2f);
+				const float Along = P->GetReadScroll()->GetScrollOffset();
+				if (TestTrue(*(Name + TEXT(": the order is given")), P->ClickButton(Was)))
+				{
+					S.Frames(0.05f); const TArray<float> First = Places();
+					TestTrue(*(Name + TEXT(": it is there at once")), S.Reads(*UMissionSubsystem::StandsNow(*M, Lamps)) && Lamps.Text != Was);
+					int32 Comes = 0; for (const UVerticalBox* In : { P->GetReading(), P->GetAside() }) { for (const UWidget* W : In->GetAllChildren()) { Comes += W->IsA<ULcarsReveal>() ? 1 : 0; } }
+					TestEqual(*(Name + TEXT(": nothing on the page is let in anew")), Comes, 0);
+					S.Frames(0.4f); const TArray<float> Then = Places(); const FString Stands = UMissionSubsystem::StandsNow(*M, Lamps);
+					TestEqual(*(Name + TEXT(": read on from where it was")), P->GetReadScroll()->GetScrollOffset(), Along, 0.5f);
+					float Off = First.Num() == Then.Num() ? 0.f : 1.0e6f; for (int32 n = 0; n < First.Num() && Off < 1.0e6f; ++n) { Off = FMath::Max(Off, FMath::Abs(First[n] - Then[n])); }
+					TestTrue(*FString::Printf(TEXT("%s: laid out as it stays from its first frame (%d places, %.1f off)"), *Name, First.Num(), Off), First.Num() > 20 && Off < 1.f);
+					TestTrue(*FString::Printf(TEXT("%s: \"%s\" is \"%s\" now"), *Name, *Stood, *Stands), Stands != Stood && Lamps.Text != Was && S.Reads(*Stands));
+				}
+				S.Reachable(*this, Name + TEXT(", ordered"));
+				// What is refused says so at the head of the page, till what it was refused for is changed.
+				const auto Probe = [&]() { P->ChooseOption(SlonkSentry::SignCount); S.Frames(0.1f); return P->ClickButton(TEXT("Carry it out")) || P->ClickButton(TEXT("So order")); };
+				if (TestTrue(*(Name + TEXT(": a probe is sent")), Probe()))
+				{
+					S.Frames(0.4f);
+					if (Probe()) { S.Frames(0.4f); }   // (shown the same again, there is nothing to learn by it)
+					TestTrue(*(Name + TEXT(": a second like it is refused")), S.Reads(TEXT("Not done")));
+					P->ClickButton(Lamps.Text); S.Frames(0.4f);
+					TestFalse(*(Name + TEXT(": and that is not said of what is ordered now")), S.Reads(TEXT("Not done")));
+				}
+			}
+			// The days that have gone by, their sky laid out star by star, and then the ship herself: each page with every choice on it.
+			if (Kind == EMissionKind::Ark)
+			{
+				TestTrue(*(Name + TEXT(": no days gone yet")), S.Tells(TEXT("The book was opened today")));
+				const auto Do = [&](const TCHAR* Does) { const TArray<FMissionOption>& O = M->Current()->Options; FMissionOutcome Out; FString Said; const int32 i = O.IndexOfByPredicate([Does](const FMissionOption& Each) { return Each.Does == FName(Does); }); return i != INDEX_NONE && S.Missions->Act(Id, i, Out, Said); };
+				const auto Choices = [&](const FString& Page)
+				{
+					S.Frames(1.2f); S.Reachable(*this, Page);
+					for (int32 i = 0; i < M->Current()->Options.Num(); ++i) { if (M->Offers(M->Current()->Options[i])) { P->ChooseOption(i); S.Frames(0.15f); S.Reachable(*this, FString::Printf(TEXT("%s, choice %d"), *Page, i)); } }
+				};
+				TestTrue(*(Name + TEXT(": their sky")), Do(TEXT("Sky"))); Choices(Name + TEXT(", their sky"));
+				const TArray<FArkStar> Sky = S.Missions->ArkSky(*M); const FString Star = Sky[SlonkArk::Taken(M->Gauges).Star].Name;
+				TestTrue(*(Name + TEXT(": the star is there to be read")), S.Tells(Star));
+				for (const FArkStar& Each : S.Missions->ArkMight(*M)) { TestTrue(*FString::Printf(TEXT("%s: a course can be laid in for %s"), *Name, *Each.Name), S.Reads(*Each.Name)); }
+				S.At(FString(), Star); S.Frames(0.3f); S.At(FString(), Star);
+				TestEqual(*(Name + TEXT(": found")), M->Stage, 1); Choices(Name + TEXT(", alongside"));
+				TestTrue(*(Name + TEXT(": and it says so")), S.Tells(TEXT("She is here, and in no hurry")));
+				Do(TEXT("Hail")); Do(TEXT("Look")); Choices(Name + TEXT(", looked over"));
+				Do(TEXT("Door")); Choices(Name + TEXT(", aboard")); Do(TEXT("TellGone")); Choices(Name + TEXT(", told"));
+			}
+			// The drawer, with every calendar in it; over their world; and each page of what comes of asking.
+			if (Kind == EMissionKind::Hand)
+			{
+				TestTrue(*(Name + TEXT(": the days there are")), S.Tells(TEXT("The drawer is sold in 60 days")));
+				const auto Do = [&](const TCHAR* Does) { const TArray<FMissionOption>& O = M->Current()->Options; FMissionOutcome Out; FString Said; const int32 i = O.IndexOfByPredicate([Does](const FMissionOption& Each) { return Each.Does == FName(Does); }); return i != INDEX_NONE && S.Missions->Act(Id, i, Out, Said); };
+				const auto Choices = [&](const FString& Page)
+				{
+					S.Frames(1.2f); S.Reachable(*this, Page);
+					for (int32 i = 0; i < M->Current()->Options.Num(); ++i) { if (M->Offers(M->Current()->Options[i])) { P->ChooseOption(i); S.Frames(0.15f); S.Reachable(*this, FString::Printf(TEXT("%s, choice %d"), *Page, i)); } }
+				};
+				for (int32 n = 0; n < 60 && SlonkHand::Unread(SlonkHand::Taken(M->Gauges)) > 0; ++n) { Do(TEXT("Read")); }
+				Choices(Name + TEXT(", all read")); TestTrue(*(Name + TEXT(": in our own years")), Do(TEXT("Years"))); Choices(Name + TEXT(", in our own years"));
+				for (const UMissionSubsystem::FCourse& Each : S.Missions->CoursesFor(*M)) { TestTrue(*FString::Printf(TEXT("%s: a course can be laid in for %s"), *Name, *Each.To), S.Reads(*Each.To)); }
+				TestTrue(*(Name + TEXT(": more than one to choose from")), S.Missions->CoursesFor(*M).Num() > 1);
+				const FString Theirs = M->Places[SlonkHand::Taken(M->Gauges).Who];
+				const FString Star = S.Missions->StarBy(Theirs); S.At(Theirs, Star); S.Frames(0.3f); S.At(Theirs, Star);
+				TestEqual(*(Name + TEXT(": found")), M->Stage, 1); Choices(Name + TEXT(", over their world"));
+				Do(TEXT("Look")); Do(TEXT("Listen")); Choices(Name + TEXT(", looked over"));
+				Do(TEXT("Papers")); Choices(Name + TEXT(", asked")); Do(TEXT("All")); Choices(Name + TEXT(", told"));
 			}
 			// The hours there are till the salvager comes, and that she has.
 			if (Kind == EMissionKind::Inquest)

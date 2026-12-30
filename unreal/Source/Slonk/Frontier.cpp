@@ -254,7 +254,36 @@ const FSettlement* UFrontierSubsystem::Found(ESettlementKind Kind, const FString
 		break;
 	default: return nullptr;
 	}
-	Settlements.Add(S);
+	return Keep(MoveTemp(S));
+}
+
+bool UFrontierSubsystem::CanSettle(const FString& SystemName, FString& OutWorld) const
+{
+	OutWorld.Empty();
+	const UExplorationSubsystem* X = Exploration();
+	const FCatalogueEntry* E = X ? X->Find(SystemName) : nullptr;
+	if (!E || E->State == EChartState::Unknown || Find(E->Name(), ESettlementKind::Colony)) { return false; }
+	for (const FString& W : E->HabitableWorlds) { if (!(E->IsLit(W) || APlanetBody::IsNamedWorldInhabited(GetWorld(), W))) { OutWorld = W; return true; } }
+	return false;
+}
+
+const FSettlement* UFrontierSubsystem::Settle(const FString& SystemName, double People, const FString& Of)
+{
+	FString World;
+	if (People <= 0.0 || !CanSettle(SystemName, World)) { return nullptr; }
+	FSettlement S;
+	S.Kind = ESettlementKind::Colony; S.System = Exploration()->Find(SystemName)->Name(); S.World = World; S.Population = People;
+	S.FoundedStardate = Missions() ? Missions()->Stardate() : 0.0;
+	S.Seed = GetTypeHash(S.System) ^ (int32)S.Kind * 7919 ^ Settlements.Num() * 31;
+	FRandomStream R(S.Seed); TSet<FString> Used;
+	S.Name = AStarSystem::GenerateWorldName(R, Used); S.Name.RemoveFromEnd(TEXT(" Prime"));   // (one of their own names, and nothing new about it)
+	Report(FString::Printf(TEXT("There are %.0f people from %s on %s, Captain. They call the place %s."), People, *Of, *World, *S.Name), FLinearColor(0.6f, 1.f, 0.6f));
+	return Keep(MoveTemp(S));
+}
+
+const FSettlement* UFrontierSubsystem::Keep(FSettlement&& New)
+{
+	const FSettlement& S = Settlements.Add_GetRef(MoveTemp(New));
 	if (UWorld* W = GetWorld())
 	{
 		if (S.IsStation()) { SpawnStation(W, S); }

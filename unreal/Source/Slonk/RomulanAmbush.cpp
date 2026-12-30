@@ -109,6 +109,18 @@ void AProceduralStarship::TickSweepReturn(float DeltaTime)
 	EchoObserver.Reset();
 }
 
+bool AProceduralStarship::Declares() const
+{
+	return bDeclares && !SlonkDesign::IsKlingon(ShipClass) && !SlonkDesign::IsRomulan(ShipClass) && !SlonkDesign::IsOrion(ShipClass);
+}
+
+EVesselPosture AProceduralStarship::GetPosture() const
+{
+	// Out of her cloak on an attack she has a moment before she fires. (Cloaked she is not seen to be about anything.)
+	if (!AmbushTarget.IsValid() || IsCloakActive()) { return EVesselPosture::Passive; }
+	return VolleyBeam.IsValid() ? EVesselPosture::Firing : EVesselPosture::Charging;
+}
+
 void AProceduralStarship::StartAmbush(AStarshipPawn* Pilot)
 {
 	// Explicitly paired ships only. An unmatched ship keeps its normal evasion.

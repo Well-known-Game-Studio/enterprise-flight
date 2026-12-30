@@ -137,6 +137,7 @@ void AStarshipPlayerController::CreateDefaultInputAssets()
 	Ensure(IA_Autopilot, TEXT("IA_Autopilot"), EInputActionValueType::Boolean);
 	Ensure(IA_Shuttle, TEXT("IA_Shuttle"), EInputActionValueType::Boolean);
 	Ensure(IA_Scan, TEXT("IA_Scan"), EInputActionValueType::Boolean);
+	Ensure(IA_Sweep, TEXT("IA_Sweep"), EInputActionValueType::Boolean);
 	Ensure(IA_ScienceLog, TEXT("IA_ScienceLog"), EInputActionValueType::Boolean);
 	Ensure(IA_Engineering, TEXT("IA_Engineering"), EInputActionValueType::Boolean);
 	Ensure(IA_Tactical, TEXT("IA_Tactical"), EInputActionValueType::Boolean);
@@ -239,6 +240,7 @@ void AStarshipPlayerController::CreateDefaultInputAssets()
 	Map(Ctx, IA_Autopilot, EKeys::P);
 	Map(Ctx, IA_Shuttle, EKeys::C);
 	Map(Ctx, IA_Scan, EKeys::Enter);
+	Map(Ctx, IA_Sweep, EKeys::Backslash);
 	Map(Ctx, IA_ScienceLog, EKeys::Slash);
 	Map(Ctx, IA_Engineering, EKeys::Comma);
 	Map(Ctx, IA_Tactical, EKeys::Period);
@@ -360,6 +362,7 @@ void AStarshipPlayerController::SetupInputComponent()
 	EIC->BindAction(IA_Autopilot, ETriggerEvent::Started, this, &AStarshipPlayerController::OnAutopilot);
 	EIC->BindAction(IA_Shuttle, ETriggerEvent::Started, this, &AStarshipPlayerController::OnShuttle);
 	EIC->BindAction(IA_Scan, ETriggerEvent::Started, this, &AStarshipPlayerController::OnScan);
+	EIC->BindAction(IA_Sweep, ETriggerEvent::Started, this, &AStarshipPlayerController::OnSweep);
 	EIC->BindAction(IA_ScienceLog, ETriggerEvent::Started, this, &AStarshipPlayerController::OnScienceLog);
 	EIC->BindAction(IA_Engineering, ETriggerEvent::Started, this, &AStarshipPlayerController::OnEngineering);
 	EIC->BindAction(IA_Tactical, ETriggerEvent::Started, this, &AStarshipPlayerController::OnTactical);
@@ -870,6 +873,11 @@ void AStarshipPlayerController::OnScan()
 	{
 		Ship->ToggleScan();
 	}
+}
+
+void AStarshipPlayerController::OnSweep()
+{
+	if (AStarshipPawn* Ship = GetStarship()) { Ship->SensorSweep(); }
 }
 
 void AStarshipPlayerController::OnScienceLog()

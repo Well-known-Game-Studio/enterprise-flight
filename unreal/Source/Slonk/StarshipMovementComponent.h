@@ -214,6 +214,17 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "Terrain")
 	float GroundCarry = 0.f;
 
+	/** For what keeps its place by the ship and is not part of her: said as it happens, each time she is taken round a world by
+	 *  its turning, or goes round it in an orbit held about it, and by how much. (Told so, it moves in the same breath as she
+	 *  does, whichever of them, or of the world, comes first in a frame.) */
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnTakenRound, const AActor& /*World*/, const FQuat& /*Turn*/);
+	FOnTakenRound OnTakenRound;
+
+	/** Down by a world: under LowCm over its sea level, or its mean level. (Not over the ground beneath her, which rises and
+	 *  falls as it goes by; and she is not down again till she is somewhat under it, nor this side of it and that by turns.) */
+	bool IsLow() const { return bLow; }
+	static constexpr double LowCm = 2.0e7;
+
 	// ---- Landing ------------------------------------------------------------------------------
 
 	/** Small craft settle: within the clearance height, below LandingSpeed, with no throttle or lift asked for, the
@@ -372,6 +383,8 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category = "Events")
 	FOnStarshipCollision OnCollision;
+	/** How fast she was going into the last thing she hit (cm/s), before it stopped her; along it does not count. */
+	double ImpactSpeed = 0.0;
 
 	// ---- API ----------------------------------------------------------------------------------
 
@@ -485,6 +498,10 @@ private:
 	float VerticalInput = 0.f;
 	FVector ThrusterInput = FVector::ZeroVector;
 	FVector OrbitAxis = FVector::UpVector;
+	/** She is so far from this world's middle: whether that is low over it (IsLow). */
+	void MarkLow(const APlanetBody& Over, double Dist);
+	TWeakObjectPtr<const APlanetBody> LowOver;
+	bool bLow = false;
 	float ProximityScanTimer = 0.f;
 	struct FProximityCandidate { TWeakObjectPtr<AActor> Body; double Radius = 0.0; };
 	TArray<FProximityCandidate> ProximityCandidates;

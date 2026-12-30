@@ -3,6 +3,7 @@
 
 #include "Exploration.h"
 #include "Civilization.h"
+#include "Hand.h"
 #include "Kismet/GameplayStatics.h"
 #include "EngineUtils.h"
 #include "StarBody.h"
@@ -219,6 +220,7 @@ void UExplorationSubsystem::ApplyRename(FCatalogueEntry& E, const FString& OldNa
 	for (FString& W : E.SolidWorlds) { Follow(W); }
 	for (FString& W : E.HabitableWorlds) { Follow(W); }
 	for (FString& W : E.LitWorlds) { Follow(W); }
+	for (FPeopleThere& P : E.Peoples) { Follow(P.World); }
 	if (UFrontierSubsystem* F = GetGameInstance() ? GetGameInstance()->GetSubsystem<UFrontierSubsystem>() : nullptr) { F->RenameSystem(Old, New); }
 	if (FrontierOverride.IsValid()) { FrontierOverride->RenameSystem(Old, New); }
 	if (UScienceLogSubsystem* L = GetGameInstance() ? GetGameInstance()->GetSubsystem<UScienceLogSubsystem>() : nullptr) { L->RenameSystem(Old, New); }
@@ -321,6 +323,12 @@ void UExplorationSubsystem::SpawnStars(UWorld* World, const FVector& HomeStarLoc
 	UE_LOG(LogTemp, Log, TEXT("Exploration: %d catalogue stars in the sky"), Systems.Num());
 }
 
+/** How heavy a star of a class is, beside ours. */
+static double SunsOf(EStarClass C)
+{
+	switch (C) { case EStarClass::M: return 0.3; case EStarClass::K: return 0.75; case EStarClass::G: return 1.0; case EStarClass::F: return 1.3; case EStarClass::A: return 2.0; case EStarClass::WhiteDwarf: return 0.6; default: return 1.0; }
+}
+
 bool UExplorationSubsystem::Reveal(const FString& Designation)
 {
 	FCatalogueEntry* E = FindMutable(Designation);
@@ -336,6 +344,7 @@ bool UExplorationSubsystem::Reveal(const FString& Designation)
 	// first, for whoever would settle there).
 	int32 Worlds = 0; FString PreWarp;
 	TArray<FString> Habitable, Solid, Other, Lit;
+	TArray<FPeopleThere> Peoples;
 	for (const APlanetBody* P : S->Planets)
 	{
 		if (!P || P->IsMoon()) { continue; }
@@ -345,6 +354,16 @@ bool UExplorationSubsystem::Reveal(const FString& Designation)
 		if (P->IsInhabited())
 		{
 			Lit.Add(P->GetDisplayName());
+			if (P->HasNatives())
+			{
+				// (Round whichever of two suns it is the nearer to; round both of a close pair.)
+				const FVector At = P->GetActorLocation();
+				const double Far = FVector::Dist(At, S->GetStarLocation()), Second = S->Companion ? FVector::Dist(At, S->Companion->GetActorLocation()) : Far;
+				const bool bClose = AStarSystem::StellarKindFor(E->Spec) == EStellarKind::ClosePair;
+				const double Suns = Second < Far && !bClose ? SunsOf(E->Spec.CompanionClass) : SunsOf(E->Spec.StarClass) + (bClose ? SunsOf(E->Spec.CompanionClass) : 0.0);
+				FPeopleThere& There = Peoples.AddDefaulted_GetRef();
+				There.World = P->GetDisplayName(); There.Species = P->GetPeople().Species; There.Age = (int32)P->GetPeople().Age; There.YearDays = SlonkHand::YearDays((bClose ? Far : FMath::Min(Far, Second)) / AStarSystem::AuCm, Suns);
+			}
 			const bool bPreWarp = P->HasNatives() ? P->GetPeople().Age < ETechAge::Starfaring : true;
 			if (bPreWarp && PreWarp.IsEmpty()) { PreWarp = P->GetDisplayName(); }
 		}
@@ -356,9 +375,33 @@ bool UExplorationSubsystem::Reveal(const FString& Designation)
 		else { Other.Add(P->GetDisplayName()); }
 	}
 	E->Worlds = Worlds; E->PreWarpWorld = PreWarp; E->LitWorlds = Lit;
+	E->Peoples = Peoples; E->bPeoplesCounted = true;
 	E->HabitableWorlds = Habitable;
 	E->SolidWorlds = Habitable; E->SolidWorlds.Append(Solid); E->SolidWorlds.Append(Other);
 	return true;
+}
+
+TArray<FPeopleThere> UExplorationSubsystem::PeoplesAt(const FString& NameOrDesignation)
+{
+	const FCatalogueEntry* E = Find(NameOrDesignation);
+	if (!E) { return {}; }
+	if (!E->bPeoplesCounted)
+	{
+		const FString D = E->Designation; const FCatalogueEntry Was = *E;
+		if (!Reveal(D)) { return {}; }
+		// (Nobody of ours has been there, and nobody has said what there is: that is not in the chart yet.)
+		if (FCatalogueEntry* Now = FindMutable(D); Now && Was.State == EChartState::Unknown && Was.Worlds == 0)
+		{
+			Now->Worlds = 0; Now->PreWarpWorld = Was.PreWarpWorld; Now->LitWorlds = Was.LitWorlds; Now->HabitableWorlds = Was.HabitableWorlds; Now->SolidWorlds = Was.SolidWorlds;
+		}
+		E = Find(D); Save();
+	}
+	return E ? E->Peoples : TArray<FPeopleThere>();
+}
+
+void UExplorationSubsystem::SetPeoplesForTest(const FString& NameOrDesignation, const TArray<FPeopleThere>& Peoples)
+{
+	if (FCatalogueEntry* E = FindMutable(NameOrDesignation)) { E->Peoples = Peoples; E->bPeoplesCounted = true; }
 }
 
 FString UExplorationSubsystem::ToldOf(const FString& Designation)
@@ -385,7 +428,8 @@ void UExplorationSubsystem::AdvanceSeconds(float RealSeconds, const FMissionShip
 	{
 		AStarSystem* S = SystemOf(E);
 		if (!S) { continue; }
-		if (!S->bRevealed && FVector::Dist(S->GetStarLocation(), Ship.Location) < RevealCm) { Reveal(E.Designation); }
+		// (Or its worlds are there already, and only not in the chart.)
+		if ((!S->bRevealed || E.Worlds == 0) && FVector::Dist(S->GetStarLocation(), Ship.Location) < RevealCm) { Reveal(E.Designation); }
 	}
 	// Arrival: the system the ship is in is one of the catalogue's. The chart is made on entry (sixteen hundred AU
 	// out, still at warp); what the sector holds is raised once she has dropped out, so a hull is spawned where she
@@ -403,7 +447,7 @@ void UExplorationSubsystem::AdvanceSeconds(float RealSeconds, const FMissionShip
 		// And a world of its whose cities were burned, once whoever lives here has been seen to.
 		else if (const AStarSystem* S = Ship.bAtWarp ? nullptr : SystemOf(*E))
 		{
-			if (UMissionSubsystem* M = Missions()) { for (const APlanetBody* P : S->Planets) { if (P && P->IsGlassed() && M->RaiseInquest(P->GetDisplayName()) >= 0) { break; } } }
+			if (UMissionSubsystem* M = Missions(); M && !M->IsDevQuiet() && !M->IsArkBy(E->Name()) && !M->IsHandAt(E->Name())) { for (const APlanetBody* P : S->Planets) { if (P && P->IsGlassed() && M->RaiseInquest(P->GetDisplayName()) >= 0) { break; } } }
 		}
 	}
 }
@@ -507,9 +551,10 @@ void UExplorationSubsystem::WatchTheStar(const FMissionShipState& Ship)
 void UExplorationSubsystem::RollEvents(FCatalogueEntry& E)
 {
 	UMissionSubsystem* M = Missions();
-	if (!M) { return; }
+	if (!M || M->IsDevQuiet()) { return; }
 	// One thing at a time: an encounter already open keeps the rest for the next visit.
 	for (const FMission& X : M->GetMissions()) { if (UMissionSubsystem::IsInHand(X)) { return; } }
+	if (M->IsArkBy(E.Name()) || M->IsHandAt(E.Name())) { return; }   // (nor is she who is about to be found here to be found in a crowd)
 	// A first contact: always in the first system charted, then one in two.
 	if (!E.bContactRolled)
 	{
@@ -641,4 +686,10 @@ const FContactRecord* UExplorationSubsystem::ContactWith(const FString& Species)
 {
 	for (const FContactRecord& C : Contacts) { if (C.Species == Species) { return &C; } }
 	return nullptr;
+}
+
+const FContactRecord* UExplorationSubsystem::ContactWith(const FString& Species, const FString& World) const
+{
+	const FContactRecord* C = Species.IsEmpty() ? nullptr : ContactWith(Species);
+	return C ? C : ContactWith(FString::Printf(TEXT("%s people"), *World));
 }

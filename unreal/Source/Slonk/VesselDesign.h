@@ -112,6 +112,8 @@ namespace SlonkDesign
 		UDynamicMesh* Glow, UDynamicMesh* Warm, TArray<FRunningLight>& Lamps, TArray<FHullFloodlight>& Floods);
 
 	FRecipe Patrol(const FString& Registry, const FFleetShip* Record);
+	/** The length each class was drawn to (docs/vessel-generation.md), in cm. */
+	float WorkingLength(EStarshipClass Class);
 	const TCHAR* ClassName(EStarshipClass Class);
 	EStarshipClass ResolveShip(EStarshipClass Class, FRandomStream& Stream);
 	EStationStyle ResolveStation(EStationStyle Style, FRandomStream& Stream);

@@ -539,11 +539,255 @@ is not known for three days, when Starfleet's own people have been over the plac
 
 With the salvager there, she has to be seen off first for either of the first two: a check at 83, and if it fails she goes down.
 
+**What comes of it**: people go and dig there, unless it was left out of the log, and in three of the five cases they wake something
+(section 13).
+
 **What is left for later missions**: what one of these turned out to be (`Burned.War`, `Burned.Strangers`, `Burned.Fever`,
 `Burned.Works`, `Burned.Taken`, once it is known), `Burned.Wrong`, `Burned.Quiet`, `Burned.Armed` (a weapon of theirs is
 aboard) and `Burned.Called` (something was called). They are kept, and nothing reads most of them yet.
 
-## 13. Later
+## 13. A puzzle in what a thing does: what still runs
+
+An inquest is not always the end of a world. Where it was war, a fever or a failed machine that burned the cities
+(`SlonkSentry::Leaves`), and the ship left the place to anybody at all, people go and dig there, and from a day to four days after
+the last word of the inquest one of them wakes something. They call, and it is brought to the captain wherever she is
+(`UMissionSubsystem::RaiseSentry`, asked by the inquest itself: `InquestStirs`). A place that was left out of the log is a place
+nobody digs in, and nothing is woken there; the log says so. There are four days to come in, and more where the voyage at warp 7
+takes more (`DaysToCome`; an inquest that was begun gives the same to come back in after a load). Nothing else is kept from her till she
+is there. The rules are in `Sentry.h`, with nothing of the world in them.
+
+**Twelve people are under it**, with one boat between them that will lift once. It has a hole in it, and it has already been fired
+on. There are eight hours in its cells from when the ship is there, and they are spent by what is done, not by the clock: the time
+to think is free.
+
+**What it goes by.** It looks at five things about a craft: the lamps, the voice, the drive, the shields, and whether there is one
+or two. Three of the five matter to it, and it wants each of those one way and not the other. That is eighty ways it could have
+been made, less the ten that would let by anything that hides: seventy.
+
+| Of its three, how many are right | What it does | What that does to a boat | And to the ship |
+| --- | --- | --- | --- |
+| none | fires at once | eight of the twelve lost | 60 |
+| one | looks, and fires | five | 45 |
+| two | follows a long way, and fires | two | 25 |
+| three | lets it by | nobody | nothing |
+
+So what it does says how many were right, and never which. The board keeps everything that has gone by it, and how many of the
+seventy ways are left. What a craft would show it is five orders, given or taken back at a press and costing nothing; what tests
+them is a probe, and there are three.
+
+**What it is for** is a second puzzle in the same reports, by which way a craft was going when it was fired on:
+
+| | Fires on what comes down | Fires on what goes up | Asks | Wants to be told |
+| --- | --- | --- | --- | --- |
+| A gun the other side left (a war) | yes | yes | whether it is over | that there is nobody left |
+| A gate they shut on themselves (a fever) | no | yes | whether they are well | that there is nobody left |
+| A guard against falling stones (a failed machine) | yes | no | how many got through | that it has done what it was for |
+
+| What can be done | Hours | |
+| --- | --- | --- |
+| Order what a craft shows it | 0 | five orders |
+| Send a probe down past it and up again | 1 | three of them. One that is shot down says nothing about the way up |
+| Ask the camp what else went by it | 1 | a check at 83: something from before their boat |
+| Go over it with the sensors | 2 | a check at 86: what it is for, and one of the two things it takes no notice of. An hour, for a ship that has met one (`Runs.Known`) |
+| Set out what follows | 1 | certain. What is known for sure is kept on the board from then on |
+| Make a bay ready to keep them apart in | 1 | certain, and only a gate makes it matter: what they were shut in with comes up with them |
+
+The checks can fail, and what is seen before they are made is not enough. Of the seventy ways about twenty-seven are left by the
+first report, and three probes well spent find the right one nine times in ten without any help, and always with either of the two.
+
+**Getting them out**
+
+| | |
+| --- | --- |
+| They lift | they show it what is ordered, and are lost by the first table. To a guard it does not matter |
+| The ship goes down for them | nobody of theirs is hurt. Everything meant for them lands on her, once for each way it cares about, and never more than 90 |
+| The ship goes up to it (one hour) | showing it all three right she is taken for one of its own, and it asks its question. Wrong, she is fired on, and there is nothing to be had by showing it the same again |
+| It is broken up | a check at 84. If it fails, it answers, looks at nothing before it fires from then on, and three are lost at the camp |
+
+She can also be flown down past it herself: it does to her what it would do to anything, and the board has it. Down there with
+them she has only to bring them aboard, and has then to go up past it. The same with her own guns: the first shot rouses it,
+each 250 of damage after that is answered at the ship and at the camp, and 750 breaks it.
+
+**What is seen of it** (`ASentry`): a black ring four hundred metres across, two pieces of it gone, with a black ball in the
+middle and a collar of light round the ball, which is an iris to whatever it looks at and a halo to whatever it does not. It
+comes to the ship once she is all but at rest and not low (`IsLow`: 200 km), keeps its place off her bow till she has stopped, and
+stays there; if she moves more than 25 km it comes round to her again. Low over a world the ship is carried round with its
+turning, and it is carried as she is; and in an orbit held about that world it goes round with her (`OnTakenRound`, which the
+inquest's salvager goes by too). A tractor beam gets a hold of it, and it does not come. What goes by it is seen to go by, and
+what it does about it; with the board open, that waits till the board is shut. It goes as it was left: dark and slowly turning,
+away home, back to watching the sky, or in pieces.
+
+**And then there is the thing itself.** Once nobody is under it there is no hurry about that (no hours are kept):
+
+| How it is left | At once | Two days later |
+| --- | --- | --- |
+| Told that there is nobody left | 25 | a gun: 10, and there is a second list of cities. A gate: 15, for the names of everybody it turned back. A guard: −15; it was the only thing keeping the stones off |
+| Told that it has done what it was for | 25 | a guard: 15; it goes on. A gun: −15; it goes home, finds nothing, and comes back. A gate: −15; it opens |
+| Broken up | 15 | a gun: nothing. The other two: −10 |
+| Left with a buoy over it | 20 | 5 if the buoy says what to show it, −5 if it only says to keep off, which is all there is to say of one that has been fired on |
+| Gone away from with nobody under it | 20 | −5 |
+| Gone away from with people under it | −10 | they lift by the last orders given: 5 if all twelve came through it, less 3 for each who did not |
+
+Each of the twelve who was lost takes 3 off the first figure. The board says what each thing would mean for people before it is
+done, but it does not say which answer is the right one: that is in what the thing is for.
+
+**What is left for later missions**: `Runs.Known`; and what became of the thing, in the mission's own record.
+
+## 14. A puzzle on the star chart: where they went
+
+Some of the worlds that burned were left by somebody first. Where it was a war, strangers, a fever or a machine that failed
+(`SlonkArk::Leaves`: a world that was taken let nobody go), a book turns up a day or three after the last word of what still ran
+over the place; or after the last word of the inquest, where it was strangers, who leave nothing running (`BookTurnsUp`). It is the
+book of a ship, kept by those who built her and were not going, and it says where she was bound, in the words of people who had
+their own names for the stars. There is none where the captain left the place out of the log, or where none of the twelve who were
+working there came out of it: nobody has been there to find it. The rules are in `Ark.h`, with nothing of the world in them.
+
+**The first half is a star.** The book has five lines about it. Each is a true thing about one star of our own chart as it stood in
+*their* sky, worked out from where the stars are:
+
+| The book has | Is read against |
+| --- | --- |
+| how far she could go | the distance from the burned world's sun |
+| the sun they wanted | small and red, orange, yellow, white: either sun, where there are two |
+| one sun or two | the star's companion |
+| how far off the brightest star they had | the angle between the two, in eighths of a turn |
+| how bright it was | its place among the stars of that sky, two either way |
+
+The first two are copied out before the captain is called. From most burned worlds they leave three or four stars, and the whole
+book leaves one (`Choose` looks for a star that makes it so). How far she could have gone past the star, and where it stands among
+the five places that the book gives for its brightness, are different from one book to another: were they always the same, the
+answer would be the last star in reach and the middle one of the five. A star that people of ours live by, or have come to live by
+since, is none of them: she would have been seen.
+
+| What can be done | Hours | |
+| --- | --- | --- |
+| Read more of the book | 2 | a check at 85, for the next line of it. It can be tried again |
+| Lay their sky over our chart | 1 | certain. The board then has every star she could have reached, as they saw it: how far, what suns, how bright, how far from the brightest. Which of them it is, is for the captain to read off |
+| Have it worked out which it could be | 24 | certain, once their sky is there. The board then has only those that all of the lines read so far fit |
+| Buy the rest of it | 1 | certain, and only where the place was let go or sold: the salvager has every page. For 5 of Starfleet's regard |
+
+Where the best of the place is in our own hold, one line more is read already.
+
+There is no answer to press. The ship *goes* there: a course can be laid in from the page for any star that the board still has
+(`ArkMight`), with the days that it is off, and that is all that the page knows of it. A star where there is nothing is crossed
+off, and what it cost is the voyage; the board never says which is the right one. The salvager who had a claim on the place has
+read the book too, and is as long on the way as anybody would be, after making up her mind for six days (fourteen, where a buoy was
+set and she has only what she remembers). From then on she takes two hundred of them off every third day, to be sold: there were
+four thousand. After ninety days it is too late to go, and the board says so from the first. Where the place was hers to empty, and
+what she took from it was not safe to take, she is not the one: she had sold the book by then. The board has the days that have gone by; how many are left in her
+nobody knows till she is found.
+
+**The second half is the ship** (`AArk`): a mile of her, a drum that turns and an engine that has gone cold, and very few lamps. What
+burned home is what is the matter aboard. A captain who held the inquest well knows what to look for, and one who wrote down the
+wrong thing is led wrong by the ship's own log, till she is gone over from outside:
+
+| What burned home | How she is found | The way aboard | Any other way |
+| --- | --- | --- | --- |
+| A war | two voices, each of which says not to listen to the other | at both ends at once | the half that was not come to shuts the valve: a quarter are lost |
+| Strangers | nobody answers, and the lamps go out | lie off dark and silent till they come | she lights her engine alongside: a tenth lost, and 40 to the ship |
+| A fever | asked whether we are all well, and since when | in suits, and nobody let in or out | six of ours are down with it |
+| A failed machine | they are warm, and have always been warm | in by the engine, and its fire put out first | it goes: a third lost, two of ours hurt, and 25 to the ship. She has no engine any more, and cannot be mended |
+
+Hailing her costs nothing; going over her from outside takes an hour and is certain. The first says what the second explains. Going
+in at the door, like anybody, is right for none of them.
+
+**And then they ask what became of home**, and there is what to do with them. The board says beforehand what each would mean, and
+does not say which is right.
+
+| They are told | Later |
+| --- | --- |
+| what our log has | 10; or −10 where the log has it wrong and nobody has put it right |
+| what it was, and our log put right (where it is wrong, or could not say) | 10, and 5 less at once |
+| that there is nobody there | 3 |
+| that it does not answer | −5 |
+
+| They go | Later |
+| --- | --- |
+| home | 10 where the place was kept for them, −15 where it was sold or emptied; −10 if they were not told what they would see |
+| down to a world here, if there is one that nobody has | 15, and there is a settlement there from then on (`UFrontierSubsystem::Settle`). People whose machine burned their world begin to build another, if nobody has told them (−5) |
+| on, in their own ship, mended (a check at 84, 4 hours) | 5; 10 for those who would open to nobody, and those who cannot be let out among others |
+| nowhere, with a buoy by them | −5, and 15 less at once |
+
+Finding them is worth 25 at once, 15 less if she was gone aboard by a wrong way, whoever it was that paid for it. Gone away from
+with nobody spoken to is −10, and −5 with them half known; and −5 again when Starfleet has had to send somebody else. There are no
+thanks then for what they were told, but what they were told wrongly still counts. The board says that a word can cost, that a
+buoy does, and that to go to warp is to leave them, before any of it is done. Taken up again after a load, a ship that was found
+is still found, and there are the days to go back to her in.
+
+## 15. A puzzle in arithmetic: the same hand
+
+Whoever burned a world came from somewhere, and where it was strangers nobody knows from where. But a burning world is a new star in
+everybody's sky, and its light goes a light-year in a year. Every people round about saw it on the night that the light got to them,
+and wrote that down, and many of them count their years from it. **Only those who did it can have written it down too soon.** The
+rules are in `Hand.h`, with nothing of the world in them.
+
+An Orion trader has a drawer of old calendars, and it turns up a day or three after the last word of those who got away, or of the
+inquest itself where there was no ship to look for (`HandTurnsUp`). There is none where the captain left the place out of the log.
+A world that was *taken* has a drawer too, and that is the rare one.
+
+**The first half is a sum.** The board has a line for each people whose calendar has been read: how far they live from the burned
+world, and how many years ago the night of the star was. The peoples are those of the chart (`UExplorationSubsystem::PeoplesAt`, the
+six nearest within thirty light-years), how far they are is how far they are, and a year of theirs is as long as their world
+takes to go round its sun. Two of ours are always there, in our own years: Vulcan, and Earth, or Andoria where Earth was not looking
+up yet. Years ago and light-years added together say when it must have burned, and for all but one of them that comes to the same
+year, or later.
+
+- The glass over the ground says it only to a hundred years (to ten, under a thousand), so it cannot be told by that alone.
+- The first to have written of it is as a rule not who it was: they only live nearer. (`Draw` chooses who did it, and when their ships
+  came home, so that it is so wherever it can be.)
+- One of them was a lifetime late in looking up. Too late is no crime.
+- It is at least four years too soon by all the rest, so that no rounding of a year can do it.
+
+| What can be done | Hours | |
+| --- | --- | --- |
+| Have another of the calendars read | 2 | a check at 85; it can be tried again |
+| Have all of it put in our own years | 1 | certain. What is left is to add |
+| Have it worked out whose it was | 24 | certain, of those that have been read; it says so if some have not |
+| Say that it was nobody who lives here | 0 | right for a world that was taken, and wrong for any other |
+
+As with the star of section 14 there is no answer to press: the ship goes there. A course can be laid in for any people whose
+calendar has been read, and those who only saw it are crossed off when she comes. The drawer is for sale in sixty days, on the board
+from the first; after that somebody else has done the sum.
+
+**The second half is who lives there now.** That was a thousand years ago or five thousand. How they keep the night can be seen from
+above (an hour) and listened to (three), and there is one way of asking for each; done any other way the reason is lost for good.
+How they can keep it goes by how far along they are (`Draw`): only those who have heard of nobody since have forgotten it, to hide a
+thing takes a government, a victory needs only kings, and to answer a call takes a people who are modern, or have met us before.
+
+| They keep it | What is seen, and heard | The way to ask | Any other way |
+| --- | --- | --- | --- |
+| as a feast, and nobody knows what for | paper ships on every roof; a word in the song that nobody understands | among them, dressed as they are | they had not known of us, and we are in the song now |
+| as nothing, by order | a house with no windows, on none of their maps; "there is nothing to be seen tonight" | by night, where it is written down | smoke from that house, for as long as they are polite |
+| as a night of mourning | black glass in the middle of every town; a list of towns that are not here | call them, and ask | it had never been locked, and now it is |
+| as a victory | a column, with little burned houses round the foot of it; drums | as guests | stones: three of ours are hurt |
+
+Asked rightly, those who mourn put out every lamp on the world for it, and it can be seen from the ship.
+
+They had one of four reasons: a ship that nobody could account for, an answer to somebody, the wrong star, or they wanted the place.
+
+**Then it is what they are told**: all of it, all of them; or those who keep it and nobody else, where it is a secret; or nothing.
+To tell a people from the sky what they are is what Starfleet does not do, and the board says so where they do not know. And last it
+is what is done about it, each with its price on the board:
+
+| What is done | Later |
+| --- | --- |
+| those who got away are told who it was (if they were found, section 14) | 20 with the reason, 5 without it or where they had only wanted the place, −10 if those whom they would ask do not know, or are glad of it |
+| these people are asked to look after what is left of the world | 15, or 5 where it was sold or emptied. Only those who know can be asked, and not those who are proud of it till they have been shown |
+| Starfleet has it, and puts it away | 10 with the reason, 0 without |
+| it is left out of the log | −5, and −15 where Starfleet has people at the place, who can count; and 10 less where they were asked wrongly |
+
+Finding them is worth 25 at once (nothing, where it is left out of the log), less for having asked wrongly (15, or 25 where they had not known of us) and for telling those who
+did not know (10, or 5). To call a people, or come to them as guests, who have no ships that go from star to star and have never met
+us costs 5 as well (it is in the 25 already), and the board says so first. To go away is allowed and costs only the days. Not settled by the time that the
+drawer is sold, or given up once it is known who it was, somebody else is sent.
+
+**Where the world was taken, it was none of them**, and the sum says so. Said, there is a second page: every one of those calendars
+has *another* new star in it some years on, and they lie in a line. It is not said what goes along it. It can be listened for (a check at 84,
+six hours): it speaks with one voice, and it is going away. It goes to Command by hand (25, and 20 later, or 30 if it is known where
+it is going), or those on its way are warned, who had never heard of us (10, and 10 or 15), or it is left out of the log (−20), which
+is what it comes to if nothing is done.
+
+## 16. Later
 
 Options that need a real away party in the field (the shuttle down, people on foot: the crew figures and the
 interiors first), events between systems and at warp, missions that chain (a smuggler's manifest leads to a

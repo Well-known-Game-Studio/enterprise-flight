@@ -10,17 +10,53 @@ constructor path (`InitForTest`) that wires them to each other directly, skips t
 them, so the tests touch no save on disk and run in a second editor process with no window and no GPU.
 
 Tests are plain engine automation tests (`IMPLEMENT_SIMPLE_AUTOMATION_TEST`, under `WITH_DEV_AUTOMATION_TESTS`),
-named `Slonk.<System>.<Case>`. Run them all, or a prefix:
+named `Slonk.<System>.<Case>`. Build the editor, then:
 
 ```
-tools/run_tests.sh
-tools/run_tests.sh Slonk.Fleet
+python tools/run_tests.py --quick         # the tests that take a second or so each
+python tools/run_tests.py Slonk.Fleet     # the tests whose names begin so (several names are fine)
+python tools/run_tests.py                 # every test
 ```
 
-The script runs `UnrealEditor-Cmd` with `-nullrhi` and `Automation RunTests Slonk.`, writes the engine's JSON
-report to `/tmp/slonk-tests` and prints one line per test. They also appear in the editor's Session Frontend
-(Window > Test Automation) under Slonk. A test takes a fraction of a second; the process start takes most of a
-minute, so run them before a push rather than on every save.
+(On a Mac it is `python3`, or `tools/run_tests.sh`, which passes everything on.)
+
+| What is run | Tests | On a 24-core PC with 64 GB |
+|---|---|---|
+| `--quick` | about 260 | under a minute |
+| everything | 352 | about 15 minutes (50 in one editor, before) |
+
+Run the quick ones as you work, the whole of the system you changed when you think it is done, and everything before a
+merge. Nearly all of the full run's time goes on making land and looking at it.
+
+The script runs `UnrealEditor-Cmd` with `-nullrhi`, several at a time: as many as the machine has processors and
+memory for (`--jobs` to say how many). It deals the tests out in lots by how long each took before
+(`tools/test_times.json`), the longest first, and starts an editor on the next lot when one ends. It prints what
+failed and why. These count as failures too: a test that no editor reported on, an editor that went down or sat in one
+test for an hour, and a saved game that changed. It will not start if the editor was built before the source was last
+changed.
+
+`--info "some words"` prints what the tests say of themselves that matches, `--list` says which editor would run what,
+and `--save-times` keeps the new times, for when you have added a slow test or made one faster. The labs (`Lab.`),
+which write pictures and tables, are run only when you name them. The logs are `unreal/Saved/Logs/Tests_0.log` and on.
+The tests also appear in the editor's Session Frontend (Window > Test Automation). There the land ones are slower: the
+script has the game keep eight times as much of what its land is made from (`slonk.Land.Keep`), as those tests look at
+many places at once.
+
+If you write a slow test:
+
+- Run its independent parts side by side with `Tests/SideBySide.h`. The log says how long each part took.
+- Other editors are running other tests at the same time. Keep files in a folder of the test's own, not in the engine's
+  automation folder, which every editor empties when it starts.
+- When you check how long something takes, leave a wide margin, or take the best or the middle of several rounds, on the
+  test's own thread, while nothing else in the test is running.
+
+`Slonk.Watch` runs the officer on watch with no world round it: what is known of a ship from each distance and with hurt
+sensors, that her name is never said before it is known, one word for five strangers, a cube told of once at each thing
+it does and the shields up before it fires, hits from where nobody can be seen, a shield called as it runs low and as it
+goes, the captain's own orders left to stand, a ship that cloaks in plain sight; and with a ship, that the shields stop
+nothing at condition green, a part on their way up, and gain no charge by being lowered and raised, and that a real
+Klingon is a contact, a D7 and a name in turn, and her hit goes to the hull once and to the shields after. `ship meet
+<who> [km] [degrees]` calls up a cube, or a ship of any class, to see it all by.
 
 What is covered now: the complement (502 named people, every department with a head, deterministic by seed), a
 check that cannot fail and one that cannot pass, an experience moving trust, a transfer out and a join back (the
@@ -468,6 +504,24 @@ The mission about one is in docs/missions-design.md (12): it is raised when the 
 `ship mission dev inquest` raises it for the nearest. `slonk.Inquest.Case` picks what burned the next one and what their last
 record says (cause times 4 and which of four: 0 a war, 4 from outside, 8 by their own hand, 12 an accident, 16 taken; -1 the world's own).
 `ship crew time 10` brings the salvager, and `ship crew time 72` after it the word of whether the report was right. Tests: `Slonk.Missions.InquestRules` and `Slonk.Missions.Inquest`.
+What wakes over one afterwards is section 13 there: `ship mission dev sentry` raises it for the nearest burned world, and
+`slonk.Sentry.Case` picks what the next one is for and how it was made (0 a gun, 100 a gate, 200 a guard, and 0 to 69 added to
+it: what it goes by is put in the log; -1 the world's own). It comes to the ship when she is at rest over the world. Tests:
+`Slonk.Missions.SentryRules` and `Slonk.Missions.Sentry`.
+Those who got away from one are section 14: `ship mission dev ark` opens the book of the nearest burned world, and `slonk.Ark.Cause`
+picks what burned it (0 a war, 1 from outside, 2 their own hands, 3 an accident; -1 the world's own). Which star they are at is on
+the board to be read off, and in the log where the cause was picked (`ship mission act 1` lays their sky over the chart, `ship mission act 3` works it out in a day); `ship nav
+target` and `ship jump` go there, and she comes off the bow when the ship is at rest and not low. Tests: `Slonk.Missions.ArkRules`
+and `Slonk.Missions.Ark`.
+Who burned one is section 15: `ship mission dev hand` opens the drawer of calendars of the nearest burned world, and `slonk.Hand.Kept`
+picks how they keep the night (0 as a feast, 1 hidden, 2 mourned, 3 as a victory; 4 for a world that was taken, and burned by none of
+them; -1 the world's own). Whose it was is in the log where that was picked. `ship mission act 1` puts the calendars in our own years,
+`ship mission act 2` works it out in a day, and the ship has to be over their world, not at warp, to find them. The first time that
+anybody asks, the stars round about are looked up for who lives there, and the log has how long that took. Tests:
+`Slonk.Missions.HandRules` and `Slonk.Missions.Hand`.
+
+**A mission by itself.** `ship mission dev quiet` keeps everything that would come up by itself away for the rest of the session
+(events, orders, what a new system brings), so that one mission can be played or filmed alone.
 
 **City lights from orbit.** The glow of an electric people's towns on the ground is a few lights to a pixel from low down and
 one pixel in many from orbit: it strengthens as the camera climbs from 30 km, as the 0.55 power of the height, to
