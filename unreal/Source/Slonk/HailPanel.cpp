@@ -85,6 +85,12 @@ void UHailPanel::NativeOnActivated()
 	Super::NativeOnActivated();
 }
 
+TArray<FString> UHailPanel::RowNames() const
+{
+	TArray<FString> Out; for (int32 i = 0; List && i < Replies.Num(); ++i) { Out.Add(List->Row(i).Name); }
+	return Out;
+}
+
 bool UHailPanel::ShowsWords() const { return Words && Words->GetChildrenCount() > 0; }
 
 void UHailPanel::Next()

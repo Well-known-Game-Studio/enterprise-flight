@@ -153,6 +153,9 @@ class SLONK_API UFleetSubsystem : public UGameInstanceSubsystem
 	GENERATED_BODY()
 public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	static UFleetSubsystem* Get(const UObject* Context);
+	/** Tests: what Get gives in a world with no game about it. */
+	static TWeakObjectPtr<UFleetSubsystem> StandIn;
 
 	/** Driven by the mission system each tick with the same ship state. */
 	/** The factor a class cruises at (Excelsior 8, Constitution 7, Miranda 6). */
@@ -185,6 +188,8 @@ public:
 	 *  is not there to go). bGo: her hull is sent where her record says. Whether there is a record of her, and she was sent. */
 	void Lend(const FString& ShipName, bool bNeed);
 	bool GiveBack(const FString& ShipName, bool bFought, float Hull, bool bGo);
+	/** She was lost at our side: the other captains hear of it, and think a little longer about us. */
+	void LostBesideUs(const FString& ShipName);
 	/** A hand lent to their ordinary work. */
 	void AssistResolved(const FString& ShipName, bool bSuccess);
 	/** The mission board was wiped (a reset): nothing of ours is on any ship's record any more. */

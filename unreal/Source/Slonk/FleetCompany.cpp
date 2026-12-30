@@ -27,7 +27,7 @@ UFleetCompanyComponent* UFleetCompanyComponent::Of(const UObject* Context)
 
 AStarshipPawn* UFleetCompanyComponent::Us() const { return Cast<AStarshipPawn>(GetOwner()); }
 
-UFleetSubsystem* UFleetCompanyComponent::Fleet() const { const UGameInstance* G = GetWorld() ? GetWorld()->GetGameInstance() : nullptr; return G ? G->GetSubsystem<UFleetSubsystem>() : nullptr; }
+UFleetSubsystem* UFleetCompanyComponent::Fleet() const { return UFleetSubsystem::Get(this); }
 
 const UFleetCompanyComponent::FMember* UFleetCompanyComponent::Find(const AActor* Ship) const { return Ship ? Members.FindByPredicate([Ship](const FMember& M) { return M.Ship.Get() == Ship; }) : nullptr; }
 
@@ -232,6 +232,13 @@ void UFleetCompanyComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 	for (int32 i = Members.Num() - 1; i >= 0; --i)
 	{
 		FMember& M = Members[i]; AProceduralStarship* V = M.Ship.Get();
+		if (V && V->IsDying() && M.bHere)
+		{
+			S->Systems->Report(EStation::Tactical, FString::Printf(TEXT("We've lost the %s, Captain. %s"), *M.Name.RightChop(4), M.bNeed ? TEXT("She came because we needed her.") : TEXT("She was with us.")), FLinearColor(1.f, 0.5f, 0.4f));
+			if (UFleetSubsystem* F = Fleet()) { F->LostBesideUs(M.Name); }
+			UE_LOG(LogTemp, Log, TEXT("Company: %s is lost with us"), *M.Name);
+			Members.RemoveAt(i); continue;
+		}
 		if (!V || V->IsDying() || !V->Conduct) { Release(i, FString(), false); continue; }
 		// We have fired on her, or on one of her own.
 		if (V->Conduct->IsAboutUs()) { Release(i, FString(), false); continue; }

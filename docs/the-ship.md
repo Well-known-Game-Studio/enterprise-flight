@@ -42,6 +42,14 @@ Backspace opens a channel to a ship within 3,000 km, the one that waits for an a
 
 ![A Klingon that has our weapons on her, on the hail panel with what we may say; a fight with another, close by; the end of it, with the Enterprise crippled and let live; and the same captain, met again](media/captains.jpg)
 
+### Calling Starfleet
+
+The last line on the hail panel is always a call to any Starfleet ship, and it says who could be here and how soon. Who comes is one of the fleet's own ships at this star, with her own captain, crew and work ([fleet-design.md](fleet-design.md)). One already out in space is on her way in seconds, one on station has to get clear first, and one that is badly hurt or in trouble of her own says so and stays. For company alone nobody leaves a mission or comes to a captain they dislike. If we are being fought they come all the same, slower if they think little of us, though a ship on a medical run or a rescue leaves it only for a friend. A ship at another star is days away and cannot be called. A Starfleet ship within 500 km that sees us attacked comes without being asked.
+
+She comes out of warp near us, takes a place off the bow and keeps it at any speed, and follows when we go to warp inside the system. On the channel she can be told to stay with us, attack our target, hold where she is, cover us or go back to her work. Up to three can be with us at once. Our own lock passes her over when it looks for the nearest target, and our beams and torpedoes go by her unless they are meant for her.
+
+She is not ours to do as we like with. She does not fire on a friend, on a ship that has struck or on one that has done nothing. If we began it she keeps the other off us, but will not hunt her down unless she thinks well of us. She breaks off when she is badly hurt, and when it has been quiet for a minute one that left work for us goes back to it. Fighting side by side raises her regard for us. Her own mission waits while she is here, and what a fight did to her she takes home with her.
+
 ### Losing
 
 A lost fight does not end the ship. At the end of her hull she is crippled: people are hurt and some die, and the victor takes something and goes. A Klingon takes torpedoes, an Orion the spares and medicines, a Romulan what is in the computers. A crippled ship is let be, till she fires on somebody. The damage-control team can then mend her only so far (a quarter of the guns and shields, about warp three), and she needs a starbase, which takes three times as long over it as usual. Giving in before it comes to that costs only what they came for.

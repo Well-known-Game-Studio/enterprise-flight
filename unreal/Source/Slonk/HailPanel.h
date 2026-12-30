@@ -21,6 +21,9 @@ public:
 	/** Who is on the channel, if anybody; and whether anything that she said is shown. */
 	const UShipConductComponent* OnChannel() const { return With.Get(); }
 	bool ShowsWords() const;
+	/** Tests: what there is to say, by the names of the rows; and one of them said. */
+	TArray<FString> RowNames() const;
+	void PressForTest(const FString& Name) { Press(RowNames().IndexOfByKey(Name)); }
 
 protected:
 	virtual void BuildContent() override;

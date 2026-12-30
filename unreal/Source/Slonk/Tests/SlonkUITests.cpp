@@ -3,6 +3,7 @@
 // good deal more than it has room for: nothing may be out of the captain's reach, whatever there is of it.
 
 #include "Misc/AutomationTest.h"
+#include "../FleetCompany.h"
 #include "../Assize.h"
 #include "../CrewPanel.h"
 #include "../CrewRoster.h"
@@ -394,6 +395,21 @@ bool FSlonkUIHailTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Opened again it is whoever is there now"), P->OnChannel() == B->Conduct && !P->ShowsWords());
 	// And nobody is changed for another under the captain's hand.
 	P->DeactivateWidget(); A->SetActorLocation(FVector(2.0e6, 0.0, 0.0)); P->ActivateWidget(); TestTrue(TEXT("The nearer, back again"), P->OnChannel() == A->Conduct);
+	// She is asked to join us, does, and is told what to do; and somebody else can always be called.
+	const FString Join(TEXT("Join us for a while")), Call(TEXT("Any Starfleet ship: who can join us?")), Cover = SlonkAid::OrderText(SlonkAid::EOrder::Cover), Attack = SlonkAid::OrderText(SlonkAid::EOrder::Attack), Go = SlonkAid::OrderText(SlonkAid::EOrder::Go);
+	TestTrue(TEXT("She can be asked"), P->RowNames().Contains(Join) && P->RowNames().Last() == Call && !P->RowNames().Contains(Cover));
+	P->PressForTest(Join); TestTrue(TEXT("She is coming, and can be told not to"), Us->Company->Find(A) && P->RowNames() == TArray<FString>({ Go, Call }));
+	for (int32 i = 0; i < 80; ++i) { Us->Company->TickComponent(0.25f, LEVELTICK_All, nullptr); }
+	P->Next(); P->Next(); TestTrue(TEXT("With us she takes orders"), P->OnChannel() == A->Conduct && P->RowNames().Num() == (int32)SlonkAid::EOrder::Count + 1 && P->RowNames().Contains(Attack) && !P->RowNames().Contains(Join));
+	S.Reachable(*this, TEXT("Hailing, with a ship of our own company"));
+	P->PressForTest(Cover); TestTrue(TEXT("and does as she is told"), A->Conduct->GetOrder() == SlonkAid::EOrder::Cover);
+	P->PressForTest(Attack); TestTrue(TEXT("but not with nothing to attack"), A->Conduct->GetOrder() == SlonkAid::EOrder::Cover);
+	P->PressForTest(Go); TestTrue(TEXT("Let go, she is asked again like anybody"), !Us->Company->Find(A) && P->RowNames().Contains(Join));
+	// With nobody near, there is still the call.
+	P->DeactivateWidget(); for (AProceduralStarship* V : { A, B }) { V->SetActorLocation(FVector(9.0e8, 0.0, 0.0)); } P->ActivateWidget();
+	TestTrue(TEXT("Nobody within hail, and the call is there"), !P->OnChannel() && P->RowNames() == TArray<FString>({ Call }));
+	S.Reachable(*this, TEXT("Hailing, with nobody there"));
+	P->PressForTest(Call); TestEqual(TEXT("Called, one comes"), Us->Company->GetMembers().Num(), 1);
 	ULcarsPanel::StandInShip = nullptr;
 	return true;
 }

@@ -592,6 +592,23 @@ bool UFleetSubsystem::GiveBack(const FString& ShipName, bool bFought, float Hull
 	return false;
 }
 
+void UFleetSubsystem::LostBesideUs(const FString& ShipName)
+{
+	FFleetShip* S = FindMutable(ShipName); if (!S) { return; }
+	S->bWithUs = false;
+	Log(*S, TEXT("Lost at the side of the Enterprise."));
+	for (FFleetShip& O : Ships) { if (&O != S && !O.bLost) { O.Relation = FMath::Max(-1.f, O.Relation - 0.05f); } }
+	Dirty();
+}
+
+TWeakObjectPtr<UFleetSubsystem> UFleetSubsystem::StandIn;
+
+UFleetSubsystem* UFleetSubsystem::Get(const UObject* Context)
+{
+	const UWorld* W = Context ? Context->GetWorld() : nullptr; const UGameInstance* G = W ? W->GetGameInstance() : nullptr;
+	return G ? G->GetSubsystem<UFleetSubsystem>() : StandIn.Get();
+}
+
 void UFleetSubsystem::SupportDeclined(const FString& ShipName)
 {
 	FFleetShip* S = FindMutable(ShipName);

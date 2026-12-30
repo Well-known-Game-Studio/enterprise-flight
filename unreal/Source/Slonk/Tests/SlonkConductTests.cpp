@@ -4,6 +4,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "../SpaceVessel.h"
 #include "../CrewRoster.h"
+#include "../Fleet.h"
 #include "../FleetCompany.h"
 #include "../GameClock.h"
 #include "../PhotonTorpedo.h"
@@ -423,6 +424,44 @@ namespace
 		/** One that is at us, and began it. */
 		AProceduralStarship* Raider(const TCHAR* Name, const FVector& Km) { AProceduralStarship* S = Add(EStarshipClass::D7, Name, Km); Hit(S, 40.f); Run(2.f); S->bWeBegan = false; S->bHasHitUs = true; return S; }
 	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCompanyRecord, "Slonk.Company.Record", SLONK_TEST_FLAGS)
+bool FSlonkCompanyRecord::RunTest(const FString&)
+{
+	// The fleet's own books: what she was at waits for her, and what we did together is written down.
+	UGameInstance* Outer = NewObject<UGameInstance>(GetTransientPackage()); Outer->AddToRoot();
+	UFleetSubsystem* F = NewObject<UFleetSubsystem>(Outer); F->AddToRoot();
+	UCrewRosterSubsystem* Crew = NewObject<UCrewRosterSubsystem>(Outer); Crew->AddToRoot(); Crew->InitForTest(7); F->InitForTest(Crew, nullptr); UFleetSubsystem::StandIn = F;
+	{
+		FCompanyStage M(TEXT("SlonkCompanyRecord"));
+		AProceduralStarship* Hood = M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(0.0, 60.0, 0.0));
+		F->RegisterShip(TEXT("USS Hood"), TEXT("Excelsior"), TEXT("Starbase 11"), TEXT("Sol")); F->RegisterShip(TEXT("USS Reliant"), TEXT("Miranda"), TEXT("Starbase 11"), TEXT("Sol"));
+		FFleetShip* R = const_cast<FFleetShip*>(F->Find(TEXT("USS Hood"))), *Other = const_cast<FFleetShip*>(F->Find(TEXT("USS Reliant")));
+		if (!TestTrue(TEXT("Both are on the books"), R && Other)) { UFleetSubsystem::StandIn = nullptr; F->RemoveFromRoot(); Crew->RemoveFromRoot(); Outer->RemoveFromRoot(); return false; }
+		R->Relation = 0.f; R->Condition = 1.f; R->Mission = FFleetMission(); R->Mission.Task = EFleetTask::OnStation; R->Mission.Kind = EMissionKind::Patrol; R->Mission.Title = TEXT("a patrol"); R->Mission.TargetName = TEXT("Starbase 11"); R->Mission.HoursLeft = 5.f; Other->Mission = R->Mission;
+		// For company she does not leave her work; for a fight she does.
+		TestFalse(TEXT("She has work"), M.Us->Company->Ask(*Hood)); TestTrue(TEXT("and is not ours"), !R->bWithUs && M.Us->Company->GetMembers().Num() == 0);
+		AProceduralStarship* A = M.Raider(TEXT("IKS Gorkon"), FVector(30.0, 0.0, 0.0)); TestTrue(TEXT("We are in need"), M.Us->Company->InNeed());
+		TestTrue(TEXT("Now she comes"), M.Us->Company->Ask(*Hood)); TestTrue(TEXT("and it is written down"), R->bWithUs && R->Log.Num() > 0);
+		FMissionShipState Here; Here.SystemName = TEXT("Sol");
+		auto Hours = [&](int32 N) { F->AdvanceSeconds(1.f, Here); FCrewShipState Quiet; Crew->DevAdvanceHours(N, Quiet); F->AdvanceSeconds(1.f, Here); };
+		Hours(3); TestTrue(TEXT("Three hours pass for another ship"), Other->Mission.HoursLeft < 4.f || Other->Mission.Trouble != EFleetTrouble::None);
+		TestTrue(TEXT("Her work waits for her"), R->Mission.Task == EFleetTask::OnStation && FMath::IsNearlyEqual(R->Mission.HoursLeft, 5.f) && R->Mission.Title == TEXT("a patrol"));
+		M.Go(40.f); const UFleetCompanyComponent::FMember* Mate = M.Us->Company->Find(Hood); const bool bFought = Mate && Mate->bFought;
+		TestTrue(TEXT("She fought by us"), bFought);
+		Hood->Health = Hood->MaxHealth * 0.6f; TestTrue(TEXT("Told to go she goes"), M.Us->Company->Give(*Hood, SlonkAid::EOrder::Go));
+		TestTrue(TEXT("thinking better of us, and with what the fight did to her"), !R->bWithUs && FMath::IsNearlyEqual(R->Relation, 0.1f, 0.001f) && FMath::IsNearlyEqual(R->Condition, 0.6f, 0.01f));
+		Hours(3); TestTrue(TEXT("and her own life goes on"), R->Mission.HoursLeft < 4.f || R->Mission.Trouble != EFleetTrouble::None);
+		// Lost with us.
+		R->Mission = FFleetMission(); R->Condition = 1.f; Hood->Health = Hood->MaxHealth; Hood->SetActorLocation(M.Us->GetActorLocation() + FVector(0.0, 5.0e6, 0.0));
+		const float Thought = Other->Relation; M.Join(Hood); TestTrue(TEXT("With us again"), R->bWithUs && M.Us->Company->Find(Hood) && M.Us->Company->Find(Hood)->bHere);
+		M.Hit(Hood, 1.0e6f); M.Go(0.5f);
+		TestTrue(TEXT("Gone, and off our company"), M.Us->Company->GetMembers().Num() == 0 && !R->bWithUs); TestTrue(TEXT("It is said"), M.Us->Systems->GetLog().ContainsByPredicate([](const auto& E) { return E.Text.Contains(TEXT("We've lost the Hood")); }));
+		TestTrue(TEXT("and the other captains have heard"), FMath::IsNearlyEqual(Other->Relation, Thought - 0.05f, 0.001f));
+	}
+	UFleetSubsystem::StandIn = nullptr; F->RemoveFromRoot(); Crew->RemoveFromRoot(); Outer->RemoveFromRoot();
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCompanyCalled, "Slonk.Company.Called", SLONK_TEST_FLAGS)

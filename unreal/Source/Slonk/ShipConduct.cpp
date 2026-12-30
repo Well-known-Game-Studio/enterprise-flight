@@ -124,7 +124,7 @@ float UShipConductComponent::RegardForUs() const
 {
 	const AProceduralStarship* S = Ship(); const UStandingSubsystem* Standing = UStandingSubsystem::Get(this);
 	const float Hers = Standing ? Standing->WithShip(*S) : SlonkPowers::FirstRegard(SlonkPowers::KeyOf(*S));
-	const UGameInstance* G = GetWorld() ? GetWorld()->GetGameInstance() : nullptr; const UFleetSubsystem* F = G ? G->GetSubsystem<UFleetSubsystem>() : nullptr;
+	const UFleetSubsystem* F = UFleetSubsystem::Get(this);
 	const FFleetShip* R = F && SlonkDesign::IsFleetClass(S->GetBuiltClass()) ? F->Find(S->GetDisplayName()) : nullptr;
 	return FMath::Clamp(Hers + (R ? R->Relation : 0.f), -1.f, 1.f);
 }
