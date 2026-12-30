@@ -764,7 +764,14 @@ WPO_CODE = r"""
     float walarm = (Startled > 0.5 ? 1.0 : 0.0) * saturate((1.0 - smoothstep(20.0, 120.0, wpa)) * 3.0) * smoothstep(0.0, 0.3, woa);
     float wlc = frac(T * ((60.0 + floor(frac(Seed * 9.13) * 90.0)) / 3600.0) + Seed * 7.7);
     float wlook = smoothstep(0.0, 0.03, wlc) * (1.0 - smoothstep(0.09, 0.12, wlc));
-    float wpitch = lerp(lerp(-1.25, -0.35, wlook), lerp(-0.1, 0.05, smoothstep(1.5, 2.5, wtr >= 1.0 ? spd : 0.0)), wtr);
+    // The member can pause between mouthfuls, stand at ease or raise its head.
+    // Whole cycles per hour keep the periodic material clock continuous.
+    float wrest = smoothstep(0.59, 0.66, wlc) * (1.0 - smoothstep(0.85, 0.92, wlc));
+    float wbite = sin(6.2831853 * frac(T * ((590.0 + floor(Seed * 371.0)) / 3600.0) + Seed));
+    float wbreath = sin(6.2831853 * frac(T * ((720.0 + floor(Seed * 368.0)) / 3600.0) + Seed * 5.3));
+    float wfeed = -1.16 + 0.065 * wbite + 0.024 * wbreath;
+    float wgraze = lerp(lerp(wfeed, -0.42 + 0.035 * wbreath, wrest), 0.03, wlook);
+    float wpitch = lerp(wgraze, lerp(-0.1, 0.05, smoothstep(1.5, 2.5, wtr >= 1.0 ? spd : 0.0)), wtr);
     wpitch = lerp(wpitch, 0.25, walarm);
     // Wander inward from the grazing circle. Columns are current, previous and next
     // touchdown. Stay inside the original clearance disk even at the fullest stride.
@@ -902,6 +909,21 @@ WPO_CODE = r"""
         // The tail swishes, a whole number of times an hour.
         p.y += VC.g * 10.0 * sin(6.2831853 * frac(T * ((400.0 + floor(frac(Seed * 2.71) * 500.0)) / 3600.0) + Seed * 1.9));
     }
+    // Load the shoulders and pelvis in opposition. Fade motion down each leg,
+    // leaving planted feet stationary and the terrain sample at the final position.
+    float wload = smoothstep(0.1, 2.6, wv) * wtr;
+    float wbeat = 6.2831853 * frac(wstr);
+    float wrock = sin(wbeat);
+    float wrebound = -cos(2.0 * wbeat - 0.72);
+    float widle = (1.0 - wtr) * (1.0 - walarm);
+    float wmass = smoothstep(2.0, 19.0, LP.z) * ((VCA > 0.65 && VCA < 0.85) ? (1.0 - VC.g) : 1.0);
+    float wfore = smoothstep(-29.0, 20.0, LP.x);
+    float whead = (VCA > 0.3 && VCA < 0.45) ? VC.g : 0.0;
+    float wrise = wload * (1.25 * wrebound + (wfore - 0.5) * 1.8 * wrock) * (1.0 - 0.64 * whead);
+    float wsettle = widle * (0.36 * wbreath - 1.7 * wrest);
+    p.z += wmass * (wrise + wsettle + LP.y * 0.035 * wrock * wload);
+    p.y += wmass * (0.98 * wrock * wload + LP.y * 0.024 * wbreath * widle);
+    p.x += wmass * (wload * (0.5 - wfore) * wrebound + whead * widle * 0.65 * wbite);
     // The speck floor: no shorter than 3 pixels far off, at most four times its size, grown from its feet.
     float wpx = s * 100.0 * PxPerRad / max(length(WP - ViewPos), 1.0);
     p *= clamp(3.0 / max(wpx, 0.001), 1.0, 4.0);

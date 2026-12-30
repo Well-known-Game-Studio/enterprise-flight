@@ -1479,7 +1479,7 @@ namespace
 	constexpr uint32 MaterialMoteBlockCrc = 0xa89449edu;
 	/** The material and WalkerMotion both apply the member's phase at each pivot,
 	 *  vary swing height and sample the path at touchdown. */
-	constexpr uint32 MaterialWalkerBlockCrc = 0xf59afcc6u;
+	constexpr uint32 MaterialWalkerBlockCrc = 0xcb689a11u;
 	/** The leaper branch's CRCs, in WPO_CODE and in CODE, when SlonkFauna::LeaperMotion, LeaperShown and LeaperTurn were
 	 *  last brought in line with them (the alien fish's forms and the glow organs taken in, their light dimmed by the speck
 	 *  floor's growth as SlonkFauna::GlowSpeckDim has it; an Earth fish's FishForm 0 the motion and the reading of its leap
@@ -4251,6 +4251,54 @@ bool FSlonkFaunaHerdStaysPutTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkBodyLanguageTest, "Slonk.Fauna.BodyLanguage", SLONK_TEST_FLAGS)
+bool FSlonkBodyLanguageTest::RunTest(const FString&)
+{
+	using namespace SlonkFauna;
+	float C[Custom::Num] = {}, Group[HerdData::Num] = {};
+	C[Custom::PerKind] = 1.6f;
+	C[Custom::RateHz] = 1.24f;
+	C[Custom::SizeM] = 2.f;
+	Group[HerdData::GroundHalfCm] = 3000.f;
+	const FLinearColor Neck(Vc::SurfaceBody, 1.f, 0.f, Vc::JointNeck);
+	const FLinearColor Body(Vc::SurfaceBody, 0.f, 0.f, Vc::JointRigid);
+	auto Height = [&](float T, float X, const FLinearColor& Joint)
+	{
+		Group[HerdData::ClockT0] = T;
+		const FVector3f P(X, 0.f, 50.f);
+		return P.Z + WalkerMotion(P, P * 2.f, Joint, T, C, Group, 600.f, 960.f).Z;
+	};
+	const float Feed = Height(30.f, 48.f, Neck), Rest = Height(45.f, 48.f, Neck), Look = Height(3.6f, 48.f, Neck);
+	TestTrue(TEXT("three distinct head postures"), Feed + 8.f < Rest && Rest + 8.f < Look);
+	TestTrue(TEXT("standing at ease lowers the chest"), Height(45.f, 8.f, Body) < Height(30.f, 8.f, Body) - 1.f);
+	TestTrue(TEXT("breathing and bites repeat across the hour"), FMath::IsNearlyEqual(Height(0.f, 48.f, Neck), Height(3600.f, 48.f, Neck), .01f));
+	int32 Grazing = 0, Raised = 0;
+	for (int32 I = 0; I < 48; ++I)
+	{
+		C[Custom::Seed] = (float(I) + .5f) / 48.f;
+		const float Z = Height(30.f, 48.f, Neck);
+		if (Z < Rest - 5.f) { ++Grazing; }
+		if (Z > Rest + 5.f) { ++Raised; }
+	}
+	TestTrue(TEXT("some are vigilant while others graze"), Grazing >= 10 && Raised > 0);
+	C[Custom::Seed] = 0.f;
+	Group[HerdData::Startled] = 1.f;
+	Group[HerdData::PanicT0] = Group[HerdData::OnsetT0] = 28.f;
+	TestTrue(TEXT("a startle overrides feeding"), Height(30.f, 48.f, Neck) > Look);
+	Group[HerdData::Travel] = 1.f;
+	Group[HerdData::SpeedMS] = 3.f;
+	float Low = 0.f, High = 0.f;
+	for (int32 I = 0; I < 96; ++I)
+	{
+		Group[HerdData::DistM] = 9.f + .04f * I;
+		const float Rock = Height(30.f, 20.f, Body) - Height(30.f, -29.f, Body);
+		Low = FMath::Min(Low, Rock);
+		High = FMath::Max(High, Rock);
+	}
+	TestTrue(TEXT("the shoulders and hips take turns leading"), Low < -1.f && High > 1.f);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkIndividualGaitTest, "Slonk.Fauna.IndividualGait", SLONK_TEST_FLAGS)
 bool FSlonkIndividualGaitTest::RunTest(const FString&)
 {
@@ -4959,6 +5007,8 @@ bool FSlonkFaunaHerdDustTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("no dust grazing, standing or walking"), SlowWithDust, 0);
 	TestEqual(TEXT("more the faster it goes past a walk"), NotRising, 0);
 	TestTrue(TEXT("none on a dead world, by night or far off"), Dead == 0.f && Dark == 0.f && Far == 0.f);
+	TestTrue(TEXT("on damp ground the plume is thinner and stays below a body length"),
+	         Trot.Size < 100.f * In.SpanM && Trot.Color.A < SlonkFauna::HerdDustColor(Pal, 0., 0.).A && Trot.Color.A <= .3f);
 	const float Driest = With([](SlonkFauna::FHerdDustInput& I) { I.Wet = 0.0; }).Rate;
 	TestTrue(TEXT("some on soaked ground, two fifths of the driest's"), Soaked > 0.f && FMath::IsNearlyEqual(Soaked, 0.4f * Driest, 0.05f * Driest + 0.01f));
 	TestTrue(TEXT("fewer at dusk, more on drier ground"), Dusk > 0.f && Dusk < Trot.Rate && Drier > Trot.Rate);

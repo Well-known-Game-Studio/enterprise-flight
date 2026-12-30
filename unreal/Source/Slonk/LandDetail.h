@@ -144,7 +144,7 @@ public:
 
 	/** For a world as these params draw it (its Detail and small valleys aside), whose terrain's chunks are ChunkSteps cells
 	 *  across (UPlanetTerrainComponent::GridSteps): where its levels fall, for which read the tiles. */
-	explicit FLandDetailTiles(const FPlanetTerrainParams& World, int32 ChunkSteps = 64, EKind Kind = EKind::Detail) : FLandDetailTiles(World, ChunkSteps, Kind, 0, nullptr) {}
+	explicit FLandDetailTiles(const FPlanetTerrainParams& InWorld, int32 ChunkSteps = 64, EKind InKind = EKind::Detail) : FLandDetailTiles(InWorld, ChunkSteps, InKind, 0, nullptr) {}
 	bool IsShaped() const { return Kind == EKind::Shaped; }
 	/** Whether a world's land can be shaped: it has a land model that holds its water, of cells fine enough (32 km at the most)
 	 *  that a valley to each is a landscape, and wide enough (1.8 km at the least) that they are not all valley floor and its

@@ -1930,7 +1930,27 @@ namespace
 	                float Part, float Phase = -1.f)
 	{
 		const FGrazerSection *P = Profile.begin();
-		const int32 Count = static_cast<int32>(Profile.size());
+		int32 Count = static_cast<int32>(Profile.size());
+		// Round the large near-field trunk and neck contours. Both ends stay
+		// anchored and the bend weights follow the new cross sections.
+		TArray<FGrazerSection, TInlineAllocator<24>> Rounded;
+		if (Sides >= 12 && Count >= 5 && P[Count - 1].At.X - P[0].At.X >= 26.)
+		{
+			Rounded.Add(P[0]);
+			for (int32 I = 1; I < Count - 1; ++I)
+			{
+				const FGrazerSection& A = P[I];
+				for (int32 J : {I - 1, I + 1})
+				{
+					const FGrazerSection& B = P[J];
+					Rounded.Add(FGrazerSection{FMath::Lerp(A.At, B.At, .24), FMath::Lerp(A.A, B.A, .24),
+					                           FMath::Lerp(A.B, B.B, .24), FMath::Lerp(A.Flex, B.Flex, .24f)});
+				}
+			}
+			Rounded.Add(P[Count - 1]);
+			P = Rounded.GetData();
+			Count = Rounded.Num();
+		}
 		FVector Axis = FVector::CrossProduct(U, V);
 		if (Axis.Dot(P[Count - 1].At - P[0].At) < 0.) { Axis = -Axis; }
 		TArray<int32> Last;
@@ -2230,7 +2250,9 @@ namespace
 				GrazerLoft(M, X, Y, 8,
 				           {{A, Radius * .66, Radius * .61},
 				            {FMath::Lerp(A, K, .26), Radius, Radius * .84, .09f},
+				            {FMath::Lerp(A, K, .68), Radius * .89, Radius * .76, .24f},
 				            {K, Radius * .61, Radius * .56, .36f},
+				            {FMath::Lerp(K, Hock, .64), Toe * .77, Toe * .79, .56f},
 				            {Hock, Toe * .89, Toe * .85, .67f},
 				            {Ankle, Toe * .64, Toe * .74, 1.f}},
 				           Vc::JointLeg, Coat, Phase);
@@ -2323,6 +2345,11 @@ namespace
 				Bone(A, K, 4., 2.5, Coat, Vc::JointLeg, 0, .38f, L.Phase);
 				Bone(K, J, 2.65, 1.58, Coat, Vc::JointLeg, .38f, .74f, L.Phase);
 				Bone(J, Foot + Z * .18, 1.75, .16, Dark, Vc::JointLeg, .74f, 1, L.Phase);
+				if (Fine)
+				{
+					GrazerLoft(M, X, Y, 6, {{K - Z * 3., 2., 2., .38f}, {K, 4., 4., .38f}, {K + Z * 3., 1.6, 1.6, .38f}},
+					           Vc::JointLeg, Dark, L.Phase);
+				}
 				if (Radial && Fine)
 				{
 					const FVector Tip = D * 18. + Z * 44.;
@@ -2376,7 +2403,7 @@ namespace
 			if (Distant) { DistantBack(Rig, Form, H, W, R, Brow, Flex); return; }
 			const double Hip = Bird ? -15. : -34.;
 			const double Rise = Bull ? 13. : Tall ? 5. : Bird ? -4. : 0.;
-			GrazerLoft(M, Y, Z, Fine ? 12 : 6,
+			GrazerLoft(M, Y, Z, Fine ? 14 : 6,
 			           {{{Hip - 11, 0, H}, W * .35, R * .5},
 			            {{Hip, 0, H}, W * .91, R * .94},
 			            {{(Hip + 6) * .5, 0, H}, W, R},
@@ -2456,8 +2483,16 @@ namespace
 					Bone({10, Sign * 7, H}, {-5, Sign * 12, H - 4}, 4., .72, Dark, Rigid);
 				}
 			}
-			else if (!Shell && !Flat) { Bone({-39, 0, H + 4}, {-46, 0, H - 18}, 2.5, 1.4, Vc::SurfaceTail, Vc::JointTail, 0, 1); }
-			GrazerLoft(M, Y, Z, Fine ? 10 : 5,
+			else if (!Shell && !Flat)
+			{
+				Bone({-39, 0, H + 4}, {-46, 0, H - 18}, 2.5, 1.4, Vc::SurfaceTail, Vc::JointTail, 0, 1);
+				if (Fine)
+				{
+					GrazerLoft(M, X, Y, 6, {{{-46, 0, H - 17}, 1.4, 1.4, 1}, {{-47, 0, H - 20}, 2.4, 2.1, 1},
+					                       {{-49, 0, H - 25}, .4, .4, 1}}, Vc::JointTail, Dark);
+				}
+			}
+			GrazerLoft(M, Y, Z, Fine ? 12 : 5,
 			           {{{12, 0, H}, Face * .93, 9},
 			            {{19, 0, H + (Brow - H) * .24}, Face * .95, 8, Flex * .19f},
 			            {{25, 0, H + (Brow - H) * .68}, Face * .74, 6, Flex * .56f},
@@ -2469,6 +2504,10 @@ namespace
 			for (double Sign : {-1., 1.})
 			{
 				if (Fine) { Oval({38, Sign * (Face - .45), Brow + 1.1}, 1.48, 1.36, 1.39, Dark, Head, Flex); }
+				if (Bull && Fine)
+				{
+					Bone({32, Sign * 7, Brow + 2}, {26, Sign * 15, Brow + 1}, 2.7, .85, Coat, Head, Flex, Flex);
+				}
 				if (Bull || Tall)
 				{
 					const FVector Horn(34, Sign * (Bull ? 15. : 4.), Brow + (Bull ? 5. : 10.));

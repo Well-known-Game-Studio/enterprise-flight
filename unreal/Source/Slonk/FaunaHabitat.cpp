@@ -3065,9 +3065,15 @@ FVector3f SlonkFauna::WalkerMotion(const FVector3f& LP, const FVector3f& LPP, co
 	const float Nl = 60.f + FMath::FloorToFloat(FracF(Seed * 9.13f) * 90.f);
 	const float Lc = FracF(T * (Nl / 3600.f) + Seed * 7.7f);
 	const float Look = SmoothStepF(0.f, 0.03f, Lc) * (1.f - SmoothStepF(0.09f, 0.12f, Lc));
-	const float GrazeP = FMath::Lerp(Walker::GrazePitch, -0.35f, Look);
+	// The member can pause between mouthfuls, stand at ease or raise its head.
+	// Whole cycles per hour keep the periodic material clock continuous.
+	const float Rest = SmoothStepF(0.59f, 0.66f, Lc) * (1.0f - SmoothStepF(0.85f, 0.92f, Lc));
+	const float Bite = FMath::Sin(6.2831853f * FracF(T * ((590.0f + FMath::FloorToFloat(Seed * 371.0f)) / 3600.0f) + Seed));
+	const float Breath = FMath::Sin(6.2831853f * FracF(T * ((720.0f + FMath::FloorToFloat(Seed * 368.0f)) / 3600.0f) + Seed * 5.3f));
+	const float Feed = Walker::GrazePitch + .09f + 0.065f * Bite + 0.024f * Breath;
+	const float Graze = FMath::Lerp(FMath::Lerp(Feed, -0.42f + 0.035f * Breath, Rest), 0.03f, Look);
 	const float WalkP = FMath::Lerp(Walker::WalkPitch, Walker::TrotPitch, SmoothStepF(1.5f, 2.5f, W.Travel >= 1.f ? W.Gait : 0.f));
-	float Pitch = FMath::Lerp(GrazeP, WalkP, W.Travel);
+	float Pitch = FMath::Lerp(Graze, WalkP, W.Travel);
 	Pitch = FMath::Lerp(Pitch, Walker::AlarmPitch, Alarm);
 	// Vary individual paths along their own radii. Moving inward keeps each animal in
 	// the disk reserved for it by HerdMembersOf. Starting and stopping have zero slope.
@@ -3140,6 +3146,21 @@ FVector3f SlonkFauna::WalkerMotion(const FVector3f& LP, const FVector3f& LPP, co
 		const float Nt = 400.f + FMath::FloorToFloat(FracF(Seed * 2.71f) * 500.f);
 		P.Y += VC.G * 10.f * FMath::Sin(6.2831853f * FracF(T * (Nt / 3600.f) + Seed * 1.9f));
 	}
+	// Load the shoulders and pelvis in opposition. Fade motion down each leg,
+	// leaving planted feet stationary and the terrain sample at the final position.
+	const float Load = SmoothStepF(0.1f, 2.6f, W.SpeedMS) * W.Travel;
+	const float Beat = 6.2831853f * FracF(W.Strides);
+	const float Rock = FMath::Sin(Beat);
+	const float Rebound = -FMath::Cos(2.0f * Beat - 0.72f);
+	const float Idle = (1.0f - W.Travel) * (1.0f - Alarm);
+	const float Mass = SmoothStepF(2.0f, 19.0f, LP.Z) * ((Va > 0.65f && Va < 0.85f) ? (1.0f - VC.G) : 1.0f);
+	const float Fore = SmoothStepF(-29.0f, 20.0f, LP.X);
+	const float Head = (Va > 0.3f && Va < 0.45f) ? VC.G : 0.0f;
+	const float Rise = Load * (1.25f * Rebound + (Fore - 0.5f) * 1.8f * Rock) * (1.0f - 0.64f * Head);
+	const float Settle = Idle * (0.36f * Breath - 1.7f * Rest);
+	P.Z += Mass * (Rise + Settle + LP.Y * 0.035f * Rock * Load);
+	P.Y += Mass * (0.98f * Rock * Load + LP.Y * 0.024f * Breath * Idle);
+	P.X += Mass * (Load * (0.5f - Fore) * Rebound + Head * Idle * 0.65f * Bite);
 	// The speck floor: no shorter than SpeckPx far off, at most SpeckMax times its size, grown from its feet.
 	const float Px = S * 100.f * PxPerRad / FMath::Max(DistCm, 1.f);
 	const float Kf = FMath::Clamp(Walker::SpeckPx / FMath::Max(Px, 0.001f), 1.f, Walker::SpeckMax);

@@ -447,6 +447,54 @@ bool FSlonkFloraFormsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkFloraPatchTest, "Slonk.Flora.Understory", SLONK_TEST_FLAGS)
+bool FSlonkFloraPatchTest::RunTest(const FString&)
+{
+	using namespace SlonkFloraTestHelpers;
+	namespace Slot = SlonkFlora::Slot;
+	const FPlanetTerrainParams P = FloraWorld();
+	const int32 D = DepthOf(P, 1600.);
+	const FScatterSettings Base = LivingWith(FFloraProfile());
+	FScatterSettings Patched = Base;
+	Patched.bPatchyCover = true;
+	int32 Before = 0, After = 0, Changed = 0, Unstable = 0, Others = 0;
+	for (const FVector& Dir : Woods(P, 16))
+	{
+		int32 Face;
+		int64 X, Y;
+		if (!UPlanetTerrainComponent::ChunkAt(Dir, D, Face, X, Y)) { continue; }
+		FPlants A, B, Repeat;
+		BuildPlants(P, Base, Face, D, X, Y, A);
+		BuildPlants(P, Patched, Face, D, X, Y, B);
+		BuildPlants(P, Patched, Face, D, X, Y, Repeat);
+		Before += A.In(Slot::Cover);
+		After += B.In(Slot::Cover);
+		for (int32 M = 0; M < SlonkScatter::NumMeshes; ++M)
+		{
+			const auto& All = A.Xf[M];
+			const auto& Kept = B.Xf[M];
+			const auto& Again = Repeat.Xf[M];
+			if (Kept.Num() != Again.Num()) { ++Unstable; }
+			for (int32 I = 0; I < FMath::Min(Kept.Num(), Again.Num()); ++I)
+			{
+				if (!Kept[I].Equals(Again[I], 0.)) { ++Unstable; }
+			}
+			if (M == SlonkScatter::FloraMesh(Slot::Cover) || M == SlonkScatter::FloraMesh(Slot::Bush)) { continue; }
+			Others += All.Num();
+			if (All.Num() != Kept.Num()) { ++Changed; }
+			for (int32 I = 0; I < FMath::Min(All.Num(), Kept.Num()); ++I)
+			{
+				if (!All[I].Equals(Kept[I], 0.)) { ++Changed; }
+			}
+		}
+	}
+	AddInfo(FString::Printf(TEXT("Cover %d of %d, other instances %d"), After, Before, Others));
+	TestTrue(TEXT("patches thin the meadow"), After > 0 && After < Before && Others > 0);
+	TestEqual(TEXT("other scatter transforms are unchanged"), Changed, 0);
+	TestEqual(TEXT("identical scatter on rebuild"), Unstable, 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkFloraSpeciesTest, "Slonk.Flora.Species", SLONK_TEST_FLAGS)
 bool FSlonkFloraSpeciesTest::RunTest(const FString& Parameters)
 {

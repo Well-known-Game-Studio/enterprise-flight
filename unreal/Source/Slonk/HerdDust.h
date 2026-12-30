@@ -54,7 +54,7 @@ namespace SlonkFauna
 	constexpr double DustMaxRate = 200.0;
 	/** A puff's starting size, cm for each metre of the walkers' length, and the longest a puff lives, s: a component
 	 *  given back rests that long before it is lent again, so its last puffs fade where they were left. */
-	constexpr double DustPuffCmPerM = 110.0;
+	constexpr double DustPuffCmPerM = 58.0;
 	constexpr double DustPuffLifeSec = 6.0;
 	/** The share of a puff's light that is the sun's own (M_HerdDust lights a puff by the sun on a soft wrap, about 0.7
 	 *  of it over the puff, and a quarter of the sun's light again from the sky: 0.75 x 0.7 of 0.25 + 0.75 x 0.7). Under
