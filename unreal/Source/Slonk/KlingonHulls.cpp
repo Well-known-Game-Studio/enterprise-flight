@@ -15,7 +15,7 @@ namespace SlonkDesign
 		FRandomStream R(Seed);
 		const double Span = R.FRandRange(.318f,.345f);
 		const double Drop = Refit ? .343 : .319;
-		const double Neck = Refit ? .026 : .021;
+		const double Neck = Refit ? .015 : .013;
 		const int Ribs = R.RandRange(5,8);
 		const double Tower = R.FRandRange(.085f,.098f);
 		const FVector X = FVector::ForwardVector;
@@ -59,7 +59,7 @@ namespace SlonkDesign
 		};
 
 		// The keel rises aft into a stepped dorsal citadel. The boom flares at both sockets.
-		Spine(0,{},{{-.416,.084,.022,-.013},{-.389,.129,.045,-.005},{-.284,.157,.052,0},
+		Spine(0,{},{{-.416,.084,.022,-.013},{-.389,.093,.045,-.005},{-.284,.127,.052,0},
 			{-.202,.117,.049,.004},{-.128,.066,.036,.012},{-.082,.033,.023,.018}});
 		Spine(2,{},{{-.376,.084,.021,.035},{-.342,.093,.036,.036},{-.228,.071,.035,.036},{-.159,.035,.016,.036}});
 		Spine(0,{},{{-.341,.053,.018,.066},{-.302,.061,Tower-.066,.066},{-.254,.048,.021,.066},{-.219,.03,.009,.064}});
@@ -151,19 +151,46 @@ namespace SlonkDesign
 				CylinderBetween(H,FVector(-.338,S*.091,.058)*L,FVector(-.254,S*.091,.055)*L,.0016*L,8);
 			}
 		}
-		Spine(0,{},{{-.135,.057,.029,.024},{-.066,Neck+.004,.018,.021},
-			{.187,Neck,.014,.019},{.276,.031,.019,.018},{.354,.054,.024,.014}});
-		Spine(2,{},{{-.096,.013,.006,.038},{-.062,.012,.005,.039},{.25,.009,.004,.034},{.32,.015,.008,.032}});
-		for (double A : {-.058,.239,.261})
+		// Carry the service trunk and the side ports on a tapered boom.
+		auto BoomWidth=[&](double A)
 		{
-			Spine(2,{},{{A-.006,.035,.022,.02},{A+.004,.034,.021,.02}});
+			return FMath::Lerp(.032,Neck,FMath::Clamp((A+.055)/.305,0.,1.));
+		};
+		Spine(0,{},{{-.135,.057,.029,.024},{-.067,.049,.022,.021},{-.038,BoomWidth(-.038),.018,.021},
+			{.25,Neck,.014,.019},{.30,.021,.018,.018},{.354,.038,.024,.014}});
+		Spine(2,{},{{-.096,.013,.006,.038},{-.062,.012,.005,.039},{.25,.009,.004,.034},{.32,.015,.008,.032}});
+		for (double A : {-.054,.239,.261})
+		{
+			const double Half=BoomWidth(A)+.003;
+			Spine(2,{},{{A-.004,Half,.018,.02},{A+.003,Half,.017,.02}});
 		}
 
-		// The command cap has a swept rim, a recessed equator and an underslung keel.
-		const FVector Head(.389,0,0);
+		// The rounded lower pod sits below a separate fan-shaped command deck.
+		const FVector Head(.408,0,0);
 		Turn(0,Head,false,{{0,-.081},{.023,-.08},{.041,-.074},{.053,-.065},{.065,-.05},
-			{.071,-.031},{.072,-.015},{.067,-.008},{.068,.002},{.085,.008},
-			{.099,.013},{.105,.018},{.104,.021},{.094,.027},{.061,.034},{0,.034}});
+			{.071,-.031},{.072,-.015},{.067,-.008},{.068,.002},{.058,.011},{0,.011}});
+		// Each station gives the longitudinal position and half-beam. Both rim
+		// courses follow the same curved front and straight, diverging sides.
+		const double Beam=Refit?.105:.111;
+		const FVector2D Fan[]={{.291,.018},{.31,.029},{.392,.078},{.444,Beam},
+			{.453,Beam*.99},{.469,Beam*.87},{.482,Beam*.69},{.492,Beam*.46},
+			{.497,Beam*.26},{.4985,Beam*.11}};
+		auto Cap=[&](int Slot,double Depth,double HalfHeight,double Scale)
+		{
+			CurrentMaterialID()=Slot;
+			TArray<FTransform> Path;
+			for (const auto& Station : Fan)
+			{
+				Path.Emplace(FQuat::Identity,FVector(.408+(Station.X-.408)*Scale,0,Depth)*L,
+					FVector(1,Station.Y*Scale*L,HalfHeight*L));
+			}
+			PF::AppendSweepPolygon(H,Opts(),FTransform::Identity,
+				Scaled({{-.91,-1},{.91,-1},{1,-.43},{1,.46},{.93,1},{-.93,1},{-1,.46},{-1,-.43}},1,1),Path);
+		};
+		Cap(0,.018,.013,.966);
+		Cap(1,.018,.005,1.);
+		Cap(Flagship?3:2,.026,.0035,1.003);
+		Cap(2,.009,.0028,.997);
 		Turn(2,Head,false,{{0,-.079},{.034,-.078},{.029,-.083},{.018,-.085},{0,-.085}});
 		Turn(1,Head,false,{{.066,-.009},{.071,-.006},{.071,-.002},{.066,0}});
 		Turn(2,Head,false,{{0,.031},{.064,.033},{.055,.041},{.035,.046},{0,.046}});
@@ -175,7 +202,7 @@ namespace SlonkDesign
 		{
 			Turn(Edging,Head,false,{{.057,.036},{.062,.034},{.06,.037},{.057,.038}});
 			Turn(Edging,Head,false,{{.036,.052},{.04,.051},{.04,.0525},{.036,.054}});
-			Turn(2,Head,false,{{0,.063},{.022,.062},{.019,.068},{.012,.07},{0,.07}});
+			Turn(2,Head,false,{{0,.058},{.020,.058},{.022,.063},{.019,.068},{.012,.07},{0,.07}});
 			Turn(Edging,Head,false,{{0,.069},{.013,.069},{.011,.071},{0,.072}});
 			Spine(0,Head,{{-.068,.014,.004,.041},{-.039,.021,.01,.046},{-.016,.011,.005,.057}});
 			for (double Side : {-1.,1.})
@@ -196,24 +223,22 @@ namespace SlonkDesign
 			}
 		}
 		// Concentric armor, dark throat and a small inner emitter leave the muzzle readable.
-		const FVector Muzzle(.389,0,-.032);
-		Turn(2,Muzzle,true,{{0,.042},{.043,.05},{.042,.064},{.033,.081},{.031,.089},{.03,.096},{0,.096}});
-		Turn(1,Muzzle,true,{{0,.095},{.026,.095},{.025,.11},{.022,.111},{.019,.098},{0,.098}});
-		Turn(0,Muzzle,true,{{.025,.095},{.031,.095},{.03,.102},{.025,.106}});
-		Turn(Edging,Muzzle,true,{{.024,.106},{.026,.106},{.026,.108},{.024,.108}});
-		Turn(4,Muzzle,true,{{.011,.099},{.015,.099},{.014,.102},{.011,.102}});
+		const FVector Muzzle(.408,0,-.032);
+		Turn(2,Muzzle,true,{{0,.044},{.033,.048},{.029,.062},{.023,.069},{.020,.074},{0,.074}});
+		Turn(1,Muzzle,true,{{0,.073},{.019,.073},{.018,.079},{.015,.080},{.013,.075},{0,.075}});
+		Turn(Edging,Muzzle,true,{{.018,.074},{.020,.074},{.019,.078},{.017,.078}});
 		CurrentMaterialID()=0;
-		CylinderX(G,(Muzzle+X*.098)*L,.0105f*L,.003f*L,32);
+		CylinderX(G,(Muzzle+X*.075)*L,.007f*L,.0018f*L,32);
 		for (int I=-10; I<=10; ++I)
 		{
 			const double A=I*12.;
 			const FRotator Rot(0,A,0);
 			Port(W,Head+Rot.RotateVector({.035,0,.0475}),{.0016,.003,.0021},Rot);
-			if (!Refit) { continue; }
+			if (!Refit || FMath::Abs(I)>8) { continue; }
 
 			// Narrow at the hub, each armored petal fits the slope of the rim.
-			const FVector P=Head+Rot.RotateVector({.079,0,.0303});
-			const FVector Out=FRotator(-12,A,0).Vector();
+			const FVector P=Head+Rot.RotateVector({.071,0,.032});
+			const FVector Out=FRotator(-5,A,0).Vector();
 			const FVector Across=Rot.RotateVector(FVector::RightVector);
 			CurrentMaterialID()=I%3 ? 0:2;
 			Extrude(H,P*L,Out,Across,Scaled({{-.016,-.005},{.012,-.008},{.017,-.004},
@@ -242,20 +267,32 @@ namespace SlonkDesign
 			const FVector V(0,S,-Drop);
 			const FVector N=FVector(0,S*Drop,1).GetSafeNormal();
 			struct FWingSection { double Y, Aft, Fore, Thickness; };
-			const double Waist=Refit?.266:.253;
+			// Displace the inner panel and its surface fittings together.
+			// The outboard end remains fixed at the nacelle saddle.
+			auto SweepOffset=[&](double Y)
+			{
+				const double Advance=Refit?.092:.098;
+				return Advance*FMath::SmoothStep(.058,.148,Y)*
+					(1.-FMath::SmoothStep(.19,Span-.009,Y));
+			};
+			auto Rise=[&](double Y)
+			{
+				return .032*FMath::SmoothStep(.065,.247,Y)*
+					(1.-FMath::SmoothStep(.255,Span,Y));
+			};
 			const FWingSection Sections[] = {
-				{.055,-.414,-.077,.032},{.119,-.414,-.109,.027},
-				{.156,-.408,-.128,.022},{.19,-.394,-.146,.018},
-				{.224,-.369,-.164,.015},{Waist,-.346,-.184,.012},
-				{Span-.043,-.347,-.192,.011},{Span-.022,-.361,-.191,.012},
-				{Span,-.391,-.182,.014}
+				{.021,-.338,-.042,.026},{.053,-.335,-.047,.029},{.091,-.352,-.068,.029},
+				{.12,-.363,-.098,.026},{.15,-.388,-.12,.023},
+				{.19,-.406,-.14,.018},{.224,-.397,-.165,.015},
+				{.253,-.378,-.179,.013},{Span-.043,-.367,-.192,.011},
+				{Span-.022,-.373,-.191,.012},{Span,-.391,-.182,.014}
 			};
 			// Local sweep X points outboard, Y toward the trailing edge on starboard.
 			TArray<FTransform> Rails;
 			for (const auto& Section : Sections)
 			{
 				const double Mid=(Section.Fore+Section.Aft)*.5;
-				const FVector Center=Root+V*Section.Y+X*Mid;
+				const FVector Center=Root+V*Section.Y+X*(Mid+SweepOffset(Section.Y))+Z*Rise(Section.Y);
 				Rails.Emplace(FRotationMatrix::MakeFromXY(V,-S*X).ToQuat(),Center*L,
 					FVector(1,(Section.Fore-Section.Aft)*.5*L,Section.Thickness*L));
 			}
@@ -269,7 +306,15 @@ namespace SlonkDesign
 				const FVector Plane=V-N*(Offset>0?.078:-.078);
 				const FVector Start=Root+N*(Offset+(Offset>0?.015:-.015));
 				CurrentMaterialID()=Slot;
+				auto& Mesh=H->GetMeshRef();
+				const int First=Mesh.MaxVertexID();
 				Extrude(H,Start*L,X,Plane.GetSafeNormal(),Scaled(Shape,L,L*Plane.Size()),Depth*L);
+				for (int I=First; I<Mesh.MaxVertexID(); ++I)
+				{
+					const FVector Q=Mesh.GetVertex(I);
+					const double Y=FVector::DotProduct(Q/L-Start,Plane)/Plane.SizeSquared();
+					Mesh.SetVertex(I,Q+FVector(SweepOffset(Y),0,Rise(Y))*L);
+				}
 			};
 			Wing(2,.005,.033,{{-.386,.09},{-.367,.165},{-.324,.236},{-.318,.271},
 				{-.225,.271},{-.19,.195},{-.139,.083}});
@@ -305,10 +350,10 @@ namespace SlonkDesign
 			}
 
 			// Both floods start at physical fixtures. Keep the cones on their own hull.
-			const FVector Lens(.358,S*.065,.062);
+			const FVector Lens(.384,S*.056,.059);
 			Block(2,Lens+FVector(-.005,0,.002),{.013,.008,.008});
 			Port(W,Lens,{.003,.005,.003});
-			auto& BowLight=Floods.Emplace_GetRef(Lens*L,FVector(.41,S*.067,.032)*L,L*.03,14.f);
+			auto& BowLight=Floods.Emplace_GetRef(Lens*L,FVector(.436,S*.067,.032)*L,L*.03,14.f);
 			BowLight.Color=FLinearColor(1.f,.82f,.63f);
 			const FVector KeelLamp(-.292,S*.104,-.079);
 			// A tapered fairing bridges the height difference between the keel rail
@@ -318,7 +363,7 @@ namespace SlonkDesign
 			Spine(0,{0,S*.099,0},{{-.308,.004,.003,-.067},{-.296,.008,.007,-.072},
 				{-.287,.007,.006,-.073},{-.28,.004,.003,-.066}});
 			Port(W,KeelLamp,{.009,.006,.004});
-			auto& KeelLight=Floods.Emplace_GetRef(KeelLamp*L,FVector(-.278,S*.172,.015-Drop*.174-.028)*L,L*.062,12.f);
+			auto& KeelLight=Floods.Emplace_GetRef(KeelLamp*L,FVector(-.266,S*.172,.015-Drop*.174-.028+Rise(.172))*L,L*.062,12.f);
 			KeelLight.Color=FLinearColor(1.f,.77f,.55f);
 			// Swept rails carry the wing surface into the nacelle saddle.
 			Wing(2,.015,.009,{{-.336,.224},{-.323,Span-.006},{-.303,Span-.006},{-.307,.24}});
@@ -383,11 +428,12 @@ namespace SlonkDesign
 				for (int I=0; I<12; ++I)
 				{
 					const double A=-.036+I*.022;
-					Block(I%4==0?4:2,{A,S*.025,.02},{.015,.012,.014},FRotator(0,0,15*S));
-					Port(W,{A,S*.031,.02},{.005,.002,.0025});
+					const double Width=BoomWidth(A);
+					Block(I%4==0?4:2,{A,S*Width,.02},{.015,.005,.014},FRotator(0,0,15*S));
+					Port(W,{A,S*(Width+.0028),.02},{.005,.002,.0025});
 				}
 				CurrentMaterialID()=3;
-				CylinderBetween(H,FVector(-.069,S*.016,.036)*L,FVector(.265,S*.016,.032)*L,.002f*L);
+				CylinderBetween(H,FVector(-.069,S*.016,.036)*L,FVector(.265,S*.009,.032)*L,.002f*L);
 			}
 			if (Flagship)
 			{
@@ -396,18 +442,18 @@ namespace SlonkDesign
 				{
 					Block(3,{-.333+.012*I,S*.065,.073},{.002,.023,.004},FRotator(0,18*S,0));
 				}
-				Block(3,{.358,S*.052,.044},{.041,.009,.004});
+				Block(3,{.385,S*.045,.043},{.041,.009,.004});
 			}
 			// Side sensor housings and angled ears above the shoulder of the pod.
-			Spine(2,{0,S*.054,0},{{.318,.012,.008,.028},{.345,.018,.013,.03},{.397,.011,.009,.031}});
+			Spine(2,{0,S*.041,0},{{.35,.009,.008,.028},{.382,.016,.013,.03},{.416,.011,.009,.031}});
 			CurrentMaterialID()=0;
-			CylinderBetween(H,FVector(.357,S*.054,.035)*L,FVector(.351,S*.066,.066)*L,.0024f*L);
-			Block(1,{.35,S*.066,.066},{.019,.007,.005});
-			for (int I=0; I<8; ++I)
+			CylinderBetween(H,FVector(.388,S*.044,.035)*L,FVector(.381,S*.057,.061)*L,.0024f*L);
+			Block(1,{.381,S*.057,.061},{.019,.007,.005});
+			for (int I=2; I+1<int(UE_ARRAY_COUNT(Fan)); ++I)
 			{
-				const double A=I*19.+10.;
-				const FRotator Rot(0,S*A,0);
-				Port(W,Head+Rot.RotateVector({.1048,0,.017}),{.0018,.006,.0028},Rot);
+				const FVector2D A=Fan[I],B=Fan[I+1];
+				const double Yaw=FMath::RadiansToDegrees(FMath::Atan2(S*(B.Y-A.Y),B.X-A.X));
+				Port(W,{(A.X+B.X)*.5,S*((A.Y+B.Y)*.5+.00025),.018},{.005,.0016,.0024},FRotator(0,Yaw,0));
 			}
 
 			// Cut the engine in side elevation. Flat cheeks, a stepped roof and a raked
@@ -529,6 +575,30 @@ bool FKlingonCruiserTest::RunTest(const FString&)
 					if (FMath::Abs(Local.Y)<.001 && Local.X>-.03 && Local.X<.27) { ++Corners; }
 				}
 				TestTrue(TEXT("Outboard rail vertices"),Corners>=4);
+			}
+			// Check the actual planform on both sides, independent of the
+			// number of wing sections and the choice of armor or livery.
+			auto Covered=[&](double X,double Y)
+			{
+				const auto& Mesh=H->GetMeshRef();
+				const FVector Start=FVector(X,Y,.25)*Length;
+				const FVector End=FVector(X,Y,-.25)*Length;
+				for (int T : Mesh.TriangleIndicesItr())
+				{
+					FVector A,B,C,Hit,Normal;
+					Mesh.GetTriVertices(T,A,B,C);
+					if (FMath::SegmentTriangleIntersection(Start,End,A,B,C,Hit,Normal)) { return true; }
+				}
+				return false;
+			};
+			for (double Side : {-1.,1.})
+			{
+				TestTrue(TEXT("Forward wing shoulder"),Covered(-.058,.15*Side));
+				TestFalse(TEXT("Clipped rear wing"),Covered(-.37,.155*Side));
+				TestTrue(TEXT("Flared forward cap"),Covered(.443,.098*Side));
+				TestFalse(TEXT("Narrow aft cap"),Covered(.335,.078*Side));
+				TestTrue(TEXT("Boom root"),Covered(.018,.023*Side));
+				TestFalse(TEXT("Boom tapers toward head"),Covered(.215,.026*Side));
 			}
 			TestEqual(TEXT("Invalid triangles"),Invalid,0);
 			TestTrue(TEXT("Overall length"),FMath::Abs(Bounds.GetSize().X-Length)<Length*.002);

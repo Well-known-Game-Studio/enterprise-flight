@@ -748,3 +748,11 @@ Miranda's twin bays use 14 door leaves per side, curved eyebrows, apron extensio
 Excelsior has broader pylon knees and a tapered saddle below each drive. The inner return of the deflector opening uses the dark trim slot on the existing hull triangles. Assign that slot before applying the hull rake, while the aperture still has a simple elliptical section.
 
 The hull material uses 11 plating courses on Miranda and 14 on Excelsior. Use the class argument to `PlatingFrame` for the flight, echo and station instances so all three paths agree. Run `Slonk.Vessel.HullPlating` and `Slonk.Vessel.RefitGeometry` when changing these settings or fittings.
+
+### R111 · Klingon wing and command geometry
+
+Use seed 66 on the D7, K’t’inga and K’t’inga flagship for matched top, bow and quarter views. Check the [D7 drawing](https://www.ex-astris-scientia.org/scans/factfiles/d7-views.jpg) and [K’t’inga miniature](https://www.ex-astris-scientia.org/scans/mechanics/ktinga-model2b.jpg) at equal length. The model photograph is a perspective guide. Use the [Kronos One close-up](https://www.ex-astris-scientia.org/scans/christies/ktinga-christies2.jpg) to check the upper deck and round lower pod.
+
+In `KlingonHulls.cpp`, longitudinal positions increase toward the bow and dimensions are fractions of nominal length. `SweepOffset` and `Rise` locate the wing rails and surface fittings relative to the existing engine saddles. `BoomWidth` controls the neck and side ports. The upper deck and rim lights follow the same fan stations. Keep the rounded lower pod separate from the fan.
+
+Run `Slonk.Vessel.KlingonCruisers` after changing these sections. It checks the occupied and empty areas on each side of the plan, including the shoulder cutback and the taper behind the command deck.
