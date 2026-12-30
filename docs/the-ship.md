@@ -32,6 +32,24 @@ What the watch raised it lowers again after forty quiet seconds. It leaves the c
 
 ![Two strangers told of at condition green, one of them made out; the same two on the tactical board; the shields under a Borg cube's beam; and the board in the middle of it](media/contacts_watch.jpg)
 
+### Other captains
+
+Every other ship has a captain with a temper, a voice and a memory. A Klingon answers a blow with a blow, a Romulan strikes from hiding, an Orion counts what there is in it, a Vulcan stands on the law, a freighter runs and calls for help. They warn before they fight: a ship that wants us further off, or has our weapons locked on her, puts up her shields, says so and waits for an answer, and the flight display shows how long she will wait. What happens next depends on what we do and on how the two ships measure up, friends on both sides counted.
+
+In a fight they fly: runs in and past for the small ones, broadsides from a distance for the great ones, with shields, beams and torpedoes of their own. They break off when they are hurt, some strike, and those who never wanted it leave off as soon as we do. A ship of the same side within 500 km comes to help one that is fired on. A station has shields, protests, and brings her patrols.
+
+Backspace opens a channel to a ship within 3,000 km, the one that waits for an answer first. The channel shows her range, shields, hull, how she looks at us and what she last said, with what we may say to her: a greeting, that we mean no harm, that she is to stand down, that we are going, or that we strike. Beside each is how likely she is to take it, which goes by her temper, what she thinks of us, how the fight stands and who aboard is best at talking. The clock keeps to real time while there is anything to settle.
+
+### Losing
+
+A lost fight does not end the ship. At the end of her hull she is crippled: people are hurt and some die, and the victor takes something and goes. A Klingon takes torpedoes, an Orion the spares and medicines, a Romulan the charts. The damage-control team can then mend her only so far (a quarter of the guns and shields, about warp three), and she needs a starbase, which takes three times as long over it as usual. Giving in before it comes to that costs only what they came for.
+
+### Who comes by, and who remembers
+
+Ships of other peoples turn up in the system the Enterprise is in, are about there for some minutes, and go on: friends and traders near home, a Klingon or a Romulan patrol in its own space, which will ask what we are doing there, and anybody at all in between. They stay away while the ship is on the ground, in a fight or at a mission's meeting.
+
+What we do to them is remembered, by the ship and by her people. Firing first, destroying a ship, or destroying one that has struck costs us their regard; letting one go, talking it out, or leaving when asked earns some. A people's mind goes back in time to what it was, but a ship does not forget, and one with something to say about the last time may come and find us to say it, with a grievance to be answered or a crate of spare parts. Firing on the Federation's own costs Starfleet's regard as well. The Peoples page of the missions panel shows how we stand with each, and every ship that remembers us and why.
+
 ### The crew under fire
 
 The crew are counted too: 502 aboard, every one fit, wounded, critical or dead. A hit through the shields wounds people in proportion, a third of them critically, and a hard enough hit kills; at red alert the decks are braced and it hurts less. Sickbay has 24 beds and treats a few people a minute, stabilising the critical into the wounded and returning the wounded to duty, with the triage order choosing which comes first; the critical beyond the beds, or without supplies, slip away. Fewer fit hands means slower repairs and sloppier systems.

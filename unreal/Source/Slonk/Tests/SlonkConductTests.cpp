@@ -256,10 +256,12 @@ bool FSlonkConductVisitors::RunTest(const FString&)
 	FMeeting M(TEXT("SlonkConductVisitors"));
 	AProceduralStarship* Raider = M.Add(EStarshipClass::OrionPirate, TEXT("Fair Share"), FVector(300.0, 0.0, 0.0)), *Fleet = M.Add(EStarshipClass::Miranda, TEXT("USS Reliance"), FVector(0.0, 300.0, 0.0));
 	St->Note(EShipDeed::Spared, *Raider, TEXT("Sirius")); St->Note(EShipDeed::FiredOn, *Fleet, TEXT("Sirius"));
-	TestNull(TEXT("Not at once"), SlonkVisits::WhoComesBack(St->GetShips(), 8000.1, TEXT("Sol"), Rng));
-	const FShipMemory* Back = SlonkVisits::WhoComesBack(St->GetShips(), 8003.0, TEXT("Sol"), Rng);
+	TestNull(TEXT("Not at once"), SlonkVisits::WhoComesBack(St->GetShips(), 8000.1, TEXT("Sol"), false, Rng));
+	const FShipMemory* Back = SlonkVisits::WhoComesBack(St->GetShips(), 8003.0, TEXT("Sol"), false, Rng);
 	TestTrue(TEXT("The one we let go"), Back && Back->Name == TEXT("Fair Share"));
-	St->SpokenOf(TEXT("Fair Share")); TestNull(TEXT("and once"), SlonkVisits::WhoComesBack(St->GetShips(), 8003.0, TEXT("Sol"), Rng));
+	St->Note(EShipDeed::BeatUs, *Raider, TEXT("Sirius")); TestNull(TEXT("One that beat us waits till we are mended"), SlonkVisits::WhoComesBack(St->GetShips(), 8003.0, TEXT("Sol"), true, Rng));
+	TestNotNull(TEXT("and then comes"), SlonkVisits::WhoComesBack(St->GetShips(), 8003.0, TEXT("Sol"), false, Rng));
+	St->SpokenOf(TEXT("Fair Share")); TestNull(TEXT("and once"), SlonkVisits::WhoComesBack(St->GetShips(), 8003.0, TEXT("Sol"), false, Rng));
 
 	// A ship comes out of the dark, is what was asked for, and passes the time of day.
 	ASpaceTraffic* Traffic = M.World->SpawnActor<ASpaceTraffic>();

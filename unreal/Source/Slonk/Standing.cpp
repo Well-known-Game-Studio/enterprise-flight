@@ -66,6 +66,8 @@ EPower Holder(const FVector& Ly)
 	return FVector::DotProduct(To, Klingon) > 0.6 ? EPower::Klingon : FVector::DotProduct(To, Romulan) > 0.6 ? EPower::Romulan : EPower::None;
 }
 
+const TCHAR* RegardWord(float R) { return R < -0.6f ? TEXT("hatred") : R < -0.3f ? TEXT("hostile") : R < -0.1f ? TEXT("cold") : R < 0.15f ? TEXT("wary") : R < 0.45f ? TEXT("civil") : R < 0.7f ? TEXT("friendly") : TEXT("a friend"); }
+
 FString PowerName(EPower Power)
 {
 	switch (Power)

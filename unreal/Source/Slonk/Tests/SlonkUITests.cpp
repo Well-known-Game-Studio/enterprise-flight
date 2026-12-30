@@ -350,7 +350,7 @@ bool FSlonkUIPanelsTest::RunTest(const FString& Parameters)
 			Look(S.Open<UMedicalPanel>(), TEXT("Sickbay"));
 			Look(S.Open<UTurboliftPanel>(), TEXT("Turbolift"));
 			Look(S.Open<UCrewPanel>(), TEXT("Crew"));
-			Look(S.Open<UMissionPanel>(), TEXT("Missions"));
+			{ UMissionPanel* P = S.Open<UMissionPanel>(); Look(P, TEXT("Missions")); P->ShowPage(UMissionPanel::Others); S.Frames(1.f); Look(P, TEXT("Missions, the peoples")); }
 			Look(S.Open<UMsdPanel>(), TEXT("Systems display"));
 			Look(S.Open<UStarChartPanel>(), TEXT("Star chart"));
 			// A dialog with a message longer than it has room for, and more buttons than fit side by side.

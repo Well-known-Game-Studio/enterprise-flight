@@ -33,6 +33,8 @@ namespace SlonkPowers
 	SLONK_API float FirstRegard(FName Power);
 	/** Whose space a place is, in light-years from Sol: nobody's round about home, and between the empires. */
 	SLONK_API EPower Holder(const FVector& Ly);
+	/** How somebody who thinks this of us looks at us, in a word or two. */
+	SLONK_API const TCHAR* RegardWord(float Regard);
 	/** "the Klingon Empire". */
 	SLONK_API FString PowerName(EPower Power);
 	/** A name for a ship of the class, out of its own people's names: the same for the same number. */

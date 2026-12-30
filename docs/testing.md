@@ -58,6 +58,12 @@ nothing at condition green, a part on their way up, and gain no charge by being 
 Klingon is a contact, a D7 and a name in turn, and her hit goes to the hull once and to the shields after. `ship meet
 <who> [km] [degrees]` calls up a cube, or a ship of any class, to see it all by.
 
+`Slonk.Mind` plays whole fights with no world round them: what each temper does with a warning, a blow, a plea and a hail,
+that a duel lasts long enough to be one and ends, and that a helm never flies through the other ship. `Slonk.Conduct` does
+the same with real ships: shields and hull, a Klingon talked out of a fight, a patrol that comes to help, two others at it
+without us, a station fired on, a fight lost (crippled, plundered once, mended only so far) and one given up, what is
+remembered, and who comes by. `ship visitors now <who>` brings one out of warp, and `ship visitors back` one that has met us.
+
 What is covered now: the complement (502 named people, every department with a head, deterministic by seed), a
 check that cannot fail and one that cannot pass, an experience moving trust, a transfer out and a join back (the
 friend's tie, the posting, the new id), a tie matched by name and ship (a namesake lost elsewhere is not mourned; two ties to one name go together, mourned once), the game clock's presets, ramp and the stock warp law (warp 9 is 1516 c, four light-years at warp 7 is 53 h), a fleet leg from the distance (an hour near, a day far without a world, the way home the same leg), an event mission acted through to its end and one failed by its deadline,

@@ -4909,7 +4909,7 @@ void AStarshipPawn::ProcessDebugCommand()
 			FRandomStream Rng(FMath::Rand()); TOptional<EStarshipClass> Class; const FString Who = ArgStr(2);
 			for (int32 i = 1; !Class.IsSet() && !Who.IsEmpty() && i <= (int32)EStarshipClass::TellariteTug; ++i) { if (SlonkWatch::KindOf((EStarshipClass)i).Contains(Who)) { Class = (EStarshipClass)i; } }
 			const UStandingSubsystem* Standing = UStandingSubsystem::Get(this);
-			const FShipMemory* Met = ArgStr(1) == TEXT("back") && Standing ? SlonkVisits::WhoComesBack(Standing->GetShips(), 1.0e9, FString(), Rng) : nullptr;
+			const FShipMemory* Met = ArgStr(1) == TEXT("back") && Standing ? SlonkVisits::WhoComesBack(Standing->GetShips(), 1.0e9, FString(), false, Rng) : nullptr;
 			const TOptional<FShipMemory> Kept = Met ? TOptional<FShipMemory>(*Met) : TOptional<FShipMemory>();
 			if (ArgStr(1) == TEXT("back") && !Met) { ScreenMessage(TEXT("visitors: nobody has anything to say to us"), FColor::Orange); } else { Traffic->CallVisitor(*this, Rng, Kept.GetPtrOrNull(), Class); }
 		}

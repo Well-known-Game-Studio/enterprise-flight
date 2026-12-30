@@ -13,8 +13,9 @@ namespace SlonkVisits
 	SLONK_API EStarshipClass Caller(const FVector& Ly, FRandomStream& Rng);
 	/** What she says first, by what passed between us: At is "at Sirius", or "the last time we met". Empty with nothing to say of it. */
 	SLONK_API FString Recollection(SlonkMind::EVoice Voice, EShipDeed Deed, const FString& At);
-	/** A ship that has something to say to us about the last time, and would come to say it: the one with the most cause, null with none. */
-	SLONK_API const FShipMemory* WhoComesBack(const TArray<FShipMemory>& Ships, double Stardate, const FString& Here, FRandomStream& Rng);
+	/** A ship that has something to say to us about the last time, and would come to say it: the one with the most cause, null with none.
+	 *  bHurt: we are still as the last fight left us, and whoever won it has nothing to add. */
+	SLONK_API const FShipMemory* WhoComesBack(const TArray<FShipMemory>& Ships, double Stardate, const FString& Here, bool bHurt, FRandomStream& Rng);
 	/** Days before one that has met us comes to speak of it. */
 	constexpr double DaysToThink = 0.5;
 }

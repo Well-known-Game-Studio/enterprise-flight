@@ -16,9 +16,6 @@ using namespace SlonkMind;
 
 static FString Capital(const FString& S) { return S.Left(1).ToUpper() + S.Mid(1); }
 
-/** How she looks at us, by what she thinks of us. */
-static const TCHAR* RegardWord(float R) { return R < -0.6f ? TEXT("hatred") : R < -0.3f ? TEXT("hostile") : R < -0.1f ? TEXT("cold") : R < 0.15f ? TEXT("wary") : R < 0.45f ? TEXT("civil") : R < 0.7f ? TEXT("friendly") : TEXT("a friend"); }
-
 void UHailPanel::BuildContent()
 {
 	auto Ship = [this]() -> const AProceduralStarship* { return With.IsValid() ? Cast<AProceduralStarship>(With->GetOwner()) : nullptr; };
@@ -35,7 +32,7 @@ void UHailPanel::BuildContent()
 	AddFigure(TEXT("Range"), Asked([this](const AProceduralStarship& V, const UShipConductComponent&) { return SlonkWatch::SayRange(UContactWatchComponent::RangeCm(GetShip(), &V)); }));
 	AddFigure(TEXT("Shields"), Asked([](const AProceduralStarship& V, const UShipConductComponent&) { return V.bShieldsUp ? FString::Printf(TEXT("%.0f%%"), 100.f * V.Shields / FMath::Max(V.MaxShields, 1.f)) : FString(TEXT("down")); }));
 	AddFigure(TEXT("Hull"), Asked([](const AProceduralStarship& V, const UShipConductComponent&) { return FString::Printf(TEXT("%.0f%%"), 100.f * V.Health / FMath::Max(V.MaxHealth, 1.f)); }));
-	AddFigure(TEXT("Looks at us"), Asked([](const AProceduralStarship&, const UShipConductComponent& C) { return FString(RegardWord(C.Self().Regard)); }));
+	AddFigure(TEXT("Looks at us"), Asked([](const AProceduralStarship&, const UShipConductComponent& C) { return FString(SlonkPowers::RegardWord(C.Self().Regard)); }));
 
 	{
 		FLiveText L; L.Fn = [this]() { return With.IsValid() ? UContactWatchComponent::Label(this, With->GetOwner()).ToUpper() : FString(TEXT("NOBODY WITHIN HAIL")); }; L.Last = L.Fn();

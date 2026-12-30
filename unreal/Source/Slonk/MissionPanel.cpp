@@ -3,6 +3,7 @@
 #include "MissionPanel.h"
 #include "LcarsPanels.h"
 #include "CrewPanel.h"
+#include "ContactWatch.h"
 #include "Sentry.h"
 #include "Ark.h"
 #include "SlonkUIRoot.h"
@@ -10,6 +11,7 @@
 #include "CrewRoster.h"
 #include "Leviathan.h"
 #include "SpaceVessel.h"
+#include "Standing.h"
 #include "StarshipPawn.h"
 #include "Assize.h"
 #include "Blueprint/WidgetTree.h"
@@ -34,6 +36,7 @@ namespace
 	/** So many of a thing, in a word where it is one ("an hour", "3 hours"). */
 	FString HoursText(float H) { const int32 N = FMath::RoundToInt(H); return N == 1 ? FString(TEXT("an hour")) : FString::Printf(TEXT("%d hours"), N); }
 	FString Sentence(FString T) { if (T.Len() > 0) { T[0] = FChar::ToUpper(T[0]); } return T; }
+	FLinearColor RegardColor(float R) { return R < -0.3f ? Lcars::Salmon : R < 0.f ? Lcars::Orange : R < 0.45f ? Lcars::Gold : Lcars::Sky; }
 	/** The spare choices of a crowded panel (ULcarsPanel::Crowd) are numbered from here. */
 	constexpr int32 SpareOption = 1000;
 }
@@ -45,7 +48,7 @@ UCrewRosterSubsystem* UMissionPanel::Roster() const { return System<UCrewRosterS
 const FMission* UMissionPanel::Subject_() const
 {
 	const UMissionSubsystem* M = Missions();
-	if (!M || Show == FleetList) { return nullptr; }
+	if (!M || Show >= FleetList) { return nullptr; }
 	if (Show == Inbox) { return M->GetInbox().IsValidIndex(SelectedMessage) ? M->Find(M->GetInbox()[SelectedMessage].MissionId) : nullptr; }
 	return M->Find(SelectedId);
 }
@@ -76,6 +79,7 @@ void UMissionPanel::BuildContent()
 	AddTab(TEXT("Inbox"), Lcars::Periwinkle, [this]() { ShowPage(Inbox); });
 	AddTab(TEXT("Log"), Lcars::Lavender, [this]() { ShowPage(Log); });
 	AddTab(TEXT("Fleet"), Lcars::Sky, [this]() { ShowPage(FleetList); });
+	AddTab(TEXT("Peoples"), Lcars::Tan, [this]() { ShowPage(Others); });
 	SetTab(Show);
 	AddSidebarButton(TEXT("Crew"), Lcars::Lilac, [this]() { if (USlonkUIRoot* UI = GetUIRoot()) { Close(); UI->PushMenu<UCrewPanel>(); } });
 	AddSidebarButton(TEXT("Set Course"), Lcars::Sky, [this]() { SetCourse(); });
@@ -109,7 +113,7 @@ void UMissionPanel::NativeOnActivated()
 
 void UMissionPanel::ShowPage(int32 Page)
 {
-	Page = FMath::Clamp(Page, 0, (int32)FleetList);
+	Page = FMath::Clamp(Page, 0, (int32)Others);
 	if (Page != Show) { Show = Page; SetOpen(false); }
 	else { SetOpen(false); }   // (the tab pressed again: the whole of its list)
 	SetTab(Show);
@@ -124,7 +128,7 @@ void UMissionPanel::SetCourse()
 	if (Show == FleetList) { Dest = SelectedShip; }
 	else if (Sel && M->TargetKindOf(*Sel) == EMissionTarget::Station && M->TargetNameOf(*Sel) == TEXT("a starbase")) { Dest = NearestStarbase(); }   // (any will do)
 	else if (Sel && M->TargetKindOf(*Sel) != EMissionTarget::None) { Dest = M->TargetNameOf(*Sel); }
-	SetCourseTo(Dest, Sel, Sel && Show != FleetList && M->TargetKindOf(*Sel) == EMissionTarget::World);
+	SetCourseTo(Dest, Sel, Sel && Show < FleetList && M->TargetKindOf(*Sel) == EMissionTarget::World);
 }
 
 void UMissionPanel::SetCourseTo(const FString& Dest, const FMission* Sel, bool bWorld)
@@ -196,6 +200,7 @@ void UMissionPanel::Refresh()
 	SetTabCount(Inbox, M->Unread() > 0 ? FString::Printf(TEXT("%d new"), M->Unread()) : FString::FromInt(M->GetInbox().Num()));
 	SetTabCount(Log, FString::FromInt(Closed));
 	SetTabCount(FleetList, FString::FromInt(Fleet() ? Fleet()->GetShips().Num() : 0));
+	SetTabCount(Others, FString::FromInt((int32)SlonkPowers::EPower::Count - 1));
 	SetTab(Show);
 	// What was chosen on the board has closed: it is in the log, and it goes on being read there.
 	if (Show == Board && IsOpen()) { if (const FMission* Sel = M->Find(SelectedId); Sel && !Sel->IsOpen()) { Show = Log; SetTab(Show); } }
@@ -216,7 +221,8 @@ FString UMissionPanel::ListKey() const
 	const UMissionSubsystem* M = Missions(); const UFleetSubsystem* F = Fleet();
 	if (!M) { return FString(); }
 	int32 Here = 0; for (const FMission& Each : M->GetMissions()) { if (Each.IsOpen()) { Here = Here * 2 + (M->IsAtTarget(Each) ? 1 : 0); } }
-	return FString::Printf(TEXT("%d|%d|%d|%d"), Show, M->GetRevision(), Show == FleetList && F ? F->GetRevision() : 0, Here);
+	const UStandingSubsystem* St = Show == Others ? UStandingSubsystem::Get(this) : nullptr;
+	return FString::Printf(TEXT("%d|%d|%d|%d"), Show, M->GetRevision(), Show == FleetList && F ? F->GetRevision() : St ? St->GetRevision() : 0, Here);
 }
 
 void UMissionPanel::GatherRows()
@@ -233,6 +239,7 @@ void UMissionPanel::GatherRows()
 		for (const FFleetShip* S : Ships) { Rows.Add(ShipNames.Num()); ShipNames.Add(S->Name); }
 		return;
 	}
+	if (Show == Others) { for (int32 i = 1; i < (int32)SlonkPowers::EPower::Count; ++i) { Rows.Add(i); } return; }
 	if (Show == Inbox) { for (int32 i = M->GetInbox().Num() - 1; i >= 0; --i) { Rows.Add(i); } return; }
 	TArray<const FMission*> Found;
 	for (const FMission& Each : M->GetMissions()) { if (Each.IsOpen() == (Show == Board)) { Found.Add(&Each); } }
@@ -244,19 +251,20 @@ void UMissionPanel::GatherRows()
 int32 UMissionPanel::ChosenRow() const
 {
 	if (Show == FleetList) { return ShipNames.IndexOfByKey(SelectedShip); }
-	return Rows.IndexOfByKey(Show == Inbox ? SelectedMessage : SelectedId);
+	return Rows.IndexOfByKey(Show == Others ? SelectedPeople : Show == Inbox ? SelectedMessage : SelectedId);
 }
 
 void UMissionPanel::Choose(int32 Index)
 {
 	if (!Rows.IsValidIndex(Index)) { return; }
 	if (Show == FleetList) { SelectedShip = ShipNames[Index]; return; }
+	if (Show == Others) { SelectedPeople = Rows[Index]; return; }
 	if (Show != Inbox) { SelectedId = Rows[Index]; return; }
 	SelectedMessage = Rows[Index];
 	if (UMissionSubsystem* M = Missions()) { M->MarkRead(SelectedMessage); }
 }
 
-FString UMissionPanel::ListTitle() const { return Show == Board ? TEXT("On the board") : Show == Inbox ? TEXT("From Starfleet") : Show == Log ? TEXT("What has been done") : TEXT("The fleet"); }
+FString UMissionPanel::ListTitle() const { return Show == Board ? TEXT("On the board") : Show == Inbox ? TEXT("From Starfleet") : Show == Log ? TEXT("What has been done") : Show == Others ? TEXT("What they think of us") : TEXT("The fleet"); }
 
 FString UMissionPanel::EmptyText() const
 {
@@ -354,6 +362,17 @@ FLcarsRow UMissionPanel::RowAt(int32 Index) const
 		R.Due = FString::Printf(TEXT("%+.0f"), S->Relation * 100.f); R.DueSub = TEXT("regard"); R.bDull = S->bLost;
 		return R;
 	}
+	if (Show == Others)
+	{
+		const UStandingSubsystem* St = UStandingSubsystem::Get(this); const SlonkPowers::EPower P = (SlonkPowers::EPower)Rows[Index]; const FName Key = SlonkPowers::KeyOf(P);
+		if (!St) { return R; }
+		const float Now = St->With(Key);
+		const FShipMemory* Last = nullptr; int32 Known = 0; for (const FShipMemory& S : St->GetShips()) { if (S.Power == Key) { ++Known; if (!Last || S.Stardate >= Last->Stardate) { Last = &S; } } }
+		R.Color = RegardColor(Now); R.Title = Sentence(SlonkPowers::PowerName(P));
+		R.Sub = Last ? FString::Printf(TEXT("%s. The %s, %s: %s"), Known == 1 ? TEXT("One ship remembers us") : *FString::Printf(TEXT("%d ships remember us"), Known), *Last->Name, Last->System.IsEmpty() ? TEXT("somewhere") : *Last->System, *Last->Last) : FString(TEXT("None of their ships has anything to remember us by"));
+		R.Due = FString::Printf(TEXT("%+.0f"), Now * 100.f); R.DueSub = SlonkPowers::RegardWord(Now);
+		return R;
+	}
 	if (Show == Inbox)
 	{
 		if (!M->GetInbox().IsValidIndex(Rows[Index])) { return R; }
@@ -373,7 +392,7 @@ FLcarsRow UMissionPanel::RowAt(int32 Index) const
 // ---------------------------------------------------------------------------------------------------------------------
 // The page
 
-FString UMissionPanel::Subject() const { return FString::Printf(TEXT("%d|%s|%d"), Show == Log ? (int32)Board : Show, Show == FleetList ? *SelectedShip : *FString::FromInt(Show == Inbox ? SelectedMessage : SelectedId), CameOf.Serial); }
+FString UMissionPanel::Subject() const { return FString::Printf(TEXT("%d|%s|%d"), Show == Log ? (int32)Board : Show, Show == FleetList ? *SelectedShip : *FString::FromInt(Show == Others ? SelectedPeople : Show == Inbox ? SelectedMessage : SelectedId), CameOf.Serial); }
 
 FString UMissionPanel::PageKey() const
 {
@@ -381,7 +400,8 @@ FString UMissionPanel::PageKey() const
 	if (!M) { return FString(); }
 	// (The court's table shows which deed is chosen.)
 	const bool bCourt = Sel && Sel->Kind == EMissionKind::Assize && Sel->State == EMissionState::Active;
-	return FString::Printf(TEXT("%d|%d|%d|%d|%d"), Show, M->GetRevision(), Show == FleetList && F ? F->GetRevision() : 0, Sel && Sel->IsOpen() && M->IsAtTarget(*Sel) ? 1 : 0, bCourt ? Option : -1);
+	const UStandingSubsystem* St = Show == Others ? UStandingSubsystem::Get(this) : nullptr;
+	return FString::Printf(TEXT("%d|%d|%d|%d|%d"), Show, M->GetRevision(), Show == FleetList && F ? F->GetRevision() : St ? St->GetRevision() : 0, Sel && Sel->IsOpen() && M->IsAtTarget(*Sel) ? 1 : 0, bCourt ? Option : -1);
 }
 
 FString UMissionPanel::AsideKey() const { return PageKey() + FString::Printf(TEXT("|%d|"), Option) + WhatOfTheCrew(); }
@@ -389,7 +409,7 @@ FString UMissionPanel::AsideKey() const { return PageKey() + FString::Printf(TEX
 FString UMissionPanel::WhatOfTheCrew() const
 {
 	const UMissionSubsystem* Sub = Missions(); const UCrewRosterSubsystem* R = Roster(); const FMission* M = Subject_();
-	const FMissionStage* St = Sub && R && Show != Inbox && Show != FleetList && IsOpen() && M && M->State == EMissionState::Active ? M->Current() : nullptr;
+	const FMissionStage* St = Sub && R && Show != Inbox && Show < FleetList && IsOpen() && M && M->State == EMissionState::Active ? M->Current() : nullptr;
 	if (!St) { return FString(); }
 	const FString Of = FString::Printf(TEXT("%d|%d|%d|%d|%d"), R->GetRevision(), Sub->GetRevision(), M->Id, M->Stage, Option);
 	if (Of == CrewSaysOf) { return CrewSays; }
@@ -427,6 +447,7 @@ void UMissionPanel::FillReading()
 		const UFleetSubsystem* F = Fleet(); const FFleetShip* S = F ? F->Find(SelectedShip) : nullptr;
 		if (S) { FillShip(*S); } else { PutPara(TEXT("Choose a ship."), Lcars::Dim); }
 	}
+	else if (Show == Others) { if (SelectedPeople > 0) { FillPeople(SelectedPeople); } else { PutPara(TEXT("Choose a people."), Lcars::Dim); } }
 	else if (Show == Inbox)
 	{
 		if (M->GetInbox().IsValidIndex(SelectedMessage)) { FillMessage(M->GetInbox()[SelectedMessage]); } else { PutPara(TEXT("Choose a message."), Lcars::Dim); }
@@ -654,6 +675,7 @@ FString UMissionPanel::Price(const FMission& M, const FMissionOption& O, FLinear
 void UMissionPanel::FillAside()
 {
 	if (Show == FleetList) { const UFleetSubsystem* F = Fleet(); if (const FFleetShip* S = F ? F->Find(SelectedShip) : nullptr) { FillShipAside(*S); } return; }
+	if (Show == Others) { if (SelectedPeople > 0) { FillPeopleAside(SelectedPeople); } return; }
 	const FMission* M = Subject_();
 	if (!M || Show == Inbox) { return; }
 	if (!M->IsOpen()) { FillOutcome(*M); return; }
@@ -860,6 +882,56 @@ void UMissionPanel::FillOutcome(const FMission& M)
 	int32 Carried = 0, Failed = 0; for (const SlonkProse::FEntry& Each : E) { Carried += Each.Tag == TEXT("Carried") ? 1 : 0; Failed += Each.Tag == TEXT("Failed") ? 1 : 0; }
 	if (Carried + Failed > 0) { PutFact(TEXT("Attempts"), FString::Printf(TEXT("%d carried, %d failed"), Carried, Failed)); }
 	if (const FString Kept = UMissionSubsystem::RememberedText(M); !Kept.IsEmpty()) { PutFact(TEXT("Remembered"), Kept, false); }
+}
+
+void UMissionPanel::FillPeople(int32 Power)
+{
+	using namespace SlonkPowers;
+	const UStandingSubsystem* St = UStandingSubsystem::Get(this); if (!St) { return; }
+	const EPower P = (EPower)Power; const FName Key = KeyOf(P); const float Now = St->With(Key);
+	TArray<const FShipMemory*> Known; for (const FShipMemory& S : St->GetShips()) { if (S.Power == Key) { Known.Add(&S); Names.AddUnique(S.Name); } }
+	Known.Sort([](const FShipMemory& A, const FShipMemory& B) { return A.Stardate > B.Stardate; });
+	PutTitle(Sentence(PowerName(P)));
+	PutMeta(Sentence(RegardWord(Now)), RegardColor(Now), { Known.Num() == 0 ? FString() : FString::Printf(TEXT("%d of their ships remember us"), Known.Num()) });
+	static const TCHAR* About[(int32)EPower::Count] = { TEXT(""),
+		TEXT("Our own. A shot fired at one of theirs is a matter for Starfleet as well as for her captain."),
+		TEXT("They respect a ship that stands up to them, and a captain who means what is said. In their own space they will ask what we are doing there."),
+		TEXT("They would rather watch than be seen, and rather strike than be struck. What they learn about us they keep."),
+		TEXT("Traders when it pays, raiders when that pays better. They go after what looks weak, and they know when they are beaten."),
+		TEXT("Proud, quick to take offence and quick to come when they are called. They stand with the Federation."),
+		TEXT("They fire on nobody who has not fired on them, and they will want to know why. They stand with the Federation."),
+		TEXT("They will argue with anybody about anything, and they stand with the Federation, though they will argue about that too.") };
+	PutLead(About[Power]);
+	if (!IsOpen())
+	{
+		UVerticalBox* Pills = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
+		if (UVerticalBoxSlot* Sl = Pills->AddChildToVerticalBox(MakePill(TEXT("Open it"), TEXT("Enter"), Lcars::Sky, [this]() { SetOpen(true); }, Lcars::AllRound(31.f), 62.f, 456.f))) { Sl->SetHorizontalAlignment(HAlign_Left); }
+		Put(Reading, Pills, 14.f, 0.f);
+		return;
+	}
+	PutHeading(TEXT("The ships that remember us"));
+	if (Known.Num() == 0) { PutPara(TEXT("None yet."), Lcars::Dim); }
+	for (const FShipMemory* S : Known)
+	{
+		const FString Where = S->System.IsEmpty() ? FString() : TEXT(", ") + S->System;
+		AddRow(Reading, FString::Printf(TEXT("%s, %s"), *S->Name, *SlonkWatch::KindOf((EStarshipClass)S->Class)), FString::Printf(TEXT("%s%s, stardate %.1f%s"), *Sentence(S->Last), *Where, S->Stardate, S->Times > 1 ? *FString::Printf(TEXT(". We have met %d times"), S->Times) : TEXT("")),
+			S->bLost ? Lcars::Dim : S->Regard < -0.2f ? Lcars::Salmon : S->Regard > 0.2f ? Lcars::Green : Lcars::Ink, 15.f);
+	}
+}
+
+void UMissionPanel::FillPeopleAside(int32 Power)
+{
+	using namespace SlonkPowers;
+	const UStandingSubsystem* St = UStandingSubsystem::Get(this); if (!St) { return; }
+	const EPower P = (EPower)Power; const FName Key = KeyOf(P); const float Now = St->With(Key), First = FirstRegard(Key);
+	int32 Friends = 0, Enemies = 0, Lost = 0; for (const FShipMemory& S : St->GetShips()) { if (S.Power == Key) { Lost += S.bLost; Friends += !S.bLost && S.Regard > 0.2f; Enemies += !S.bLost && S.Regard < -0.2f; } }
+	Put(AsideTop, Lcars::MakeText(WidgetTree, TEXT("How we stand with them"), 15.f, Lcars::Peach, false, true), 4.f, 0.f);
+	PutFact(TEXT("Their regard for us"), FString::Printf(TEXT("%+.0f"), Now * 100.f), true, Now < -0.1f ? Lcars::Alarm : Lcars::Peach);
+	PutFact(TEXT("For any Starfleet ship"), FString::Printf(TEXT("%+.0f"), First * 100.f));
+	PutFact(TEXT("Ships with a kindness to remember"), FString::FromInt(Friends));
+	PutFact(TEXT("Ships with a grudge"), FString::FromInt(Enemies));
+	PutFact(TEXT("Ships that we destroyed"), FString::FromInt(Lost));
+	AddNote(Aside, TEXT("What a people thinks goes back in time to what it was, unless we give them more to think about. A ship does not forget."), Lcars::Dim, Lcars::NoteType, 22.f);
 }
 
 void UMissionPanel::FillShipAside(const FFleetShip& S)

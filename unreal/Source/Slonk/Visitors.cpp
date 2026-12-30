@@ -96,7 +96,7 @@ FString Recollection(EVoice Voice, EShipDeed Deed, const FString& At)
 	return FString(Line).Replace(TEXT("{at}"), *At);
 }
 
-const FShipMemory* WhoComesBack(const TArray<FShipMemory>& Ships, double Stardate, const FString& Here, FRandomStream& Rng)
+const FShipMemory* WhoComesBack(const TArray<FShipMemory>& Ships, double Stardate, const FString& Here, bool bHurt, FRandomStream& Rng)
 {
 	const FShipMemory* Best = nullptr; float Cause = 0.f;
 	for (const FShipMemory& M : Ships)
@@ -104,7 +104,7 @@ const FShipMemory* WhoComesBack(const TArray<FShipMemory>& Ships, double Stardat
 		// (Starfleet's ships have business of their own, and a people nobody has named has no name to come back by.)
 		const EStarshipClass Class = (EStarshipClass)M.Class; const SlonkPowers::EPower P = SlonkPowers::Of(Class);
 		if (M.bLost || M.bSpokenOf || P == SlonkPowers::EPower::None || SlonkDesign::IsFleetClass(Class) || M.Name.IsEmpty()) { continue; }
-		if (Stardate - M.Stardate < DaysToThink) { continue; }
+		if (Stardate - M.Stardate < DaysToThink || (bHurt && (EShipDeed)M.LastDeed == EShipDeed::BeatUs)) { continue; }
 		const FNature N = NatureOf(Class, M.Seed);
 		if (Recollection(N.Voice, (EShipDeed)M.LastDeed, TEXT("there")).IsEmpty()) { continue; }
 		// The strongest feelings come first, and the nearest home to where it was; a timid one that was wronged keeps away.
@@ -190,7 +190,7 @@ void ASpaceTraffic::TickVisitors(float Dt)
 	VisitTimer = VisitRng.FRandRange(260.f, 620.f);
 	const UStandingSubsystem* Standing = UStandingSubsystem::Get(this); const UGameInstance* GI = GetGameInstance();
 	const UCrewRosterSubsystem* Roster = GI ? GI->GetSubsystem<UCrewRosterSubsystem>() : nullptr;
-	const FShipMemory* Back = Standing && Roster && VisitRng.FRand() < 0.5f ? SlonkVisits::WhoComesBack(Standing->GetShips(), Roster->GetStardate(), In->SystemName, VisitRng) : nullptr;
+	const FShipMemory* Back = Standing && Roster && VisitRng.FRand() < 0.5f ? SlonkVisits::WhoComesBack(Standing->GetShips(), Roster->GetStardate(), In->SystemName, Us->Systems && Us->Systems->IsCrippled(), VisitRng) : nullptr;
 	if (Back && Spawned.ContainsByPredicate([&](const TObjectPtr<ASpaceVessel>& S) { return IsValid(S) && S->GetDisplayName() == Back->Name; })) { Back = nullptr; }
 	const TOptional<FShipMemory> Kept = Back ? TOptional<FShipMemory>(*Back) : TOptional<FShipMemory>();
 	CallVisitor(*Us, VisitRng, Kept.GetPtrOrNull());

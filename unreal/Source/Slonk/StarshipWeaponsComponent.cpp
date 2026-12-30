@@ -1,5 +1,9 @@
 #include "StarshipWeaponsComponent.h"
 #include "CloakContact.h"
+#include "ContactWatch.h"
+#include "ShipSystemsComponent.h"
+#include "SpaceVessel.h"
+#include "StarshipPawn.h"
 
 #include "CollisionQueryParams.h"
 #include "Components/PrimitiveComponent.h"
@@ -412,6 +416,14 @@ void UStarshipWeaponsComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 	// A lock does not outlive its target: gone, dying, or out of the system on a run (the tag goes with it).
 	if (LockedTarget && (!IsValid(LockedTarget) || !LockedTarget->ActorHasTag(ASpaceTarget::TargetableTag)))
 	{
+		LockedTarget = nullptr;
+	}
+	// Nor is there any holding a ship that has gone to warp.
+	if (const AProceduralStarship* Craft = Cast<AProceduralStarship>(LockedTarget); Craft && Craft->IsInWarp())
+	{
+		if (bPhasersFiring) { StopPhasers(); }
+		const AStarshipPawn* Us = Cast<AStarshipPawn>(GetOwner());
+		if (Us && Us->Systems) { Us->Systems->Report(EStation::Tactical, FString::Printf(TEXT("%s has gone to warp. We've lost the lock."), *UContactWatchComponent::Label(Us, Craft))); }
 		LockedTarget = nullptr;
 	}
 	if (TubeTimers.Num() != TorpedoTubeOffsets.Num())
