@@ -6,10 +6,12 @@
 #include "../CrewRoster.h"
 #include "../ShipConduct.h"
 #include "../ShipSystemsComponent.h"
+#include "../SpaceTraffic.h"
 #include "../Standing.h"
 #include "../StarshipPawn.h"
 #include "../StarshipWeaponsComponent.h"
 #include "../VesselDesign.h"
+#include "../Visitors.h"
 #include "Engine/DamageEvents.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -159,6 +161,117 @@ bool FSlonkStanding::RunTest(const FString&)
 	TSet<FString> Names; for (int32 i = 0; i < 200; ++i) { Names.Add(ShipName(EStarshipClass::D7, i)); }
 	TestTrue(TEXT("Names of their own, the same each time"), Names.Num() >= 15 && ShipName(EStarshipClass::D7, 5) == ShipName(EStarshipClass::D7, 5) && ShipName(EStarshipClass::Miranda, 5).IsEmpty());
 	TestTrue(TEXT("Sides"), AreTogether(*D7, *Other) && !AreTogether(*D7, *Raider));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkConductBeaten, "Slonk.Conduct.Beaten", SLONK_TEST_FLAGS)
+bool FSlonkConductBeaten::RunTest(const FString&)
+{
+	// A lost fight is not the end of the ship: she is crippled, something is taken, and whoever did it goes.
+	FMeeting M(TEXT("SlonkConductBeaten"));
+	UShipSystemsComponent* Y = M.Us->Systems; Y->bCrewModel = true; M.Us->Weapons->bUnlimitedTorpedoes = false; M.Us->Weapons->TorpedoesCarried = 90;
+	AProceduralStarship* S = M.Add(EStarshipClass::Ktinga, TEXT("Jaghar"), FVector(12.0, 4.0, 0.0));
+	M.Hit(S, 30.f); M.Run(1.f);
+	TestTrue(TEXT("She fights"), M.Mood(S) == EMood::Fighting && !Y->IsCrippled());
+	const float Fit = Y->GetCrew().Fit;
+	for (int32 k = 0; k < 12; ++k) { M.Us->TakeHit(100.f, FDamageEvent(), S); }
+	TestTrue(*FString::Printf(TEXT("Crippled and not lost: hull %.0f"), M.Us->HullIntegrity), Y->IsCrippled() && M.Us->HullIntegrity >= 1.f && M.Us->HullIntegrity < 5.f);
+	TestTrue(*FString::Printf(TEXT("People hurt: %.0f of %.0f fit"), Y->GetCrew().Fit, Fit), Y->GetCrew().Fit < Fit - 20.f && Y->GetCrew().Fit > Fit * 0.3f);
+	TestEqual(TEXT("Two torpedoes in three taken, once"), M.Us->Weapons->TorpedoesCarried, 30);
+	M.Run(2.f);
+	TestTrue(TEXT("She has won, says so and goes"), M.Mood(S) == EMood::Leaving && S->GetPosture() == EVesselPosture::Passive && M.Said(TEXT("Klingon")) >= 2);
+
+	// Her own people can mend her so far and no further.
+	Y->Stores.SpareParts = 1.f; for (int32 k = 0; k < 20000; ++k) { Y->TickComponent(0.5f, LEVELTICK_All, nullptr); Y->Stores.SpareParts = FMath::Max(Y->Stores.SpareParts, 0.5f); }
+	TestTrue(*FString::Printf(TEXT("Mended as far as it goes: phasers %.2f, warp %.2f, hull %.0f"), Y->GetSystem(EShipSystem::Phasers).Integrity, Y->GetSystem(EShipSystem::Warp).Integrity, M.Us->HullIntegrity),
+		FMath::IsNearlyEqual(Y->GetSystem(EShipSystem::Phasers).Integrity, 0.25f, 0.01f) && FMath::IsNearlyEqual(Y->GetSystem(EShipSystem::Warp).Integrity, 0.45f, 0.01f) && FMath::IsNearlyEqual(M.Us->HullIntegrity, 40.f, 0.5f));
+	TestTrue(TEXT("Still crippled"), Y->IsCrippled());
+	// (She can be fired on again, and it is the same defeat.)
+	for (int32 k = 0; k < 8; ++k) { M.Us->TakeHit(100.f, FDamageEvent(), S); }
+	TestEqual(TEXT("Nothing more taken"), M.Us->Weapons->TorpedoesCarried, 30);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkConductStruck, "Slonk.Conduct.Struck", SLONK_TEST_FLAGS)
+bool FSlonkConductStruck::RunTest(const FString&)
+{
+	// Giving in costs what they came for, and nobody's life.
+	FMeeting M(TEXT("SlonkConductStruck"));
+	UShipSystemsComponent* Y = M.Us->Systems; Y->Stores.SpareParts = Y->Stores.MedicalSupplies = 1.f;
+	// (In a bad way already, or a pirate would think better of it.)
+	M.Us->HullIntegrity = 35.f; for (float& F : M.Us->ShieldFacing) { F = 0.f; }
+	AProceduralStarship* S = M.Add(EStarshipClass::OrionPirate, TEXT("Fair Share"), FVector(12.0, 4.0, 0.0));
+	M.Hit(S, 30.f); M.Run(1.f);
+	TestTrue(TEXT("She fights, and will hear it"), M.Mood(S) == EMood::Fighting && S->Conduct->CanHail(EHail::Strike));
+	TestTrue(TEXT("We strike"), UShipConductComponent::HailFrom(*M.Us, *S->Conduct, EHail::Strike));
+	TestTrue(TEXT("The lockers are the poorer"), FMath::IsNearlyEqual(Y->GetStores().SpareParts, 0.2f, 0.01f) && FMath::IsNearlyEqual(Y->GetStores().MedicalSupplies, 0.2f, 0.01f));
+	TestTrue(TEXT("and that is all"), !Y->IsCrippled() && M.Us->HullIntegrity == 35.f);
+	TestTrue(TEXT("She goes"), M.Mood(S) == EMood::Leaving);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkConductStation, "Slonk.Conduct.Station", SLONK_TEST_FLAGS)
+bool FSlonkConductStation::RunTest(const FString&)
+{
+	// A station fired on puts up her shields, says so, and her patrol takes it up.
+	FMeeting M(TEXT("SlonkConductStation"));
+	ASpaceStation* St = M.World->SpawnActor<ASpaceStation>(FVector(4.0e6, 0.0, 0.0), FRotator::ZeroRotator); St->VesselName = TEXT("Starbase 11"); St->Health = St->MaxHealth;
+	AProceduralStarship* Patrol = M.Add(EStarshipClass::Miranda, TEXT("USS Reliance"), FVector(90.0, 60.0, 0.0)), *D7 = M.Add(EStarshipClass::D7, TEXT("Jaghar"), FVector(-150.0, 100.0, 0.0));
+	M.Run(1.f);
+	for (int32 k = 0; k < 10; ++k) { St->TakeHit(60.f, FDamageEvent(), M.Us); }
+	TestTrue(*FString::Printf(TEXT("Her shields have most of it: hull %.0f, shields %.0f"), St->Health, St->Shields), St->bShieldsUp && St->Health > St->MaxHealth - 100.f && St->Shields < St->MaxShields - 400.f);
+	TestEqual(TEXT("She says so, once"), M.Said(TEXT("Starbase 11")), 1);
+	M.Run(1.f);
+	TestTrue(TEXT("The patrol minds"), M.Mood(Patrol) == EMood::Warning && M.Mood(D7) == EMood::Calm);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkConductVisitors, "Slonk.Conduct.Visitors", SLONK_TEST_FLAGS)
+bool FSlonkConductVisitors::RunTest(const FString&)
+{
+	using namespace SlonkPowers;
+	// Who comes by, by whose space it is.
+	FRandomStream Rng(11);
+	auto Count = [&](const FVector& Ly) { TMap<EPower, int32> N; for (int32 i = 0; i < 1000; ++i) { N.FindOrAdd(Of(SlonkVisits::Caller(Ly, Rng)))++; } return N; };
+	TMap<EPower, int32> Home = Count(FVector(2.0, 1.0, 0.0)), Klingon = Count(FVector(0.35, 0.93, 0.1) * 20.0), Romulan = Count(FVector(-0.8, -0.55, 0.15) * 20.0), Between = Count(FVector(0.0, 0.0, 20.0));
+	AddInfo(FString::Printf(TEXT("At home: %d Klingon, %d Romulan, %d Orion; between: %d, %d, %d"), Home.FindRef(EPower::Klingon), Home.FindRef(EPower::Romulan), Home.FindRef(EPower::Orion), Between.FindRef(EPower::Klingon), Between.FindRef(EPower::Romulan), Between.FindRef(EPower::Orion)));
+	TestTrue(TEXT("At home, friends"), Home.FindRef(EPower::Klingon) + Home.FindRef(EPower::Romulan) < 80);
+	TestTrue(TEXT("In an empire, its own"), Klingon.FindRef(EPower::Klingon) > 600 && Klingon.FindRef(EPower::Romulan) == 0 && Romulan.FindRef(EPower::Romulan) > 800);
+	TestTrue(TEXT("Between them, anybody"), Between.FindRef(EPower::Klingon) > 60 && Between.FindRef(EPower::Romulan) > 60 && Between.FindRef(EPower::Orion) > 150 && Between.FindRef(EPower::Starfleet) > 60);
+
+	// Every one of them has something to say of everything that can have passed between us.
+	const EShipDeed Deeds[] = { EShipDeed::FiredOn, EShipDeed::DroveThem, EShipDeed::Spared, EShipDeed::Talked, EShipDeed::Withdrew, EShipDeed::BeatUs, EShipDeed::Helped };
+	for (int32 v = 0; v < (int32)EVoice::Count; ++v)
+	{
+		for (const EShipDeed D : Deeds)
+		{
+			const FString W = SlonkVisits::Recollection((EVoice)v, D, TEXT("at Sirius"));
+			const bool bDumb = (EVoice)v == EVoice::Starfleet || (EVoice)v == EVoice::Stranger || ((EVoice)v == EVoice::Trader && D == EShipDeed::BeatUs);
+			TestTrue(*FString::Printf(TEXT("Voice %d of deed %d: %s"), v, (int32)D, *W), bDumb == W.IsEmpty() && !W.Contains(TEXT("{")));
+		}
+	}
+
+	// Who comes back: not the lost, nor one that has had her say, nor at once, nor Starfleet.
+	UStandingSubsystem* St = NewObject<UStandingSubsystem>(NewObject<UGameInstance>()); St->InitForTest(8000.0);
+	FMeeting M(TEXT("SlonkConductVisitors"));
+	AProceduralStarship* Raider = M.Add(EStarshipClass::OrionPirate, TEXT("Fair Share"), FVector(300.0, 0.0, 0.0)), *Fleet = M.Add(EStarshipClass::Miranda, TEXT("USS Reliance"), FVector(0.0, 300.0, 0.0));
+	St->Note(EShipDeed::Spared, *Raider, TEXT("Sirius")); St->Note(EShipDeed::FiredOn, *Fleet, TEXT("Sirius"));
+	TestNull(TEXT("Not at once"), SlonkVisits::WhoComesBack(St->GetShips(), 8000.1, TEXT("Sol"), Rng));
+	const FShipMemory* Back = SlonkVisits::WhoComesBack(St->GetShips(), 8003.0, TEXT("Sol"), Rng);
+	TestTrue(TEXT("The one we let go"), Back && Back->Name == TEXT("Fair Share"));
+	St->SpokenOf(TEXT("Fair Share")); TestNull(TEXT("and once"), SlonkVisits::WhoComesBack(St->GetShips(), 8003.0, TEXT("Sol"), Rng));
+
+	// A ship comes out of the dark, is what was asked for, and passes the time of day.
+	ASpaceTraffic* Traffic = M.World->SpawnActor<ASpaceTraffic>();
+	AProceduralStarship* Friend = nullptr;
+	for (int32 Try = 0; Try < 20 && !(Friend && FVector::Dist(Friend->HomeLocation, M.Us->GetActorLocation()) > 0.0 && Friend->PatrolRadiusCm < 2.0e7); ++Try) { Friend = Traffic->CallVisitor(*M.Us, Rng, nullptr, EStarshipClass::AndorianCruiser); }
+	if (!TestNotNull(TEXT("Somebody comes"), Friend)) { return false; }
+	TestTrue(TEXT("under a name of her own, at warp"), Friend->GetBuiltClass() == EStarshipClass::AndorianCruiser && !Friend->GetDisplayName().IsEmpty() && Friend->IsInWarp());
+	const FShipMemory Again = *Back; AProceduralStarship* Known = Traffic->CallVisitor(*M.Us, Rng, &Again);
+	TestTrue(TEXT("and one that we have met is who she was"), Known && Known->GetDisplayName() == TEXT("Fair Share") && Known->Seed == Raider->Seed && Known->GetBuiltClass() == EStarshipClass::OrionPirate);
+	Friend->FitOut(); Friend->SetActorLocation(FVector(4.0e7, 0.0, 0.0)); Friend->RecallTo(FVector(4.0e7, 0.0, 0.0), 1.0e7); M.Ships.Add(Friend); M.Run(2.f);
+	TestEqual(TEXT("A friend says good day"), M.Said(*Friend->GetDisplayName()), 1);
+	M.Run(10.f); TestEqual(TEXT("once"), M.Said(*Friend->GetDisplayName()), 1);
 	return true;
 }
 #endif

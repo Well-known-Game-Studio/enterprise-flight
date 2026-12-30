@@ -436,6 +436,7 @@ void AStarshipHUD::ReadShip(const AStarshipPawn& Ship, FFlightReadout& Out)
 			Hurt += FString::Printf(TEXT("%s%s %d%%%s"), Hurt.IsEmpty() ? TEXT("") : TEXT(", "), *UShipSystemsComponent::SystemName((EShipSystem)i), FMath::RoundToInt(St.Integrity * 100.f), St.bRepairing ? TEXT("*") : TEXT("")); bMending |= St.bRepairing;
 		}
 		if (!Hurt.IsEmpty()) { FFlightLine& L = Hull.Add(TEXT("Damage"), Hurt, 0, Orange); if (bMending) { L.With(TEXT("* under repair")); } }
+		if (Ship.Systems->IsCrippled()) { Hull.Add(TEXT("Crippled"), TEXT("SHE NEEDS A STATION"), 0, Alarm); }
 		const FShipCrew& Crew = Ship.Systems->GetCrew();
 		const float Air = Ship.Systems->GetAtmosphere();
 		if (Crew.Casualties() > 0)

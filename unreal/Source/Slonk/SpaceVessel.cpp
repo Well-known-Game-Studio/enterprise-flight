@@ -2811,6 +2811,7 @@ void AProceduralStarship::UpdateWarpVisuals()
 ASpaceStation::ASpaceStation()
 {
 	MaxHealth = 5000.f;
+	MaxShields = Shields = 9000.f;
 	LoadWeight = 2.f;
 	SizeCm = 400000.f;
 }
@@ -3339,9 +3340,31 @@ void ASpaceStation::PositionTraffic(int I)
 	Guide->SetRelativeLocationAndRotation(Place(P),FRotator(0,Frame.Yaw+Yaw+(Out && Ready?180:0),0));
 }
 
+void ASpaceStation::OnStruck(float Applied, AActor* By)
+{
+	bShieldsUp = true;
+	UShipConductComponent::RaiseAlarm(*this, By);
+	AStarshipPawn* Us = Cast<AStarshipPawn>(By);
+	if (const AShuttlecraftPawn* Sh = Cast<AShuttlecraftPawn>(Us)) { Us = Sh->Mothership.Get(); }
+	if (!Us || !Us->Systems) { return; }
+	if (!bWeBegan)
+	{
+		bWeBegan = true;
+		const AStarSystem* In = AStarSystem::Nearest(GetWorld(), GetActorLocation());
+		if (UStandingSubsystem* Standing = UStandingSubsystem::Get(this)) { Standing->Note(EShipDeed::FiredOn, *this, In ? In->SystemName : FString()); }
+	}
+	if (SinceProtest > 20.f)
+	{
+		SinceProtest = 0.f;
+		Us->Systems->ReportAs(GetDisplayName(), CivilizationSeed != 0 ? TEXT("\u201cYou are firing on us! There are families here! Stop, stop!\u201d") : TEXT("\u201cEnterprise, you are firing on a Federation station! There are eleven hundred people here! Cease fire!\u201d"), FLinearColor(1.f, 0.6f, 0.4f));
+	}
+}
+
 void ASpaceStation::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	SinceProtest += DeltaTime;
+	if (bShieldsUp && SinceStruck > 60.f) { bShieldsUp = bWeBegan = false; }
 	using namespace SlonkDock;
 	const double Seconds = UGameClockSubsystem::Sim(this, DeltaTime);
 	ServiceTime+=Seconds;

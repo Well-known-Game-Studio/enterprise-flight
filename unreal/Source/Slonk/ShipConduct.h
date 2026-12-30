@@ -63,6 +63,8 @@ public:
 	SlonkMind::FOwn Self() const;
 	/** The Enterprise's worth in a fight as she is, by the measure of FNature::Might. */
 	static float MightOfUs(const AStarshipPawn& Us);
+	/** She has come to speak to the Enterprise: of the last time they met, or only to pass the time of day. */
+	void HasWords() { bHasWords = true; }
 	/** Tests: no thinking of her own till she is told of somebody. */
 	void SetFoe(AActor* InFoe);
 
@@ -72,6 +74,8 @@ private:
 	/** What has come of the last of it: the words said, and what it is to be remembered as. */
 	void Follow(SlonkMind::EMood Was, bool bTalked = false);
 	void SayAll();
+	void Utter(AStarshipPawn& Us, const FString& Words, bool bHard);
+	void SpeakFirst(const SlonkMind::FOther& Other);
 	bool Fly(float Dt);
 	void Fire(float Dt);
 	void StopBeam();
@@ -89,5 +93,5 @@ private:
 	float ThinkTimer = 0.f, AboutTimer = 0.f, BeamTimer = 0.f, TorpedoTimer = 3.f, FiredAgo = 100.f, LowFor = 0.f, LeavingFor = 0.f;
 	int32 SaidCount = 0;
 	FString LastWords;
-	bool bMinded = false, bFoeSeen = false, bFlying = false, bToldBegan = false, bToldSpared = false, bFought = false;
+	bool bMinded = false, bFoeSeen = false, bFlying = false, bHasWords = false, bToldBegan = false, bToldSpared = false, bFought = false;
 };

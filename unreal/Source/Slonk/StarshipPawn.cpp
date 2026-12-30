@@ -59,6 +59,8 @@
 #include "ShipConduct.h"
 #include "HailPanel.h"
 #include "SpaceTraffic.h"
+#include "Standing.h"
+#include "Visitors.h"
 #include "BorgCube.h"
 #include "CrewRoster.h"
 #include "StarChartPanel.h"
@@ -1511,6 +1513,8 @@ void AStarshipPawn::TakeHit(float Applied, const FDamageEvent& DamageEvent, AAct
 			Systems->OnHitAt(Applied, Applied - Absorbed, LocalPoint, T.InverseTransformVectorNoScale(Dir));
 		}
 		else { Systems->OnHit(Applied, Applied - Absorbed); }
+		// She is not to be shot to pieces: at the end of her hull she is beaten, by whoever it was.
+		if (HullIntegrity <= 1.01f && !IsShuttle()) { if (const ASpaceVessel* Victor = Cast<ASpaceVessel>(From)) { Systems->Beaten(*Victor, false); } }
 	}
 	ShieldRechargeTimer = ShieldRechargeDelay;
 	AddCameraShake(FMath::Clamp(Applied / 40.f, 0.05f, 0.6f));
@@ -4894,6 +4898,31 @@ void AStarshipPawn::ProcessDebugCommand()
 		}
 		if (Met) { UE_LOG(LogTemp, Log, TEXT("meet: %s at %.0f km, %.0f degrees off the bow"), *Met->GetDisplayName(), Km, FMath::RadiansToDegrees(Off)); }
 		else { ScreenMessage(FString::Printf(TEXT("meet: nobody called \"%s\" (try borg, stranger, klingon, romulan, orion, andorian, vulcan, tellarite, freighter, or a class)"), *Who), FColor::Orange); }
+	}
+	else if (Op == TEXT("visitors"))
+	{
+		// visitors <on|off|now [class or people]|back>: the ships that come by of themselves; one at once; one that has met us before.
+		ASpaceTraffic* Traffic = nullptr; for (TActorIterator<ASpaceTraffic> It(GetWorld()); It; ++It) { Traffic = *It; break; }
+		if (Traffic && (ArgStr(1) == TEXT("on") || ArgStr(1) == TEXT("off"))) { Traffic->bVisitors = ArgStr(1) == TEXT("on"); }
+		else if (Traffic)
+		{
+			FRandomStream Rng(FMath::Rand()); TOptional<EStarshipClass> Class; const FString Who = ArgStr(2);
+			for (int32 i = 1; !Class.IsSet() && !Who.IsEmpty() && i <= (int32)EStarshipClass::TellariteTug; ++i) { if (SlonkWatch::KindOf((EStarshipClass)i).Contains(Who)) { Class = (EStarshipClass)i; } }
+			const UStandingSubsystem* Standing = UStandingSubsystem::Get(this);
+			const FShipMemory* Met = ArgStr(1) == TEXT("back") && Standing ? SlonkVisits::WhoComesBack(Standing->GetShips(), 1.0e9, FString(), Rng) : nullptr;
+			const TOptional<FShipMemory> Kept = Met ? TOptional<FShipMemory>(*Met) : TOptional<FShipMemory>();
+			if (ArgStr(1) == TEXT("back") && !Met) { ScreenMessage(TEXT("visitors: nobody has anything to say to us"), FColor::Orange); } else { Traffic->CallVisitor(*this, Rng, Kept.GetPtrOrNull(), Class); }
+		}
+	}
+	else if (Op == TEXT("standing"))
+	{
+		// standing [reset]: what the peoples think of us, and the ships that remember us.
+		if (UStandingSubsystem* Standing = UStandingSubsystem::Get(this))
+		{
+			if (ArgStr(1) == TEXT("reset")) { Standing->Reset(); ScreenMessage(TEXT("Nobody remembers anything of us"), FColor::Orange); }
+			for (int32 i = 1; i < (int32)SlonkPowers::EPower::Count; ++i) { const FName Key = SlonkPowers::KeyOf((SlonkPowers::EPower)i); UE_LOG(LogTemp, Log, TEXT("standing: %-10s %+.2f (at first %+.2f)"), *Key.ToString(), Standing->With(Key), SlonkPowers::FirstRegard(Key)); }
+			for (const FShipMemory& M : Standing->GetShips()) { UE_LOG(LogTemp, Log, TEXT("standing: the %s, %s: %s, at %s, stardate %.1f; %+.2f%s"), *M.Name, *M.Power.ToString(), *M.Last, *M.System, M.Stardate, M.Regard, M.bLost ? TEXT(", lost") : TEXT("")); }
+		}
 	}
 	else if (Op == TEXT("hail"))
 	{

@@ -177,6 +177,8 @@ public:
 	void SupportResolved(const FString& ShipName, bool bSuccess, bool bIgnored);
 	/** The captain abandoned her call: she is told no help is coming and works at it alone, with the day she has left. */
 	void SupportDeclined(const FString& ShipName);
+	/** We have fired on her, and her people will not forget it soon. */
+	void NoteFiredOn(const FString& ShipName);
 	/** A hand lent to their ordinary work. */
 	void AssistResolved(const FString& ShipName, bool bSuccess);
 	/** The mission board was wiped (a reset): nothing of ours is on any ship's record any more. */

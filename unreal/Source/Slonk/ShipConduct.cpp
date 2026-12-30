@@ -14,6 +14,7 @@
 #include "StarshipPawn.h"
 #include "StarshipWeaponsComponent.h"
 #include "VesselDesign.h"
+#include "Visitors.h"
 #include "WarpDriveComponent.h"
 
 using namespace SlonkMind;
@@ -22,14 +23,6 @@ static AStarshipPawn* TheEnterprise(const UObject* Context)
 {
 	const UContactWatchComponent* W = UContactWatchComponent::Of(Context);
 	return W ? Cast<AStarshipPawn>(W->GetOwner()) : nullptr;
-}
-
-/** Where a place is, in light-years from home (Sol): the first system made. */
-static FVector LyFromHome(const UWorld& World, const FVector& At)
-{
-	const AStarSystem* Home = nullptr;
-	for (TActorIterator<AStarSystem> It(&World); It; ++It) { if (It->SystemName == TEXT("Sol")) { Home = *It; break; } }
-	return Home ? (At - Home->GetActorLocation()) / AStarSystem::LightYearCm : FVector::ZeroVector;
 }
 
 static FString SystemAt(UWorld* World, const FVector& At) { const AStarSystem* S = World ? AStarSystem::Nearest(World, At) : nullptr; return S ? S->SystemName : FString(); }
@@ -86,7 +79,7 @@ FOther UShipConductComponent::Look() const
 	{
 		O.bLocked = Us->Weapons && Us->Weapons->LockedTarget == S;
 		O.bGone = (Us->WarpDrive && Us->WarpDrive->IsWarpEngaged()) || LowFor > 45.f;
-		O.bBeaten = Us->HullIntegrity <= 2.5f;
+		O.bBeaten = Us->HullIntegrity <= 1.01f || (Us->Systems && Us->Systems->IsCrippled());
 		Theirs = MightOfUs(*Us);
 	}
 	else if (const AProceduralStarship* V = Cast<AProceduralStarship>(F))
@@ -119,7 +112,7 @@ FOwn UShipConductComponent::Self() const
 	const UStandingSubsystem* Standing = UStandingSubsystem::Get(this);
 	Own.Regard = Standing ? Standing->WithShip(*S) : SlonkPowers::FirstRegard(SlonkPowers::KeyOf(*S));
 	const SlonkPowers::EPower Hers = SlonkPowers::Of(S->GetBuiltClass());
-	Own.bHome = Hers != SlonkPowers::EPower::None && GetWorld() && SlonkPowers::Holder(LyFromHome(*GetWorld(), S->GetActorLocation())) == Hers;
+	Own.bHome = Hers != SlonkPowers::EPower::None && GetWorld() && SlonkPowers::Holder(AStarSystem::LyFromHome(GetWorld(), S->GetActorLocation())) == Hers;
 	return Own;
 }
 
@@ -206,6 +199,7 @@ void UShipConductComponent::Think(float Dt)
 	if (S->bStays) { Other.bLocked = false; }
 	if (!IsEngaged() && Other.RangeCm > NoticeCm * 1.2) { SetFoe(nullptr); return; }
 	const EMood Was = Mind.GetMood();
+	if (bHasWords && Us && Was == EMood::Calm && !Other.bGone) { SpeakFirst(Other); }
 	Mind.Think(Dt, Other, Self());
 	Follow(Was);
 	if (Mind.GetMood() == EMood::Calm && Other.bGone && !Cast<AStarshipPawn>(Foe.Get())) { SetFoe(nullptr); }
@@ -261,14 +255,38 @@ void UShipConductComponent::SayAll()
 	const AProceduralStarship* S = Ship();
 	for (const ESay Say : Said)
 	{
-		const FString Words = Speech(Mind.GetNature().Voice, Say, S->Seed + SaidCount++);
-		if (Words.IsEmpty()) { continue; }
-		LastWords = Words;
-		// (Whatever she keeps from the board, a captain on the screen can be seen to be a Klingon.)
-		const FString Kind = SlonkWatch::KindOf(*S), Who = S->Declares() || UContactWatchComponent::KnownOf(this, S) == EContactKnown::Name ? S->GetDisplayName() : Kind.Left(1).ToUpper() + Kind.Mid(1);
-		const bool bHard = Say == ESay::Fight || Say == ESay::KeepOff || Say == ESay::Betrayed || Say == ESay::Refuse;
-		Us->Systems->ReportAs(Who, TEXT("\u201c") + Words + TEXT("\u201d"), bHard ? FLinearColor(1.f, 0.6f, 0.4f) : FLinearColor(0.85f, 0.85f, 1.f));
+		Utter(*Us, Speech(Mind.GetNature().Voice, Say, S->Seed + SaidCount++), Say == ESay::Fight || Say == ESay::KeepOff || Say == ESay::Betrayed || Say == ESay::Refuse);
 	}
+}
+
+void UShipConductComponent::Utter(AStarshipPawn& Us, const FString& Words, bool bHard)
+{
+	if (Words.IsEmpty() || !Us.Systems) { return; }
+	const AProceduralStarship* S = Ship();
+	LastWords = Words;
+	// (Whatever she keeps from the board, a captain on the screen can be seen to be a Klingon.)
+	const FString Kind = SlonkWatch::KindOf(*S), Who = S->Declares() || UContactWatchComponent::KnownOf(this, S) == EContactKnown::Name ? S->GetDisplayName() : Kind.Left(1).ToUpper() + Kind.Mid(1);
+	Us.Systems->ReportAs(Who, TEXT("\u201c") + Words + TEXT("\u201d"), bHard ? FLinearColor(1.f, 0.6f, 0.4f) : FLinearColor(0.85f, 0.85f, 1.f));
+}
+
+void UShipConductComponent::SpeakFirst(const FOther& Other)
+{
+	const FOwn Own = Self(); const FNature& N = Mind.GetNature();
+	if (Other.RangeCm > (Own.Regard < 0.3f && N.SpaceCm > 0.0 ? N.SpaceCm : 1.2e8)) { return; }
+	bHasWords = false;
+	AProceduralStarship* S = Ship(); AStarshipPawn* Us = CastChecked<AStarshipPawn>(Foe.Get());
+	UStandingSubsystem* Standing = UStandingSubsystem::Get(this);
+	const FShipMemory* M = Standing ? Standing->Remembers(S->GetDisplayName()) : nullptr;
+	if (!M || M->bSpokenOf) { if (Own.Regard > 0.35f) { Mind.Says.Add(ESay::Greet); } return; }
+	const EShipDeed Deed = (EShipDeed)M->LastDeed;
+	const FString At = M->System.IsEmpty() ? FString(TEXT("the last time we met")) : TEXT("at ") + M->System;
+	const bool bGift = Us->Systems && Own.Regard > 0.2f && (Deed == EShipDeed::Spared || Deed == EShipDeed::Helped);
+	Standing->SpokenOf(S->GetDisplayName());
+	// (One that speaks of the last time is one we know when we hear her.)
+	if (Us->Watch) { Us->Watch->NoteScan(S); }
+	Utter(*Us, SlonkVisits::Recollection(N.Voice, Deed, At), Own.Regard < -0.3f);
+	Mind.Meet(Other, Own);
+	if (bGift) { Us->Systems->TakeGift(*S, At); }
 }
 
 bool UShipConductComponent::CanHail(EHail Hail) const { return bMinded && Cast<AStarshipPawn>(Foe.Get()) && Mind.CanHear(Hail); }
@@ -301,6 +319,7 @@ bool UShipConductComponent::HailFrom(AStarshipPawn& Us, UShipConductComponent& T
 	if (To.Foe.Get() != &Us || !To.CanHail(Hail)) { return false; }
 	if (Us.Systems) { Us.Systems->ReportAs(TEXT("Captain"), TEXT("\u201c") + HailText(Hail, To.Mind.GetMood()) + TEXT(".\u201d"), FLinearColor(0.75f, 0.9f, 1.f)); }
 	const bool bTaken = To.Hail(Hail, FMath::FRand(), SkillOf(Us));
+	if (bTaken && Hail == EHail::Strike && Us.Systems) { Us.Systems->Beaten(*S, true); }
 	// Somebody who has given us a good day has told us who she is.
 	if (bTaken && Hail == EHail::Greet && Us.Watch) { Us.Watch->NoteScan(S); }
 	return bTaken;

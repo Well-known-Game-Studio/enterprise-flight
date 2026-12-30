@@ -36,7 +36,7 @@ FNature NatureOf(EStarshipClass Class, int32 Seed)
 		if (SlonkDesign::IsWarbird(Class))
 		{
 			const bool bHeavy = Class == C::RomulanHeavyWarbird;
-			Build(bHeavy ? 1700.f : 1400.f, bHeavy ? 1700.f : 1400.f, bHeavy ? 24.f : 20.f, bHeavy ? 34.f : 28.f, 9.f); Fly(180.0, 70.0, 0.45f);
+			Build(bHeavy ? 1700.f : 1400.f, bHeavy ? 1700.f : 1400.f, bHeavy ? 20.f : 16.f, bHeavy ? 28.f : 24.f, 9.f); Fly(180.0, 70.0, 0.45f);
 			N.bGreat = true; N.BeamCm = 2.4e6; N.BreakAt = 0.55f;
 		}
 	}
@@ -122,6 +122,13 @@ void FMind::Alarmed()
 {
 	// (What is done to one of them is done to her, near enough: she does not think it over while it is going on.)
 	if ((Mood == EMood::Calm || Mood == EMood::Warning) && Nature.IsArmed()) { bAlarmed = true; SinceStruck = 0.f; }
+}
+
+void FMind::Meet(const FOther& Other, const FOwn& Own)
+{
+	if (Mood != EMood::Calm || !Unwelcome(Other, Own) || Nature.Temper == ETemper::Meek || Nature.Temper == ETemper::Wary) { return; }
+	Enter(EMood::Warning);
+	bWillAct = WouldFire(Other); Patience = Nature.Patience * 1.5f; bAwaits = true;
 }
 
 void FMind::Enter(EMood To)

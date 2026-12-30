@@ -227,6 +227,15 @@ public:
 	const TArray<FOfficer>& GetOfficers() const { return Officers; }
 	const FShipCrew& GetCrew() const { return Crew; }
 	const FShipStores& GetStores() const { return Stores; }
+	/** Beaten: the hull has taken all it can, and whoever did it has the ship at her mercy. She is not lost: people are, and something is
+	 *  taken, and what is left of her is a slow warp and next to no guns, till a station has had her in hand. bStruck: we gave in before
+	 *  it came to that, and only what they wanted is gone. */
+	void Beaten(const class ASpaceVessel& By, bool bStruck);
+	bool IsCrippled() const { return bCrippled; }
+	/** Something from a ship that has cause to be grateful, for what we did (At: "at Sirius"). */
+	void TakeGift(const class ASpaceVessel& From, const FString& At);
+	/** As far as her own people can mend a system: all the way, unless she is crippled. */
+	float MendsTo(EShipSystem System) const;
 	/** Breathable air across the decks, 0..1; falls when life support cannot keep up. */
 	float GetAtmosphere() const { return Atmosphere; }
 	/** Where the air is heading given life support's effectiveness right now. */
@@ -329,5 +338,8 @@ private:
 	void CacheBase();
 	void ApplyEffects();
 	void TickRepairs(float DeltaTime);
+	bool bCrippled = false;
+	/** What By takes off us, in words. */
+	FString Plunder(const class ASpaceVessel& By);
 	AStarshipPawn* Ship() const;
 };

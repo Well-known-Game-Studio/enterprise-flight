@@ -562,6 +562,15 @@ void UFleetSubsystem::SupportResolved(const FString& ShipName, bool bSuccess, bo
 	Dirty();
 }
 
+void UFleetSubsystem::NoteFiredOn(const FString& ShipName)
+{
+	FFleetShip* S = FindMutable(ShipName);
+	if (!S || S->bLost) { return; }
+	S->Relation = FMath::Max(-1.f, S->Relation - 0.4f); S->Morale = FMath::Max(0.f, S->Morale - 0.1f);
+	Log(*S, TEXT("Fired on by the Enterprise."));
+	Dirty();
+}
+
 void UFleetSubsystem::SupportDeclined(const FString& ShipName)
 {
 	FFleetShip* S = FindMutable(ShipName);

@@ -83,7 +83,8 @@ struct FCrewSuspicion
 };
 
 /** Something that happened, for everyone it reaches to live in their own terms: a mission's turn, an encounter,
- *  the captain's choice. Tags (dotted): Combat.EnemyDestroyed, Combat.ShipSpared, Combat.FriendlyLost,
+ *  the captain's choice. Tags (dotted): Combat.EnemyDestroyed, Combat.ShipSpared, Combat.FriendlyLost, Combat.StrangerLost,
+ *  Combat.Beaten, Combat.Struck,
  *  Contact.First, Contact.Friendly, Contact.Hostile, Rescue, Loss.Civilians, Parley.Held, Parley.Failed,
  *  Away.Danger, Away.Routine, Order.Refused, Promise.Kept, Promise.Broken, Captain.Fair, Captain.Unfair,
  *  Discovery, Shore. */

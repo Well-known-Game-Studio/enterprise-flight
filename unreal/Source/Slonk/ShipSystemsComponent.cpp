@@ -1,4 +1,6 @@
 #include "ShipSystemsComponent.h"
+#include "BorgCube.h"
+#include "Standing.h"
 #include "CloakContact.h"
 #include "SlonkUIRoot.h"
 #include "ContactWatch.h"
@@ -569,9 +571,10 @@ bool UShipSystemsComponent::BeginResupply()
 		Report(EStation::Operations, FString::Printf(TEXT("Can't resupply: %s."), *Why), FLinearColor(1.f, 0.7f, 0.5f));
 		return false;
 	}
-	ResupplyLeft = ResupplySeconds; ResupplyStation = Station;
+	// (A ship in this state is a longer job.)
+	ResupplyLeft = ResupplySeconds * (bCrippled ? 3.f : 1.f); ResupplyStation = Station;
 	const ASpaceVessel* V = Cast<ASpaceVessel>(Station);
-	Report(EStation::Operations, FString::Printf(TEXT("%s has us. Taking on torpedoes, parts and supplies, their repair teams are coming aboard, wounded going across. About %.0f seconds."), V ? *V->GetDisplayName() : TEXT("The station"), ResupplySeconds));
+	Report(EStation::Operations, FString::Printf(TEXT("%s has us. Taking on torpedoes, parts and supplies, their repair teams are coming aboard, wounded going across. About %.0f seconds."), V ? *V->GetDisplayName() : TEXT("The station"), ResupplyLeft));
 	return true;
 }
 
@@ -599,6 +602,7 @@ void UShipSystemsComponent::FinishResupply()
 	AStarshipPawn* S = Ship();
 	const int32 Replacements = FMath::RoundToInt(Crew.Dead);
 	const int32 Treated = FMath::RoundToInt(Crew.Injured + Crew.Critical);
+	bCrippled = false;
 	Crew.Fit = Crew.Complement; Crew.Injured = 0.f; Crew.Critical = 0.f; Crew.Dead = 0.f;
 	Stores.SpareParts = 1.f; Stores.MedicalSupplies = 1.f; bPartsOutReported = false; bSuppliesOutReported = false;
 	for (FShipSystemState& St : Systems) { St.Integrity = 1.f; }
@@ -627,30 +631,102 @@ void UShipSystemsComponent::SetTriage(ETriage NewTriage)
 	Report(EStation::Medical, NewTriage == ETriage::CriticalFirst ? TEXT("Critical cases first. The walking wounded will wait.") : TEXT("Patching up whoever can go back to their post. The critical will have to hold on."));
 }
 
+float UShipSystemsComponent::MendsTo(EShipSystem System) const
+{
+	if (!bCrippled) { return 1.f; }
+	switch (System)
+	{
+	case EShipSystem::Shields: case EShipSystem::Phasers: case EShipSystem::Torpedoes: return 0.25f;
+	case EShipSystem::Warp: return 0.45f;   // (warp three, or a little better)
+	default: return 0.7f;
+	}
+}
+
+FString UShipSystemsComponent::Plunder(const ASpaceVessel& By)
+{
+	const AProceduralStarship* Craft = Cast<AProceduralStarship>(&By); AStarshipPawn* S = Ship();
+	if (By.IsA<ABorgCube>()) { return TEXT("They cut a section out of her as neat as a core sample, and then they stopped. I don't think they can see us any more. We aren't worth it to them."); }
+	switch (Craft ? SlonkPowers::Of(Craft->GetBuiltClass()) : SlonkPowers::EPower::None)
+	{
+	case SlonkPowers::EPower::Klingon:
+	{
+		const int32 Took = S && S->Weapons ? S->Weapons->TorpedoesCarried * 2 / 3 : 0;
+		if (Took <= 0) { return TEXT("They went through the magazine, and laughed at what was in it."); }
+		S->Weapons->TorpedoesCarried -= Took;
+		return FString::Printf(TEXT("They had a boarding party in the magazine before we could stop them: %d torpedoes gone."), Took);
+	}
+	case SlonkPowers::EPower::Orion:
+		Stores.SpareParts *= 0.2f; Stores.MedicalSupplies *= 0.2f;
+		return TEXT("They've been through the lockers: parts, medicines, anything that would lift. They left us a receipt.");
+	case SlonkPowers::EPower::Romulan: return TEXT("They were in the computers for four minutes. I have to suppose they have the lot: the charts, the codes, the crew list.");
+	default: return FString();
+	}
+}
+
+void UShipSystemsComponent::Beaten(const ASpaceVessel& By, bool bStruck)
+{
+	AStarshipPawn* S = Ship();
+	if (!S || (bCrippled && !bStruck)) { return; }
+	const AProceduralStarship* Craft = Cast<AProceduralStarship>(&By);
+	const FString Who = SlonkWatch::KindOf(By), Took = Plunder(By);
+	if (!bStruck)
+	{
+		bCrippled = true;
+		for (int32 i = 0; i < (int32)EShipSystem::Count; ++i) { Systems[i].Integrity = FMath::Min(Systems[i].Integrity, MendsTo((EShipSystem)i)); }
+		S->HullIntegrity = FMath::Max(S->HullIntegrity, 1.f);
+		ApplyCasualties(150.f);
+		Report(EStation::Engineering, TEXT("That's all she can take, Captain. The guns are gone, the shields won't hold, and it's warp three if I hold it together with my hands. She needs a station."), FLinearColor(1.f, 0.35f, 0.3f));
+	}
+	if (!Took.IsEmpty()) { Report(EStation::Security, Took, FLinearColor(1.f, 0.7f, 0.5f)); }
+	if (UCrewRosterSubsystem* R = Roster.Get())
+	{
+		FCrewExperience E; E.Tag = bStruck ? TEXT("Combat.Struck") : TEXT("Combat.Beaten"); E.Intensity = bStruck ? 0.6f : 0.9f; E.bCaptainsChoice = bStruck;
+		E.Group = Craft ? SlonkPowers::KeyOf(By) : FName();
+		E.Text = bStruck ? FString::Printf(TEXT("we struck to %s, and she took what she liked"), *SlonkWatch::WithArticle(Who)) : FString::Printf(TEXT("we were beaten by %s, and left to get home as we could"), *SlonkWatch::WithArticle(Who));
+		E.Text = E.Text.Left(1).ToUpper() + E.Text.Mid(1);
+		R->Experience(E);
+	}
+	UE_LOG(LogTemp, Log, TEXT("Beaten by %s%s"), *By.GetDisplayName(), bStruck ? TEXT(", having struck to her") : TEXT(""));
+}
+
+void UShipSystemsComponent::TakeGift(const ASpaceVessel& From, const FString& At)
+{
+	const FLinearColor Glad(0.6f, 1.f, 0.6f);
+	if (Stores.SpareParts < 0.9f) { Stores.SpareParts = FMath::Min(1.f, Stores.SpareParts + 0.35f); bPartsOutReported = false; Report(EStation::Engineering, TEXT("They've put a crate across to us: spare parts, and some of them better than what I'd be replacing."), Glad); }
+	else if (Stores.MedicalSupplies < 0.9f) { Stores.MedicalSupplies = FMath::Min(1.f, Stores.MedicalSupplies + 0.35f); bSuppliesOutReported = false; Report(EStation::Medical, TEXT("There's a case of medicines come across, with a note that I've had to have translated. It says thank you."), Glad); }
+	else { Report(EStation::Operations, TEXT("They wouldn't go without leaving us something. There's a case of bottles in the cargo bay, and I haven't asked what's in them."), Glad); }
+	if (UCrewRosterSubsystem* R = Roster.Get())
+	{
+		FCrewExperience E; E.Tag = TEXT("Contact.Friendly"); E.Intensity = 0.4f; E.Group = SlonkPowers::KeyOf(From); E.Place = From.GetDisplayName();
+		E.Text = FString::Printf(TEXT("The %s came to find us, for what we did %s"), *From.GetDisplayName(), *At);
+		R->Experience(E);
+	}
+}
+
 void UShipSystemsComponent::TickRepairs(float DeltaTime)
 {
 	for (FCompartment& K : Compartments) { K.Damage = FMath::Max(0.f, K.Damage - RepairPerSecond * 0.6f * CrewFactor() * DeltaTime); }
 	// The chief's pick: the worst system, shields and warp first when tied.
 	EShipSystem Target = RepairPriority;
-	if (Target == EShipSystem::Count || Systems[(int32)Target].Integrity >= 1.f)
+	if (Target == EShipSystem::Count || Systems[(int32)Target].Integrity >= MendsTo(Target))
 	{
-		float Worst = 1.f;
+		float Worst = 1.f; Target = EShipSystem::Count;
 		for (int32 i = 0; i < (int32)EShipSystem::Count; ++i)
 		{
-			if (Systems[i].Integrity < Worst - 1e-3f) { Worst = Systems[i].Integrity; Target = (EShipSystem)i; }
+			if (Systems[i].Integrity < Worst - 1e-3f && Systems[i].Integrity < MendsTo((EShipSystem)i)) { Worst = Systems[i].Integrity; Target = (EShipSystem)i; }
 		}
-		if (Worst >= 1.f) { Target = EShipSystem::Count; }
 	}
 	// Nothing broken: the team patches the hull, slowly.
 	if (Target == EShipSystem::Count)
 	{
 		if (AStarshipPawn* S = Ship())
 		{
-			if (S->HullIntegrity < 100.f)
+			const float Whole = bCrippled ? 40.f : 100.f;
+			if (S->HullIntegrity < Whole)
 			{
 				const float PartsK = Stores.SpareParts > 0.f ? 1.f : 0.25f;
 				const float Before = S->HullIntegrity;
-				S->HullIntegrity = FMath::Min(100.f, S->HullIntegrity + RepairPerSecond * 25.f * CrewFactor() * PartsK * DeltaTime);
+				S->HullIntegrity = FMath::Min(Whole, S->HullIntegrity + RepairPerSecond * 25.f * CrewFactor() * PartsK * DeltaTime);
 				Stores.SpareParts = FMath::Max(0.f, Stores.SpareParts - (S->HullIntegrity - Before) / 100.f * 0.12f);
 				if (Stores.SpareParts <= 0.f && !bPartsOutReported) { bPartsOutReported = true; Report(EStation::Engineering, TEXT("We're out of spare parts. I'm stripping what I can from the shuttles and the lounge."), FLinearColor(1.f, 0.6f, 0.4f)); }
 				if (S->HullIntegrity >= 100.f) { Report(EStation::Engineering, TEXT("Hull patched. She's whole again."), FLinearColor(0.6f, 1.f, 0.6f)); }
@@ -661,13 +737,14 @@ void UShipSystemsComponent::TickRepairs(float DeltaTime)
 	{
 		FShipSystemState& St = Systems[i];
 		const bool bTeam = (EShipSystem)i == Target;
-		St.bRepairing = bTeam && St.Integrity < 1.f;
-		if (St.Integrity < 1.f)
+		const float Best = MendsTo((EShipSystem)i);
+		St.bRepairing = bTeam && St.Integrity < Best;
+		if (St.Integrity < Best)
 		{
 			const float Before = St.Integrity;
 			// Repairs use spare parts; with the lockers empty the team cannibalises, at a quarter of the pace.
 			const float PartsK = Stores.SpareParts > 0.f ? 1.f : 0.25f;
-			St.Integrity = FMath::Min(1.f, St.Integrity + RepairPerSecond * (bTeam ? 1.f : 0.33f) * CrewFactor() * PartsK * DeltaTime);
+			St.Integrity = FMath::Min(Best, St.Integrity + RepairPerSecond * (bTeam ? 1.f : 0.33f) * CrewFactor() * PartsK * DeltaTime);
 			Stores.SpareParts = FMath::Max(0.f, Stores.SpareParts - (St.Integrity - Before) * 0.12f);
 			if (Stores.SpareParts <= 0.f && !bPartsOutReported) { bPartsOutReported = true; Report(EStation::Engineering, TEXT("We're out of spare parts. I'm stripping what I can from the shuttles and the lounge."), FLinearColor(1.f, 0.6f, 0.4f)); }
 			if (Hurts[i].Mended(St.Integrity))

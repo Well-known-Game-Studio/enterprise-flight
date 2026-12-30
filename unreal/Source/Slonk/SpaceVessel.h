@@ -552,6 +552,8 @@ class SLONK_API ASpaceStation : public ASpaceVessel
 public:
 	ASpaceStation();
 	virtual void Tick(float DeltaTime) override;
+	/** Fired on, she raises her shields and calls those of her side who are near; and says so, when it was we. */
+	virtual void OnStruck(float Applied, AActor* By) override;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Station")
 	float SpinDegPerSec = 0.4f;
@@ -580,6 +582,7 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<UDynamicMeshComponent>> Leaves;
 	UPROPERTY(Transient) TArray<TObjectPtr<UDynamicMeshComponent>> Workbees;
 	double ServiceTime = 0.;
+	float SinceProtest = 1000.f;
 	struct FPortTraffic
 	{
 		SlonkDock::FLane Lane;

@@ -26,6 +26,7 @@ namespace SlonkPowers
 	SLONK_API EPower Of(EStarshipClass Class);
 	/** What her people go by in the records: "Klingon"; a people of their own, "People 4711"; NAME_None with nobody behind her. */
 	SLONK_API FName KeyOf(const ASpaceVessel& Ship);
+	SLONK_API FName KeyOf(EPower Power);
 	/** Two ships of one side: what is done to the one the other takes to heart. */
 	SLONK_API bool AreTogether(const ASpaceVessel& A, const ASpaceVessel& B);
 	/** What they think of a Starfleet ship they know nothing of, -1 to 1. */

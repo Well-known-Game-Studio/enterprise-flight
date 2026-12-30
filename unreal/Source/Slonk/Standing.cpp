@@ -1,7 +1,9 @@
 #include "Standing.h"
 #include "CrewRoster.h"
 #include "Engine/GameInstance.h"
+#include "Fleet.h"
 #include "Kismet/GameplayStatics.h"
+#include "Missions.h"
 #include "VesselDesign.h"
 
 const TCHAR* UStandingSubsystem::SlotName = TEXT("Standing");
@@ -16,12 +18,9 @@ EPower Of(EStarshipClass Class)
 		: SlonkDesign::IsFleetClass(Class) || Class == EStarshipClass::Freighter ? EPower::Starfleet : EPower::None;
 }
 
-FName KeyOf(const ASpaceVessel& Ship)
+FName KeyOf(EPower Power)
 {
-	const AProceduralStarship* Craft = Cast<AProceduralStarship>(&Ship);
-	// (A station is Starfleet's, but for one a people of a world has built for itself.)
-	if (!Craft) { return Ship.IsA<ASpaceStation>() ? Ship.CivilizationSeed != 0 ? FName(*FString::Printf(TEXT("People %d"), Ship.CivilizationSeed)) : FName(TEXT("Federation")) : NAME_None; }
-	switch (Of(Craft->GetBuiltClass()))
+	switch (Power)
 	{
 	case EPower::Klingon: return TEXT("Klingon");
 	case EPower::Romulan: return TEXT("Romulan");
@@ -30,8 +29,17 @@ FName KeyOf(const ASpaceVessel& Ship)
 	case EPower::Vulcan: return TEXT("Vulcan");
 	case EPower::Tellarite: return TEXT("Tellarite");
 	case EPower::Starfleet: return TEXT("Federation");
-	default: return Ship.CivilizationSeed != 0 ? FName(*FString::Printf(TEXT("People %d"), Ship.CivilizationSeed)) : NAME_None;
+	default: return NAME_None;
 	}
+}
+
+FName KeyOf(const ASpaceVessel& Ship)
+{
+	const AProceduralStarship* Craft = Cast<AProceduralStarship>(&Ship);
+	// (A station is Starfleet's, but for one a people of a world has built for itself.)
+	if (!Craft) { return Ship.IsA<ASpaceStation>() ? Ship.CivilizationSeed != 0 ? FName(*FString::Printf(TEXT("People %d"), Ship.CivilizationSeed)) : FName(TEXT("Federation")) : NAME_None; }
+	const FName Key = KeyOf(Of(Craft->GetBuiltClass()));
+	return Key.IsNone() && Ship.CivilizationSeed != 0 ? FName(*FString::Printf(TEXT("People %d"), Ship.CivilizationSeed)) : Key;
 }
 
 bool AreTogether(const ASpaceVessel& A, const ASpaceVessel& B)
@@ -212,6 +220,15 @@ void UStandingSubsystem::Note(EShipDeed Deed, const ASpaceVessel& Ship, const FS
 	if (Ships.Num() > 100) { Ships.Sort([](const FShipMemory& A, const FShipMemory& B) { return A.bLost != B.bLost ? !A.bLost : A.Stardate > B.Stardate; }); Ships.SetNum(100); }
 	UE_LOG(LogTemp, Log, TEXT("Standing: %s, %s: %s; her people %.2f, she %.2f"), *Name, *Key.ToString(), W.Told, With(Key), WithShip(Ship));
 	Save();
+	// What is done to the Federation's own is Starfleet's business as well.
+	const bool bOurs = Key == TEXT("Federation"), bAlly = Key == TEXT("Andorian") || Key == TEXT("Vulcan") || Key == TEXT("Tellarite");
+	const int32 Cost = Deed == EShipDeed::FiredOn ? 10 : Deed == EShipDeed::Destroyed && Ship.bWeBegan ? 45 : Deed == EShipDeed::Murdered ? 80 : 0;
+	if (const UGameInstance* GI = Cost > 0 && (bOurs || bAlly) ? GetGameInstance() : nullptr)
+	{
+		const TCHAR* Did = Deed == EShipDeed::FiredOn ? TEXT("We fired on the") : TEXT("We destroyed the");
+		if (UMissionSubsystem* Orders = GI->GetSubsystem<UMissionSubsystem>()) { Orders->AddStanding(bOurs ? -Cost : -Cost / 2, FString::Printf(TEXT("%s %s"), Did, *Name)); }
+		if (UFleetSubsystem* Fleet = GI->GetSubsystem<UFleetSubsystem>()) { Fleet->NoteFiredOn(Name); }
+	}
 }
 
 void UStandingSubsystem::SpokenOf(const FString& Name)

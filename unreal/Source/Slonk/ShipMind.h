@@ -91,6 +91,8 @@ namespace SlonkMind
 		/** Whether there is any sense in saying it, as things stand; and whether she will listen to it now. */
 		static bool HasSense(EHail Hail, EMood With);
 		bool CanHear(EHail Hail) const { return Deaf <= 0.f && HasSense(Hail, Mood); }
+		/** She has said what she came to say, and waits for our answer to it, if we are nobody she would have so near. */
+		void Meet(const FOther& Other, const FOwn& Own);
 		/** A ship of her own people's has been fired on within her sight. */
 		void Alarmed();
 
