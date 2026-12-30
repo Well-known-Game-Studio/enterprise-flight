@@ -10,17 +10,45 @@ constructor path (`InitForTest`) that wires them to each other directly, skips t
 them, so the tests touch no save on disk and run in a second editor process with no window and no GPU.
 
 Tests are plain engine automation tests (`IMPLEMENT_SIMPLE_AUTOMATION_TEST`, under `WITH_DEV_AUTOMATION_TESTS`),
-named `Slonk.<System>.<Case>`. Run them all, or a prefix:
+named `Slonk.<System>.<Case>`. Build the editor, then:
 
 ```
-tools/run_tests.sh
-tools/run_tests.sh Slonk.Fleet
+python tools/run_tests.py --quick         # the tests that take a second or so each
+python tools/run_tests.py Slonk.Fleet     # the tests whose names begin so (several names are fine)
+python tools/run_tests.py                 # every test
 ```
 
-The script runs `UnrealEditor-Cmd` with `-nullrhi` and `Automation RunTests Slonk.`, writes the engine's JSON
-report to `/tmp/slonk-tests` and prints one line per test. They also appear in the editor's Session Frontend
-(Window > Test Automation) under Slonk. A test takes a fraction of a second; the process start takes most of a
-minute, so run them before a push rather than on every save.
+(On a Mac it is `python3`, or `tools/run_tests.sh`, which passes everything on.)
+
+| What is run | Tests | On a 24-core PC with 64 GB |
+|---|---|---|
+| `--quick` | about 260 | under a minute |
+| everything | 345 | about 15 minutes (50 in one editor, before) |
+
+Run the quick ones as you work, the whole of the system you changed when you think it is done, and everything before a
+merge. Nearly all of the full run's time goes on making land and looking at it.
+
+The script runs `UnrealEditor-Cmd` with `-nullrhi`, several at a time: as many as the machine has processors and
+memory for (`--jobs` to say how many). It deals the tests out in lots by how long each took before
+(`tools/test_times.json`), the longest first, and starts an editor on the next lot when one ends. It prints what
+failed and why. These count as failures too: a test that no editor reported on, an editor that went down or sat in one
+test for an hour, and a saved game that changed. It will not start if the editor was built before the source was last
+changed.
+
+`--info "some words"` prints what the tests say of themselves that matches, `--list` says which editor would run what,
+and `--save-times` keeps the new times, for when you have added a slow test or made one faster. The labs (`Lab.`),
+which write pictures and tables, are run only when you name them. The logs are `unreal/Saved/Logs/Tests_0.log` and on.
+The tests also appear in the editor's Session Frontend (Window > Test Automation). There the land ones are slower: the
+script has the game keep eight times as much of what its land is made from (`slonk.Land.Keep`), as those tests look at
+many places at once.
+
+If you write a slow test:
+
+- Run its independent parts side by side with `Tests/SideBySide.h`. The log says how long each part took.
+- Other editors are running other tests at the same time. Keep files in a folder of the test's own, not in the engine's
+  automation folder, which every editor empties when it starts.
+- When you check how long something takes, leave a wide margin, or take the best or the middle of several rounds, on the
+  test's own thread, while nothing else in the test is running.
 
 What is covered now: the complement (502 named people, every department with a head, deterministic by seed), a
 check that cannot fail and one that cannot pass, an experience moving trust, a transfer out and a join back (the
