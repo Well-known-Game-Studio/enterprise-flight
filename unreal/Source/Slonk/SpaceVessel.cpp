@@ -2223,7 +2223,8 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 		HullAccentColors={FLinearColor(.021f,.042f,.047f),
 			Classic ? FLinearColor(.24f,.28f,.29f) : FLinearColor(.035f,.138f,.117f),
 			Classic ? FLinearColor(.58f,.105f,.032f) : FLinearColor(.193f,.385f,.226f),
-			Classic ? FLinearColor(.97f,.565f,.146f) : FLinearColor(.375f,.278f,.105f)};
+			Classic ? FLinearColor(1.f,.759f,.396f) : FLinearColor(.375f,.278f,.105f)};
+		if (Classic) { HullAccentColors.Add(FLinearColor(.501f,.522f,.548f)); }
 		HullMetallic=Classic?.59f:.45f;
 		HullRoughness=Classic?.32f:.395f;
 		GlowColor=Classic ? FLinearColor(.05f,.26f,1.f) : FLinearColor(.048f,1.f,.415f);

@@ -179,20 +179,49 @@ namespace SlonkDesign
 			const double TipHeight=.217+R.FRandRange(-.009f,.009f);
 			const double Slope=TipHeight/(Span-Root);
 			const FVector C(.135,0,0);
+			// Tint groups of adjacent facets in the existing saucer rings.
+			// Sharing the surface avoids overlapping panel decals at range.
+			auto& Skin=H->GetMeshRef();
+			const int32 FirstDisk=Skin.MaxTriangleID();
 			Turn(0,C,false,{{0,-.032},{.322,-.032},{.35,-.022},{.365,-.009},
 				{.365,.008},{.339,.026},{.242,.052},{.122,.075},{0,.075}});
+			auto* SkinIDs=Skin.Attributes()->GetMaterialID();
+			for (int32 T=FirstDisk; T<Skin.MaxTriangleID(); ++T)
+			{
+				const FVector P=Skin.GetTriCentroid(T)/L-C;
+				if (P.Z<.009 || P.Z>.074) { continue; }
+				const int32 Ring=P.Z<.026?0:P.Z<.052?1:2;
+				const double Angle=FMath::Atan2(P.Y,P.X)+UE_DOUBLE_PI;
+				const int32 Sector=FMath::FloorToInt(Angle*36./UE_DOUBLE_PI);
+				if (((Sector/(Ring==2?3:2))*7+Ring*5)%11<4) { SkinIDs->SetValue(T,5); }
+			}
 			Turn(2,C,false,{{.362,-.005},{.366,-.004},{.366,.004},{.362,.005}});
 			Turn(2,C,false,{{0,.072},{.116,.072},{.101,.081},{0,.081}});
 			Turn(0,C,false,{{0,.08},{.082,.08},{.065,.091},{0,.093}});
-			Plate(0,-Z*.017,X,Y,.036,{
+			// Keep the painted underside continuous across the thinner fan and wings.
+			constexpr double SkinDepth=.036;
+			constexpr double SkinMid=Belly+SkinDepth*.5;
+			const int32 FirstFan=Skin.MaxVertexID();
+			Plate(0,Z*SkinMid,X,Y,SkinDepth,{
 				{-.5,-.244},{-.282,-Root},{.135,-Root},{.235,-.322},{.326,-.282},
 				{.407,-.209},{.456,-.119},{.474,0},{.456,.119},{.407,.209},{.326,.282},
 				{.235,.322},{.135,Root},{-.282,Root},{-.5,.244},{-.465,.185},
 				{-.44,.116},{-.428,.052},{-.425,0},{-.428,-.052},{-.44,-.116},{-.465,-.185}});
-			Body(0,0,{{-.423,.027,.014,.008},{-.302,.126,.029,.019},
-				{-.134,.208,.042,.025},{.039,.194,.053,.028},{.172,.101,.042,.028}});
-			Plate(0,{},X,Z,.012,{{-.463,.006},{-.445,.125},{-.425,.122},{-.138,.055},{-.192,.027},{-.414,-.014}});
-			Plate(2,{},X,Z,.013,{{-.451,.023},{-.441,.105},{-.428,.099},{-.427,.029}});
+			// Lower only the dorsal trailing edge. Keep the fold at full
+			// thickness and leave the flat ventral painting plane untouched.
+			for (int32 V=FirstFan; V<Skin.MaxVertexID(); ++V)
+			{
+				FVector P=Skin.GetVertex(V);
+				if (P.X<-.4*L && P.Z>0)
+				{
+					P.Z=(Belly+SkinDepth*.5)*L;
+					Skin.SetVertex(V,P);
+				}
+			}
+			Body(0,0,{{-.423,.027,.012,-.007},{-.302,.126,.029,.015},
+				{-.134,.208,.045,.021},{.039,.194,.053,.028},{.172,.101,.042,.028}});
+			Plate(0,{},X,Z,.009,{{-.454,-.018},{-.445,.125},{-.425,.122},{-.138,.055},{-.192,.027},{-.409,-.024}});
+			Plate(2,{},X,Z,.010,{{-.451,.023},{-.441,.105},{-.428,.099},{-.427,.029}});
 			for (int I=-10; I<=10; ++I)
 			{
 				const FRotator Rot(0,I*6.,0);
@@ -207,32 +236,33 @@ namespace SlonkDesign
 			{
 				Plate(Slot,Z*(Belly-.00045-.00048*Layer),X,Across,.00062,Shape);
 			};
-			// The central bird crosses the innermost scallops on layer 4.
-			Paint(1,5,Y,{{-.356,-.112},{-.241,-.058},{-.174,-.043},{-.06,-.093},{.083,-.098},
-				{.178,-.071},{.21,-.033},{.353,0},{.21,.033},{.178,.071},{.083,.098},
-				{-.06,.093},{-.174,.043},{-.241,.058},{-.356,.112},{-.318,0}});
-			Paint(3,6,Y,{{-.338,-.097},{-.172,-.035},{-.045,-.085},{.078,-.09},{.171,-.062},
-				{.208,-.021},{.32,0},{.208,.021},{.171,.062},{.078,.09},{-.045,.085},
-				{-.172,.035},{-.338,.097},{-.301,0}});
-			Paint(4,7,Y,{{-.38,0},{-.274,-.036},{-.16,-.023},{-.039,-.071},{.093,-.072},
-				{.176,-.043},{.257,0},{.176,.043},{.093,.072},{-.039,.071},{-.16,.023},{-.274,.036}});
+			// The central bird sits between the innermost scallops.
+			// Pale breast and short hooked beak, with a three-lobed tail.
+			Paint(1,5,Y,{{-.344,0},{-.327,-.036},{-.222,-.062},{-.128,-.077},{-.047,-.096},
+				{.095,-.101},{.174,-.075},{.214,-.036},{.291,0},{.214,.036},{.174,.075},
+				{.095,.101},{-.047,.096},{-.128,.077},{-.222,.062},{-.327,.036}});
+			Paint(3,6,Y,{{-.338,0},{-.319,-.033},{-.115,-.071},{.088,-.095},{.171,-.07},
+				{.211,-.03},{.278,0},{.211,.03},{.171,.07},{.088,.095},{-.115,.071},{-.319,.033}});
+			Paint(4,7,Y,{{-.297,0},{-.282,-.028},{-.154,-.052},{-.052,-.083},{.093,-.09},
+				{.163,-.068},{.205,-.032},{.248,0},{.205,.032},{.163,.068},{.093,.09},
+				{-.052,.083},{-.154,.052},{-.282,.028}});
 
 			for (double S : {-1.,1.})
 			{
 				const FVector Across=Y*S;
-				Paint(1,8,Across,{{-.153,.024},{-.097,.055},{.064,.055},{.105,.028},{-.086,.016}});
-				Paint(3,9,Across,{{-.114,.027},{-.085,.045},{.034,.045},{.069,.029}});
-				Paint(1,8,Across,{{.116,.051},{.175,.017},{.205,.018},{.155,.049}});
-				Paint(4,9,Across,{{.156,.037},{.177,.024},{.186,.025},{.164,.037}});
-				Paint(1,0,Across,{{-.376,.17},{-.269,.064},{-.151,.038},{-.217,.112},{-.294,.153}});
-				Paint(3,1,Across,{{-.36,.161},{-.261,.068},{-.169,.046},{-.223,.106},{-.285,.143}});
-				Paint(4,2,Across,{{-.335,.146},{-.253,.073},{-.19,.056},{-.243,.112}});
+				Paint(1,8,Across,{{-.106,.075},{-.061,.042},{-.036,.034},{-.009,.047},{-.024,.064},{-.055,.071}});
+				Paint(3,9,Across,{{-.073,.066},{-.037,.042},{-.021,.048},{-.035,.06}});
+				Paint(1,8,Across,{{.106,.065},{.141,.031},{.165,.022},{.184,.026},{.162,.045}});
+				Paint(4,9,Across,{{.14,.049},{.163,.03},{.17,.032},{.156,.043}});
+				Paint(1,0,Across,{{-.363,.173},{-.328,.109},{-.305,.047},{-.141,.031},{-.119,.066},{-.246,.124}});
+				Paint(3,1,Across,{{-.35,.162},{-.321,.103},{-.3,.052},{-.145,.038},{-.134,.066},{-.249,.119}});
+				Paint(4,2,Across,{{-.305,.133},{-.284,.095},{-.269,.063},{-.155,.043},{-.141,.063},{-.243,.113}});
 
 				// Extrude and color the outer panel in plan, then shear the
 				// entire tip assembly through the same dihedral about the root.
 				const int32 First=H->GetMeshRef().MaxVertexID();
-				Plate(0,Z*-.017,X,Across,.036,{{-.282,Root},{.135,Root},{.346,Span},{.147,Span}});
-				Plate(2,Z*.002,X,Across,.003,{{-.255,.346},{-.225,.346},{.163,Span},{.146,Span}});
+				Plate(0,Z*SkinMid,X,Across,SkinDepth,{{-.282,Root},{.135,Root},{.346,Span},{.147,Span}});
+				Plate(5,Z*(Belly+SkinDepth+.0003),X,Across,.0014,{{-.255,.346},{-.225,.346},{.163,Span},{.146,Span}});
 				auto Feathers=[&](double Start,double End,int Num,double Back,double LastBack,double Front,double LastFront)
 				{
 					for (int I=0; I<Num; ++I)
@@ -246,9 +276,13 @@ namespace SlonkDesign
 						Paint(1,0,Across,{{F0,U},{F1,V},{R1+.066,V},{Tip+.014,Mid+.013},{Tip+.003,Mid+.007},{Tip,Mid},{Tip+.003,Mid-.007},{Tip+.014,Mid-.013},{R0+.066,U}});
 						Paint(3,1,Across,{{F0-.004,U+.002},{F1-.004,V-.002},{R1+.069,V-.002},{Tip+.022,Mid+.009},{Tip+.012,Mid},{Tip+.022,Mid-.009},{R0+.069,U+.002}});
 						Paint(4,2,Across,{{F0-.008,U+.003},{F1-.008,V-.003},{R1+.081,V-.003},{Tip+.045,Mid+.01},{Tip+.033,Mid},{Tip+.045,Mid-.01},{R0+.081,U+.003}});
-						const double Scallop=(F0+F1)*.5-(F0-R0)*.36;
-						Paint(1,3,Across,{{F0,U+.001},{F1,V-.001},{Scallop,Mid+.01},{Scallop-.012,Mid},{Scallop,Mid-.01}});
-						Paint(4,4,Across,{{F0-.002,U+.004},{F1-.002,V-.004},{Scallop+.007,Mid+.008},{Scallop,Mid},{Scallop+.007,Mid-.008}});
+						// Two courses of rounded coverts break up the long primaries.
+						const double Scallop=(F0+F1)*.5-(F0-R0)*.52;
+						Paint(1,3,Across,{{F0,U+.001},{F1,V-.001},{Scallop+.021,V-.003},{Scallop+.004,Mid+.011},{Scallop,Mid},{Scallop+.004,Mid-.011},{Scallop+.021,U+.003}});
+						Paint(4,4,Across,{{F0-.002,U+.003},{F1-.002,V-.003},{Scallop+.023,V-.005},{Scallop+.008,Mid+.01},{Scallop+.004,Mid},{Scallop+.008,Mid-.01},{Scallop+.023,U+.005}});
+						const double Inner=Scallop+(F0-R0)*.25;
+						Paint(1,5,Across,{{F0,U+.001},{F1,V-.001},{Inner,Mid+.01},{Inner-.012,Mid},{Inner,Mid-.01}});
+						Paint(4,6,Across,{{F0-.002,U+.004},{F1-.002,V-.004},{Inner+.007,Mid+.008},{Inner,Mid},{Inner+.007,Mid-.008}});
 					}
 				};
 				Feathers(Root,Span,6,-.25,.156,.117,.324);
@@ -259,16 +293,21 @@ namespace SlonkDesign
 					P.Z+=Slope*(S*P.Y-Root*L);
 					Wing.SetVertex(V,P);
 				}
-				Feathers(.079,Root,5,-.176,-.25,.158,.117);
+				Feathers(.103,Root,5,-.176,-.25,.158,.117);
 
 				// Long silver tubes with dark recessed end bells and cool collectors.
 				const FVector Engine(0,S*Span,TipHeight);
 				Turn(0,Engine,true,{{0,-.177},{.034,-.177},{.041,-.158},{.045,-.059},
 					{.046,.401},{.044,.45},{.039,.465},{0,.465}});
-				Turn(1,Engine,true,{{.033,-.179},{.044,-.176},{.044,-.113},{.038,-.099}});
+				Turn(5,Engine,true,{{.033,-.188},{.042,-.184},{.045,-.174},{.045,-.113},{.038,-.099}});
 				Turn(2,Engine,true,{{.042,-.116},{.046,-.115},{.046,-.102},{.042,-.101}});
-				Turn(1,Engine,true,{{0,-.181},{.031,-.181},{.035,-.175},{0,-.174}});
+				// Rolled silver rim around a recessed, unlit exhaust.
+				Turn(0,Engine,true,{{.031,-.178},{.031,-.19},{.034,-.193},{.039,-.192},{.043,-.183},{.042,-.177}});
+				Turn(1,Engine,true,{{0,-.179},{.027,-.179},{.0315,-.189},{.032,-.178},{0,-.176}});
+				Turn(2,Engine,true,{{.017,-.178},{.018,-.181},{.022,-.181},{.023,-.178}});
 				Turn(1,Engine,true,{{0,.461},{.046,.453},{.047,.467},{.038,.48},{.024,.488},{0,.49}});
+				Turn(5,Engine,true,{{.043,.454},{.047,.455},{.048,.463},{.047,.468},{.044,.469}});
+				Turn(2,Engine,true,{{.018,.486},{.019,.49},{.023,.49},{.026,.486}});
 				Turn(2,Engine,true,{{.044,.443},{.047,.444},{.047,.452},{.044,.453}});
 				CurrentMaterialID()=0;
 				RevolveX(G,Engine*L,Scaled({{0,.488},{.019,.485},{.012,.492},{0,.495}},L,L),24);
@@ -1153,11 +1192,13 @@ bool FRomulanHullTest::RunTest(const FString&)
 			{
 				const auto& Mesh=Part->GetMeshRef();
 				const auto* IDs=Mesh.Attributes()->GetMaterialID();
+				const int HullSlots=Class==EStarshipClass::RomulanBirdOfPrey?6:5;
+				const int RequiredSlots=Part==H?HullSlots:1;
 				int Mask=0;
 				for (int T : Mesh.TriangleIndicesItr())
 				{
 					const int Slot=IDs->GetValue(T);
-					if (!(Mesh.GetTriArea(T)>.001) || Slot<0 || Slot>(Part==H?4:0)) { ++Bad; }
+					if (!(Mesh.GetTriArea(T)>.001) || Slot<0 || Slot>=RequiredSlots) { ++Bad; }
 					else { Mask|=1<<Slot; }
 					if (Large)
 					{
@@ -1167,7 +1208,7 @@ bool FRomulanHullTest::RunTest(const FString&)
 						if (Box.Intersect(Tunnel)) { ++Bad; }
 					}
 				}
-				TestEqual(TEXT("Material coverage"),Mask,Part==H?31:1);
+				TestEqual(TEXT("Material coverage"),Mask,(1<<RequiredSlots)-1);
 				for (int V : Mesh.VertexIndicesItr()) { Bounds+=Mesh.GetVertex(V); }
 			}
 			if (Large)
@@ -1249,6 +1290,14 @@ bool FRomulanHullTest::RunTest(const FString&)
 				TestTrue(TEXT("Paired raised collectors near the bow"),Collectors.IsValid &&
 					Collectors.Min.Z>.18 && Collectors.Min.X>.46 && Collectors.GetSize().Y>1.2);
 				int32 PaintedTips=0;
+				FBox TailEdge(ForceInit);
+				for (int V : H->GetMeshRef().VertexIndicesItr())
+				{
+					const FVector P=H->GetMeshRef().GetVertex(V)/L;
+					if (P.X<-.48) { TailEdge+=P; }
+				}
+				TestTrue(TEXT("Thin fan edge spanning both corners"),TailEdge.IsValid &&
+					TailEdge.GetSize().Y>.45 && TailEdge.GetSize().Z<.02);
 				const auto& Shell=H->GetMeshRef();
 				const auto* IDs=Shell.Attributes()->GetMaterialID();
 				for (int T : Shell.TriangleIndicesItr())

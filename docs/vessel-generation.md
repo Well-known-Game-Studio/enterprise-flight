@@ -812,3 +812,9 @@ Spawn `RomulanBirdOfPrey` at SizeCm 13100 with seed 66. From the bow, check that
 Five inner and six outer feathers on each side use thin plates in the hull's accent material slots. The outer feathers and wing share a transform so the pattern follows changes in span and rise. Keep the central bird above the innermost feather layers to avoid coplanar surfaces. The small blue collectors use the glow mesh, separate from the amber running lights.
 
 Run `Slonk.Vessel.RomulanHulls` to check the raised collector positions, feather coverage on both wings and aft extent. For visual comparison, use the [episode stills and illustrated views](https://www.ex-astris-scientia.org/scans/romulans1.htm). The drawings are a proportion guide. The episode frames are perspective views.
+
+## R120 Classic hull finish
+
+Use the R119 setup for a direct comparison. Look along the underside from aft to check the pale breast, three-part tail and two rows of shorter feathers over the primaries. The fan tapers from 3.6% of nominal length at the wing to 1.8% at the trailing corners (2.36 m at 131 m). The underside stays fixed so the markings meet across the bend. The Romulan hull test also checks the thickness and width of the trailing corners.
+
+From above, the sixth hull material (slot 5) tints groups of existing disk faces without adding another surface. From behind, look for silver lips around dark exhaust cavities. The aft ends stay unlit. The forward collectors retain their separate blue emission.
