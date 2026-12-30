@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "FleetAid.h"
 #include "ShipMind.h"
 #include "ShipConduct.generated.h"
 
@@ -42,6 +43,8 @@ public:
 	/** It is the Enterprise that she is about. */
 	bool IsAboutUs() const;
 	EVesselPosture GetPosture() const;
+	/** The same towards whoever it is that she is fighting. */
+	EVesselPosture GetPostureOf() const;
 	/** Any ship that the Enterprise has something to settle with, now: the nearest. */
 	static UShipConductComponent* AboutUs(const UObject* Context);
 
@@ -69,6 +72,16 @@ public:
 	void HasWords() { bHasWords = true; }
 	/** No beam outlives the ship that fires it, nor her being here. */
 	void StopBeam();
+	/** She keeps company with the Enterprise from now on (FleetCompany.h): she does as she is asked, and flies in this place beside us
+	 *  (0 to starboard, 1 to port, 2 astern). */
+	void Join(SlonkAid::EOrder InOrder, int32 InPlace);
+	void Give(SlonkAid::EOrder InOrder, AActor* InMark = nullptr);
+	/** She goes back to being nobody's. */
+	void Part();
+	bool IsCompany() const { return bCompany; }
+	SlonkAid::EOrder GetOrder() const { return Order; }
+	/** The place she keeps, as seen from the Enterprise (cm). */
+	static FVector PlaceOf(int32 Place);
 	/** Tests: no thinking of her own till she is told of somebody. */
 	void SetFoe(AActor* InFoe);
 
@@ -86,6 +99,15 @@ private:
 	/** Under way out of here at warp, once she is clear. */
 	void TickDeparture(float Dt);
 	void LookAbout();
+	/** What she was asked to do, done: whom she fights for us, if anybody. */
+	void Obey();
+	AActor* Whom() const;
+	/** Somebody that can be fought: there, in reach, and not beaten. */
+	bool IsFit(const AActor* A) const;
+	/** Beside us, wherever we go. */
+	bool KeepPlace(float Dt);
+	/** Not down into the air of a world. */
+	FVector Above(const FVector& At) const;
 
 	SlonkMind::FMind Mind;
 	SlonkMind::FHelm Helm;
@@ -102,4 +124,12 @@ private:
 	bool bDefied = false;
 	/** She asked us to go: it was not that we had our weapons on her. */
 	bool bAsked = false;
+	bool bCompany = false, bOnOrders = false;
+	SlonkAid::EOrder Order = SlonkAid::EOrder::WithUs;
+	TWeakObjectPtr<AActor> Mark;
+	int32 Place = 0;
+	/** Where she is from us, and which way we have been heading, a moment behind. */
+	FVector Beside = FVector::ZeroVector;
+	FQuat Heading = FQuat::Identity;
+	bool bBeside = false;
 };

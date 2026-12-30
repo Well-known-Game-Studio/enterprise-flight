@@ -92,6 +92,7 @@ struct FStarshipLightSpec
 class AShuttlecraftPawn;
 class UScienceScannerComponent;
 class UContactWatchComponent;
+class UFleetCompanyComponent;
 class UShipSystemsComponent;
 
 UCLASS()
@@ -316,6 +317,10 @@ public:
 	/** What the bridge knows of the ships about her, and the officer who keeps an eye on them. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UContactWatchComponent> Watch;
+
+	/** The ships of the fleet that are with us. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UFleetCompanyComponent> Company;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components|Cameras")
 	TObjectPtr<USpringArmComponent> ChaseArm;

@@ -321,6 +321,7 @@ public:
 	void GoFrom(const FVector& Way);
 	/** For her captain: where a place is whatever the origin does, and the way that she has on her. */
 	FVector UniverseOf(const FVector& World) const { return ToUniverse(World); }
+	FVector WorldOf(const FVector& Universe) const { return ToWorld(Universe); }
 	void SetVelocityOf(const FVector& V);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship")

@@ -85,8 +85,8 @@ FString OrderText(EOrder Order)
 
 FString OrderMeans(EOrder Order)
 {
-	static const TCHAR* const L[] = { TEXT("She keeps by us, and joins in whatever we are in"), TEXT("She goes for the ship that our weapons are locked on"), TEXT("She stays there, and looks after herself"),
-		TEXT("She goes for whoever is firing on us, and for nobody else"), TEXT("She leaves us") };
+	static const TCHAR* const L[] = { TEXT("She keeps by us, and goes for what we go for"), TEXT("She goes for the ship our weapons are locked on, and keeps at it"), TEXT("She stays there, and looks after herself"),
+		TEXT("She keeps by us, and takes on whoever else is at us"), TEXT("She leaves us") };
 	return Order < EOrder::Count ? L[(int32)Order] : TEXT("");
 }
 

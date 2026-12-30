@@ -364,6 +364,7 @@ void UFleetSubsystem::AdvanceSeconds(float Seconds, const FMissionShipState& Shi
 
 void UFleetSubsystem::LiveHour(FFleetShip& S)
 {
+	if (S.bWithUs) { return; }
 	FFleetMission& M = S.Mission;
 	switch (M.Task)
 	{
@@ -569,6 +570,26 @@ void UFleetSubsystem::NoteFiredOn(const FString& ShipName)
 	S->Relation = FMath::Max(-1.f, S->Relation - 0.4f); S->Morale = FMath::Max(0.f, S->Morale - 0.1f);
 	Log(*S, TEXT("Fired on by the Enterprise."));
 	Dirty();
+}
+
+void UFleetSubsystem::Lend(const FString& ShipName, bool bNeed)
+{
+	FFleetShip* S = FindMutable(ShipName); if (!S || S->bLost) { return; }
+	S->bWithUs = true;
+	Log(*S, bNeed ? TEXT("Went to the help of the Enterprise.") : TEXT("Joined the Enterprise."));
+	Dirty();
+}
+
+bool UFleetSubsystem::GiveBack(const FString& ShipName, bool bFought, float Hull, bool bGo)
+{
+	FFleetShip* S = FindMutable(ShipName); if (!S || !S->bWithUs) { return false; }
+	S->bWithUs = false;
+	if (S->bLost || Hull <= 0.f) { return false; }
+	S->Condition = FMath::Min(S->Condition, FMath::Max(Hull, 0.15f));
+	if (bFought) { S->Relation = FMath::Min(1.f, S->Relation + 0.1f); Log(*S, TEXT("Fought beside the Enterprise.")); }
+	Dirty();
+	if (bGo && S->Actor.IsValid()) { SendActor(*S, S->Mission.IsActive() && S->Mission.Task != EFleetTask::Returning); return S->Actor->IsInWarp() || S->Actor->IsAway(); }
+	return false;
 }
 
 void UFleetSubsystem::SupportDeclined(const FString& ShipName)

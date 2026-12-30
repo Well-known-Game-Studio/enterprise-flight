@@ -9,11 +9,10 @@
 #define SLONK_TEST_FLAGS (EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 #endif
 
-using namespace SlonkAid;
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkAidAnswers, "Slonk.Aid.Answers", SLONK_TEST_FLAGS)
 bool FSlonkAidAnswers::RunTest(const FString&)
 {
+	using namespace SlonkAid;
 	auto With = [](TFunctionRef<void(FAsked&)> Set) { FAsked A; Set(A); return Ask(A); };
 	TestTrue(TEXT("Idle at her station, she keeps us company"), With([](FAsked&) {}).Answer == EAnswer::Coming);
 	TestTrue(TEXT("At another star she cannot"), With([](FAsked& A) { A.bHere = false; A.bNeed = true; }).Answer == EAnswer::Far);
@@ -40,6 +39,7 @@ bool FSlonkAidAnswers::RunTest(const FString&)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkAidWill, "Slonk.Aid.Will", SLONK_TEST_FLAGS)
 bool FSlonkAidWill::RunTest(const FString&)
 {
+	using namespace SlonkAid;
 	FMark Raider; Raider.bHostile = true;
 	TestTrue(TEXT("Whoever is at us"), WillFire(Raider, -1.f) == EWill::Will);
 	FMark Trader; TestTrue(TEXT("Not one that has done nothing"), WillFire(Trader, 1.f) == EWill::Harmless);

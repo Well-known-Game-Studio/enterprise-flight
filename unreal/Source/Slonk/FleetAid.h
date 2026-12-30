@@ -10,8 +10,9 @@ enum class EFleetTrouble : uint8;
 
 namespace SlonkAid
 {
-	/** What a ship that keeps company with us has been asked to do: fly with us and join in what we are in; go for what our weapons
-	 *  are on; stay where she is; go for whoever is at us and nobody else; and go back to her own work. */
+	/** What a ship that keeps company with us has been asked to do: fly with us, and of those who are at us go for the one that we
+	 *  are at; go for what our weapons are on now, and keep at it; stay where she is; fly with us, and take whoever else is at us;
+	 *  and go back to her own work. */
 	enum class EOrder : uint8 { WithUs, Attack, Hold, Cover, Go, Count };
 
 	/** What comes of asking. Far: at another star, or on her way to one. */

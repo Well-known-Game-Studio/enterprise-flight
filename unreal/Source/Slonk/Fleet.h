@@ -109,6 +109,8 @@ struct FFleetShip
 	TWeakObjectPtr<AProceduralStarship> Actor;
 	/** The hull has been put where the saved record says (away, at its target, or home) since this session's load. */
 	bool bReconciled = false;
+	/** She has left it all to be with the Enterprise (FleetCompany.h): her hours stand still. Not saved: a game begun again finds her at her work. */
+	bool bWithUs = false;
 	FString TaskText() const;
 	const FFleetPerson* Head(ECrewDepartment Dept) const;
 	float Skill(ECrewSkill S) const;
@@ -179,6 +181,10 @@ public:
 	void SupportDeclined(const FString& ShipName);
 	/** We have fired on her, and her people will not forget it soon. */
 	void NoteFiredOn(const FString& ShipName);
+	/** She leaves what she is at and comes to us; and goes back to it, having fought by us or not, with so much of her hull left (0: she
+	 *  is not there to go). bGo: her hull is sent where her record says. Whether there is a record of her, and she was sent. */
+	void Lend(const FString& ShipName, bool bNeed);
+	bool GiveBack(const FString& ShipName, bool bFought, float Hull, bool bGo);
 	/** A hand lent to their ordinary work. */
 	void AssistResolved(const FString& ShipName, bool bSuccess);
 	/** The mission board was wiped (a reset): nothing of ours is on any ship's record any more. */
