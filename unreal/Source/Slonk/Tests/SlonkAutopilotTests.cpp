@@ -5,13 +5,19 @@
 // Under "Slonk.Autopilot."; tools/run_tests.sh runs them headless.
 
 #include "Misc/AutomationTest.h"
+#include "SlonkMeeting.h"
+#include "../FleetCompany.h"
+#include "../GameClock.h"
 #include "../PlanetBody.h"
 #include "../Sentry.h"
 #include "../SpaceVessel.h"
+#include "../StarshipHUD.h"
 #include "../StarshipMovementComponent.h"
 #include "../StarshipPawn.h"
 #include "Components/SphereComponent.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerState.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -312,6 +318,83 @@ bool FSlonkAutopilotNearByTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Without a thought for the turn she would go round it for good"), Fly(9240.0, 28.0, 60.0, 24.0, false).bThere);
 	// Far off, or on the bearing, it is no bound: such a leg is flown as it always was.
 	TestTrue(TEXT("Far off"), FMove::TurningSpeed(1.5e13, 90.0, Turn) > Full && FMove::TurningSpeed(1.5e13, 25.0, Turn / 60.0) > Full); TestTrue(TEXT("On the bearing"), FMove::TurningSpeed(1.0e9, 0.0, Turn) > 1.0e30);
+	return true;
+}
+
+namespace SlonkAutopilotTestHelpers
+{
+	/** The Enterprise with somebody at her helm, a display with a mark on it, and the clock: her own autopilot, her own movement. */
+	struct FHelmStage : SlonkTest::FMeeting
+	{
+		AStarshipHUD* Hud = nullptr; UGameClockSubsystem* Clock = nullptr; float Least = 1.0e9f, Seconds = 0.f;
+		FHelmStage(const TCHAR* Name, float Asked = 60.f) : FMeeting(Name)
+		{
+			APlayerController* PC = World->SpawnActor<APlayerController>(); PC->PlayerState = World->SpawnActor<APlayerState>();
+			Hud = World->SpawnActor<AStarshipHUD>(); Hud->PlayerOwner = PC; PC->MyHUD = Hud; PC->Possess(Us);
+			Clock = UGameClockSubsystem::Get(Us); Clock->SetRequested(Asked);
+		}
+		/** Every ship goes on by the way that she has on her. */
+		void Frame(float Dt = 1.f / 24.f)
+		{
+			World->DeltaTimeSeconds = Dt; ++GFrameCounter; const float Sim = UGameClockSubsystem::Sim(Us, Dt);
+			for (AProceduralStarship* S : Ships) { S->SetActorLocation(S->GetActorLocation() + S->Velocity * Sim); }
+			Us->HelmForTest(Dt); Us->Movement->TickComponent(Dt, LEVELTICK_All, nullptr); Seconds += Dt; Least = FMath::Min(Least, Clock->GetScale());
+		}
+		/** To the mark on impulse. How many seconds it took her, or -1. */
+		float Leg(AActor* Mark, double StandoffKm, float Most = 200.f)
+		{
+			Hud->NavTarget = Mark; Us->SetAutopilot(2, StandoffKm, 0.5f); Seconds = 0.f;
+			while (Us->AutopilotState == 2 && Seconds < Most) { Frame(); }
+			return Us->AutopilotState == 0 ? Seconds : -1.f;
+		}
+	};
+}
+
+// The same with the ship herself and not a copy of what she does: her autopilot, her movement, the clock and the mark on the display.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkAutopilotImpulseLegTest, "Slonk.Autopilot.ImpulseLeg", SLONK_TEST_FLAGS)
+bool FSlonkAutopilotImpulseLegTest::RunTest(const FString& Parameters)
+{
+	using namespace SlonkAutopilotTestHelpers;
+	// A ship lying 9,000 km off, wherever she lies.
+	for (const FVector& Way : { FVector(1.0, 0.0, 0.0), FVector(0.8, -0.4, 0.4), FVector(0.0, 1.0, 0.0), FVector(-1.0, 0.1, 0.0) })
+	{
+		FHelmStage M(TEXT("SlonkHelmNear")); AProceduralStarship* S = M.Add(EStarshipClass::Freighter, TEXT("Windfall"), Way.GetSafeNormal() * 9240.0);
+		TestTrue(TEXT("Somebody has the helm"), M.Us->IsPlayerControlled());
+		const float T = M.Leg(S, 10.0); AddInfo(FString::Printf(TEXT("9,240 km off, %s: %.0f s, to %.1f km"), *Way.ToCompactString(), T, M.Km(S)));
+		TestTrue(TEXT("There in good time"), T > 0.f && T < 30.f); TestEqual(TEXT("where she was told to be"), M.Km(S), 10.0, 1.5);
+	}
+	// One that is under way, going from us: come up with all the same.
+	for (const double KmS : { 25.0, 200.0 })
+	{
+		FHelmStage M(TEXT("SlonkHelmAfter")); AProceduralStarship* S = M.Add(EStarshipClass::Freighter, TEXT("Windfall"), FVector(5000.0, 0.0, 0.0)); S->SetVelocityOf(FVector(KmS * 1.0e5, 0.0, 0.0));
+		const float T = M.Leg(S, 10.0); AddInfo(FString::Printf(TEXT("Going from us at %.0f km/s: %.0f s, to %.1f km"), KmS, T, M.Km(S)));
+		TestTrue(TEXT("Come up with"), T > 0.f && T < 60.f); TestTrue(TEXT("and not from far off"), M.Km(S) < 12.0 + KmS * 0.1);
+	}
+	// On the far side of a world as great as Jupiter: out and round it at the clock that was asked for, and not for minutes at the bridge's.
+	{
+		FHelmStage M(TEXT("SlonkHelmRound")); APlanetBody* World = M.World->SpawnActor<APlanetBody>(FVector::ZeroVector, FRotator::ZeroRotator); World->RadiusKm = 70000.f; const double R = World->GetRadiusCm();
+		M.Us->SetActorLocation(FVector(-1.5 * R, 0.0, 0.0)); AProceduralStarship* S = M.Add(EStarshipClass::Freighter, TEXT("Windfall"), FVector(4.0 * R / 1.0e5, 0.0, 0.0));
+		const float T = M.Leg(S, 10.0, 600.f); AddInfo(FString::Printf(TEXT("Round a world of 70,000 km: %.0f s"), T)); TestTrue(TEXT("Round it in good time"), T > 0.f && T < 120.f);
+	}
+	// By hand: what we are making for holds the clock, and who goes with us does not.
+	{
+		FHelmStage M(TEXT("SlonkHelmHand")); AProceduralStarship* S = M.Add(EStarshipClass::Freighter, TEXT("Windfall"), FVector(3000.0, 0.0, 0.0)); M.Hud->NavTarget = S; M.Us->Movement->SetThrottle(0.2);
+		for (int32 i = 0; i < 60; ++i) { M.Frame(); } TestTrue(*FString::Printf(TEXT("Making for her: x%.0f at the least"), M.Least), M.Least < 10.f && M.Clock->HoldReason().Contains(TEXT("Windfall")));
+	}
+	{
+		FHelmStage M(TEXT("SlonkHelmWith")); AProceduralStarship* S = M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(0.0, 4.0, 0.0)); M.Us->Company->Ask(*S);
+		for (int32 i = 0; i < 600 && !S->Conduct->IsBeside(); ++i) { M.Us->Company->TickComponent(0.05f, LEVELTICK_All, nullptr); S->Tick(0.05f); }
+		TestTrue(TEXT("She is with us"), S->Conduct->IsBeside());
+		M.Hud->NavTarget = S; M.Us->Movement->SetThrottle(0.2); const FVector Off(1.7e5, 1.05e5, 0.0);
+		for (int32 i = 0; i < 200; ++i) { S->SetVelocityOf(FVector::ZeroVector); S->SetActorLocation(M.Us->GetActorLocation() + Off); M.Frame(); if (i == 60) { M.Least = 1.0e9f; } }
+		TestTrue(*FString::Printf(TEXT("With one of ours marked and beside us: x%.0f at the least"), M.Least), M.Least > 59.f);
+	}
+	// Nor does one that we are in formation with, whatever way she has on her.
+	{
+		FHelmStage M(TEXT("SlonkHelmForm")); AProceduralStarship* S = M.Add(EStarshipClass::Freighter, TEXT("Windfall"), FVector(5.0, 0.0, 0.0)); S->SetVelocityOf(FVector(2.5e6, 0.0, 0.0));
+		M.Hud->NavTarget = S; M.Us->Movement->SetOrbitHold(S, 1.0e4, TEXT("Windfall")); for (int32 i = 0; i < 200; ++i) { M.Frame(); if (i == 60) { M.Least = 1.0e9f; } }
+		TestTrue(*FString::Printf(TEXT("Astern of her: x%.0f at the least, %.1f km off"), M.Least, M.Km(S)), M.Least > 59.f && M.Km(S) < 200.0);
+	}
 	return true;
 }
 

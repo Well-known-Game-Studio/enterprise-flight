@@ -6809,6 +6809,16 @@ void AStarshipPawn::TickHarbour(float DeltaTime)
 	Movement->Harbour = In;
 }
 
+static bool IsBeside(const AActor* Other)
+{
+	const AProceduralStarship* S = Cast<AProceduralStarship>(Other); return S && S->Conduct && S->Conduct->IsBeside();
+}
+
+FVector AStarshipPawn::WayOf(const AActor* Other)
+{
+	const AProceduralStarship* S = Cast<AProceduralStarship>(Other); return S && !IsBeside(S) ? S->Velocity : FVector::ZeroVector;
+}
+
 void AStarshipPawn::TickClock(float DeltaTime)
 {
 	UGameClockSubsystem* Clock = UGameClockSubsystem::Get(this);
@@ -6859,8 +6869,9 @@ void AStarshipPawn::TickClock(float DeltaTime)
 			for (TActorIterator<AStarBody> It(GetWorld()); It; ++It) { ClockBodies.Add({ *It, It->GetRadiusCm(), It->StarName.IsEmpty() ? It->GetActorNameOrLabel() : It->StarName }); }
 			for (TActorIterator<ASpaceStation> It(GetWorld()); It; ++It) { ClockBodies.Add({ *It, (double)It->SizeCm * 4.0, It->GetDisplayName() }); }
 			for (TActorIterator<AImpactor> It(GetWorld()); It; ++It) { ClockBodies.Add({ *It, (double)It->Radius * 6.0, It->GetDisplayName() }); }   // a rock comes to the ship at 25 km/s
-			// The ship that is marked, if it is one: whoever is making for her does not want to be past her in a frame.
-			if (AStarshipHUD* H = PlayerHUD()) { FNavObject Mark; if (H->GetNavTargetInfo(Mark) && Cast<ASpaceVessel>(Mark.Actor)) { ClockBodies.Add({ Mark.Actor, Mark.RadiusCm * 4.0, Mark.Label }); } }
+			// The ship that is marked, if it is one: whoever is making for her does not want to be past her in a frame. (One beside us
+			// in company, or that we are in formation with, we are not making for: we are there.)
+			if (AStarshipHUD* H = PlayerHUD()) { FNavObject Mark; if (H->GetNavTargetInfo(Mark) && Cast<AProceduralStarship>(Mark.Actor) && !IsBeside(Mark.Actor) && !(Movement->bOrbitHold && Movement->OrbitBody == Mark.Actor)) { ClockBodies.Add({ Mark.Actor, Mark.RadiusCm * 4.0, Mark.Label }); } }
 			// A wormhole's mouth by its reach, where the ship is taken into it.
 			for (TActorIterator<AWormholeMouth> It(GetWorld()); It; ++It) { ClockBodies.Add({ *It, It->ReachRadii * It->RhoCm, TEXT("a wormhole") }); }
 		}
@@ -6870,15 +6881,16 @@ void AStarshipPawn::TickClock(float DeltaTime)
 			const AActor* A = B.Actor.Get(); if (!A) { continue; }
 			const FVector To = A->GetActorLocation() - Here; const double Dist = To.Size();
 			if (Dist < 1.0) { continue; }
-			// The ship's velocity less a rock's own: a rock closing on a ship at rest holds the clock all the same.
+			// The ship's velocity less a rock's own: a rock closing on a ship at rest holds the clock all the same. (And less another ship's.)
 			const AImpactor* Rock = Cast<AImpactor>(A);
-			const double Closing = FVector::DotProduct(Movement->Velocity - (Rock ? Rock->GetVelocity() : FVector::ZeroVector), To / Dist);
+			const double Closing = FVector::DotProduct(Movement->Velocity - (Rock ? Rock->GetVelocity() : WayOf(A)), To / Dist);
 			if (Closing <= 1.0) { continue; }
 			const double Seconds = FMath::Max(Dist - B.RadiusCm, 0.0) / Closing;
 			Low((float)UStarshipMovementComponent::ClockToGo(Seconds), FString::Printf(TEXT("closing on %s"), *B.Name));
 		}
 		// On an impulse leg, by the speed that she may have there and not the one she has: she is to turn to it and get under way at the same clock.
-		if (AutopilotState == 2 && NavDistanceKm > 0.f)
+		// (Not on her way out round a world, at a fraction of that: it would be minutes.)
+		if (AutopilotState == 2 && NavDistanceKm > 0.f && !bAutopilotClimb)
 		{
 			const double Left = FMath::Max((double)NavDistanceKm * 1.0e5 - AutopilotStandoffCm, 0.0);
 			Low((float)UStarshipMovementComponent::ClockToGo(Left / FMath::Max(UStarshipMovementComponent::ApproachSpeed(Left, Movement->ImpulseAcceleration, Movement->FullImpulseSpeed, AutopilotSeconds), 1.0)), TEXT("closing on her mark"));
@@ -6971,7 +6983,7 @@ void AStarshipPawn::SetAutopilot(int32 Mode, double StandoffKm, float Seconds)
 
 void AStarshipPawn::TickAutopilot(float DeltaTime)
 {
-	NavDistanceKm = -1.f;
+	NavDistanceKm = -1.f; bAutopilotClimb = false;
 	AStarshipHUD* H = PlayerHUD();
 	FNavObject O;
 	if (!H || !H->GetNavTargetInfo(O))
@@ -7021,7 +7033,7 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 		Goal = BlockC + Away * (BlockR * 1.6);
 		Aim = (Goal - Here).GetSafeNormal();
 		const double Rh = FVector::Dist(Here, BlockC);
-		bClimb = Rh < BlockR * 4.0;
+		bClimb = Rh < BlockR * 4.0; bAutopilotClimb = bClimb;
 		if (bClimb)
 		{
 			// From close in, the straight line to the goal can itself cross the body (from directly behind it, it
@@ -7159,7 +7171,9 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 	// Off the bearing she goes no faster than will let her come round to it. (She turns in real seconds, and goes in the world's.)
 	const double Off = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Aim, GetActorForwardVector()), -1.0, 1.0)));
 	const double Step = UGameClockSubsystem::Sim(this, DeltaTime), Scale = DeltaTime > 1.0e-4f ? FMath::Max(Step / DeltaTime, 1.0) : 1.0;
-	SetApproach(UStarshipMovementComponent::ImpulseLegSpeed(Dist - AutopilotStandoffCm, FVector::Dist(Goal, Here), Off, FMath::Min(Movement->MaxPitchRate, Movement->MaxYawRate) / Scale, Step,
+	// (And after a ship going away from us as fast as she goes besides, or we should never be there.)
+	const double After = FMath::Max(FVector::DotProduct(WayOf(O.Actor), D), 0.0) * FMath::Max(FMath::Cos(FMath::DegreesToRadians(Off)), 0.0);
+	SetApproach(After + UStarshipMovementComponent::ImpulseLegSpeed(Dist - AutopilotStandoffCm, FVector::Dist(Goal, Here), Off, FMath::Min(Movement->MaxPitchRate, Movement->MaxYawRate) / Scale, Step,
 		Movement->ImpulseAcceleration, Movement->FullImpulseSpeed, AutopilotSeconds));
 }
 

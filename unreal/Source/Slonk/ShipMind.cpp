@@ -310,7 +310,8 @@ void FMind::Think(float Dt, const FOther& Other, const FOwn& Own)
 	{
 		// She has struck. Fired on all the same, she runs for it with what she has.
 		if (bHit && InMood > 1.5f) { bBetrayed = true; Leave(ESay::Betrayed); return; }
-		if ((SinceStruck > 60.f && !bLocked) || Other.RangeCm > 2.0e7 || Other.bGone) { bSpared = true; Leave(ESay::Leave); }
+		// (Waiting to see what we do, she waits: at the speed of a chase she is two hundred kilometres off as soon as she has stopped.)
+		if ((SinceStruck > 60.f && !bLocked) || (Other.RangeCm > 2.0e7 && InMood > 30.f) || Other.bGone) { bSpared = true; Leave(ESay::Leave); }
 	}
 }
 

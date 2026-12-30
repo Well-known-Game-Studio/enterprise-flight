@@ -52,8 +52,10 @@ distances involved.
   making for a ship 9,000 km off she used to be past her before her nose had come round, and went round her for good. Off the bearing
   she now goes no faster than will let her come round to it (`TurningSpeed`), and never further in one frame than half of what is left
   (`ImpulseLegSpeed`). The leg also holds the clock by the same square, taken from the speed she may have there and not the one she has
-  yet (`ClockToGo`), and so does a ship that is marked. Test `Slonk.Autopilot.NearBy`: from 50 km to a hundred million, whichever way
-  it lies, at ×1, ×8 and ×60.
+  yet (`ClockToGo`), except on her way out round a world that is between them, where she goes at a fraction of that. A ship that is
+  marked holds the clock too while we close on her, unless she is beside us in company or we are in formation with her; and after one
+  going away from us she goes as fast as that besides. Tests `Slonk.Autopilot.NearBy` (from 50 km to a hundred million, whichever way it
+  lies, at ×1, ×8 and ×60) and `Slonk.Autopilot.ImpulseLeg` (the ship's own autopilot, movement and clock).
 - **Distance drives the generators.** A fleet ship's leg is its distance over the warp law at her class's cruise
   (Excelsior 8, Constitution 7, Miranda 6), whole hours, at least one; her hull's warp uses the same law, so "9 h
   out" is when she arrives. A far ship's trouble lasts long enough for a ship to come from her home system. A

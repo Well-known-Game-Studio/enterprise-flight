@@ -116,6 +116,8 @@ public:
 	/** Distance to the nav target this frame, km (-1 without one). */
 	UPROPERTY(BlueprintReadOnly, Category = "Autopilot") float NavDistanceKm = -1.f;
 	void SetAutopilot(int32 Mode, double StandoffKm, float Seconds);
+	/** A frame of the clock's holds and of the autopilot, for tests that fly her themselves. */
+	void HelmForTest(float DeltaTime) { TickClock(DeltaTime); TickAutopilot(DeltaTime); }
 	/** P: autopilot to the nav target, a warp leg or an impulse approach by range; pressed again it disengages. */
 	void ToggleAutopilot();
 	/** 8 and 9: the game clock's scale one preset down or up, with a word on screen about what holds it. */
@@ -940,6 +942,10 @@ private:
 	struct FClockBody { TWeakObjectPtr<AActor> Actor; double RadiusCm = 0.0; FString Name; };
 	TArray<FClockBody> ClockBodies;
 	float ClockScanTimer = 0.f;
+	/** On her way out round a world that is between her and her mark, and so a long way under the speed of the leg. */
+	bool bAutopilotClimb = false;
+	/** The way that a ship has on her: none, for one beside us in company, who goes as we go and says only how she moves by us. */
+	static FVector WayOf(const AActor* Other);
 	/** What the situation allows the game clock this frame (docs/time-design.md). */
 	void TickClock(float DeltaTime);
 	/** Finds the station whose harbour the craft is in, if any, for the clock, the drive and the helm's readout. */
