@@ -89,14 +89,28 @@ def free_gb():
         return 16.0
 
 
-def clear_logs(label):
-    """The logs of the last run so called, gone before this one begins: they are what it is told by."""
-    for f in glob.glob(os.path.join(UNREAL, "Saved", "Logs", glob.escape(label) + "_*.log")):
-        if re.fullmatch(re.escape(label) + r"_\d+\.log", os.path.basename(f)):
+def begin_logs(label):
+    """The logs of the last run so called, gone before this one begins, as they are what it is told by. Returns the file that says this
+    run is on, locked for as long as it is open: another so called is refused before it has touched anything."""
+    logs = os.path.join(UNREAL, "Saved", "Logs")
+    os.makedirs(logs, exist_ok=True)
+    on = open(os.path.join(logs, label + ".running"), "w")
+    try:
+        if WINDOWS:
+            import msvcrt
+            msvcrt.locking(on.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(on, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        sys.exit(f"NOT STARTED: another run called {label} is going on (--label calls this one something else)")
+    for f in os.listdir(logs):
+        if re.fullmatch(re.escape(label) + r"_\d+\.log", f, re.IGNORECASE):    # (one file on most disks, whatever its capitals)
             try:
-                os.remove(f)
+                os.remove(os.path.join(logs, f))
             except PermissionError:
-                sys.exit(f"NOT STARTED: {f} is in use: is another run going on? (--label calls this one's logs something else)")
+                sys.exit(f"NOT STARTED: {f} is in use (--label calls this run's logs something else)")
+    return on
 
 
 def share_out(names, times, jobs, exactly):
@@ -195,11 +209,13 @@ def main():
     a.add_argument("--info", metavar="REGEX", help="print what the tests say of themselves that matches")
     a.add_argument("--save-times", action="store_true")
     a.add_argument("--stale-ok", action="store_true")
-    a.add_argument("--hang-minutes", type=float, default=60.0, help="stop an editor that has been in one test for so long, or for a sixth of it without beginning any")
+    a.add_argument("--hang-minutes", type=float, default=60.0, help="stop an editor that has been in one test for so long, or for a sixth of it, 2 at the least, without beginning any")
     a.add_argument("--label", default="Tests", help="what the logs are called (Saved/Logs/<label>_0.log and on)")
     o = a.parse_args()
     if o.jobs < 0 or o.hang_minutes <= 0:
         a.error("--jobs is 0 (as many as there is room for) or more, and --hang-minutes more than 0")
+    if not re.fullmatch(r"[A-Za-z0-9-]+", o.label) or o.label.lower() == "slonk":
+        a.error("--label is letters, digits and dashes, and not Slonk, as the editor calls its own logs")
 
     every = tests_in_source()
     begin = [f for each in o.filters for f in each.split("+") if f]
@@ -228,7 +244,7 @@ def main():
         sys.exit("NOT STARTED: the editor was built before these were changed: " + ", ".join(old[:6]))
 
     exe, before, t0 = engine(), saves(), time.time()
-    clear_logs(o.label)
+    on = begin_logs(o.label)    # (kept, and with it the lock, till the end)
     print(f"{len(names)} tests in {len(lots)} lots, {jobs} at a time, about {about / 60:.1f} min" if len(lots) > 1 else f"{len(names)} test{'s' if len(names) > 1 else ''}, about {about / 60:.1f} min", flush=True)
     editors, failed, last = [], set(), time.time()
     try:
@@ -246,7 +262,7 @@ def main():
             if not running:
                 break
             for e in running:
-                if time.time() - e.since > (o.hang_minutes if e.started else o.hang_minutes / 6) * 60 and not e.hung:
+                if time.time() - e.since > (o.hang_minutes if e.started else max(o.hang_minutes / 6, 2)) * 60 and not e.hung:
                     e.hung = True
                     e.process.kill()
             if time.time() - last > 60:
