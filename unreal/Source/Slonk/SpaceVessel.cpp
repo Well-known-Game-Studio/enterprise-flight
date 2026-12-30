@@ -1013,7 +1013,7 @@ namespace
 
 	// A closed fan of leaves. Each sweep section lies in the vertical
 	// plane of a rib. The sill is wider and farther aft than the lintel.
-	void Hangar(FShipCtx& C,const FVector& Sill,double Width,double Height,int Leaves)
+	void Hangar(FShipCtx& C,const FVector& Sill,double Width,double Height,int Leaves,bool Twin=false)
 	{
 		TGuardValue<int32> Paint(CurrentMaterialID(),1);
 		const FTransform Frame(FRotator(0,90,0),Sill);
@@ -1035,9 +1035,25 @@ namespace
 		Sweep(1,-1,1,24,Scaled({{-.34,-.035},{.53,-.035},{.524,.115},{.243,.93},{.145,1},{-.34,1}},Height,Height));
 		for (int I=0; I<Leaves; ++I)
 		{
-			const double Gap=.012;
+			const double Gap=Twin?.008:.012;
 			Sweep(2,2.*I/Leaves-1+Gap,2.*(I+1)/Leaves-1-Gap,3,
 				Scaled({{.49,.062},{.564,.062},{.543,.212},{.265,.887},{.211,.887}},Height,Height));
+		}
+		if (Twin)
+		{
+			// Recess the fan visually between a curved eyebrow and a projecting apron.
+			Sweep(1,-1.06,1.06,20,Scaled({{-.13,1.02},{.20,1.02},{.15,1.14},{-.13,1.14}},Height,Height));
+			Sweep(2,-1.08,1.08,20,Scaled({{-.16,1.12},{.22,1.12},{.12,1.18},{-.16,1.18}},Height,Height));
+			Sweep(0,-1.07,1.07,20,Scaled({{-.13,-.14},{.72,-.14},{.85,-.086},{.79,-.042},{-.13,-.042}},Height,Height));
+			for (int Side : {-1,1})
+			{
+				CurrentMaterialID()=2;
+				Box(C.HM,Sill+FVector(-.57*Height,.51*Side*Width,.085*Height),
+					FVector(.17*Height,.063*Width,.39*Height));
+				CurrentMaterialID()=0;
+				Box(C.GM,Sill+FVector(-.662*Height,.51*Side*Width,.13*Height),
+					FVector(.022*Height,.021*Width,.14*Height));
+			}
 		}
 		Sweep(0,-1.04,1.04,24,Scaled({{-.22,.905},{.30,.905},{.276,1.01},{.085,1.089},{-.22,1.089}},Height,Height));
 		Sweep(2,-1.02,1.02,24,Scaled({{.12,-.076},{.61,-.076},{.634,.038},{.12,.038}},Height,Height));
@@ -1091,12 +1107,19 @@ namespace
 
 	// Keep the patrol and dock finishes consistent. The hull can still
 	// receive the fleet tint while dark fittings have their own response.
-	void PlatingFrame(UMaterialInstanceDynamic* Mat,FVector Center,float Radius,int32 Seed)
+	void PlatingFrame(UMaterialInstanceDynamic* Mat,FVector Center,float Radius,int32 Seed,EStarshipClass Class)
 	{
 		Mat->SetVectorParameterValue(TEXT("PlateOrigin"),FLinearColor(Center.X,Center.Y,Center.Z));
 		Mat->SetScalarParameterValue(TEXT("PlateRadius"),Radius);
 		Mat->SetScalarParameterValue(TEXT("PlateSeed"),float(uint32(Seed)%1024));
 		Mat->SetScalarParameterValue(TEXT("PlateSectors"),Radius>8500.f?56.f:48.f);
+		// Finer pearl courses on the larger saucer, wider satin panels on Miranda.
+		const bool Explorer=Class==EStarshipClass::Excelsior;
+		const bool Light=Class==EStarshipClass::Miranda;
+		Mat->SetScalarParameterValue(TEXT("PlateCourses"),Explorer?14.f:Light?11.f:10.f);
+		Mat->SetScalarParameterValue(TEXT("PlateContrast"),Explorer?.202f:Light?.191f:.165f);
+		Mat->SetScalarParameterValue(TEXT("PlateGloss"),Explorer?.225f:Light?.187f:.17f);
+		Mat->SetScalarParameterValue(TEXT("PlatePearl"),Explorer?.19f:Light?.155f:.14f);
 	}
 
 	void ShipFinish(UMaterialInstanceDynamic* Mat,int Slot)
@@ -1129,7 +1152,7 @@ namespace
 			FinishDriveSurface(Mesh,First,Slot);
 		};
 		Layer(C.HM,1,{{.90,-.49},{1.33,-.32},{1.24,.026},{1.03,.065},{.93,-.06}});
-		Layer(C.HM,2,{{1.12,.035},{1.27,-.013},{1.29,.041},{1.14,.102},{1.09,.084}});
+		Layer(C.HM,bSpokes?1:2,{{1.12,.035},{1.27,-.013},{1.29,.041},{1.14,.102},{1.09,.084}});
 		// A continuous luminous surface carries the falloff and radial grooves.
 		Layer(C.GM,2,{{0,-.39},{.99,-.38},{.99,-.075},{.78,-.152},{.49,-.223},{0,-.26}});
 		CurrentMaterialID()=1;
@@ -1344,7 +1367,7 @@ namespace
 		for (int S : {-1,1})
 		{
 			Block({-.065,.137*S,.033},{.218,.085,.02},0);
-			Hangar(C,FVector(-.192,.106*S,-.022)*L,.092*L,.043*L,12);
+			Hangar(C,FVector(-.192,.106*S,-.022)*L,.094*L,.043*L,14,true);
 			ImpulseExhaust(C,FVector(-.191,.023*S,.002)*L,.041*L,.024*L);
 			// Keel fairings blend the drop pylons into the broad underside.
 			CurrentMaterialID()=0;
@@ -1432,10 +1455,22 @@ namespace
 			{
 				const double U=J/16.;
 				Arch.Emplace(FQuat::Identity,FVector(.204*U,0,.122-.021*U*U)*L,
-					FVector(1,1+.22*U*U,1));
+					FVector(1,1+.54*U*U,1+.38*U*U));
 			}
 			PF::AppendSweepPolygon(C.HM,Opts(),FTransform(FRotator(0,90,0),FVector(-.124*L,0,0)),
 				Scaled({{-.019,0},{-.013,-.005},{.014,-.005},{.018,0},{.012,.005},{-.012,.005}},L,L),Arch);
+			// Follow the foil curvature so the service strip stays seated at both ends.
+			for (int Side : {-1,1})
+			{
+				for (int J=0; J<6; ++J)
+				{
+					const double U=.34+.10*J;
+					const double StripHeight=.127-.0191*U*U;
+					CurrentMaterialID()=J==4?1:2;
+					Box(C.HM,FVector(-.124,Side*.204*U,StripHeight)*L,FVector(.016,.018,.0016)*L,
+						FRotator(0,0,Side*FMath::RadiansToDegrees(FMath::Atan(.0382*U/.204))));
+				}
+			}
 			if (C.Outfit()==1)
 			{
 				Block({-.124,0,.122},{.061,.194,.022},2);
@@ -1450,10 +1485,17 @@ namespace
 			for (int End : {-1,1})
 			{
 				Block({-.129+End*.049,0,.123},{.004,.054,.020},1);
+				Block({-.129+End*.051,0,.123},{.003,.003,.019},2);
 				CurrentMaterialID()=0;
 				for (int S : {-1,1})
 				{
-					CylinderX(C.WM?C.WM:C.GM,FVector(-.129+End*.051,.014*S,.123)*L,.004*L,.002*L,12);
+					const FVector Mouth=FVector(-.129+End*.052,.014*S,.123)*L;
+					CurrentMaterialID()=2;
+					CylinderX(C.HM,Mouth,.0074*L,.003*L,16);
+					CurrentMaterialID()=1;
+					CylinderX(C.HM,Mouth+FVector(End*.0016*L,0,0),.0059*L,.001*L,16);
+					CurrentMaterialID()=0;
+					CylinderX(C.WM?C.WM:C.GM,Mouth+FVector(End*.0023*L,0,0),.0035*L,.001*L,16);
 				}
 			}
 		}
@@ -1516,7 +1558,24 @@ namespace
 			{.020,.229},{.028,.258},{.040,.285},{.047,.309},{.050,.338},
 			{.050,.368},{.048,.392},{.044,.413},{.039,.432},{.033,.448},
 			{.028,.459},{.024,.465},{.021,.466},{.0195,.463},{.0188,.459},{.017,.455},{.016,.450},{.0144,.441},{0,.441}},L,L);
+		// Assign the return of the lip a matte lining before applying the rake.
+		// Keep a single continuous shell so the bezel has no overlapping faces.
+		const int FirstFace=C.HM->GetMeshRef().MaxTriangleID();
 		RevolveX(C.HM,Stern,Profile,64,1,ExplorerBeam);
+		auto& Shell=C.HM->GetMeshRef();
+		if (Shell.HasAttributes() && Shell.Attributes()->HasMaterialID())
+		{
+			auto* Slots=Shell.Attributes()->GetMaterialID();
+			for (int T=FirstFace; T<Shell.MaxTriangleID(); ++T)
+			{
+				if (!Shell.IsTriangle(T)) { continue; }
+				const FVector Q=(Shell.GetTriCentroid(T)-Stern)/L;
+				if (Q.X>.440 && FMath::Square(Q.Y/ExplorerBeam)+Q.Z*Q.Z<FMath::Square(.021))
+				{
+					Slots->SetValue(T,1);
+				}
+			}
+		}
 		const int FirstWarm=C.WM?C.WM->GetMeshRef().MaxVertexID():0;
 		Deflector(C,Lip,ExplorerDish*L,ExplorerBeam,true);
 		if (C.WM)
@@ -1603,9 +1662,21 @@ namespace
 			CurrentMaterialID()=0;
 			const FVector Root(0,.039*L*S,-.019*L),Knee(0,S*(Y-.022*L),-.015*L);
 			const int Index=(S+1)/2;
-			Pylon(C,Index,Knee,{0,S*Y,Z-.014*L},-.245*L,-.178*L,-.287*L,-.218*L,.010*L);
-			Pylon(C,Index,Root,Knee,-.232*L,-.129*L,-.245*L,-.178*L,.009*L);
-			Block({-.261,S*Y/L,Z/L-.017},{.090,.022,.012},2);
+			Pylon(C,Index,Knee,{0,S*Y,Z-.014*L},-.253*L,-.168*L,-.305*L,-.225*L,.011*L);
+			Pylon(C,Index,Root,Knee,-.238*L,-.127*L,-.253*L,-.168*L,.009*L);
+			// Layer the drive saddle over the upturned knee and taper its ends.
+			CurrentMaterialID()=2;
+			Extrude(C.HM,FVector(-.265*L,S*Y,Z),FVector::ForwardVector,FVector::UpVector,
+				Scaled({{-.064,-.013},{-.043,-.025},{.034,-.025},{.057,-.015},{.052,-.012},{-.054,-.012}},L,L),.026*L);
+			for (int J=0; J<5; ++J)
+			{
+				Block({-.296+.014*J,S*Y/L,Z/L-.024},{.006,.028,.003},1);
+			}
+			// A flared knee joins both sweeps at the same station.
+			CurrentMaterialID()=2;
+			Extrude(C.HM,Knee,FVector::ForwardVector,FVector::UpVector,
+				Scaled({{-.264,-.001},{-.246,-.008},{-.181,-.008},{-.159,-.001},
+					{-.177,.007},{-.252,.007}},L,L),.018*L);
 			for (int J=0; J<7; ++J)
 			{
 				Block({-.241+.012*J,.031*S,-.008},{.009,.017,.003},2);
@@ -1756,7 +1827,11 @@ bool FSlonkPlateTest::RunTest(const FString&)
 		TestTrue(Asset+TEXT(" motif"),Parent->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("PlateStyle")),Style)
 			&& Style==FMath::Max(0,I-2));
 		auto* Mid=UMaterialInstanceDynamic::Create(Parent,GetTransientPackage());
-		PlatingFrame(Mid,FVector(3100,0,270),9200.f,33);
+		PlatingFrame(Mid,FVector(3100,0,270),9200.f,33,EStarshipClass::Excelsior);
+		float Courses=0;
+		TestTrue(Asset+TEXT(" Excelsior courses"),Mid->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("PlateCourses")),Courses) && Courses==14.f);
+		PlatingFrame(Mid,FVector(3100,0,270),9200.f,33,EStarshipClass::Miranda);
+		TestTrue(Asset+TEXT(" Miranda courses"),Mid->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("PlateCourses")),Courses) && Courses==11.f);
 		float Radius=0,Strength=0;
 		TestTrue(Asset+TEXT(" mesh scale"),Mid->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("PlateRadius")),Radius)
 			&& Radius==9200.f);
@@ -1872,6 +1947,11 @@ bool FSlonkRefitGeometry::RunTest(const FString&)
 			}
 			for (int Pod=0; Pod<2; ++Pod)
 			{
+				if (Class==EStarshipClass::Miranda && C.Outfit()==0)
+				{
+					const FVector Tube=FVector(-.183,Pod?.014:-.014,.123)*L;
+					TestTrue(Label+TEXT(" aft launcher opening"),Visible(Tube-Step,Tube+Step,C.WM));
+				}
 				// The Excelsior tail tapers upward. Sample its upper light strip.
 				const double Strip=Class==EStarshipClass::Excelsior?.317:.215;
 				const FVector Tail=Layout.NacStart[Pod]+FVector(Layout.TailInset,.06*Layout.NacW,Strip*Layout.NacH);
@@ -2316,7 +2396,7 @@ void AProceduralStarship::OnMeshesBuilt()
 		if (HullMID)
 		{
 			ShipFinish(HullMID,0);
-			PlatingFrame(HullMID,WindowSaucerCenter,WindowSaucerRadius,Seed);
+			PlatingFrame(HullMID,WindowSaucerCenter,WindowSaucerRadius,Seed,Built);
 		}
 		for (int I=0; I<AccentMIDs.Num() && I<3; ++I)
 		{
@@ -2385,7 +2465,7 @@ void AProceduralStarship::OnMeshesBuilt()
 			if (SlonkDesign::IsFleetClass(Built))
 			{
 				ShipFinish(EchoHullMIDs[i],0);
-				PlatingFrame(EchoHullMIDs[i],WindowSaucerCenter,WindowSaucerRadius,Seed);
+				PlatingFrame(EchoHullMIDs[i],WindowSaucerCenter,WindowSaucerRadius,Seed,Built);
 			}
 			TArray<UMaterialInterface*> Materials={EchoHullMIDs[i].Get()};
 			for (const auto& Accent : AccentMIDs) { Materials.Add(Accent.Get()); }
@@ -3426,7 +3506,7 @@ void ASpaceStation::BuildTraffic()
 				auto* Plate=UMaterialInstanceDynamic::Create(PlatedParent(Base->Parent),this);
 				Plate->CopyInterpParameters(Base);
 				ShipFinish(Plate,0);
-				PlatingFrame(Plate,Layout.SaucerC,Layout.SaucerR,Recipe);
+				PlatingFrame(Plate,Layout.SaucerC,Layout.SaucerR,Recipe,Kind);
 				Plate->SetScalarParameterValue(TEXT("WindowGlow"),0.f);
 				Plate->SetVectorParameterValue(TEXT("HullColor"),FLinearColor(.68f,.70f,.72f));
 				Skin=Plate;

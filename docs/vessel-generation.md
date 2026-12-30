@@ -740,3 +740,11 @@ Miranda uses a swept exhaust and raked intake. Excelsior uses a tapered, raised 
 The shoulder section on Miranda is swept along the ship axis and sheared at the bow to follow the window plane. Excelsior's deflector center uses the existing warm mesh and shares the housing rake. The two classes share a stepped bridge collar and additional radial deck seams. Constitution retains its original section.
 
 Run `Slonk.Vessel.RefitGeometry` to check the lights and openings on both pods and the visible center and perimeter of the dish. For a visual check, compare seed 66 in profile and from below the bow. Use 67 and 68 to check the alternate pylon arrangements.
+
+### R109 · Stern fittings and plate finishes
+
+Miranda's twin bays use 14 door leaves per side, curved eyebrows, apron extensions and paired approach lights. The rollbar widens toward its supports. Seed 66 carries twin launchers, 67 uses the sensor module and 68 omits the arch. Inspect the launcher mouths from directly aft. The aft visibility test covers both tubes.
+
+Excelsior has broader pylon knees and a tapered saddle below each drive. The inner return of the deflector opening uses the dark trim slot on the existing hull triangles. Assign that slot before applying the hull rake, while the aperture still has a simple elliptical section.
+
+The hull material uses 11 plating courses on Miranda and 14 on Excelsior. Use the class argument to `PlatingFrame` for the flight, echo and station instances so all three paths agree. Run `Slonk.Vessel.HullPlating` and `Slonk.Vessel.RefitGeometry` when changing these settings or fittings.
