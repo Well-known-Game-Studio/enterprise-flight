@@ -57,19 +57,24 @@ public:
 	bool HasProbeOut() const { return Probe.IsValid(); }
 	/** Where the next would go, in words ("round Vulcan"); empty with nowhere to send it. */
 	FString ProbeText() const;
+	/** Tests: what is thrown for whatever we say to them. */
+	float RollForTest = -1.f;
 
 private:
 	SlonkSnare::FSnare Snare;
 	TArray<TWeakObjectPtr<AProceduralStarship>> Ships;
 	TWeakObjectPtr<AProceduralStarship> Caller;
 	TWeakObjectPtr<APlanetBody> World;
-	bool bOn = false, bStruck = false, bToldAside = false, bToldFaint = false;
+	bool bOn = false, bToldAside = false, bToldFaint = false;
+	/** We have fired on the ship that calls. They are on their way; and the ship that calls is free of them. */
+	bool bWronged = false, bParting = false, bFree = false;
+	/** There is something else out here to be seen to, looked for now and then. */
+	bool bElsewhere = false;
+	float ElseTimer = 0.f;
 	/** Which way we were heading a moment ago. */
 	FVector Heading = FVector::ZeroVector;
 	/** Seconds that nobody of them has had anything to do with us. */
 	float Done = 0.f;
-	/** How far off the ship that calls was when it came out what she was. */
-	double ShownFrom = 0.0;
 	int32 Pick = 0;
 	FRandomStream Rng;
 
@@ -90,7 +95,10 @@ private:
 	void Wronged();
 	/** One is set and nothing has come of it yet. */
 	bool IsWaiting() const { return bOn && Snare.IsOn(); }
-	void Lost();
+	void Lost(const FString& Words);
+	/** Of them, those who are still somewhere hereabouts. */
+	int32 NumHere() const;
+	float Roll() const { return RollForTest >= 0.f ? RollForTest : FMath::FRand(); }
 	/** She goes on her way, when she has been here for so long yet. */
 	void SeeOff(AProceduralStarship* Ship, float StaysFor) const;
 	AProceduralStarship* Make(EStarshipClass Class, const FVector& At);

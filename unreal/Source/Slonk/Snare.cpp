@@ -219,11 +219,12 @@ EProof FSnare::Prove(float Roll, float Skill)
 	return bMeans ? EProof::Hollow : EProof::Honest;
 }
 
-bool FSnare::Accuse()
+bool FSnare::Accuse(float Roll, float Skill)
 {
-	if (!IsOn() || Kind != EKind::Call) { return false; }
-	if (bMeans) { Stage = EStage::Found; }
-	return bMeans;
+	if (!IsOn() || Kind != EKind::Call || Deaf > 0.f || !CanAccuse()) { return false; }
+	Accused = Told.Num(); Deaf = 15.f;
+	if (!bMeans || Roll >= CallOdds(Skill)) { return false; }
+	Stage = EStage::Found; return true;
 }
 
 }

@@ -142,14 +142,14 @@ void FMind::Spring(float Arm)
 	Enter(EMood::Fighting); Say(ESay::Ambush); ArmLeft = Arm; bWeBegan = false;
 }
 
-void FMind::Caught(const FOther& Other)
+void FMind::Caught(const FOther& Other, bool bHarm)
 {
 	// (A blow that found her has its own answer.)
 	if (Mood != EMood::Calm) { return; }
-	bCaught = true;
+	bCaught = true; bOnlyWatched = !bHarm;
 	// (A long way off there is nothing to stay for: she is found, and she goes.)
 	const bool bWould = Dares(Other), bStays = Other.RangeCm < Nature.SpaceCm * 1.2 && (bWould || Nature.Temper == ETemper::Proud || Nature.Temper == ETemper::Sly || Nature.Temper == ETemper::Steady);
-	if (bStays) { Warn(ESay::Caught, bWould); bCaught = true; } else { Leave(ESay::Caught); }
+	if (bStays) { Warn(ESay::Caught, bWould); bCaught = true; bOnlyWatched = !bHarm; } else { Leave(ESay::Caught); }
 }
 
 void FMind::Meet(const FOther& Other, const FOwn& Own)
@@ -163,7 +163,7 @@ void FMind::Enter(EMood To)
 {
 	if (To == Mood) { return; }
 	Mood = To; InMood = 0.f; bAwaits = false; Refusals = 0; Deaf = 0.f; bWillAct = false; Content = 0.f;
-	bCloak = bOrdered = bCaught = false; ArmLeft = 0.f;
+	bCloak = bOrdered = bCaught = bOnlyWatched = false; ArmLeft = 0.f;
 	Move = To == EMood::Fighting ? EMove::Attack : To == EMood::Leaving ? EMove::Away : To == EMood::Calm ? EMove::Own : EMove::Stand;
 	if (To == EMood::Yielded) { bShields = false; } else if (To != EMood::Calm) { bShields = true; }
 	// (Whatever had been agreed is not worth much now.)

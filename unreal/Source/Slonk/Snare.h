@@ -63,8 +63,12 @@ namespace SlonkSnare
 		/** How often she has been asked, and whether we have heard enough. */
 		int32 GetAsked() const { return Asked; }
 		bool HasAnswered() const { return Told.Contains(ESign::Coached) || Told.Contains(ESign::Honest); }
-		/** Told to a ship that calls, that we know her for what she is. Whether she was. */
-		bool Accuse();
+		/** Told to a ship that calls, that we know her for what she is: the odds are those of calling into the dark. Whether anybody came out.
+		 *  Said again with nothing new to go by, it is only noise. */
+		bool Accuse(float Roll, float Skill);
+		bool CanAccuse() const { return Told.Num() > Accused; }
+		/** She was told so, and it was not true. */
+		bool WasDoubted() const { return Accused >= 0 && !bMeans; }
 		/** Seconds till there is any use in asking again. */
 		float DeafLeft() const { return Deaf; }
 		/** Near enough to a ship that calls to see it for ourselves: the next thing that her engines tell is told now. */
@@ -98,6 +102,8 @@ namespace SlonkSnare
 		TArray<ESign> Left, Told;
 		float Age = 0.f, NextSign = 0.f, StrikeIn = 0.f, First = 0.f, Waited = 0.f, CloseFor = 0.f, AsideFor = 0.f, Settle = 6.f, Deaf = 0.f;
 		int32 Asked = 0;
+		/** How much had been told of her when she was last accused; below nothing, that she has not been. */
+		int32 Accused = -1;
 		/** One is bolder than another: what our worth may be, with our shields up, for one that is in it for what there is to be had. */
 		float Nerve = 0.9f;
 		void Tell(ESign Sign);

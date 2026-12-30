@@ -73,7 +73,7 @@ void UScienceScannerComponent::TickSweep(float DeltaTime)
 			{
 				SweepHits.Add(*It);
 				It->SweepReturn(Pilot);
-				if (Pilot->Snares) { Pilot->Snares->Swept(**It); }
+				if (USnareComponent* Snares = USnareComponent::Of(Pilot)) { Snares->Swept(**It); }
 			}
 		}
 	}

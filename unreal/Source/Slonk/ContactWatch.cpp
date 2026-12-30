@@ -531,7 +531,8 @@ void UContactWatchComponent::Look(float Dt)
 		// already is known well enough, though it be behind a moon.)
 		if (!S.bDeclares && !S.bHidden && !Find(V))
 		{
-			if (!bWorlds) { bWorlds = true; for (TActorIterator<APlanetBody> W(GetWorld()); W; ++W) { Worlds.Add({ W->GetActorLocation(), W->GetRadiusCm() }); } }
+			// (Down in a hollow we may be lower than the world is wide, and have the sky over us all the same.)
+			if (!bWorlds) { bWorlds = true; for (TActorIterator<APlanetBody> W(GetWorld()); W; ++W) { Worlds.Add({ W->GetActorLocation(), FMath::Clamp(FVector::Dist(W->GetActorLocation(), Ship->GetActorLocation()) - 100.0, 0.0, W->GetRadiusCm()) }); } }
 			S.bHidden = Worlds.ContainsByPredicate([&](const TPair<FVector, double>& W) { return SlonkSnare::IsBehind(Ship->GetActorLocation(), V->GetActorLocation(), W.Key, W.Value); });
 		}
 		S.Posture = Posture;

@@ -56,6 +56,10 @@ public:
 	/** A ship that has done what she came for goes on her way like any that came by, after so long. */
 	void SeeOff(class AProceduralStarship& Ship, float StaysFor);
 	void TickVisitors(float Dt);
+	/** There is something else out here for her to look at: a ship that is there for the sake of a mission, a derelict, a rock on its way down. */
+	bool IsElsewhere(const class AStarshipPawn& Us) const;
+	/** Seconds since anybody last lay in wait for us. */
+	float SinceAmbush() const { return SinceSnare; }
 
 	UPROPERTY(BlueprintReadOnly, Category = "Traffic") TArray<TObjectPtr<ASpaceVessel>> Spawned;
 

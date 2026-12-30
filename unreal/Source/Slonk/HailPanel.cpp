@@ -117,6 +117,8 @@ bool UHailPanel::OnKey(const FKey& Key, bool bShift)
 
 void UHailPanel::Gather()
 {
+	// (Whatever the keys are on is followed. When there is no more sense in it, nothing else is put under the captain's hand.)
+	const int32 HeldRow = HeldRowIn(List); const bool bFollow = Replies.IsValidIndex(HeldRow); const FLine On = bFollow ? Replies[HeldRow] : FLine();
 	Replies.Reset();
 	// (The Enterprise's company, from a craft of hers as well.)
 	const AStarshipPawn* S = GetShip(); const UFleetCompanyComponent* Company = UFleetCompanyComponent::Of(S); const AStarshipPawn* Ours = Company ? Cast<AStarshipPawn>(Company->GetOwner()) : nullptr;
@@ -155,8 +157,10 @@ void UHailPanel::Gather()
 		const bool bDeaf = Snares->Get().DeafLeft() > 0.f;
 		if (With.IsValid() && Snares->IsCalling(With->GetOwner()))
 		{
-			if (!Snares->Get().HasAnswered()) { FLine P; P.Kind = EKind::Prove; P.Sub = TEXT("Somebody of ours listens to how she answers"); P.bDull = bDeaf; Replies.Add(P); }
-			FLine A; A.Kind = EKind::Accuse; A.Sub = TEXT("If it is a trap, that is the end of it; if it is not, it was a poor thing to say"); Replies.Add(A);
+			const SlonkSnare::FSnare& Of = Snares->Get(); const bool bHeard = Of.HasAnswered(), bNew = Of.CanAccuse();
+			FLine P; P.Kind = EKind::Prove; P.Sub = bHeard ? TEXT("We have heard enough to know") : TEXT("Somebody of ours listens to how she answers"); P.bDull = bDeaf || bHeard; Replies.Add(P);
+			FLine A; A.Kind = EKind::Accuse; A.Sub = bNew ? TEXT("If it is a trap they may show themselves; if it is not, it was a poor thing to say") : TEXT("She has been told so, and we have nothing new to put to her");
+			A.Odds = Of.CallOdds(UShipConductComponent::SkillOf(*S)); A.Due = FString(UMissionPanel::OddsWord(A.Odds)); A.bDull = bDeaf || !bNew; Replies.Add(A);
 		}
 		if (Snares->HasSuspicion()) { FLine D; D.Kind = EKind::Dark; D.Sub = Snares->Text(); D.Odds = Snares->Get().CallOdds(UShipConductComponent::SkillOf(*S)); D.Due = FString(UMissionPanel::OddsWord(D.Odds)); D.bDull = bDeaf; Replies.Add(D); }
 	}
@@ -173,6 +177,7 @@ void UHailPanel::Gather()
 		}
 		FLine L; L.Kind = EKind::Call; L.Sub = CallSub; L.bDull = !CallSub.StartsWith(TEXT("The ")); Replies.Add(L);
 	}
+	if (bFollow) { const int32 To = Replies.IndexOfByPredicate([&](const FLine& L) { return L.Kind == On.Kind && L.Hail == On.Hail && L.Order == On.Order; }); if (To == INDEX_NONE) { LetGo(); } else if (To != HeldRow) { HoldRow(List, To); } }
 	if (List) { List->Renew(); }
 	const FString Said = With.IsValid() ? With->GetLastWords() : FString();
 	if (Words && Said != Shown)
@@ -191,8 +196,9 @@ void UHailPanel::Press(int32 Index)
 	if (Line.Kind >= EKind::Dark)
 	{
 		USnareComponent* Snares = USnareComponent::Of(S); if (!Snares) { return; }
+		const bool bHeard = Line.Kind == EKind::Prove && Snares->Get().HasAnswered(); if (Line.bDull) { Say(bHeard ? TEXT("We have heard enough to know.") : TEXT("Nobody is listening. Give them a moment."), false); return; }
 		const bool bSo = Line.Kind == EKind::Dark ? Snares->CallOut() : Line.Kind == EKind::Prove ? Snares->Prove() : Snares->Accuse();
-		Say(Line.Kind == EKind::Prove ? (bSo ? TEXT("That tells us something.") : TEXT("That tells us nothing.")) : bSo ? TEXT("There they are.") : TEXT("Nobody answers to it."), bSo);
+		Say(Line.Kind == EKind::Prove ? (bSo ? TEXT("That tells us something.") : TEXT("That tells us nothing.")) : bSo ? TEXT("There they are.") : Line.Kind == EKind::Accuse ? TEXT("She says that there is nobody.") : TEXT("Nobody answers to it."), bSo);
 		Gather(); return;
 	}
 	if (!With.IsValid()) { return; }

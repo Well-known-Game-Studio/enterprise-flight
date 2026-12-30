@@ -16,7 +16,9 @@ enum class EShipDeed : uint8
 	/** She struck to us and was let go; words ended it, or kept it from beginning; we went when we were asked to; she drove us off, or we her. */
 	Spared, Talked, Withdrew, DroveUs, DroveThem,
 	/** She had us at her mercy; we came when she called. */
-	BeatUs, Helped, Count
+	BeatUs, Helped,
+	/** She called for help, and we told her that she lied. */
+	Doubted, Count
 };
 
 namespace SlonkPowers

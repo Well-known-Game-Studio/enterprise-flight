@@ -102,8 +102,9 @@ namespace SlonkMind
 		void Released();
 		/** She has lain in wait for the other, and strikes: her weapons are up already, but for these seconds. */
 		void Spring(float Arm);
-		/** She has been found where she lay, and has to say something; or goes, if it is no longer worth her while. */
-		void Caught(const FOther& Other);
+		/** She has been found where she lay, and has to say something; or goes, if it is no longer worth her while. With no harm meant (she was
+		 *  only to watch), it comes to nothing worse than words. */
+		void Caught(const FOther& Other, bool bHarm = true);
 		bool IsOrdered() const { return bOrdered; }
 		/** It has been agreed that there is to be no more of it, or was let be. */
 		bool HasTruce() const { return Truce > 0.f && (Mood == EMood::Calm || Mood == EMood::Leaving); }
@@ -146,7 +147,7 @@ namespace SlonkMind
 		bool bWillAct = false;
 		bool bStruck = false, bToldLocked = false, bAlarmed = false, bOrdered = false;
 		/** Found where she lay in wait, she has no surprise to count on, and waits to hear what we make of it. */
-		bool bCaught = false;
+		bool bCaught = false, bOnlyWatched = false;
 		float Taken = 0.f, SinceFirst = 1000.f, SinceStruck = 1000.f, InMood = 0.f, Patience = 0.f, ArmLeft = 0.f;
 		float LockedFor = 0.f, Content = 0.f, Truce = 0.f, Deaf = 0.f, CloakLeft = 0.f;
 		int32 Refusals = 0;
@@ -166,7 +167,7 @@ namespace SlonkMind
 		bool Unwelcome(const FOther& Other, const FOwn& Own, double Margin = 1.0) const;
 		bool WouldFire(const FOther& Other) const;
 		/** The same, of one that has been found out: most of them had counted on the surprise. */
-		bool Dares(const FOther& Other) const { return WouldFire(Other) && !(bCaught && Nature.Temper != ETemper::Proud && Other.Might > 0.9f); }
+		bool Dares(const FOther& Other) const { return WouldFire(Other) && !bOnlyWatched && !(bCaught && Nature.Temper != ETemper::Proud && Other.Might > 0.9f); }
 	};
 
 	/** The helm in a fight. All of it is as seen from the other ship: where she is from it, and how she moves past it. */

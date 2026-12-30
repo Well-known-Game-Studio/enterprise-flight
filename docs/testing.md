@@ -75,7 +75,8 @@ has been a sign for long enough, how often a poor, a fair and a sharp crew are c
 better of it, what a ship that calls for help says when she is asked, and how often anybody turns up over two hundred hours.
 With one: raiders who are never seen while the world is between us, seen for some seconds on their way round it, and found by
 a probe; a cloaked ship that keeps astern, and what her first blows cost by how quick the watch is; and a freighter helped,
-lost, or freed. The engine hurts no pawn in a world without a game mode, so the stage (`SlonkMeeting.h`, and the one in the
+lost, or freed, by what became of each of those who held her. `Slonk.Snare.UnderWay` does it at speed, up to 60,000 km/s:
+whoever comes out of our wake or round a world stays beside us as we go, and nobody follows us to warp. The engine hurts no pawn in a world without a game mode, so the stage (`SlonkMeeting.h`, and the one in the
 test) counts what was fired at us and lands it itself. `ship snare <shadow|lurk|call>` sets one.
 `Slonk.Torpedo` sends torpedoes after ships that lie still, come on fast, cross and run, at 24 and at 90 frames a second,
 and at us; each has to find its ship without ever turning its back on her, and one that could not is not to be fired.

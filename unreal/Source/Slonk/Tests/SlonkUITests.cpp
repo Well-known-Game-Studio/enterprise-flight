@@ -417,7 +417,11 @@ bool FSlonkUIHailTest::RunTest(const FString& Parameters)
 	P->DeactivateWidget(); TestTrue(TEXT("Somebody calls"), Us->Snares->Set(SlonkSnare::EKind::Call, Rng, true)); P->ActivateWidget();
 	TestTrue(*(TEXT("She can be asked, and told: ") + FString::Join(P->RowNames(), TEXT(" | "))), P->OnChannel() == Us->Snares->GetCaller()->Conduct && P->RowNames().Contains(Prove) && P->RowNames().Contains(Accuse) && !P->RowNames().Contains(Dark));
 	S.Reachable(*this, TEXT("Hailing a ship that calls for help"));
-	P->PressForTest(Accuse); TestTrue(TEXT("and those behind her come out"), Us->Snares->Get().GetStage() == SlonkSnare::EStage::Found && !P->RowNames().Contains(Accuse));
+	// Asked with the keys until she has answered, and once more: the row is where it was, and nobody is told that she lies.
+	Us->Snares->RollForTest = 0.f; P->PressKey(EKeys::Down); for (int32 i = 0; i < 40 && P->HeldName() != Prove; ++i) { P->PressKey(P->HeldName().IsEmpty() ? EKeys::Right : EKeys::Down); }
+	if (TestEqual(TEXT("The keys are on it"), P->HeldName(), Prove)) { P->PressKey(EKeys::Enter); TestTrue(TEXT("She has answered"), Us->Snares->Get().HasAnswered() && P->HeldName() == Prove); P->PressKey(EKeys::Enter); P->PressKey(EKeys::Enter); TestTrue(TEXT("and has not been accused"), Us->Snares->Get().IsOn() && P->HeldName() == Prove && P->RowNames().Contains(Accuse)); }
+	for (int32 i = 0; i < 200; ++i) { Us->Snares->Run(0.1f); }
+	P->DeactivateWidget(); P->ActivateWidget(); P->PressForTest(Accuse); TestTrue(TEXT("and those behind her come out"), Us->Snares->Get().GetStage() == SlonkSnare::EStage::Found && !P->RowNames().Contains(Accuse));
 	P->DeactivateWidget(); Us->Snares->Clear(); TestTrue(TEXT("Somebody follows us"), Us->Snares->Set(SlonkSnare::EKind::Shadow, Rng, true)); P->ActivateWidget(); TestFalse(TEXT("Nothing to go by, nobody to call to"), P->RowNames().Contains(Dark));
 	for (int32 i = 0; i < 4000 && !Us->Snares->HasSuspicion(); ++i) { Us->Snares->Run(0.1f); }
 	P->DeactivateWidget(); P->ActivateWidget(); TestTrue(TEXT("and with something there is"), P->RowNames().Contains(Dark)); P->PressForTest(Dark);

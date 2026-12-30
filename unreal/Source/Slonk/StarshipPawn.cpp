@@ -4953,7 +4953,7 @@ void AStarshipPawn::ProcessDebugCommand()
 		}
 		UE_LOG(LogTemp, Log, TEXT("snare: %s; stage %d, %.0f s, suspicion %.2f, %.0f s since there was enough to go by. %s"), Snares->IsOn() ? TEXT("on") : TEXT("none"), (int32)Snares->Get().GetStage(), Snares->Get().GetAge(), Snares->Get().Suspicion(), Snares->Get().SinceFirst(), *Snares->Text());
 	}
-	else if (Op == TEXT("probe") && Snares) { Snares->SendProbe(); }
+	else if (Op == TEXT("probe")) { if (USnareComponent* S = USnareComponent::Of(this)) { S->SendProbe(); } }
 	else if (Op == TEXT("hail"))
 	{
 		// hail <greet|peace|standdown|withdraw|surrender>: said to whoever is first within hail.

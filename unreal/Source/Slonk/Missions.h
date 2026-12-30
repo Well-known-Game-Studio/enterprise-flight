@@ -360,6 +360,8 @@ public:
 	bool IsStormComing() const;
 	/** The ship is at a burned world and somebody else is on the way to it: as with a storm, the clock runs at x1. */
 	bool IsAtInquest() const;
+	/** She has something on her hands that nobody else is to break in upon: held in time, company alongside, or an inquest. */
+	bool HasHandsFull() const { return IsHeldInTime() || IsCompanyAlongside() || IsAtInquest(); }
 	/** The ship is by something that still runs over a burned world: hours spent by what is done, at x1. */
 	bool IsAtSentry() const;
 	/** She lies by a ship full of people who got away from a burned world. */
