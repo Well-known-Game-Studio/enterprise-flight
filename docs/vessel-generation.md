@@ -764,3 +764,13 @@ Compare seed 66 from the stern, side and above. The [D7 drawing](https://www.ex-
 In `KlingonHulls.cpp`, `DrivePoint` shortens the casing, luminous strips and rail fittings about the stern datum. Use it for the formation lamps as well. `EngineeringPoint` moves the center hull, impulse bank, service bay and their lights together. Its influence fades toward the outer wing and forward boom.
 
 Run `Slonk.Vessel.KlingonCruisers` to check the occupied drive saddles and stern, nose clearance, inset center hull and lamp placement. Check the R111 shoulder and boom measurements at the same seeds when changing the aft profile.
+
+### R113 · Klingon wing edges, finishes and drive lighting
+
+Inspect seed 66 from above and from the bow. The D7 has its leading corner farther outboard than the refits. The rear point and bend above each nacelle track the seeded drive spacing. The reference views are the [D7 drawing](https://www.ex-astris-scientia.org/scans/factfiles/d7-views.jpg), [K’t’inga model](https://www.ex-astris-scientia.org/scans/mechanics/ktinga-model2b.jpg) and [Kronos One stern](https://www.ex-astris-scientia.org/scans/caps/ktinga-2-stvi.jpg).
+
+The D7 uses a light satin shell with minimal wear. The standard K’t’inga uses seeded green armor and the soot and joint wear in plating style 3. The flagship uses style 4 on the armor, lighter cheek plates and a dedicated sixth hull material for lacquer. Keep the lacquer and brass separate from the weathered surfaces.
+
+Glow slot 0 carries impulse lighting and the standard K’t’inga emitter. Slot 1 carries the nacelle strips and end faces. The flagship uses cyan in slot 1 while the two impulse banks remain red. The D7 and flagship use a dark, fixed torpedo aperture. This pass does not animate a firing state.
+
+Run `Slonk.Vessel.KlingonCruisers` to check the shoulder points, trailing edges and material assignments on the generated meshes. Verify the drive and impulse colors in a lit Unreal capture.

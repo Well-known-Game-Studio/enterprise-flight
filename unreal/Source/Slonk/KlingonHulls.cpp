@@ -25,7 +25,7 @@ namespace SlonkDesign
 		const FVector X = FVector::ForwardVector;
 		const FVector Z = FVector::UpVector;
 
-		// Slot 0 painted metal, 1 recess, 2 secondary paint, 3 livery, 4 bright alloy.
+		// Slot 0 painted metal, 1 recess, 2 secondary paint, 3 livery, 4 bright alloy, 5 flagship lacquer.
 		auto Block = [&](int Slot, FVector P, FVector Size, FRotator Rot=FRotator::ZeroRotator)
 		{
 			CurrentMaterialID() = Slot;
@@ -230,7 +230,13 @@ namespace SlonkDesign
 		{
 			Turn(3,Head,false,{{.063,-.053},{.067,-.049},{.067,-.047},{.062,-.05}});
 			Turn(3,Head,false,{{.069,-.009},{.073,-.008},{.073,-.006},{.069,-.005}});
-			Spine(3,{},{{-.071,.005,.002,.043},{.19,.003,.002,.039},{.29,.009,.003,.039}});
+			// Lacquer along the boom, framed with two thin brass rails.
+			Spine(5,{},{{-.071,.011,.002,.043},{.19,.008,.002,.039},{.29,.009,.003,.039}});
+			for (double Side : {-1.,1.})
+			{
+				CurrentMaterialID()=3;
+				CylinderBetween(H,FVector(-.066,.010*Side,.044)*L,FVector(.254,.007*Side,.039)*L,.0012*L,6);
+			}
 			for (int I=0; I<9; ++I)
 			{
 				const double A=-.042+I*.031;
@@ -243,7 +249,12 @@ namespace SlonkDesign
 		Turn(1,Muzzle,true,{{0,.073},{.019,.073},{.018,.079},{.015,.080},{.013,.075},{0,.075}});
 		Turn(Edging,Muzzle,true,{{.018,.074},{.020,.074},{.019,.078},{.017,.078}});
 		CurrentMaterialID()=0;
-		CylinderX(G,(Muzzle+X*.075)*L,.007f*L,.0018f*L,32);
+		if (Flagship || !Refit)
+		{
+			// Unlit aperture on the ceremonial cruiser and the original D7.
+			Turn(1,Muzzle,true,{{0,.074},{.012,.074},{.013,.076},{0,.076}});
+		}
+		else { CylinderX(G,(Muzzle+X*.075)*L,.007f*L,.0018f*L,32); }
 		for (int I=-10; I<=10; ++I)
 		{
 			const double A=I*12.;
@@ -269,9 +280,9 @@ namespace SlonkDesign
 			}
 			if (FMath::Abs(I)<3) { continue; }
 			const FVector Cheek=Head+Rot.RotateVector({.071,0,-.024});
-			Block(I%3?0:2,Cheek,{.004,.012,.031},FRotator(-4,A,0));
+			Block(Flagship?(I%4==0?5:4):(I%3?0:2),Cheek,{.004,.012,.031},FRotator(-4,A,0));
 			Block(Edging,Cheek+Rot.Vector()*.002,{.002,.002,.028},FRotator(-4,A,0));
-			Block(2,Head+Rot.RotateVector({.064,0,-.05}),{.004,.010,.024},FRotator(-28,A,0));
+			Block(Flagship?4:2,Head+Rot.RotateVector({.064,0,-.05}),{.004,.010,.024},FRotator(-28,A,0));
 		}
 
 		for (double S : {-1.,1.})
@@ -290,24 +301,35 @@ namespace SlonkDesign
 				return Advance*FMath::SmoothStep(.058,.148,Y)*
 					(1.-FMath::SmoothStep(.19,Span-.009,Y));
 			};
+			// The shoulder and elbow are hard chines. Straight runs between
+			// stations preserve the corners in plan and in the bow silhouette.
+			const double Shoulder=Refit?.182:.202;
+			const double Elbow=Span-.041;
 			auto Rise=[&](double Y)
 			{
-				return .032*FMath::SmoothStep(.065,.247,Y)*
-					(1.-FMath::SmoothStep(.255,Span,Y));
+				const double Inboard=FMath::Clamp((Y-.08)/(Elbow-.08),0.,1.);
+				const double Outboard=FMath::Clamp((Span-Y)/(Span-Elbow),0.,1.);
+				return (Refit?.041:.037)*FMath::Min(Inboard,Outboard);
 			};
+			// Stations here are final chord coordinates. SweepOffset is only
+			// needed to map the older panel outlines onto this planform.
+			const double Peak=Refit?-.009:-.006;
+			const double Notch=Refit?-.245:-.213;
+			const double Rear=Refit?-.441:-.424;
 			const FWingSection Sections[] = {
-				{.021,-.338,-.042,.026},{.053,-.335,-.047,.029},{.091,-.352,-.068,.029},
-				{.12,-.363,-.098,.026},{.15,-.388,-.12,.023},
-				{.19,-.419,-.14,.018},{.224,-.437,-.165,.015},
-				{.253,-.442,-.179,.013},{Span-.043,-.432,-.192,.011},
-				{Span-.022,-.426,-.191,.012},{Span,-.409,-.182,.014}
+				{.021,-.338,-.042,.026},{.053,-.335,-.047,.029},
+				{.091,-.348,-.056,.029},{.117,Refit?-.382:-.347,-.045,.026},
+				{.15,Refit?-.355:-.322,Refit?-.027:-.025,.023},
+				{Shoulder,Refit?-.369:-.348,Peak,.019},
+				{Elbow,Rear,Notch,.011},
+				{Span-.022,-.414,Notch+.012,.012},{Span,-.398,Notch+.022,.014}
 			};
 			// Local sweep X points outboard, Y toward the trailing edge on starboard.
 			TArray<FTransform> Rails;
 			for (const auto& Section : Sections)
 			{
 				const double Mid=(Section.Fore+Section.Aft)*.5;
-				const FVector Center=Root+V*Section.Y+X*(Mid+SweepOffset(Section.Y))+Z*Rise(Section.Y);
+				const FVector Center=Root+V*Section.Y+X*Mid+Z*Rise(Section.Y);
 				Rails.Emplace(FRotationMatrix::MakeFromXY(V,-S*X).ToQuat(),Center*L,
 					FVector(1,(Section.Fore-Section.Aft)*.5*L,Section.Thickness*L));
 			}
@@ -328,13 +350,20 @@ namespace SlonkDesign
 				{
 					const FVector Q=Mesh.GetVertex(I);
 					const double Y=FVector::DotProduct(Q/L-Start,Plane)/Plane.SizeSquared();
-					Mesh.SetVertex(I,Q+FVector(SweepOffset(Y),0,Rise(Y))*L);
+					// Keep surface decoration clear of the sharply swept leading edge.
+					const double T=FMath::Clamp((Y-Shoulder)/(Elbow-Shoulder),0.,1.);
+					const double Fore=FMath::Lerp(Peak,Notch,T);
+					const double Along=Q.X/L+SweepOffset(Y);
+					const double Fit=FMath::Clamp((Along+.36)/.18,0.,1.);
+					const double Inset=Refit?.090:.044;
+					const double XFit=FMath::Min(Along-Inset*T*Fit,Fore-.006);
+					Mesh.SetVertex(I,FVector(XFit*L,Q.Y,Q.Z+Rise(Y)*L));
 				}
 			};
 			Wing(2,.005,.033,{{-.386,.09},{-.367,.165},{-.324,.236},{-.318,.271},
 				{-.225,.271},{-.19,.195},{-.139,.083}});
 			Wing(0,.016,.024,{{-.373,.089},{-.35,.15},{-.306,.188},{-.219,.163},{-.156,.083}});
-			Wing(3,.019,.004,{{-.207,.263},{-.18,.21},{-.188,.21},{-.222,.263}});
+			Wing(Flagship?5:3,.019,.004,{{-.207,.263},{-.18,.21},{-.188,.21},{-.222,.263}});
 			// Continuous underside plating supports the painted pennant and yard marks.
 			Wing(2,-.013,.017,{{-.384,.117},{-.357,.196},{-.32,.267},{-.312,.29},
 				{-.23,.29},{-.19,.19},{-.157,.116}});
@@ -398,14 +427,14 @@ namespace SlonkDesign
 					}
 				}
 				Wing(3,.027,.008,{{-.279,.119},{-.272,.264},{-.26,.282},{-.252,.264},{-.254,.119}});
-				Wing(2,.032,.004,{{-.275,.129},{-.268,.258},{-.261,.272},{-.256,.258},{-.257,.129}});
+				Wing(5,.032,.004,{{-.275,.129},{-.268,.258},{-.261,.272},{-.256,.258},{-.257,.129}});
 				for (int I=0; I<8; ++I)
 				{
 					const double Y=.145+.014*I;
 					const double A=-.266+.0006*I;
 					Wing(3,.034,.003,{{A-.003,Y},{A,Y+.006},{A+.003,Y},{A,Y-.004}});
 				}
-				Wing(3,.016,.004,{{-.389,.13},{-.376,.173},{-.342,.215},{-.326,.249},{-.334,.215},{-.37,.169},{-.382,.13}});
+				Wing(5,.016,.004,{{-.389,.13},{-.376,.173},{-.342,.215},{-.326,.249},{-.334,.215},{-.37,.169},{-.382,.13}});
 			}
 			for (int I=0; I<Ribs; ++I)
 			{
@@ -459,7 +488,7 @@ namespace SlonkDesign
 				{
 					Block(3,{-.333+.012*I,S*.065,.073},{.002,.023,.004},FRotator(0,18*S,0));
 				}
-				Block(3,{.385,S*.045,.043},{.041,.009,.004});
+				Block(5,{.385,S*.045,.043},{.041,.009,.004});
 			}
 			// Side sensor housings and angled ears above the shoulder of the pod.
 			Spine(2,{0,S*.041,0},{{.35,.009,.008,.028},{.382,.016,.013,.03},{.416,.011,.009,.031}});
@@ -478,6 +507,7 @@ namespace SlonkDesign
 			const FVector P(0,S*Span,.015-Drop*Span-.028);
 			const int EngineBegin=H->GetMeshRef().MaxVertexID();
 			const int StripBegin=G->GetMeshRef().MaxVertexID();
+			const int StripFace=G->GetMeshRef().MaxTriangleID();
 			auto Case = [&](int Slot, double Out, double Width, std::initializer_list<FVector2D> Outline)
 			{
 				CurrentMaterialID()=Slot;
@@ -494,7 +524,7 @@ namespace SlonkDesign
 			// Recess the luminous strip between continuous load-bearing rails.
 			for (double Face : {-1.,1.})
 			{
-				Port(G,P+FVector(-.368,Face*.024,-.004),{.193,.002,.004});
+				Port(G,P+FVector(-.368,Face*.024,-.004),{.193,.002,Flagship?.008:.004});
 				const int Bars=Refit?22:7;
 				for (int I=0; I<=Bars; ++I)
 				{
@@ -553,6 +583,13 @@ namespace SlonkDesign
 			};
 			FitDrive(H,EngineBegin);
 			FitDrive(G,StripBegin);
+			// Assign only this engine's light strips and end faces to the drive
+			// material. The central impulse banks stay on glow slot zero.
+			auto& Emission=G->GetMeshRef();
+			Emission.EnableAttributes();
+			Emission.Attributes()->EnableMaterialID();
+			auto* DriveIDs=Emission.Attributes()->GetMaterialID();
+			for (int T=StripFace; T<Emission.MaxTriangleID(); ++T) { DriveIDs->SetValue(T,1); }
 			auto& Lamp=Lamps.AddDefaulted_GetRef();
 			Lamp.LocalPosition=DrivePoint((P+FVector(-.47,S*.027,.012))*L);
 			Lamp.RadiusCm=.0013f*L;
@@ -624,14 +661,19 @@ bool FKlingonCruiserTest::RunTest(const FString&)
 				const auto& Mesh=Part->GetMeshRef();
 				TestTrue(TEXT("Populated mesh"),Mesh.TriangleCount()>0);
 				const auto* IDs=Mesh.Attributes()->GetMaterialID();
+				const int LastSlot=Part==H?(Class==EStarshipClass::KtingaFlagship?5:4):Part==G?1:0;
 				int Slots=0;
 				for (int T : Mesh.TriangleIndicesItr())
 				{
 					const int Index=IDs->GetValue(T);
-					if (!(Mesh.GetTriArea(T)>.001) || Index<0 || Index>(Part==H?4:0)) { ++Invalid; }
-					else { Slots|=1<<Index; }
+					if (!(Mesh.GetTriArea(T)>.001) || Index<0 || Index>LastSlot) { ++Invalid; }
+					else
+					{
+						Slots|=1<<Index;
+						if (Part==G && (FMath::Abs(Mesh.GetTriCentroid(T).Y)>.25*Length)!=(Index==1)) { ++Invalid; }
+					}
 				}
-				TestEqual(TEXT("Material coverage"),Slots,Part==H?31:1);
+				TestEqual(TEXT("Material coverage"),Slots,(1<<(LastSlot+1))-1);
 				for (int V : Mesh.VertexIndicesItr()) { Bounds+=Mesh.GetVertex(V); }
 			}
 			// Check the longitudinal rails at both engine ends, including their flat outer faces.
@@ -664,6 +706,7 @@ bool FKlingonCruiserTest::RunTest(const FString&)
 			for (double Side : {-1.,1.})
 			{
 				TestTrue(TEXT("Forward wing shoulder"),Covered(-.058,.15*Side));
+				TestTrue(TEXT("Pointed leading corner"),Covered(-.023,(Class==EStarshipClass::D7?.201:.182)*Side));
 				TestTrue(TEXT("Swept trailing edge"),Covered(-.344,.244*Side));
 				TestFalse(TEXT("Clipped rear wing"),Covered(-.37,.155*Side));
 				TestTrue(TEXT("Flared forward cap"),Covered(.443,.098*Side));

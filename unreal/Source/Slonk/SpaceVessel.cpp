@@ -2152,22 +2152,25 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 		WindowSaucerRadius = 0.f;
 		WindowHullMinX = L;
 		WindowHullMaxX = -L;
-		HullColor = Refit ? FLinearColor(.151f,.215f,.163f) : FLinearColor(.31f,.37f,.375f);
+		// A separate stable paint seed keeps weathering independent of geometry.
+		const float Patina=.92f+.16f*float(GetTypeHash(uint32(Seed)*2654435761u)%101u)/100.f;
+		HullColor = Refit ? FLinearColor(.139f*Patina,.231f,.166f*Patina) : FLinearColor(.41f,.46f,.474f);
 		HullAccentColors = { FLinearColor(.036f,.049f,.049f),
-			Refit ? FLinearColor(.078f,.125f,.107f) : FLinearColor(.174f,.217f,.227f),
+			Refit ? FLinearColor(.079f,.157f,.114f) : FLinearColor(.322f,.37f,.383f),
 			Brass ? FLinearColor(.53f,.29f,.089f) : FLinearColor(.34f,.047f,.024f),
 			Refit ? FLinearColor(.27f,.31f,.195f) : FLinearColor(.39f,.45f,.44f) };
 		if (Flagship)
 		{
-			HullColor = FLinearColor(.218f,.215f,.174f);
+			HullColor = FLinearColor(.268f,.263f,.212f);
 			HullAccentColors[1] = FLinearColor(.103f,.088f,.072f);
 			HullAccentColors[2] = FLinearColor(.62f,.327f,.119f);
-			HullAccentColors[3] = FLinearColor(.46f,.397f,.28f);
+			HullAccentColors[3] = FLinearColor(.565f,.527f,.428f);
+			HullAccentColors.Add(FLinearColor(.365f,.043f,.025f));
 		}
 		HullMetallic = Refit ? .52f : .29f;
 		HullRoughness = Refit ? .46f : .53f;
-		GlowIntensity = 23.f;
-		GlowColor = Refit ? FLinearColor(1.f,.045f,.013f) : FLinearColor(.17f,.77f,.74f);
+		GlowIntensity = Refit ? 26.f : 2.5f;
+		GlowColor = Refit ? FLinearColor(1.f,.045f,.013f) : FLinearColor(.27f,.33f,.36f);
 		WarmGlowColor = FLinearColor(1.f,.56f,.22f);
 		SlonkDesign::BuildKlingon(BuiltClass,Seed,L,HM,GM,WarmMesh,PendingLights,PendingFloods);
 		return;
@@ -2223,20 +2226,29 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 	ShipLights(C, PendingLights, PendingFloods);
 }
 
-static void CruiserFinish(UMaterialInstanceDynamic* Mat, bool Refit, float Length, int32 Seed, int32 Slot)
+static void CruiserFinish(UMaterialInstanceDynamic* Mat, EStarshipClass Kind, float Length, int32 Seed, int32 Slot)
 {
-	if (!Mat) { return; }
+	if (!Mat || Slot<0 || Slot>5) { return; }
+	const bool Flagship=Kind==EStarshipClass::KtingaFlagship;
+	const bool Classic=Kind==EStarshipClass::D7;
+	// Painted shell, recess, secondary armor, insignia, alloy and lacquer.
+	static constexpr float Metal[]={.42f,.10f,.49f,.68f,.54f,.27f};
+	static constexpr float Rough[]={.51f,.77f,.44f,.29f,.38f,.35f};
+	const bool Armor=Slot==0 || Slot==2;
+	const float Wear=Classic?.13f:Flagship?.58f:1.f;
 	Mat->SetScalarParameterValue(TEXT("WindowGlow"),0.f);
-	Mat->SetScalarParameterValue(TEXT("PlateStrength"),Slot==1 || Slot==3 ? 0.f : Refit ? .82f : .35f);
+	Mat->SetScalarParameterValue(TEXT("Metallic"),Classic && Armor?.21f:Metal[Slot]);
+	Mat->SetScalarParameterValue(TEXT("Roughness"),Classic && Armor?.54f:Rough[Slot]);
+	Mat->SetScalarParameterValue(TEXT("PlateStrength"),Armor?Wear:Slot==4?.23f:0.f);
 	Mat->SetScalarParameterValue(TEXT("PlateRadius"),.245f*Length);
-	Mat->SetScalarParameterValue(TEXT("PlateStyle"),3.f);
+	Mat->SetScalarParameterValue(TEXT("PlateStyle"),Flagship?4.f:3.f);
 	Mat->SetScalarParameterValue(TEXT("PlateRadial"),0.f);
 	Mat->SetScalarParameterValue(TEXT("PlateShear"),.28f);
-	Mat->SetScalarParameterValue(TEXT("PlateCourses"),Refit ? 12.f : 8.f);
+	Mat->SetScalarParameterValue(TEXT("PlateCourses"),Classic?7.f:Flagship?14.f:11.f);
 	Mat->SetScalarParameterValue(TEXT("PlateSeed"),float(uint32(Seed)%1024));
-	Mat->SetScalarParameterValue(TEXT("PlateContrast"),.15f);
-	Mat->SetScalarParameterValue(TEXT("PlateGloss"),.105f);
-	Mat->SetVectorParameterValue(TEXT("PlateTint"),FLinearColor(1.35f,1.08f,.58f));
+	Mat->SetScalarParameterValue(TEXT("PlateContrast"),Classic?.085f:.245f);
+	Mat->SetScalarParameterValue(TEXT("PlateGloss"),Classic?.06f:.16f);
+	Mat->SetVectorParameterValue(TEXT("PlateTint"),Flagship?FLinearColor(1.46f,1.07f,.62f):FLinearColor(1.23f,1.16f,.68f));
 }
 
 void SlonkDesign::TellariteFinish(UMaterialInstanceDynamic* Mat,float Length,int32 Seed,int Slot)
@@ -2385,10 +2397,19 @@ void AProceduralStarship::OnMeshesBuilt()
 	}
 	if (SlonkDesign::IsKlingon(Built))
 	{
-		CruiserFinish(HullMID,SlonkDesign::IsKtinga(Built),SizeCm,Seed,0);
+		CruiserFinish(HullMID,Built,SizeCm,Seed,0);
+		if (GlowMID)
+		{
+			const bool Ceremonial=Built==EStarshipClass::KtingaFlagship;
+			auto* Drive=UMaterialInstanceDynamic::Create(GlowMID->Parent,this);
+			Drive->SetVectorParameterValue(TEXT("GlowColor"),Ceremonial?
+				FLinearColor(.018f,.84f,.91f):FLinearColor(.09f,.19f,.18f));
+			Drive->SetScalarParameterValue(TEXT("Intensity"),Ceremonial?32.f:Built==EStarshipClass::D7?.65f:1.25f);
+			Glow->ConfigureMaterialSet({GlowMID.Get(),Drive});
+		}
 		for (int I=0; I<AccentMIDs.Num(); ++I)
 		{
-			CruiserFinish(AccentMIDs[I],SlonkDesign::IsKtinga(Built),SizeCm,Seed,I+1);
+			CruiserFinish(AccentMIDs[I],Built,SizeCm,Seed,I+1);
 		}
 	}
 	if (SlonkDesign::IsFleetClass(Built))
@@ -2460,7 +2481,7 @@ void AProceduralStarship::OnMeshesBuilt()
 			if (SlonkDesign::IsRomulan(Built)) { RomulanFinish(EchoHullMIDs[i],Built,SizeCm,Seed,0); }
 			if (SlonkDesign::IsKlingon(Built))
 			{
-				CruiserFinish(EchoHullMIDs[i],SlonkDesign::IsKtinga(Built),SizeCm,Seed,0);
+				CruiserFinish(EchoHullMIDs[i],Built,SizeCm,Seed,0);
 			}
 			if (SlonkDesign::IsFleetClass(Built))
 			{
