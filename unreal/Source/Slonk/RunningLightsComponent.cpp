@@ -311,7 +311,36 @@ void URunningLightsComponent::TickComponent(float DeltaTime, ELevelTick TickType
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Tests/SlonkMeeting.h"
+#include "CabinGlass.h"
 #include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCabinGlass, "Slonk.Vessel.CabinGlass",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FSlonkCabinGlass::RunTest(const FString&)
+{
+	auto* Part=NewObject<UDynamicMesh>();
+	const FVector Centre(60.,-200.,80.);
+	SlonkGlass::Pane(Part,Centre,FVector(80.,16.,50.));
+	const auto& Mesh=Part->GetMeshRef();
+	TestEqual(TEXT("four reveals and glass"),Mesh.TriangleCount(),10);
+	TestTrue(TEXT("pane recessed behind outward lip"),Mesh.GetVertex(0).Y<Mesh.GetVertex(4).Y && Mesh.GetVertex(4).Y<Centre.Y);
+	SlonkGlass::Port(Part,Centre,Centre+FVector(0.,-18.,0.),9.,10);
+	const int32 End=Mesh.MaxTriangleID();
+	SlonkMesh::Box(Part,Centre,FVector(8.));
+	const auto* UV=Mesh.Attributes()->PrimaryUV();
+	for (int32 T : Mesh.TriangleIndicesItr())
+	{
+		if (!TestTrue(TEXT("UV present"),UV->IsSetTriangle(T))) { return false; }
+		const auto Indices=UV->GetTriangle(T);
+		for (int32 J=0; J<3; ++J)
+		{
+			const FVector2f Coord=UV->GetElement(Indices[J]);
+			TestEqual(TEXT("window type or steady equipment"),FMath::FloorToInt(Coord.X*.5f),T<10 ? 1 : T<End ? 2 : 0);
+		}
+	}
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkAlienRunningLights, "Slonk.Vessel.AlienRunningLights",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -328,6 +357,21 @@ bool FSlonkAlienRunningLights::RunTest(const FString&)
 		++Seed;
 		Ship->Hull->bUseAsyncCooking = false;
 		Ship->Rebuild();
+		auto* Glass = Cast<UMaterialInstanceDynamic>(Ship->GlowWarm->GetMaterial(0));
+		if (TestNotNull(Label + TEXT(" warm material"), Glass))
+		{
+			TestEqual(Label + TEXT(" cabin shader"), Glass->Parent->GetFName(), FName(TEXT("M_CabinGlass")));
+			const float Fraction = Glass->K2_GetScalarParameterValue(TEXT("Occupancy"));
+			TestTrue(Label + TEXT(" mixed occupancy"), Fraction > .6f && Fraction < .9f);
+		}
+		const auto& Warm = Ship->GlowWarm->GetDynamicMesh()->GetMeshRef();
+		const auto* UV = Warm.Attributes()->PrimaryUV();
+		bool Tagged = false;
+		for (int32 T : Warm.TriangleIndicesItr())
+		{
+			if (UV->IsSetTriangle(T) && UV->GetElement(UV->GetTriangle(T).A).X > 2.f) { Tagged = true; break; }
+		}
+		TestTrue(Label + TEXT(" tagged glazing"), Tagged);
 		auto* Pair = Ship->RunningLights.Get();
 		TestEqual(Label + TEXT(" lens pair"), Pair->GetInstanceCount(), 2);
 		UInstancedStaticMeshComponent* Bases = nullptr;

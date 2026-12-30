@@ -1,5 +1,6 @@
 #include "VesselDesign.h"
 #include "MeshPrims.h"
+#include "CabinGlass.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 
 namespace SlonkDesign
@@ -74,7 +75,7 @@ namespace SlonkDesign
 		Block(2,{.326,0,.115},{.043,.029,.007});
 		Block(1,{.326,0,.119},{.027,.018,.003});
 		for (int J=-1; J<=1; ++J) { Block(4,{.326+J*.008,0,.121},{.003,.015,.002}); }
-		for (int J=-3; J<=3; ++J) { Light(W,{.385,J*Beam*.12,.092},{.003,Beam*.069,.004}); }
+		for (int J=-3; J<=3; ++J) { SlonkGlass::PaneAt(L,W,{.385,J*Beam*.12,.092},{.003,Beam*.069,.004}); }
 		for (int J=0; J<6; ++J)
 		{
 			const double A=Root+.044+.032*J;
@@ -122,8 +123,8 @@ namespace SlonkDesign
 			// Layered side armor and windows recessed behind projecting brows.
 			for (int J=0; J<7; ++J)
 			{
-				if (J!=3) { Light(W,{.307+.011*J,S*Beam*(.79-.009*J),.066},{.006,.003,.0027}); }
-				Light(W,{.32+.009*J,S*Beam*.506,.092},{J%3==0?.0025:.005,.002,.003});
+				if (J!=3) { SlonkGlass::PaneAt(L,W,{.307+.011*J,S*Beam*(.79-.009*J),.066},{.006,.003,.0027}); }
+				SlonkGlass::PaneAt(L,W,{.32+.009*J,S*Beam*.506,.092},{J%3==0?.0025:.005,.002,.003});
 			}
 			Body(0,V*(Beam*.77)+Z*.029,{{.193,.009,.007},{.277,.029,.022},
 				{.364,.028,.022},{.413,.013,.011}});
@@ -257,8 +258,8 @@ namespace SlonkDesign
 			Block(1,{.365,S*Beam,0},{.044,.004,.02});
 			for (int J=0; J<6; ++J)
 			{
-				Light(W,{.348+.006*J,S*(Beam+.002),.006},{.003,.002,.004});
-				if (!Patrol) { Light(W,{.348+.006*J,S*(Beam+.002),-.006},{.003,.002,.004}); }
+				SlonkGlass::PaneAt(L,W,{.348+.006*J,S*(Beam+.002),.006},{.003,.002,.004});
+				if (!Patrol) { SlonkGlass::PaneAt(L,W,{.348+.006*J,S*(Beam+.002),-.006},{.003,.002,.004}); }
 			}
 		}
 	}

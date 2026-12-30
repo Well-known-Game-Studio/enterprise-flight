@@ -4,6 +4,7 @@
 class ASpaceVessel;
 class UDynamicMesh;
 struct FCivilization;
+struct FRunningLight;
 
 namespace SlonkCulture
 {
@@ -16,5 +17,6 @@ namespace SlonkCulture
 	// A common design key, independent of each individual vessel's Seed.
 	int32 WorldKey(const FCivilization& People,int32 WorldSeed);
 	int32 ContactKey(FName Group,const FCivilization* Local=nullptr);
+	void Markers(int32 Key,int32 Seed,bool Station,const UDynamicMesh* Hull,double Size,TArray<FRunningLight>& Lights);
 	void Build(ASpaceVessel& Vessel,bool Station,UDynamicMesh* Hull,UDynamicMesh* Cool,UDynamicMesh* Warm);
 }

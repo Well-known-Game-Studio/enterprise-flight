@@ -278,14 +278,31 @@ void ASpaceVessel::ApplyMaterials()
 		GlowMID->SetScalarParameterValue(TEXT("Intensity"), GlowIntensity);
 		Glow->ConfigureMaterialSet({ GlowMID.Get() });
 	}
-	if (!WarmMID && GlowMID)
+	const bool Cabins=Native || (Ship && SlonkDesign::UsesPlating(Ship->GetBuiltClass()) &&
+		!SlonkDesign::IsFleetClass(Ship->GetBuiltClass()));
+	if (GlowMID)
 	{
-		WarmMID = UMaterialInstanceDynamic::Create(GlowMID->Parent, this);
+		UMaterialInterface* Parent=GlowMID->Parent;
+		if (Cabins)
+		{
+			if (auto* Glass=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Slonk/Materials/M_CabinGlass.M_CabinGlass")))
+			{
+				Parent=Glass;
+			}
+		}
+		if (!WarmMID || WarmMID->Parent!=Parent) { WarmMID=UMaterialInstanceDynamic::Create(Parent,this); }
 	}
 	if (WarmMID && GlowWarm)
 	{
 		WarmMID->SetVectorParameterValue(TEXT("GlowColor"), WarmGlowColor);
 		WarmMID->SetScalarParameterValue(TEXT("Intensity"), GlowIntensity);
+		if (Cabins)
+		{
+			const uint32 Layout=uint32(Seed)*2654435761u ^ uint32(CivilizationSeed)*2246822519u;
+			WarmMID->SetScalarParameterValue(TEXT("LayoutSeed"),float(Layout%4093u));
+			WarmMID->SetScalarParameterValue(TEXT("Occupancy"),(Station ? .79f : .69f)+float(Layout>>24)*.00055f);
+			WarmMID->SetScalarParameterValue(TEXT("Cycle"),90.f+float((Layout>>16)%37u));
+		}
 		GlowWarm->ConfigureMaterialSet({ WarmMID.Get() });
 	}
 }
@@ -379,7 +396,14 @@ void ASpaceVessel::Rebuild()
 	{
 		RunningLights->MaxRadiusCm = SizeCm * 0.012f;
 		RunningLights->MinAngularRadius = 0.002f;
-		if (const auto* Vessel = Cast<AProceduralStarship>(this); Vessel && SlonkDesign::UsesPlating(Vessel->GetBuiltClass()))
+		const auto* Vessel=Cast<AProceduralStarship>(this);
+		if ((Orbital && Orbital->GetBuiltStyle()==EStationStyle::NativeOrbital) ||
+			(Vessel && Vessel->GetBuiltClass()==EStarshipClass::Visitor && CivilizationSeed!=0))
+		{
+			SlonkCulture::Markers(CivilizationSeed,Seed,Orbital!=nullptr,Hull->GetDynamicMesh(),SizeCm,PendingLights);
+			RunningLights->SetHullLights(PendingLights,Hull,SizeCm);
+		}
+		else if (Vessel && SlonkDesign::UsesPlating(Vessel->GetBuiltClass()))
 		{
 			const auto Class = Vessel->GetBuiltClass();
 			if (!SlonkDesign::IsFleetClass(Class))

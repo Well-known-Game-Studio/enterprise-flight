@@ -41,6 +41,35 @@ The two navigation lights on each sampled ship share a phase derived from the ve
 
 Run `Slonk.Vessel.AlienRunningLights` to check both mounts, visibility under cloak and recovery on reveal. For visual checks use K’t’inga, D’deridex, Orion raider, Andorian cruiser, Vulcan cruiser and Tellarite cruiser with seeds 68 through 73 respectively.
 
+### Recessed glazing and cabin occupancy
+
+![Modeled glazing on six ships in Unreal](media/r138_glass.jpg)
+
+Rectangular windows use four sloped edges and an inset pane. This replaces each twelve-triangle light box with ten triangles. The frame sits on the existing hull surface. Round ports keep their original cylinders and shade the recess on the cap. An occupied cabin can show a header light, a partly lowered blind or a divider. An empty cabin retains a cool reflection. These are exterior effects with no room behind the glass.
+
+Use `SlonkGlass::PaneAt` for normalized ship coordinates, `Pane` for centimeters or `Port` for a round fitting. Each emits a stable UV0 tile for `M_CabinGlass`. Ordinary UVs in the unit square keep the original emitter color and intensity. Keep engines, docking lights and instruments on that path. The warm mesh still receives cloak fading and local damage masks.
+
+The ship seed and civilization key select a repeatable layout. Time drives independent fades on the GPU, with each window reconsidered every 90–126 seconds. Stations tend to have more occupied cabins. This is a visual approximation independent of the crew roster. Starfleet’s projected engineering windows use their existing period with staggered transitions. The modeled Starfleet saucer windows retain their original treatment.
+
+To regenerate the assets, run [cabin_glass.py](../tools/ship_materials/cabin_glass.py) through Unreal’s Python commandlet. It rebuilds the glass shader, reconnects the local power mask and refreshes the three projected window materials. Run `Slonk.Vessel.CabinGlass` for frame depth and UV assignments, then `Slonk.Vessel.AlienRunningLights` to check the material on completed ships.
+
+### Signals shared by ships and orbitals
+
+![Local ships beside their orbital counterparts](media/r138_signals.jpg)
+
+Civilizations use the same palette and timing on ships and stations. At build time the generator selects outer hull vertices in four directions for a ship, or one direction per orbital arm. It skips points within 2.5% of nominal size of another lamp and fits the remaining markers to the completed mesh. This leaves the random stream used for the design untouched.
+
+| Family | Physical detail | Signal period |
+| --- | --- | --- |
+| Halo | Paired marks on ring bearings | 3.6 s blink |
+| Bastion | Paired rib caps and tower bars | 2.4 s double flash |
+| Bloom | Tapered veins along petal ridges | 4.2 s sequence |
+| Prism | Short cyan segments on alternating crystal edges | 3.1 s double flash |
+| Foundry | Module roof and service door strips | 4.8 s blink |
+| Kestra | Offset collars on vanes and fan roots | 2.8 s sequence |
+
+Use `Slonk.Vessel.SpaceCulture` to exercise all six families over multiple seeds, including spacing, timing, bounds and docking clearance. The comparison uses civilization keys 42, 43, 44, −45, −46 and −47 with vessel seed 68.
+
 ## What a design controls
 
 The fleet and the renderer share the class resolution in `VesselDesign.cpp`. The registry uses the full USS name as its legacy lookup key. A deterministic choice supplies a hull for an unassigned name, including numeric successors. The stock assignments for named Mirandas, Excelsiors and the listed refit cruisers remain explicit. Saved class takes priority for a surviving ship. The first binding of an old fleet entry supplies its missing hull seed and length. The crew seed stays separate. A lost record is retired by the existing fleet system.

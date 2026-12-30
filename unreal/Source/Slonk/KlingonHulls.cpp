@@ -1,5 +1,6 @@
 #include "VesselDesign.h"
 #include "MeshPrims.h"
+#include "CabinGlass.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 
 namespace SlonkDesign
@@ -260,7 +261,7 @@ namespace SlonkDesign
 		{
 			const double A=I*12.;
 			const FRotator Rot(0,A,0);
-			Port(W,Head+Rot.RotateVector({.035,0,.0475}),{.0016,.003,.0021},Rot);
+			SlonkGlass::PaneAt(L,W,Head+Rot.RotateVector({.035,0,.0475}),{.0016,.003,.0021},Rot,true);
 			if (!Refit || FMath::Abs(I)>8) { continue; }
 
 			// Narrow at the hub, each armored petal fits the slope of the rim.
@@ -448,7 +449,7 @@ namespace SlonkDesign
 			Block(1,{-.268,S*.104,.044},{.107,.014,.012});
 			for (int I=0; I<9; ++I)
 			{
-				if (I%3!=2) { Port(W,{-.308+I*.01,S*.111,.046},{.004,.003,.003}); }
+				if (I%3!=2) { SlonkGlass::PaneAt(L,W,{-.308+I*.01,S*.111,.046},{.004,.003,.003}); }
 			}
 			if (Refit)
 			{
@@ -478,7 +479,7 @@ namespace SlonkDesign
 					const double Width=BoomWidth(A);
 					Block(I%4==0?4:2,{A,S*Width,.02},{.015,.005,.014},FRotator(0,0,15*S));
 					// Interrupt the lit course at the structural bands along the boom.
-					if (I%4 != 0) { Port(W,{A,S*(Width+.0028),.02},{I%4==2?.0046:.0033,.002,.0019}); }
+					if (I%4 != 0) { SlonkGlass::PaneAt(L,W,{A,S*(Width+.0028),.02},{I%4==2?.0046:.0033,.002,.0019}); }
 				}
 				CurrentMaterialID()=3;
 				CylinderBetween(H,FVector(-.069,S*.016,.036)*L,FVector(.265,S*.009,.032)*L,.002f*L);
@@ -504,7 +505,7 @@ namespace SlonkDesign
 				const FVector Pane((A.X+B.X)*.5,S*((A.Y+B.Y)*.5+.00025),.018);
 				const FRotator Rake(0,Yaw,0);
 				Block(1,Pane,{.0076,.0014,.0038},Rake);
-				Port(W,Pane+Rake.RotateVector(FVector(0,S*.00067,0)),{I%3==0?.0038:.0054,.0009,.0021},Rake);
+				SlonkGlass::PaneAt(L,W,Pane+Rake.RotateVector(FVector(0,S*.00067,0)),{I%3==0?.0038:.0054,.0009,.0021},Rake);
 			}
 
 			// Cut the engine in side elevation. Flat cheeks, a stepped roof and a raked

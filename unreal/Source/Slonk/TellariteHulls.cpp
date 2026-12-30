@@ -1,5 +1,6 @@
 #include "VesselDesign.h"
 #include "MeshPrims.h"
+#include "CabinGlass.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 
 namespace SlonkDesign
@@ -178,7 +179,7 @@ namespace SlonkDesign
 				const FVector A=Cheek+X*(.274+.013*I+(I>=3?.012:0.))+V*.025;
 				Pipe(1,A-V*.009,A+V*.004,.0046);
 				CurrentMaterialID()=0;
-				CylinderBetween(W,(A+V*.003)*L,(A+V*.005)*L,(I%3==1?.003:.0022)*L,10);
+				SlonkGlass::Port(W,(A+V*.003)*L,(A+V*.005)*L,(I%3==1?.003:.0022)*L,10);
 			}
 			if (Kit==2)
 			{
@@ -300,7 +301,7 @@ namespace SlonkDesign
 		Block(1,Cab+FVector(.026,0,.028),{.073,.112,.023});
 		for (int I=-5; I<=5; ++I)
 		{
-			Lamp(W,Cab+FVector(.063,.009*I,.028),{.003,.006,.009});
+			SlonkGlass::PaneAt(L,W,Cab+FVector(.063,.009*I,.028),{.003,.006,.009});
 		}
 		Shell(4,Cab+Z*.041,{{-.066,.024,.006},{-.015,.072,.016},{.028,.071,.014},{.075,.059,.004}});
 		for (int I=0; I<3; ++I)
@@ -317,7 +318,7 @@ namespace SlonkDesign
 			for (int I=0; I<5; ++I)
 			{
 				const FVector P=Cab+V*.056+X*(-.005+.013*I)+Z*.028;
-				Lamp(W,P,{I==2?.004:.007,.003,.004});
+				SlonkGlass::PaneAt(L,W,P,{I==2?.004:.007,.003,.004});
 			}
 			// Layered cheek rails and a strip of inset cabin ports.
 			const double Aft=Bow+.007;
@@ -329,7 +330,7 @@ namespace SlonkDesign
 			for (int J=0; J<5; ++J)
 			{
 				const FVector P=FMath::Lerp(CheekStart,CheekEnd,(J+.5)/5.);
-				Lamp(W,P+V*.013,{Run*(J%2?.063:.094),.003,.0036});
+				SlonkGlass::PaneAt(L,W,P+V*.013,{Run*(J%2?.063:.094),.003,.0036});
 			}
 			if (Freight)
 			{

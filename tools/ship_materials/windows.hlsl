@@ -68,9 +68,14 @@ float margin = Deck * PaneH;
 float complete = step(HullMinZ+margin, heightAtCentre) * step(heightAtCentre,HullMaxZ-margin);
 zone *= lerp(complete, 1., max(radial,ring));
 float h = frac(sin(dot(cell, float2(12.9898,78.233))) * 43758.5453);
-float epoch = floor(T / max(Period, 1.0) + h * 7.0);
-float h2 = frac(sin(dot(cell + epoch * 37.0 + 11.0, float2(26.651,61.137))) * 24634.6345);
-float lit = h2 < lerp(OnFraction, .85, inBr) ? 1.0 : 0.0;
+// Each cabin changes shifts at a different time. Interpolate the two
+// occupancy decisions over several seconds to avoid simultaneous pops.
+float shift = T / max(Period, 15.) + h * 7.;
+float epoch = floor(shift);
+float key = frac(sin(dot(cell+11.,float2(26.651,61.137))) * 24634.6345);
+float threshold = lerp(OnFraction, .85, inBr);
+float2 occupied = 1. - step(threshold,frac(key + float2(epoch,epoch+1.) * .381966));
+float lit = lerp(occupied.x,occupied.y,smoothstep(.84,1.,frac(shift)));
 
 // Rounded port, recessed reveal, shaded header and sill. Fade fine details
 // before the frame falls below one pixel. Avoid a derivative seam at atan2.
@@ -89,6 +94,8 @@ float divider = (1.-smoothstep(.025,.10,abs(local.x)))*step(.62,h);
 float lamp = smoothstep(.16,.49,local.y)*(1.-smoothstep(.58,.76,local.y));
 float cabin = (.42 + .29*local.y + .55*lamp) * (1.-.83*reveal) * (1.-.93*divider);
 float pane = glass * lerp(.57,max(.065,cabin),detail);
-float aperture = lit * side * zone;
-float bright = (.59 + .53*h) * (pane + detail * bevel * (.028 + .068*saturate(-local.y)));
-return float4(aperture * bright, aperture * glass, h, 0.);
+float aperture = side * zone;
+float bright = (.46 + .92*key) * (pane + detail * bevel * (.028 + .068*saturate(-local.y)));
+// Keep a reflection on the sill when the cabin goes dark.
+float dim = .002 * detail * glass * saturate(-local.y);
+return float4(aperture * lerp(dim,bright,lit), aperture * glass * lit, h, 0.);
