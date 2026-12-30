@@ -4072,7 +4072,7 @@ bool FSlonkHandRulesTest::RunTest(const FString& Parameters)
 		const ETechAge Age = (ETechAge)C.Rows[C.Who].Age; const bool bMet = Near.ContainsByPredicate([&](const FHandWitness& O) { return O.World == Worlds[C.Who] && O.bMet; });
 		if (bMet != C.bMet || SlonkHand::IsOpen(C) != (bMet || Age == ETechAge::Starfaring) || SlonkHand::HasHuts(C) != (Age == ETechAge::Stone)) { AddError(TEXT("met, or not")); }
 		if (bMet && Age == ETechAge::Stone) { AddError(TEXT("they would have asked us")); }
-		if (C.Kept == K::Forgotten ? SlonkHand::IsOpen(C) : Age < (C.Kept == K::Hidden || (bMet && C.Kept == K::Mourned) ? ETechAge::Industrial : bMet ? ETechAge::Iron : ETechAge::Modern)) { AddError(FString::Printf(TEXT("kept %d by those who could not, at age %d%s"), (int32)C.Kept, (int32)Age, bMet ? TEXT(", met") : TEXT(""))); }
+		if (C.Kept == K::Forgotten ? SlonkHand::IsOpen(C) : Age < (C.Kept == K::Proud ? ETechAge::Iron : C.Kept == K::Hidden || bMet ? ETechAge::Industrial : ETechAge::Modern)) { AddError(FString::Printf(TEXT("kept %d by those who could not, at age %d%s"), (int32)C.Kept, (int32)Age, bMet ? TEXT(", met") : TEXT(""))); }
 	}
 	const int32 Asked = KeptAs[0] + KeptAs[1] + KeptAs[2] + KeptAs[3];
 	AddInfo(FString::Printf(TEXT("%d drawn, %d with too few; of %d, the first to write was they %d times, the nearest %d; kept %d %d %d %d, why %d %d %d %d"), Drawn, None, Asked, Easy, Nearest, KeptAs[0], KeptAs[1], KeptAs[2], KeptAs[3], Whys[0], Whys[1], Whys[2], Whys[3]));
@@ -4153,7 +4153,7 @@ bool FSlonkHandTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("a course to those who have been read, and no other"), T.S.Missions->CoursesFor(T.M()).Num() == 1 && T.S.Missions->CoursesFor(T.M())[0].bWorld && T.S.Missions->CoursesFor(T.M())[0].To != Theirs);
 		TestTrue(TEXT("none of these, so far"), T.Act(TEXT("Work")) && T.Out.Text.Contains(TEXT("nobody has read yet")) && T.S.Missions->HandMight(T.M()).Num() == 0);
 		// Over their world with nothing of theirs read, there is nothing to ask them about; nor has anything of theirs to wait for us.
-		T.Tick(Theirs); TestTrue(TEXT("nothing to ask"), T.M().Stage == 0 && !T.S.Missions->IsHandAt(T.S.Missions->StarBy(Theirs))); T.Tick();
+		T.Tick(Theirs); TestTrue(TEXT("nothing to ask, and nothing else turns up there meanwhile"), T.M().Stage == 0 && T.S.Missions->IsHandAt(T.S.Missions->StarBy(Theirs))); T.Tick();
 		int32 Tries = 0; while (T.Offers(TEXT("Read")) && ++Tries < 40) { const int32 Was = T.Now().Read; if (!T.Act(TEXT("Read"))) { break; } TestTrue(TEXT("a calendar, or none"), T.Out.bSuccess == (T.Now().Read != Was)); }
 		TestTrue(TEXT("all of them"), SlonkHand::Unread(T.Now()) == 0 && T.S.Missions->HandMight(T.M()).Num() == T.M().Places.Num() - 2 && !T.Board().Contains(TEXT("nobody can read yet")) && T.S.Missions->IsHandAt(T.S.Missions->StarBy(Theirs)));
 		for (const FString& Each : T.M().Places) { TestTrue(TEXT("on the board"), T.Board().Contains(TEXT("*") + Each + TEXT("*, "))); }
@@ -4252,7 +4252,7 @@ bool FSlonkHandTest::RunTest(const FString& Parameters)
 		const FString Old = T.World; if (TestTrue(TEXT("that one too"), T.S.Exploration->Name(T.S.Missions->StarBy(Old), TEXT("Ember"), Why)))
 		{
 			bool bOld = T.M().Brief.Contains(Old), bNew = T.M().Brief.Contains(TEXT("Ember II")); for (const FMissionStage& St : T.M().Stages) { for (const FMissionOption& O : St.Options) { bOld |= O.Text.Contains(Old); } }
-			TestTrue(TEXT("by the name that it has now"), !bOld && bNew && T.M().Site == TEXT("Ember II"));
+			TestTrue(TEXT("by the name that it has now, and the log does not say it over again"), !bOld && bNew && T.M().Site == TEXT("Ember II") && T.M().Log[0].EndsWith(T.M().Brief));
 		}
 	}
 	{

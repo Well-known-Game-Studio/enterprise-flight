@@ -495,7 +495,7 @@ void UMissionSubsystem::RenameTarget(const FString& OldName, const FString& NewN
 	{
 		const FString WasSite = M.Site; Follow(M.Site);
 		// (What burned is in what the captain might do as well, and in what it is all about.)
-		if (M.Kind == EMissionKind::Hand && M.Site != WasSite) { M.Brief = M.Brief.Replace(*WasSite, *M.Site); for (FMissionStage& St : M.Stages) { for (FMissionOption& O : St.Options) { O.Text = O.Text.Replace(*WasSite, *M.Site); } } }
+		if (M.Kind == EMissionKind::Hand && M.Site != WasSite) { M.Brief = M.Brief.Replace(*WasSite, *M.Site); if (M.Log.Num() > 0) { M.Log[0] = M.Log[0].Replace(*WasSite, *M.Site); } for (FMissionStage& St : M.Stages) { for (FMissionOption& O : St.Options) { O.Text = O.Text.Replace(*WasSite, *M.Site); } } }
 		for (FString& Place : M.Places) { Follow(Place); } FString Group = M.Group.ToString(); if (Group.StartsWith(OldName + TEXT(" "))) { Follow(Group); M.Group = FName(*Group); } for (FMissionStage& St : M.Stages) { if (St.bOwnTarget) { Follow(St.TargetName); } }
 	}
 	for (FMission& M : Missions) { if (M.IsOpen() && M.Kind == EMissionKind::Ark) { RefreshArk(M); } if (M.IsOpen() && M.Kind == EMissionKind::Hand) { RefreshHand(M); } }   // (their boards have stars and worlds by name)
@@ -683,7 +683,7 @@ void UMissionSubsystem::AdvanceSeconds(float Seconds, const FMissionShipState& S
 	LookUpSeconds -= RealSeconds;
 	if (bLook && LookUpSeconds <= 0.f && !Ship.bAtWarp && !Ship.bUnderFire)
 	{
-		for (const FMission& M : Missions) { if (!M.IsOpen() && M.FollowAtHours > H && M.Marks.Contains(TEXT("Drawer")) && LookUpOne(FString(M.Kind == EMissionKind::Ark ? M.Site : M.TargetName))) { LookUpSeconds = 15.f; break; } }
+		for (const FMission& M : Missions) { if (!M.IsOpen() && M.FollowAtHours > H && M.Marks.Contains(TEXT("Drawer")) && LookUpOne(FString(M.Kind == EMissionKind::Ark ? M.Site : M.TargetName))) { LookUpSeconds = LookUpEvery; break; } }
 	}
 	// A burned world: there are days to come and look at it, and from when she is there the hours till the salvager is, which
 	// are the calendar's too. Once both are there she waits on the captain; and has the place to herself if the ship goes.
@@ -900,7 +900,7 @@ bool UMissionSubsystem::IsHandAt(const FString& Star) const
 	{
 		if (M.State != EMissionState::Active || M.Kind != EMissionKind::Hand || M.Stage != 0) { continue; }
 		const FHandCase C = SlonkHand::Taken(M.Gauges);
-		if (M.Places.IsValidIndex(C.Who) && C.HasRead(C.Who) && StarBy(M.Places[C.Who]) == Star) { return true; }
+		if (M.Places.IsValidIndex(C.Who) && StarBy(M.Places[C.Who]) == Star) { return true; }
 	}
 	return false;
 }
@@ -3206,7 +3206,7 @@ TArray<TPair<double, FString>> UMissionSubsystem::StarsRound(const FString& Worl
 	return Out;
 }
 
-bool UMissionSubsystem::LookUpOne(const FString& World)
+bool UMissionSubsystem::LookUpOne(const FString& World, bool* bOutMissed)
 {
 	UExplorationSubsystem* X = Exploration(); if (!X) { return false; }
 	int32 Theirs = 0;
@@ -3214,7 +3214,7 @@ bool UMissionSubsystem::LookUpOne(const FString& World)
 	{
 		const FCatalogueEntry* E = X->Find(Each.Value);
 		// (One that is not in this sky is gone past, as it will be when they turn up.)
-		if (E && !E->bPeoplesCounted) { X->PeoplesAt(Each.Value); E = X->Find(Each.Value); if (E && E->bPeoplesCounted) { return true; } }
+		if (E && !E->bPeoplesCounted) { X->PeoplesAt(Each.Value); E = X->Find(Each.Value); if (E && E->bPeoplesCounted) { UE_LOG(LogTemp, Log, TEXT("Hand: who lives by %s looked up, for %s"), *Each.Value, *World); return true; } if (bOutMissed) { *bOutMissed = true; } }
 		if (E) { for (const FPeopleThere& P : E->Peoples) { Theirs += P.World == World ? 0 : 1; } }
 		if (Theirs >= SlonkHand::MostTheirs) { return false; }
 	}
@@ -3303,9 +3303,15 @@ int32 UMissionSubsystem::RaiseHand(const FString& World)
 void UMissionSubsystem::HandComes(int32 Index)
 {
 	const FString World = Missions[Index].Kind == EMissionKind::Ark ? Missions[Index].Site : Missions[Index].TargetName;
+	// (Not before everybody has been looked up: the days can have gone by at warp, with nobody looking, and to do it all at once is
+	// a second's standstill. They come a minute later, and nobody knows of it.)
+	bool bMissed = false;
+	if (Last.bAtWarp || Last.bUnderFire || LookUpSeconds > 0.f) { return; }
+	if (LookUpOne(World, &bMissed)) { LookUpSeconds = LookUpEvery; return; }
 	const int32 Got = RaiseHand(World);
-	if (Got == -1) { return; }                                                  // (asked again)
-	if (Got == -3) { Missions[Index].FollowAtHours = Hours() + 0.25; return; }   // (and that, in a quarter of an hour)
+	if (Got == -1) { return; }   // (asked again)
+	// (Those she is over will not be under her for ever; and a star that is not there to be looked at will be.)
+	if (Got == -3 || (Got == -2 && bMissed)) { Missions[Index].FollowAtHours = Hours() + 1.0; return; }
 	FMission& Was = Missions[Index]; Was.Marks.Remove(TEXT("Drawer")); Was.Marks.AddUnique(TEXT("Handed")); Was.FollowAtHours = Was.HoursLeft = 0.0; Dirty();
 }
 
@@ -3357,7 +3363,7 @@ FString UMissionSubsystem::HandText(const FMission& M) const
 		T += TEXT("\n- There are people who would be glad to be asked, and people who must not know that anybody is asking. How it is done cannot be taken back.");
 		T += TEXT("\n- That it was they, we have. Why it was, only they can have; and done wrong, there will be nothing of that left to be had.");
 		if (!SlonkHand::IsOpen(C)) { T += TEXT("\n- They have no ships that go from star to star, and have never met us. To call them, or to come as guests, would be the first that they had heard of anybody, and Starfleet would ask about that."); }
-		T += FString::Printf(TEXT("\n- The %s puts the drawer up for sale %s, and then they will hear of it from somebody else."), *M.Astern, *InDays);
+		T += FString::Printf(TEXT("\n- The %s puts the drawer up for sale %s. If it is not settled by then, or we give it up, somebody else will be sent, and they will hear of it like that."), *M.Astern, *InDays);
 		return T;
 	}
 	T = SlonkHand::AskedText(C) + TEXT("\n") + SlonkHand::WhyText(C);

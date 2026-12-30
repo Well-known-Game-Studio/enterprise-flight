@@ -366,7 +366,8 @@ public:
 	bool IsAtArk() const;
 	/** One of them is by this star, and has not been found yet. */
 	bool IsArkBy(const FString& Star) const;
-	/** Those who burned a world live by this star, and have not been come to yet. */
+	/** Those who burned a world live by this star, and have not been come to yet (whether or not anybody has read what they wrote: whom
+	 *  they have met by then is in what they know). */
 	bool IsHandAt(const FString& Star) const;
 	/** Something has just come alongside: the helm's rote is to be let go, the once (an autopilot leg that went to
 	 *  warp of itself would leave it astern unasked). Or it stands where it is, and she must stop to be by it. */
@@ -634,8 +635,9 @@ private:
 	/** The stars of the catalogue round about a world, from the nearest: how far, and which. */
 	TArray<TPair<double, FString>> StarsRound(const FString& World, double Ly) const;
 	/** Who lives by one more of them is looked up, if there is need to: it takes a tenth of a second, and there are days for it.
-	 *  Whether one was. */
-	bool LookUpOne(const FString& World);
+	 *  Whether one was; and whether there was one that could not be, not being in the sky. */
+	bool LookUpOne(const FString& World, bool* bOutMissed = nullptr);
+	static constexpr float LookUpEvery = 15.f;
 	FHandCase HandFor(const FString& World, TArray<FString>& OutWorlds, bool bWhereSheIs = false) const;
 	const FMission* ArkFrom(const FString& World) const;
 	bool HandTurnsUp(const FMission& M) const;

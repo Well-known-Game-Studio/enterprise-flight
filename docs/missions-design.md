@@ -710,8 +710,9 @@ does not say which is right.
 
 Finding them is worth 25 at once, 15 less if she was gone aboard by a wrong way, whoever it was that paid for it. Gone away from
 with nobody spoken to is −10, and −5 with them half known; and −5 again when Starfleet has had to send somebody else. There are no
-thanks then for what they were told, but what they were told wrongly still counts. The board says that a word can cost, that a buoy
-does, and that to go to warp is to leave them, before any of it is done. Taken up again after a load, a ship that was found is still found, and there are the days to go back to her in.
+thanks then for what they were told, but what they were told wrongly still counts. The board says that a word can cost, that a
+buoy does, and that to go to warp is to leave them, before any of it is done. Taken up again after a load, a ship that was found
+is still found, and there are the days to go back to her in.
 
 ## 15. A puzzle in arithmetic: the same hand
 
@@ -751,7 +752,7 @@ from the first; after that somebody else has done the sum.
 **The second half is who lives there now.** That was a thousand years ago or five thousand. How they keep the night can be seen from
 above (an hour) and listened to (three), and there is one way of asking for each; done any other way the reason is lost for good.
 How they can keep it goes by how far along they are (`Draw`): only those who have heard of nobody since have forgotten it, to hide a
-thing takes a government, and to answer a call or have guests from the sky takes a people who are modern, or have met us before.
+thing takes a government, a victory needs only kings, and to answer a call takes a people who are modern, or have met us before.
 
 | They keep it | What is seen, and heard | The way to ask | Any other way |
 | --- | --- | --- | --- |
@@ -777,7 +778,7 @@ is what is done about it, each with its price on the board:
 
 Finding them is worth 25 at once (nothing, where it is left out of the log), less for having asked wrongly (15, or 25 where they had not known of us) and for telling those who
 did not know (10, or 5). To call a people, or come to them as guests, who have no ships that go from star to star and have never met
-us costs 5 as well, and the board says so first. To go away is allowed and costs only the days. Not settled by the time that the
+us costs 5 as well (it is in the 25 already), and the board says so first. To go away is allowed and costs only the days. Not settled by the time that the
 drawer is sold, or given up once it is known who it was, somebody else is sent.
 
 **Where the world was taken, it was none of them**, and the sum says so. Said, there is a second page: every one of those calendars

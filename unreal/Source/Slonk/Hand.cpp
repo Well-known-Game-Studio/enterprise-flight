@@ -108,8 +108,8 @@ FHandCase SlonkHand::Draw(const TArray<FHandWitness>& Near, EBurnedBy Cause, int
 	for (const FHandWitness& W : All) { OutWorlds.Add(W.World); }
 
 	// How they keep it, as those can who are so far along. (To hide a thing takes a government. To answer a call takes something to
-	// answer it with, and to have guests from the sky somebody who has thought of there being any. And whoever has ships of their own,
-	// or has met us, has heard of ships.)
+	// answer it with. A victory needs only kings, and somebody to carve it. And whoever has ships of their own, or has met us, has heard
+	// of ships.)
 	C.Why = (EHandWhy)R.RandRange(0, (int32)EHandWhy::Count - 1);
 	if (C.Who == INDEX_NONE) { return C; }
 	C.bMet = All[C.Who].bMet;
@@ -118,7 +118,7 @@ FHandCase SlonkHand::Draw(const TArray<FHandWitness>& Near, EBurnedBy Cause, int
 	if (!IsOpen(C)) { May.Add(EHandKept::Forgotten); }
 	if (Age >= ETechAge::Industrial) { May.Add(EHandKept::Hidden); }
 	if (Age >= (C.bMet ? ETechAge::Industrial : ETechAge::Modern)) { May.Add(EHandKept::Mourned); }
-	if (Age >= (C.bMet ? ETechAge::Iron : ETechAge::Modern)) { May.Add(EHandKept::Proud); }
+	if (Age >= ETechAge::Iron) { May.Add(EHandKept::Proud); }
 	C.Kept = May[R.RandRange(0, May.Num() - 1)];
 	return C;
 }
