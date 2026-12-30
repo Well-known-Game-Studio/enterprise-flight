@@ -47,6 +47,8 @@ public:
 
 	/** What they may be told, the odds of it with somebody of this skill to say it, and the saying (Roll 0 to 1). */
 	bool CanHail(SlonkMind::EHail Hail) const;
+	/** The same of one that has had no thought of us till now: she can be wished a good day. */
+	bool CouldHail(SlonkMind::EHail Hail) const;
 	float OddsOf(SlonkMind::EHail Hail, float Skill) const;
 	bool Hail(SlonkMind::EHail Hail, float Roll, float Skill);
 
@@ -65,6 +67,8 @@ public:
 	static float MightOfUs(const AStarshipPawn& Us);
 	/** She has come to speak to the Enterprise: of the last time they met, or only to pass the time of day. */
 	void HasWords() { bHasWords = true; }
+	/** No beam outlives the ship that fires it, nor her being here. */
+	void StopBeam();
 	/** Tests: no thinking of her own till she is told of somebody. */
 	void SetFoe(AActor* InFoe);
 
@@ -78,7 +82,6 @@ private:
 	void SpeakFirst(const SlonkMind::FOther& Other);
 	bool Fly(float Dt);
 	void Fire(float Dt);
-	void StopBeam();
 	/** Under way out of here at warp, once she is clear. */
 	void TickDeparture(float Dt);
 	void LookAbout();
@@ -90,8 +93,12 @@ private:
 	TWeakObjectPtr<APlanetBody> Over;
 	TArray<TWeakObjectPtr<ASpaceVessel>> Near;
 	FVector FoeLast = FVector::ZeroVector, FoeVelocity = FVector::ZeroVector, Carried = FVector::ZeroVector, Lean = FVector::ZeroVector;
-	float ThinkTimer = 0.f, AboutTimer = 0.f, BeamTimer = 0.f, TorpedoTimer = 3.f, FiredAgo = 100.f, LowFor = 0.f, LeavingFor = 0.f;
+	float ThinkTimer = 0.f, SinceThought = 0.f, AboutTimer = 0.f, BeamTimer = 0.f, TorpedoTimer = 3.f, FiredAgo = 100.f, LowFor = 0.f, LeavingFor = 0.f;
 	int32 SaidCount = 0;
 	FString LastWords;
 	bool bMinded = false, bFoeSeen = false, bFlying = false, bHasWords = false, bToldBegan = false, bToldSpared = false, bFought = false;
+	/** We have fired on her since we were beaten: she owes us no mercy. */
+	bool bDefied = false;
+	/** She asked us to go: it was not that we had our weapons on her. */
+	bool bAsked = false;
 };

@@ -37,7 +37,7 @@ void UHailPanel::BuildContent()
 	{
 		FLiveText L; L.Fn = [this]() { return With.IsValid() ? UContactWatchComponent::Label(this, With->GetOwner()).ToUpper() : FString(TEXT("NOBODY WITHIN HAIL")); }; L.Last = L.Fn();
 		L.Text = Lcars::MakeText(WidgetTree, L.Last, 26.f, Lcars::Orange, false, true); Put(Content, L.Text); Live.Add(MoveTemp(L));
-		FLiveText D; D.Fn = [this]() { return With.IsValid() ? With->StateText() : FString(TEXT("A ship within three thousand kilometres can hear us.")); }; D.Last = D.Fn();
+		FLiveText D; D.Fn = [this]() { return With.IsValid() ? With->StateText() : FString(bHad ? TEXT("She is out of hail. Next Ship looks for another.") : TEXT("A ship within three thousand kilometres can hear us.")); }; D.Last = D.Fn();
 		D.Text = Lcars::MakeText(WidgetTree, D.Last, 15.f, Lcars::Ink, false, false); Put(Content, D.Text, 0.f, 10.f); Live.Add(MoveTemp(D));
 	}
 	Words = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass()); Put(Content, Words, 0.f, 12.f);
@@ -53,7 +53,7 @@ void UHailPanel::BuildContent()
 		R.Cap = FString::FromInt(i + 1); R.Title = HailText(H, M); R.Name = R.Title; R.Color = Colors[(int32)H];
 		R.Sub = H == EHail::Greet ? TEXT("Says who we are, and asks who she is") : H == EHail::Peace ? TEXT("If she takes it, that is the end of it")
 			: H == EHail::StandDown ? TEXT("Better odds the worse she is hurt, and the more there are of us") : H == EHail::Withdraw ? TEXT("She holds her fire while we go, and only while we go") : TEXT("She stops; and takes what she likes");
-		R.Due = H == EHail::Greet || H == EHail::Strike ? FString() : FString(UMissionPanel::OddsWord(Replies[i].Odds)); R.bDull = !With->CanHail(H);
+		R.Due = H == EHail::Greet || H == EHail::Strike ? FString() : FString(UMissionPanel::OddsWord(Replies[i].Odds)); R.bDull = !With->CouldHail(H);
 		return R;
 	};
 	List->OnClick = [this](int32 i) { Press(i); };
@@ -67,7 +67,7 @@ void UHailPanel::Next()
 	const AStarshipPawn* S = GetShip(); if (!S) { return; }
 	const TArray<UShipConductComponent*> All = UShipConductComponent::InHail(*S);
 	With = All.Num() > 0 ? All[(All.IndexOfByKey(With.Get()) + 1) % All.Num()] : nullptr;
-	Shown.Reset(); Gather();
+	bHad = With.IsValid(); Shown.Reset(); Gather();
 }
 
 bool UHailPanel::OnKey(const FKey& Key, bool bShift)
@@ -80,8 +80,10 @@ bool UHailPanel::OnKey(const FKey& Key, bool bShift)
 void UHailPanel::Gather()
 {
 	Replies.Reset();
-	if (With.IsValid() && (!With->GetOwner() || CastChecked<AProceduralStarship>(With->GetOwner())->IsDying())) { With = nullptr; }
 	const AStarshipPawn* S = GetShip();
+	// (Gone to warp, or out of sight or of reach, she is off the channel; and nobody else is put on it under the captain's hand.)
+	bHad = bHad || With.IsValid();
+	if (With.IsValid() && (!S || !UShipConductComponent::InHail(*S).Contains(With.Get()))) { With = nullptr; }
 	if (S && With.IsValid())
 	{
 		// (One that has just said no is still listed, dull, or the list would jump about under the hand.)
@@ -100,7 +102,7 @@ void UHailPanel::Gather()
 void UHailPanel::Press(int32 Index)
 {
 	AStarshipPawn* S = GetShip(); if (!S || !Replies.IsValidIndex(Index) || !With.IsValid()) { return; }
-	if (!With->CanHail(Replies[Index].Hail)) { Say(With->GetMind().DeafLeft() > 0.f ? TEXT("She isn't listening. Give her a moment.") : TEXT("There's no answer."), false); return; }
+	if (!With->CouldHail(Replies[Index].Hail)) { Say(With->GetMind().DeafLeft() > 0.f ? TEXT("She isn't listening. Give her a moment.") : TEXT("There's no answer."), false); return; }
 	const bool bTaken = UShipConductComponent::HailFrom(*S, *With, Replies[Index].Hail);
 	Say(bTaken ? TEXT("She has heard us.") : TEXT("She won't have it."), bTaken);
 	Gather();
@@ -112,6 +114,6 @@ void UHailPanel::Refresh()
 	if (Timer > 0.f || IsPressing()) { return; }
 	Timer = 0.25f;
 	// (With nobody on the channel, whoever comes within hail is.)
-	if (!With.IsValid()) { if (const AStarshipPawn* S = GetShip()) { const TArray<UShipConductComponent*> All = UShipConductComponent::InHail(*S); if (All.Num() > 0) { With = All[0]; } } }
+	if (!With.IsValid() && !bHad) { if (const AStarshipPawn* S = GetShip()) { const TArray<UShipConductComponent*> All = UShipConductComponent::InHail(*S); if (All.Num() > 0) { With = All[0]; } } }
 	Gather();
 }

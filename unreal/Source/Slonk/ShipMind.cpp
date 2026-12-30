@@ -138,6 +138,8 @@ void FMind::Enter(EMood To)
 	bCloak = false; ArmLeft = 0.f;
 	Move = To == EMood::Fighting ? EMove::Attack : To == EMood::Leaving ? EMove::Away : To == EMood::Calm ? EMove::Own : EMove::Stand;
 	if (To == EMood::Yielded) { bShields = false; } else if (To != EMood::Calm) { bShields = true; }
+	// It is over, and what comes after is another matter.
+	if (To == EMood::Calm) { bWeBegan = bSpared = bBetrayed = false; Promises = 0; }
 }
 
 void FMind::Warn(ESay What, bool bAct)
@@ -213,14 +215,14 @@ void FMind::Think(float Dt, const FOther& Other, const FOwn& Own)
 	const bool bHit = bStruck; bStruck = false;
 	const bool bAlarm = bAlarmed; bAlarmed = false;
 	const bool bLocked = Other.bLocked && !Other.bGone && Other.RangeCm < 1.5e7;
-	LockedFor = bLocked ? LockedFor + Dt : FMath::Max(0.f, LockedFor - Dt);
+	LockedFor = bLocked ? FMath::Min(LockedFor + Dt, 4.f) : FMath::Max(0.f, LockedFor - Dt);
 	if (Mood == EMood::Calm)
 	{
 		if (InMood > 20.f) { bShields = false; }
 		if (bHit) { Provoked(Other, Own); return; }
 		if (bAlarm) { Warn(ESay::Protest, false); return; }
 		if (Truce > 0.f || Other.bGone) { return; }
-		if (LockedFor > 3.f && !bToldLocked) { bToldLocked = true; Warn(ESay::Locked, WouldFire(Other)); return; }
+		if (bLocked && LockedFor > 3.f && !bToldLocked) { bToldLocked = true; Warn(ESay::Locked, WouldFire(Other)); return; }
 		if (Unwelcome(Other, Own))
 		{
 			if (Nature.Temper == ETemper::Meek || Nature.Temper == ETemper::Wary) { Leave(ESay::Leave); } else { Warn(ESay::KeepOff, WouldFire(Other)); }
@@ -230,11 +232,11 @@ void FMind::Think(float Dt, const FOther& Other, const FOwn& Own)
 	{
 		if (bHit)
 		{
+			bWeBegan = true;
 			// (One that stands on the law gives us the time to see that it was a mistake; and not if it is half the ship.)
 			const bool bSteady = Nature.Temper == ETemper::Steady;
 			if (!bSteady || SinceFirst > 2.5f || Taken > 0.2f)
 			{
-				bWeBegan = true;
 				if (!Nature.IsArmed() || Nature.Temper == ETemper::Meek || (Nature.Temper == ETemper::Wary && Other.Might > 0.8f)) { Leave(ESay::Help); } else { Fight(); }
 				return;
 			}
@@ -246,7 +248,7 @@ void FMind::Think(float Dt, const FOther& Other, const FOwn& Own)
 		if (bTrouble && SinceStruck >= 10.f && Nature.Temper != ETemper::Steady)
 		{
 			bWillAct = WouldFire(Other); Patience -= Dt;
-			if (Patience <= 0.f) { bWeBegan = false; if (bWillAct) { Fight(); } else { Leave(ESay::Leave); } }
+			if (Patience <= 0.f) { if (bWillAct) { Fight(); } else { Leave(ESay::Leave); } }
 		}
 	}
 	else if (Mood == EMood::Fighting)
@@ -254,7 +256,8 @@ void FMind::Think(float Dt, const FOther& Other, const FOwn& Own)
 		if (CloakLeft > 0.f) { CloakLeft -= Dt; if (CloakLeft <= 0.f) { bCloak = false; } }
 		if (ArmLeft > 0.f) { ArmLeft -= Dt; }
 		if (Other.bBeaten) { Leave(ESay::Won); return; }
-		if (Other.bGone || Other.RangeCm > Nature.SpaceCm * 1.5 + 2.0e7) { Enter(EMood::Calm); Truce = 60.f; return; }
+		// (However far off they are, whoever is still hitting her is not gone.)
+		if (Other.bGone || (Other.RangeCm > Nature.SpaceCm * 1.5 + 2.0e7 && SinceStruck > 10.f)) { Enter(EMood::Calm); Truce = 60.f; return; }
 		if (Own.Hull < Nature.YieldAt) { Yield(); return; }
 		if (Own.Hull < Nature.BreakAt || (Own.Shields < 0.15f && Other.Might > 2.2f)) { Leave(ESay::Leave); return; }
 		// Those who never wanted it leave off as soon as we do.
@@ -264,13 +267,16 @@ void FMind::Think(float Dt, const FOther& Other, const FOwn& Own)
 	else if (Mood == EMood::Leaving)
 	{
 		if (CloakLeft > 0.f) { CloakLeft = 0.f; }
-		if (bHit && Own.Hull < Nature.YieldAt && !bSpared) { Yield(); return; }
+		// (Nobody strikes twice to the one who fired on her for it.)
+		if (bHit && Own.Hull < Nature.YieldAt && !bSpared && !bBetrayed) { Yield(); return; }
+		// She does not need to be hidden to be gone, and cannot go to warp till she can be seen.
+		if (bCloak && InMood > 14.f && SinceStruck > 6.f && Other.RangeCm > 4.0e6) { bCloak = false; }
 		if (Other.bGone || Other.RangeCm > 3.0e8) { Enter(EMood::Calm); Truce = 120.f; }
 	}
 	else
 	{
 		// She has struck. Fired on all the same, she runs for it with what she has.
-		if (bHit && InMood > 1.5f) { Leave(ESay::Betrayed); return; }
+		if (bHit && InMood > 1.5f) { bBetrayed = true; Leave(ESay::Betrayed); return; }
 		if ((SinceStruck > 60.f && !bLocked) || Other.RangeCm > 2.0e7 || Other.bGone) { bSpared = true; Leave(ESay::Leave); }
 	}
 }
@@ -312,7 +318,7 @@ float FMind::Odds(EHail Hail, float Skill, const FOther& Other, const FOwn& Own)
 	{
 		// (Told to go, going is all that was asked. In a fight it is asking for a favour.)
 		static const float Base[6] = { 1.f, 0.95f, 1.f, 0.45f, 0.6f, 0.4f };
-		P = bFight ? Base[T] + Skill * 0.2f + Own.Regard * 0.2f - (bWeBegan ? 0.15f : 0.f) + (1.f - Own.Hull) * 0.3f : 1.f;
+		P = bFight ? Base[T] + Skill * 0.2f + Own.Regard * 0.2f - (bWeBegan ? 0.15f : 0.f) + (1.f - Own.Hull) * 0.3f : 1.f - 0.4f * Promises;
 		break;
 	}
 	default: return 1.f;
@@ -341,7 +347,7 @@ bool FMind::Hear(EHail Hail, float Roll, float Skill, const FOther& Other, const
 		// She holds her fire while we go; and goes on where she was if we do not.
 		const bool bWas = Mood == EMood::Fighting || bWillAct;
 		if (Mood == EMood::Fighting) { Enter(EMood::Warning); }
-		bWillAct = bWas; Patience = 45.f; bAwaits = false; SinceStruck = FMath::Max(SinceStruck, 10.f); Say(ESay::Truce);
+		++Promises; bWillAct = bWas; Patience = 45.f; bAwaits = false; SinceStruck = FMath::Max(SinceStruck, 10.f); Say(ESay::Truce);
 		break;
 	}
 	case EHail::Strike: Leave(ESay::Won); break;
@@ -357,7 +363,7 @@ void FHelm::NextLeg(const FNature& Nature, double Keep, const FVector& Rel, cons
 {
 	const FVector Off = Rel.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
 	FVector Side = FVector::CrossProduct(Off, Rng.GetUnitVector()).GetSafeNormal(UE_SMALL_NUMBER, FVector::RightVector); Side.Z *= 0.5;
-	Leg = 0.f;
+	Leg = 0.f; From = Off;
 	// In past them on one side, then out beyond and round for another go.
 	if (bIn) { Goal = Side.GetSafeNormal() * (Keep + Rng.FRandRange(1.2e5f, 2.2e5f)) - Off * 1.5e5; }
 	else { Goal = ((Vel.GetSafeNormal(UE_SMALL_NUMBER, -Off) + Side * Rng.FRandRange(0.3f, 0.9f)).GetSafeNormal()) * (Keep + Rng.FRandRange(6.0e5f, 9.0e5f)); }
@@ -368,6 +374,8 @@ void FHelm::Fly(float Dt, const FNature& Nature, EMove Move, double Keep, FVecto
 	const double Dist = FMath::Max(Rel.Size(), 1.0);
 	const FVector Off = Rel / Dist;
 	if (!bBegun) { bBegun = true; bIn = true; Around = (FVector::UpVector + Rng.GetUnitVector() * 0.5).GetSafeNormal(); NextLeg(Nature, Keep, Rel, Vel); }
+	// What she was about before has nothing to do with what she is about now.
+	if (Move != Last) { Last = Move; Leg = 0.f; if (Move == EMove::Attack) { bIn = true; NextLeg(Nature, Keep, Rel, Vel); } }
 	Leg += Dt;
 	FVector Want = FVector::ZeroVector;
 	double Pull = Nature.AccelCmS2;
@@ -389,7 +397,7 @@ void FHelm::Fly(float Dt, const FNature& Nature, EMove Move, double Keep, FVecto
 		else
 		{
 			const FVector To = Goal - Rel;
-			if (To.Size() < 1.5e5 || (bIn && FVector::DotProduct(To, Goal - Off * Dist) < 0.0) || Leg > 40.f) { bIn = !bIn; NextLeg(Nature, Keep, Rel, Vel); }
+			if (To.Size() < 1.5e5 || (bIn && FVector::DotProduct(To, From) > 0.0) || Leg > 40.f) { bIn = !bIn; NextLeg(Nature, Keep, Rel, Vel); }
 			Want = (Goal - Rel).GetSafeNormal() * Nature.SpeedCmS * (bIn ? 1.0 : 1.15);
 			if (!bIn) { OutFace = Vel.GetSafeNormal(UE_SMALL_NUMBER, Off); }
 		}

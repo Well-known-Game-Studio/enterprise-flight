@@ -185,12 +185,13 @@ void UShipSystemsComponent::TickRoster(float DeltaTime, float RealDeltaTime)
 		for (TActorIterator<ASpaceVessel> It(GetWorld()); It; ++It)
 		{
 			if (Cast<AActor>(*It) == Cast<AActor>(S)) { continue; }
-			if (const AProceduralStarship* PS = Cast<AProceduralStarship>(*It)) { if (PS->IsAway() || !SlonkCloak::CanTrack(PS)) { continue; } }
+			const AProceduralStarship* PS = Cast<AProceduralStarship>(*It);
+			if (PS && (PS->IsAway() || !SlonkCloak::CanTrack(PS))) { continue; }
 			const FString N = It->GetDisplayName();
 			// (A ship that has not said who she is, and nobody has found out, is nobody's to know of; and nobody aboard has a
 			// sister in one that says it to no one.)
 			if (FVector::Dist(It->GetActorLocation(), Here) < 3.0e7 && UContactWatchComponent::KnownOf(this, *It) == EContactKnown::Name) { NearbyNames.AddUnique(N); }
-			if (bBind && It->Declares()) { (Cast<ASpaceStation>(*It) ? Stations : Ships).Add(N); }
+			if (bBind && It->Declares() && !(PS && PS->bPassing)) { (Cast<ASpaceStation>(*It) ? Stations : Ships).Add(N); }
 		}
 		for (TActorIterator<APlanetBody> It(GetWorld()); It; ++It)
 		{
@@ -591,8 +592,9 @@ void UShipSystemsComponent::TickResupply(float DeltaTime)
 		return;
 	}
 	// Station teams on top of our own: every system four times the team's pace, the hull 1.5 points a second.
-	for (FShipSystemState& St : Systems) { St.Integrity = FMath::Min(1.f, St.Integrity + RepairPerSecond * 4.f * DeltaTime); }
-	S->HullIntegrity = FMath::Min(100.f, S->HullIntegrity + 1.5f * DeltaTime);
+	// (A crippled ship is not made whole till the job is done: breaking off leaves her as our own people can have her.)
+	for (int32 i = 0; i < Systems.Num(); ++i) { FShipSystemState& St = Systems[i]; St.Integrity = FMath::Max(St.Integrity, FMath::Min(MendsTo((EShipSystem)i), St.Integrity + RepairPerSecond * 4.f * DeltaTime)); }
+	S->HullIntegrity = FMath::Max(S->HullIntegrity, FMath::Min(bCrippled ? 40.f : 100.f, S->HullIntegrity + 1.5f * DeltaTime));
 	ResupplyLeft -= DeltaTime;
 	if (ResupplyLeft <= 0.f) { FinishResupply(); }
 }

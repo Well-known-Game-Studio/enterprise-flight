@@ -46,8 +46,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Torpedo")
 	double Speed = 60000.0;
 
+	/** The most it makes, after a target that is far off or runs from it (cm/s). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Torpedo")
-	float LifeSeconds = 25.f;
+	double TopSpeed = 200000.0;
+
+	/** How far off a target may be when one is sent after it (cm): as far as it runs in its time, with something to spare. */
+	static constexpr double ReachCm = 5.0e6;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Torpedo")
+	float LifeSeconds = 35.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Torpedo")
 	float Damage = 60.f;
@@ -104,4 +111,11 @@ private:
 	TWeakObjectPtr<AActor> SeekTarget;
 	FVector SeekDirection = FVector::ZeroVector;
 	bool bSeeking = false;
+	double LaunchSpeed = 0.0;
+	/** The target as seen from here, a frame ago; and the way she is going. */
+	FVector LastRel = FVector::ZeroVector;
+	bool bHaveRel = false;
+	FVector TargetVelocity = FVector::ZeroVector;
+	/** Whether it has gone through her, or come up against her, since the last frame: she moves as well as it does, and by more than her length. */
+	bool Met(AActor& Target, float DeltaTime);
 };

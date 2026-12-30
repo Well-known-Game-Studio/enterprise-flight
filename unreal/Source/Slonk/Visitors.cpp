@@ -3,7 +3,9 @@
 #include "CrewRoster.h"
 #include "EngineUtils.h"
 #include "Engine/GameInstance.h"
+#include "Missions.h"
 #include "PlanetBody.h"
+#include "SpaceTarget.h"
 #include "ShipConduct.h"
 #include "ShipSystemsComponent.h"
 #include "SpaceTraffic.h"
@@ -104,7 +106,8 @@ const FShipMemory* WhoComesBack(const TArray<FShipMemory>& Ships, double Stardat
 		// (Starfleet's ships have business of their own, and a people nobody has named has no name to come back by.)
 		const EStarshipClass Class = (EStarshipClass)M.Class; const SlonkPowers::EPower P = SlonkPowers::Of(Class);
 		if (M.bLost || M.bSpokenOf || P == SlonkPowers::EPower::None || SlonkDesign::IsFleetClass(Class) || M.Name.IsEmpty()) { continue; }
-		if (Stardate - M.Stardate < DaysToThink || (bHurt && (EShipDeed)M.LastDeed == EShipDeed::BeatUs)) { continue; }
+		// (Either way: a calendar begun again has its past ahead of it.)
+		if (FMath::Abs(Stardate - M.Stardate) < DaysToThink || (bHurt && (EShipDeed)M.LastDeed == EShipDeed::BeatUs)) { continue; }
 		const FNature N = NatureOf(Class, M.Seed);
 		if (Recollection(N.Voice, (EShipDeed)M.LastDeed, TEXT("there")).IsEmpty()) { continue; }
 		// The strongest feelings come first, and the nearest home to where it was; a timid one that was wronged keeps away.
@@ -145,6 +148,7 @@ AProceduralStarship* ASpaceTraffic::CallVisitor(const AStarshipPawn& Us, FRandom
 	const FVector From = At + (At - Here).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector) * 6.0e13;
 	AProceduralStarship* Ship = SpawnShip(What, From, Rng, Back);
 	if (!Ship) { return nullptr; }
+	Ship->bPassing = true;
 	Ship->CruiseSpeed = Rng.FRandRange(1.0e6f, 2.5e6f); Ship->PatrolRadiusCm = bToUs ? 1.2e7 : 8.0e7;
 	Ship->WarpTo(At);
 	if (Ship->Conduct && bToUs) { Ship->Conduct->HasWords(); }
@@ -167,8 +171,8 @@ void ASpaceTraffic::TickVisitors(float Dt)
 		if (!S || S->IsDying()) { Visits.RemoveAt(i); continue; }
 		const double Off = FVector::Dist(S->GetActorLocation(), Here);
 		const bool bBusy = S->Conduct && S->Conduct->IsEngaged();
-		// Far from us, and about nothing of ours, she is gone. (Those light-years behind us at once.)
-		if (!S->IsInWarp() && !bBusy && Off > (V.bGoing ? 2.0e10 : 1.0e13)) { Spawned.Remove(S); S->Destroy(); Visits.RemoveAt(i); continue; }
+		// Far from us, and about nothing of ours, she is gone. (So far off that she is not drawn, whatever she was about.)
+		if (!S->IsInWarp() && (Off > 1.0e13 || (!bBusy && V.bGoing && Off > 2.0e10))) { Spawned.Remove(S); S->Destroy(); Visits.RemoveAt(i); continue; }
 		if (V.bGoing) { continue; }
 		// (What was between us being settled, there is nothing to keep her.)
 		if (V.bBusy && !bBusy) { V.StaysFor = FMath::Min(V.StaysFor, 45.f); }
@@ -176,7 +180,7 @@ void ASpaceTraffic::TickVisitors(float Dt)
 		if (S->IsInWarp()) { continue; }
 		V.StaysFor -= Dt;
 		if (Off > 4.0e10) { V.bGoing = true; }
-		else if (V.StaysFor <= 0.f && !bBusy) { V.bGoing = true; S->GoFrom((S->GetActorLocation() - Here).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector)); }
+		else if (V.StaysFor <= 0.f && !bBusy && !S->IsTractored()) { V.bGoing = true; S->GoFrom((S->GetActorLocation() - Here).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector)); }
 	}
 	// One at a time and then another, when there is nothing else going on: not at warp or between the stars, nor with the ship on the ground.
 	const AStarSystem* In = AStarSystem::Nearest(GetWorld(), Here);
@@ -187,6 +191,9 @@ void ASpaceTraffic::TickVisitors(float Dt)
 	if ((Us->Movement && (Us->Movement->bLanded || Us->Movement->IsLow())) || UShipConductComponent::AboutUs(this) || Watch->IsThreatened()) { VisitTimer = 20.f; return; }
 	// (Nor beside a ship that is there for the sake of a mission.)
 	for (const TObjectPtr<ASpaceVessel>& S : Spawned) { const AProceduralStarship* P = Cast<AProceduralStarship>(S); if (IsValid(P) && P->bStays && FVector::Dist(P->GetActorLocation(), Here) < 1.0e8) { VisitTimer = 30.f; return; } }
+	// (Nor while there is something else out here to be looked at: a derelict, a sentry, a rock on its way down.)
+	for (TActorIterator<ASpaceTarget> It(GetWorld()); It; ++It) { if (It->GetClass() != ASpaceTarget::StaticClass() && FVector::Dist(It->GetActorLocation(), Here) < 1.0e9) { VisitTimer = 30.f; return; } }
+	if (const UMissionSubsystem* Orders = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMissionSubsystem>() : nullptr) { if (Orders->IsHeldInTime() || Orders->IsCompanyAlongside() || Orders->IsAtInquest()) { VisitTimer = 30.f; return; } }
 	VisitTimer = VisitRng.FRandRange(260.f, 620.f);
 	const UStandingSubsystem* Standing = UStandingSubsystem::Get(this); const UGameInstance* GI = GetGameInstance();
 	const UCrewRosterSubsystem* Roster = GI ? GI->GetSubsystem<UCrewRosterSubsystem>() : nullptr;

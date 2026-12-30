@@ -53,6 +53,7 @@ public:
 	/** Whether they come of themselves. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Traffic") bool bVisitors = true;
 	int32 NumVisitors() const { return Visits.Num(); }
+	void TickVisitors(float Dt);
 
 	UPROPERTY(BlueprintReadOnly, Category = "Traffic") TArray<TObjectPtr<ASpaceVessel>> Spawned;
 
@@ -73,7 +74,6 @@ private:
 	int32 StationIndex = 0;
 	/** Ships and the Borg cube near the player's start; re-queues itself until the player pawn exists. */
 	void SpawnStartShips();
-	void TickVisitors(float Dt);
 	struct FVisit { TWeakObjectPtr<AProceduralStarship> Ship; float StaysFor = 0.f; bool bBusy = false, bGoing = false; };
 	TArray<FVisit> Visits;
 	float VisitTimer = 150.f;

@@ -115,7 +115,7 @@ void APhotonTorpedo::EndPlay(const EEndPlayReason::Type Reason)
 void APhotonTorpedo::Launch(const FVector& Direction, double InheritedSpeed, AActor* HomingTarget, const FVector& AimDirection)
 {
 	const FVector Dir = Direction.GetSafeNormal();
-	const double LaunchSpeed = Speed + FMath::Max(0.0, InheritedSpeed);
+	LaunchSpeed = Speed + FMath::Max(0.0, InheritedSpeed); bHaveRel = false;
 	Movement->InitialSpeed = LaunchSpeed;
 	Movement->Velocity = Dir * LaunchSpeed;
 	SetActorRotation(Dir.Rotation());
@@ -133,6 +133,22 @@ void APhotonTorpedo::Launch(const FVector& Direction, double InheritedSpeed, AAc
 	}
 }
 
+bool APhotonTorpedo::Met(AActor& Target, float DeltaTime)
+{
+	const FVector There = Target.GetActorLocation(), Rel = There - GetActorLocation(), Was = LastRel, Step = Rel - LastRel;
+	const bool bHad = bHaveRel;
+	LastRel = Rel; bHaveRel = true;
+	// (A leap is not a course: she was put somewhere else, or went to warp.)
+	if (!bHad || DeltaTime <= 0.f || Step.Size() > 1.0e6) { return false; }
+	TargetVelocity += (Step / DeltaTime + Movement->Velocity - TargetVelocity) * FMath::Min(1.f, DeltaTime * 6.f);
+	if (Step.IsNearlyZero()) { return false; }
+	// Its path, as she sees it.
+	FHitResult Hit; FCollisionQueryParams Params(SCENE_QUERY_STAT(TorpedoFuse), false, this);
+	if (!Target.ActorLineTraceSingle(Hit, There - Was, There - Rel, Target.IsA<APawn>() ? ECC_Pawn : ECC_Visibility, Params)) { return false; }
+	Detonate(Hit.ImpactPoint);
+	return true;
+}
+
 void APhotonTorpedo::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
@@ -143,12 +159,17 @@ void APhotonTorpedo::Tick(float DeltaTime)
 		SeekTarget.Reset();
 		bSeeking = false;
 	}
+	if (SeekTarget.IsValid() && Movement && !bDetonated && Met(*SeekTarget, DeltaTime)) { return; }
 	if (bSeeking && Age > StraightRunSeconds && Movement && !bDetonated)
 	{
 		FVector Want = SeekDirection;
 		if (SeekTarget.IsValid())
 		{
-			Want = (SeekTarget->GetActorLocation() - GetActorLocation()).GetSafeNormal();
+			// Where she will be, not where she is: one that comes on or crosses faster than it can turn is by it before it has turned.
+			const FVector To = SeekTarget->GetActorLocation() - GetActorLocation(); const double Fast = FMath::Max(Movement->Velocity.Size(), 1.0);
+			double Ahead = To.Size() / Fast;
+			for (int32 i = 0; i < 3; ++i) { Ahead = FMath::Min((To + TargetVelocity * Ahead).Size() / Fast, 20.0); }
+			Want = (To + TargetVelocity * Ahead).GetSafeNormal();
 		}
 		const double CurSpeed = Movement->Velocity.Size();
 		if (!Want.IsNearlyZero() && CurSpeed > 1.0)
@@ -162,7 +183,14 @@ void APhotonTorpedo::Tick(float DeltaTime)
 				const FVector Axis = FVector::CrossProduct(Cur, Want).GetSafeNormal();
 				NewDir = Axis.IsNearlyZero() ? Cur : Cur.RotateAngleAxisRad(MaxStep, Axis);
 			}
-			Movement->Velocity = NewDir * CurSpeed;
+			// Faster the further it has to go, and always faster than what it is after.
+			double Pace = CurSpeed;
+			if (SeekTarget.IsValid())
+			{
+				const double Far = FVector::Dist(SeekTarget->GetActorLocation(), GetActorLocation()) / 6.0;
+				Pace = FMath::FInterpConstantTo(CurSpeed, FMath::Max(LaunchSpeed, FMath::Min(FMath::Max(Far, TargetVelocity.Size() + 4.0e4), TopSpeed)), (double)DeltaTime, 4.0e4);
+			}
+			Movement->Velocity = NewDir * Pace;
 			SetActorRotation(NewDir.Rotation());
 		}
 	}

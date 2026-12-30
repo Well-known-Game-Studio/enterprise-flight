@@ -367,9 +367,9 @@ FLcarsRow UMissionPanel::RowAt(int32 Index) const
 		const UStandingSubsystem* St = UStandingSubsystem::Get(this); const SlonkPowers::EPower P = (SlonkPowers::EPower)Rows[Index]; const FName Key = SlonkPowers::KeyOf(P);
 		if (!St) { return R; }
 		const float Now = St->With(Key);
-		const FShipMemory* Last = nullptr; int32 Known = 0; for (const FShipMemory& S : St->GetShips()) { if (S.Power == Key) { ++Known; if (!Last || S.Stardate >= Last->Stardate) { Last = &S; } } }
+		const FShipMemory* Last = nullptr; int32 Known = 0; for (const FShipMemory& S : St->GetShips()) { if (S.Power == Key) { Known += !S.bLost; if (!Last || S.Stardate >= Last->Stardate) { Last = &S; } } }
 		R.Color = RegardColor(Now); R.Title = Sentence(SlonkPowers::PowerName(P));
-		R.Sub = Last ? FString::Printf(TEXT("%s. The %s, %s: %s"), Known == 1 ? TEXT("One ship remembers us") : *FString::Printf(TEXT("%d ships remember us"), Known), *Last->Name, Last->System.IsEmpty() ? TEXT("somewhere") : *Last->System, *Last->Last) : FString(TEXT("None of their ships has anything to remember us by"));
+		R.Sub = Last ? FString::Printf(TEXT("%s. The %s, %s: %s"), Known == 0 ? TEXT("None of their ships is left to remember us") : Known == 1 ? TEXT("One ship remembers us") : *FString::Printf(TEXT("%d ships remember us"), Known), *Last->Name, Last->System.IsEmpty() ? TEXT("somewhere") : *Last->System, *Last->Last) : FString(TEXT("None of their ships has anything to remember us by"));
 		R.Due = FString::Printf(TEXT("%+.0f"), Now * 100.f); R.DueSub = SlonkPowers::RegardWord(Now);
 		return R;
 	}
@@ -892,7 +892,8 @@ void UMissionPanel::FillPeople(int32 Power)
 	TArray<const FShipMemory*> Known; for (const FShipMemory& S : St->GetShips()) { if (S.Power == Key) { Known.Add(&S); Names.AddUnique(S.Name); } }
 	Known.Sort([](const FShipMemory& A, const FShipMemory& B) { return A.Stardate > B.Stardate; });
 	PutTitle(Sentence(PowerName(P)));
-	PutMeta(Sentence(RegardWord(Now)), RegardColor(Now), { Known.Num() == 0 ? FString() : FString::Printf(TEXT("%d of their ships remember us"), Known.Num()) });
+	int32 Alive = 0; for (const FShipMemory* S : Known) { Alive += !S->bLost; }
+	PutMeta(Sentence(RegardWord(Now)), RegardColor(Now), { Alive == 0 ? FString() : FString::Printf(TEXT("%d of their ships %s us"), Alive, Alive == 1 ? TEXT("remembers") : TEXT("remember")) });
 	static const TCHAR* About[(int32)EPower::Count] = { TEXT(""),
 		TEXT("Our own. A shot fired at one of theirs is a matter for Starfleet as well as for her captain."),
 		TEXT("They respect a ship that stands up to them, and a captain who means what is said. In their own space they will ask what we are doing there."),
@@ -914,7 +915,7 @@ void UMissionPanel::FillPeople(int32 Power)
 	for (const FShipMemory* S : Known)
 	{
 		const FString Where = S->System.IsEmpty() ? FString() : TEXT(", ") + S->System;
-		AddRow(Reading, FString::Printf(TEXT("%s, %s"), *S->Name, *SlonkWatch::KindOf((EStarshipClass)S->Class)), FString::Printf(TEXT("%s%s, stardate %.1f%s"), *Sentence(S->Last), *Where, S->Stardate, S->Times > 1 ? *FString::Printf(TEXT(". We have met %d times"), S->Times) : TEXT("")),
+		AddRow(Reading, FString::Printf(TEXT("%s, %s"), *S->Name, (EStarshipClass)S->Class == EStarshipClass::Auto ? TEXT("a station") : *SlonkWatch::KindOf((EStarshipClass)S->Class)), FString::Printf(TEXT("%s%s, stardate %.1f%s"), *Sentence(S->Last), *Where, S->Stardate, S->Times > 1 ? *FString::Printf(TEXT(". We have met %d times"), S->Times) : TEXT("")),
 			S->bLost ? Lcars::Dim : S->Regard < -0.2f ? Lcars::Salmon : S->Regard > 0.2f ? Lcars::Green : Lcars::Ink, 15.f);
 	}
 }

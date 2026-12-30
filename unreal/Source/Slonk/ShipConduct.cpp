@@ -41,6 +41,8 @@ UShipConductComponent* UShipConductComponent::AboutUs(const UObject* Context)
 	for (TActorIterator<AProceduralStarship> It(Us->GetWorld()); It; ++It)
 	{
 		if (!It->Conduct || It->IsDying() || It->IsAway() || !It->Conduct->IsAboutUs()) { continue; }
+		// (One that slips off unseen is not to be known of by the clock.)
+		if (It->IsCloakActive() && It->Conduct->Mind.GetMood() == EMood::Leaving) { continue; }
 		// (One that waits for an answer comes before a nearer one that does not.)
 		const double D = FVector::Dist(It->GetActorLocation(), Us->GetActorLocation()) * (It->Conduct->Mind.AwaitsAnswer() ? 0.1 : 1.0);
 		if (D < At) { At = D; Best = It->Conduct; }
@@ -54,7 +56,7 @@ void UShipConductComponent::SetFoe(AActor* InFoe)
 {
 	if (InFoe == Foe.Get() && bMinded) { return; }
 	const AProceduralStarship* S = Ship();
-	Foe = InFoe; bFoeSeen = false; bMinded = InFoe != nullptr; bToldBegan = bToldSpared = bFought = false; SaidCount = 0; LowFor = 0.f;
+	Foe = InFoe; bFoeSeen = false; bMinded = InFoe != nullptr; bToldBegan = bToldSpared = bFought = bDefied = false; SaidCount = 0; LowFor = 0.f;
 	Mind.Begin(NatureOf(S->GetBuiltClass(), S->Seed), S->Seed); Helm.Begin(S->Seed);
 }
 
@@ -79,7 +81,7 @@ FOther UShipConductComponent::Look() const
 	{
 		O.bLocked = Us->Weapons && Us->Weapons->LockedTarget == S;
 		O.bGone = (Us->WarpDrive && Us->WarpDrive->IsWarpEngaged()) || LowFor > 45.f;
-		O.bBeaten = Us->HullIntegrity <= 1.01f || (Us->Systems && Us->Systems->IsCrippled());
+		O.bBeaten = Us->HullIntegrity <= 1.01f || (Us->Systems && Us->Systems->IsCrippled() && !bDefied);
 		Theirs = MightOfUs(*Us);
 	}
 	else if (const AProceduralStarship* V = Cast<AProceduralStarship>(F))
@@ -137,24 +139,29 @@ void UShipConductComponent::Struck(float Share, AActor* By)
 	// Somebody else has the first claim on her while the fight she is in goes on.
 	if (By != Foe.Get() && IsEngaged() && Mind.GetMood() == EMood::Fighting && Foe.IsValid()) { return; }
 	SetFoe(By);
+	// (Who is with her, and who with them, is the first thing that she weighs.)
+	if (!IsEngaged()) { LookAbout(); ThinkTimer = 0.f; }
+	if (const AStarshipPawn* Us = Cast<AStarshipPawn>(By)) { bDefied = bDefied || (Us->Systems && Us->Systems->IsCrippled() && Us->HullIntegrity > 1.01f); }
 	Mind.Struck(Share);
-	ThinkTimer = 0.f;
 	RaiseAlarm(*S, By);
 }
 
 void UShipConductComponent::Alarm(AActor* By)
 {
 	if (!By || Ship()->bStays || !Ship()->AmbushPair.IsNone() || Ship()->IsInWarp() || (IsEngaged() && By != Foe.Get())) { return; }
-	SetFoe(By); Mind.Alarmed();
+	SetFoe(By); if (!IsEngaged()) { LookAbout(); }
+	Mind.Alarmed();
 }
 
 void UShipConductComponent::RaiseAlarm(const ASpaceVessel& Victim, AActor* By)
 {
 	if (!Victim.GetWorld()) { return; }
+	// (A craft of ours is ours, to them as well.)
+	if (const AStarshipPawn* P = Cast<AStarshipPawn>(By); P && P->IsShuttle()) { if (AStarshipPawn* Us = TheEnterprise(&Victim)) { By = Us; } }
 	for (TActorIterator<AProceduralStarship> It(Victim.GetWorld()); It; ++It)
 	{
-		if (*It == &Victim || *It == By || !It->Conduct || It->IsDying() || It->IsAway() || !SlonkPowers::AreTogether(**It, Victim)) { continue; }
-		if (FVector::DistSquared(It->GetActorLocation(), Victim.GetActorLocation()) < FMath::Square(HelpCm)) { It->Conduct->Alarm(By); }
+		if (*It == &Victim || *It == By || !It->Conduct || It->IsDying() || It->IsAway() || FVector::DistSquared(It->GetActorLocation(), Victim.GetActorLocation()) > FMath::Square(HelpCm)) { continue; }
+		if (SlonkPowers::AreTogether(**It, Victim)) { It->Conduct->Alarm(By); }
 	}
 }
 
@@ -170,9 +177,12 @@ bool UShipConductComponent::Conduct(float Dt)
 {
 	AProceduralStarship* S = Ship();
 	FiredAgo += Dt;
-	if (S->IsDying() || S->IsAway() || S->IsBeyondHorizon() || S->IsInWarp() || !S->AmbushPair.IsNone()) { StopBeam(); bFlying = false; return false; }
-	ThinkTimer -= Dt; AboutTimer -= Dt;
-	if (ThinkTimer <= 0.f) { Think(0.2f - ThinkTimer); ThinkTimer = 0.2f; }
+	// (Nor has he the conn till she is all the way out of warp.)
+	if (S->IsDying() || S->IsAway() || S->IsInWarp() || S->GetWarpPhase() == EShipWarpPhase::Arriving || !S->AmbushPair.IsNone()) { StopBeam(); bFlying = false; return false; }
+	ThinkTimer -= Dt; AboutTimer -= Dt; SinceThought += Dt;
+	if (ThinkTimer <= 0.f) { const float Since = SinceThought; SinceThought = 0.f; ThinkTimer = 0.2f; Think(Since); }
+	// (Out of all sight of us there is nothing to fly at or to shoot at; but she can still think better of it, and must.)
+	if (S->IsBeyondHorizon()) { StopBeam(); bFlying = false; return false; }
 	if (!IsEngaged()) { StopBeam(); bFlying = false; S->bShieldsUp = bMinded && Mind.ShieldsUp(); return false; }
 	S->bShieldsUp = Mind.ShieldsUp();
 	if (AboutTimer <= 0.f) { AboutTimer = 1.f; LookAbout(); }
@@ -196,13 +206,19 @@ void UShipConductComponent::Think(float Dt)
 	const AStarshipPawn* Us = Cast<AStarshipPawn>(Foe.Get());
 	LowFor = Us && Us->Movement && Us->Movement->IsLow() ? LowFor + Dt : 0.f;
 	FOther Other = Look();
-	if (S->bStays) { Other.bLocked = false; }
+	if (S->bStays)
+	{
+		Other.bLocked = false;
+		// (She cannot go, so she has done with it when it has been quiet for a while.)
+		if (Mind.GetMood() == EMood::Leaving && Mind.SinceHit() > 15.f) { Other.bGone = true; }
+	}
 	if (!IsEngaged() && Other.RangeCm > NoticeCm * 1.2) { SetFoe(nullptr); return; }
 	const EMood Was = Mind.GetMood();
 	if (bHasWords && Us && Was == EMood::Calm && !Other.bGone) { SpeakFirst(Other); }
 	Mind.Think(Dt, Other, Self());
 	Follow(Was);
-	if (Mind.GetMood() == EMood::Calm && Other.bGone && !Cast<AStarshipPawn>(Foe.Get())) { SetFoe(nullptr); }
+	// Done with somebody else, she has eyes for us again.
+	if (Mind.GetMood() == EMood::Calm && !Cast<AStarshipPawn>(Foe.Get())) { SetFoe(nullptr); }
 }
 
 void UShipConductComponent::Follow(EMood Was, bool bTalked)
@@ -212,6 +228,7 @@ void UShipConductComponent::Follow(EMood Was, bool bTalked)
 	// (She says why before she is seen to do it.)
 	const bool bWon = Mind.Says.Contains(ESay::Won), bSatisfied = Mind.Says.Contains(ESay::Satisfied);
 	const bool bLet = Mind.WasSpared() && !bToldSpared;
+	if (Was != Now && Now == EMood::Warning) { bAsked = !Mind.Says.Contains(ESay::Locked) && !Mind.Says.Contains(ESay::Protest); }
 	SayAll();
 	if (Cast<AStarshipPawn>(Foe.Get()))
 	{
@@ -233,10 +250,10 @@ void UShipConductComponent::Follow(EMood Was, bool bTalked)
 		}
 		else if (bWon) { Note(EShipDeed::BeatUs); }
 		else if (bTalked && Now != EMood::Fighting && Was != EMood::Calm && Now != Was) { Note(EShipDeed::Talked); }
-		else if (bSatisfied && !bFought) { Note(EShipDeed::Withdrew); }
+		else if (bSatisfied && bAsked && !bFought && !bToldBegan) { Note(EShipDeed::Withdrew); }
 		else if (Was == EMood::Fighting && Now == EMood::Leaving) { Note(EShipDeed::DroveThem); }
 		// It is over: what was done in it is in the record, and she is nobody's enemy till it begins again.
-		if (Was != Now && Now == EMood::Calm) { S->bHasHitUs = S->bWeBegan = false; bToldBegan = bToldSpared = bFought = false; }
+		if (Was != Now && Now == EMood::Calm) { S->bHasHitUs = S->bWeBegan = false; bToldBegan = bToldSpared = bFought = bDefied = false; }
 	}
 	if (Now != Was)
 	{
@@ -244,7 +261,7 @@ void UShipConductComponent::Follow(EMood Was, bool bTalked)
 		UE_LOG(LogTemp, Log, TEXT("Conduct: %s (%s): from %s to %s; hull %.0f%%, shields %.0f%%"), *S->GetDisplayName(), SlonkDesign::ClassName(S->GetBuiltClass()), Moods[(int32)Was], Moods[(int32)Now], Self().Hull * 100.f, Self().Shields * 100.f);
 		LeavingFor = 0.f; StopBeam(); BeamTimer = 0.f; TorpedoTimer = 2.f;
 	}
-	if (SlonkDesign::IsRomulan(S->GetBuiltClass()) && IsEngaged() && S->IsCloakActive() != Mind.WantsCloak()) { S->SetCloaked(Mind.WantsCloak()); }
+	if (SlonkDesign::IsRomulan(S->GetBuiltClass()) && (IsEngaged() || Was != Now) && S->IsCloakActive() != Mind.WantsCloak()) { S->SetCloaked(Mind.WantsCloak()); }
 }
 
 void UShipConductComponent::SayAll()
@@ -280,7 +297,7 @@ void UShipConductComponent::SpeakFirst(const FOther& Other)
 	if (!M || M->bSpokenOf) { if (Own.Regard > 0.35f) { Mind.Says.Add(ESay::Greet); } return; }
 	const EShipDeed Deed = (EShipDeed)M->LastDeed;
 	const FString At = M->System.IsEmpty() ? FString(TEXT("the last time we met")) : TEXT("at ") + M->System;
-	const bool bGift = Us->Systems && Own.Regard > 0.2f && (Deed == EShipDeed::Spared || Deed == EShipDeed::Helped);
+	const bool bGift = Us->Systems && Own.Regard > 0.2f && M->Regard > 0.f && (Deed == EShipDeed::Spared || Deed == EShipDeed::Helped);
 	Standing->SpokenOf(S->GetDisplayName());
 	// (One that speaks of the last time is one we know when we hear her.)
 	if (Us->Watch) { Us->Watch->NoteScan(S); }
@@ -288,6 +305,8 @@ void UShipConductComponent::SpeakFirst(const FOther& Other)
 	Mind.Meet(Other, Own);
 	if (bGift) { Us->Systems->TakeGift(*S, At); }
 }
+
+bool UShipConductComponent::CouldHail(EHail Hail) const { return bMinded ? CanHail(Hail) : Hail == EHail::Greet && !Ship()->IsInWarp(); }
 
 bool UShipConductComponent::CanHail(EHail Hail) const { return bMinded && Cast<AStarshipPawn>(Foe.Get()) && Mind.CanHear(Hail); }
 
@@ -298,7 +317,7 @@ bool UShipConductComponent::Hail(EHail Hail, float Roll, float Skill)
 	if (!CanHail(Hail)) { return false; }
 	const EMood Was = Mind.GetMood();
 	const bool bTaken = Mind.Hear(Hail, Roll, Skill, Look(), Self());
-	Follow(Was, bTaken && Hail != EHail::Strike && Hail != EHail::Greet);
+	Follow(Was, bTaken && (Hail == EHail::Peace || Hail == EHail::Withdraw));
 	return bTaken;
 }
 
@@ -311,9 +330,12 @@ float UShipConductComponent::SkillOf(const AStarshipPawn& Us)
 	return FMath::Clamp((Best - 20.f) / 60.f, 0.f, 1.f);
 }
 
-bool UShipConductComponent::HailFrom(AStarshipPawn& Us, UShipConductComponent& To, EHail Hail)
+bool UShipConductComponent::HailFrom(AStarshipPawn& From, UShipConductComponent& To, EHail Hail)
 {
 	AProceduralStarship* S = To.Ship();
+	// (From a craft of ours it goes by way of the ship.)
+	AStarshipPawn* Own = From.IsShuttle() ? TheEnterprise(&From) : &From; if (!Own) { return false; }
+	AStarshipPawn& Us = *Own;
 	// (One that had no thought of us has one now.)
 	if (!To.bMinded && !S->IsInWarp()) { To.SetFoe(&Us); }
 	if (To.Foe.Get() != &Us || !To.CanHail(Hail)) { return false; }

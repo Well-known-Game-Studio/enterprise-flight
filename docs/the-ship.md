@@ -8,7 +8,7 @@ You are the captain of the Enterprise-A: 305 metres of ship with five hundred an
 
 ## Combat
 
-Phasers, photon torpedoes, shields with a visible bubble, hull damage and a tractor beam. Torpedoes burst against the hull where they land (the engine's radial damage never reached a hull this long: it measured from the ship's centre, so the ships take a burst directly, at the nearest point of the hull). Lock the nearest target and fire; the HUD tracks shields and hull. The Borg are not met in ordinary flight: `ship meet borg 150` puts a cube 150 km off for a fight whenever one is wanted. On the Enterprise-A the phaser banks fire from the emitters painted on the hull, twin beams from each dual bank, and the RCS plumes leave its painted thruster ports; both come from one scan of the hull textures (`tools/rcs_ports/find_ports.py`).
+Phasers, photon torpedoes, shields with a visible bubble, hull damage and a tractor beam. Torpedoes burst against the hull where they land (the engine's radial damage never reached a hull this long: it measured from the ship's centre, so the ships take a burst directly, at the nearest point of the hull). Lock the nearest target and fire; the HUD tracks shields and hull. Phasers reach 30 km and torpedoes 50, faster the further they have to go, and a torpedo finds a ship that moves; a lock is lost when its target goes to warp. The Borg are not met in ordinary flight: `ship meet borg 150` puts a cube 150 km off for a fight whenever one is wanted. On the Enterprise-A the phaser banks fire from the emitters painted on the hull, twin beams from each dual bank, and the RCS plumes leave its painted thruster ports; both come from one scan of the hull textures (`tools/rcs_ports/find_ports.py`).
 
 https://github.com/user-attachments/assets/77b4a194-d3a0-4cb2-a4f4-148228e0b8bb
 
@@ -42,13 +42,13 @@ Backspace opens a channel to a ship within 3,000 km, the one that waits for an a
 
 ### Losing
 
-A lost fight does not end the ship. At the end of her hull she is crippled: people are hurt and some die, and the victor takes something and goes. A Klingon takes torpedoes, an Orion the spares and medicines, a Romulan the charts. The damage-control team can then mend her only so far (a quarter of the guns and shields, about warp three), and she needs a starbase, which takes three times as long over it as usual. Giving in before it comes to that costs only what they came for.
+A lost fight does not end the ship. At the end of her hull she is crippled: people are hurt and some die, and the victor takes something and goes. A Klingon takes torpedoes, an Orion the spares and medicines, a Romulan what is in the computers. A crippled ship is let be, till she fires on somebody. The damage-control team can then mend her only so far (a quarter of the guns and shields, about warp three), and she needs a starbase, which takes three times as long over it as usual. Giving in before it comes to that costs only what they came for.
 
 ### Who comes by, and who remembers
 
-Ships of other peoples turn up in the system the Enterprise is in, are about there for some minutes, and go on: friends and traders near home, a Klingon or a Romulan patrol in its own space, which will ask what we are doing there, and anybody at all in between. They stay away while the ship is on the ground, in a fight or at a mission's meeting.
+Ships of other peoples turn up in the system the Enterprise is in, are about there for some minutes, and go on: friends and traders near home, a Klingon or a Romulan patrol in its own space, which will ask what we are doing there, and anybody at all in between. They stay away while the ship is on the ground or in a fight, and while a mission has something out there to be met.
 
-What we do to them is remembered, by the ship and by her people. Firing first, destroying a ship, or destroying one that has struck costs us their regard; letting one go, talking it out, or leaving when asked earns some. A people's mind goes back in time to what it was, but a ship does not forget, and one with something to say about the last time may come and find us to say it, with a grievance to be answered or a crate of spare parts. Firing on the Federation's own costs Starfleet's regard as well. The Peoples page of the missions panel shows how we stand with each, and every ship that remembers us and why.
+What we do to them is remembered, by the ship and by her people. Firing first, destroying a ship, or destroying one that has struck costs us their regard; letting one go, talking it out, or leaving when asked earns some. A people's mind goes back in time to what it was, but a ship does not forget, and one with something to say about the last time may come and find us to say it, with a grievance to be answered or a crate of spare parts. Firing on the Federation's own costs Starfleet's regard as well. The same courtesy twice in a day counts once, and mercy is worth less from whoever made it needful. The Peoples page of the missions panel shows how we stand with the seven peoples we know, and every ship of theirs that remembers us and why.
 
 ### The crew under fire
 

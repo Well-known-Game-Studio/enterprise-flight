@@ -4,6 +4,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "../SpaceVessel.h"
 #include "../CrewRoster.h"
+#include "../GameClock.h"
 #include "../ShipConduct.h"
 #include "../ShipSystemsComponent.h"
 #include "../SpaceTraffic.h"
@@ -223,6 +224,57 @@ bool FSlonkConductStation::RunTest(const FString&)
 	TestEqual(TEXT("She says so, once"), M.Said(TEXT("Starbase 11")), 1);
 	M.Run(1.f);
 	TestTrue(TEXT("The patrol minds"), M.Mood(Patrol) == EMood::Warning && M.Mood(D7) == EMood::Calm);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkConductBeam, "Slonk.Conduct.Beam", SLONK_TEST_FLAGS)
+bool FSlonkConductBeam::RunTest(const FString&)
+{
+	// A beam hits every frame, and her second is a second for all that, however many frames there are to it.
+	for (const float Dt : { 1.f / 30.f, 1.f / 120.f })
+	{
+		FMeeting M(TEXT("SlonkConductBeam"));
+		AProceduralStarship* S = M.Add(EStarshipClass::Constitution, TEXT("USS Patience"), FVector(10.0, 0.0, 0.0));
+		float Fought = -1.f;
+		for (float T = 0.f; T < 8.f && Fought < 0.f; T += Dt) { M.Hit(S, 2.f * Dt); S->Tick(Dt); if (M.Mood(S) == EMood::Fighting) { Fought = T; } }
+		TestTrue(*FString::Printf(TEXT("A Starfleet captain under a feather of a beam gives us the time to see our mistake, at %.0f frames a second: %.1f s"), 1.f / Dt, Fought), Fought > 2.f && Fought < 4.f);
+	}
+	// One that is there for a mission, hit once by mistake, is herself again before long.
+	FMeeting M(TEXT("SlonkConductStays"));
+	AProceduralStarship* F = M.Add(EStarshipClass::Freighter, TEXT("Good Intent"), FVector(10.0, 0.0, 0.0)); F->bStays = true;
+	M.Hit(F, 5.f); M.Run(1.f); TestTrue(TEXT("Hit, a freighter would be gone if she could"), M.Mood(F) == EMood::Leaving);
+	M.Run(20.f); TestTrue(TEXT("and gets over it"), M.Mood(F) == EMood::Calm && !UShipConductComponent::AboutUs(M.Us) && M.Km(F) < 11.0);
+	// Crippled, we are let be; and firing on somebody all the same, we are not.
+	AProceduralStarship* K = M.Add(EStarshipClass::D7, TEXT("Jaghar"), FVector(0.0, 12.0, 0.0));
+	M.Us->Systems->Beaten(*K, false); M.Us->HullIntegrity = 40.f;
+	M.Hit(K, 20.f); M.Run(3.f); TestTrue(TEXT("A crippled ship that fires is fought"), M.Mood(K) == EMood::Fighting);
+	M.Us->HullIntegrity = 1.f; M.Run(0.5f); TestTrue(TEXT("till she has nothing left"), M.Mood(K) == EMood::Leaving);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkConductArrives, "Slonk.Conduct.Arrives", SLONK_TEST_FLAGS)
+bool FSlonkConductArrives::RunTest(const FString&)
+{
+	// Out of warp close to us and with something to say about it, she is all the way out before she says it.
+	FMeeting M(TEXT("SlonkConductArrives"));
+	AProceduralStarship* K = M.Add(EStarshipClass::D7, TEXT("Jaghar"), FVector(1.0e8, 0.0, 0.0));
+	M.Us->Weapons->LockedTarget = K;
+	K->WarpTo(FVector(6.0e6, 0.0, 0.0));
+	auto Fly = [&](float Seconds) { for (float T = 0.f; T < Seconds; T += 0.05f) { UGameClockSubsystem::Get(M.World)->PassForTest(0.05); K->Tick(0.05f); } };
+	for (int32 i = 0; i < 40 && K->IsInWarp(); ++i) { Fly(5.f); }
+	TestFalse(TEXT("She is here"), K->IsInWarp()); TestTrue(*FString::Printf(TEXT("and near: %.0f km"), M.Km(K)), M.Km(K) < 100.0);
+	M.Us->Weapons->LockedTarget = K; Fly(8.f);
+	TestTrue(TEXT("She has something to say"), M.Mood(K) == EMood::Warning);
+	TestTrue(TEXT("and has come all the way out of warp"), K->GetWarpPhase() != EShipWarpPhase::Arriving);
+
+	// Those who come by go again, whatever was between us, and others come.
+	ASpaceTraffic* Traffic = M.World->SpawnActor<ASpaceTraffic>(); FRandomStream Rng(5);
+	AProceduralStarship* V = Traffic->CallVisitor(*M.Us, Rng, nullptr, EStarshipClass::OrionPirate);
+	if (!TestNotNull(TEXT("Somebody comes"), V)) { return false; }
+	V->FitOut(); V->RecallTo(FVector(3.0e6, 0.0, 0.0), 1.0e7); M.Hit(V, 20.f);
+	int32 Left = 1; float T = 0.f;
+	for (; T < 1500.f && Left > 0; T += 0.1f) { UGameClockSubsystem::Get(M.World)->PassForTest(0.1); if (IsValid(V)) { V->Tick(0.1f); } Traffic->TickVisitors(0.1f); Left = Traffic->NumVisitors(); }
+	TestEqual(*FString::Printf(TEXT("One we fired on runs, and is gone after %.0f s"), T), Left, 0);
 	return true;
 }
 

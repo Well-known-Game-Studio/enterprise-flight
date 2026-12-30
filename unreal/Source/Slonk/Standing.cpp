@@ -180,7 +180,7 @@ float UStandingSubsystem::With(FName Key) const
 	const float First = SlonkPowers::FirstRegard(Key);
 	const FPowerRegard* P = Powers.Find(Key);
 	if (!P) { return First; }
-	return FMath::Clamp(First + (P->Regard - First) * (float)FMath::Pow(0.5, FMath::Max(Stardate() - P->Stardate, 0.0) / SlonkPowers::HalfBack), -1.f, 1.f);
+	return FMath::Clamp(First + (P->Regard - First) * (float)FMath::Pow(0.5, FMath::Abs(Stardate() - P->Stardate) / SlonkPowers::HalfBack), -1.f, 1.f);
 }
 
 FPowerRegard& UStandingSubsystem::Power(FName Key)
@@ -203,17 +203,20 @@ float UStandingSubsystem::WithShip(const ASpaceVessel& Ship) const
 void UStandingSubsystem::Note(EShipDeed Deed, const ASpaceVessel& Ship, const FString& Where)
 {
 	const FName Key = SlonkPowers::KeyOf(Ship);
+	const FString Name = Ship.GetDisplayName();
+	FShipMemory* M = Ships.FindByPredicate([&](const FShipMemory& S) { return S.Name == Name; });
 	const AProceduralStarship* Craft = Cast<AProceduralStarship>(&Ship);
 	const EStarshipClass Class = Craft ? Craft->GetBuiltClass() : EStarshipClass::Auto;
-	const SlonkPowers::FWorth W = SlonkPowers::WorthOf(Deed, SlonkPowers::Of(Class));
+	SlonkPowers::FWorth W = SlonkPowers::WorthOf(Deed, SlonkPowers::Of(Class));
+	// The same courtesy twice in a day is no better than once; and mercy is worth less from whoever made it needful.
+	if (W.Ship > 0.f && M && M->LastDeed == (uint8)Deed && FMath::Abs(Stardate() - M->Stardate) < 1.0) { W.People = W.Ship = 0.f; }
+	if (Deed == EShipDeed::Spared && Ship.bWeBegan) { W.People *= 0.4f; W.Ship *= 0.4f; }
 	if (!Key.IsNone() && W.People != 0.f)
 	{
 		// (Destroyed in a fight of her own making, she is less of a grief to them.)
 		const float Share = Deed == EShipDeed::Destroyed && !Ship.bWeBegan ? 0.3f : 1.f;
 		FPowerRegard& P = Power(Key); P.Regard = FMath::Clamp(P.Regard + W.People * Share, -1.f, 1.f);
 	}
-	const FString Name = Ship.GetDisplayName();
-	FShipMemory* M = Ships.FindByPredicate([&](const FShipMemory& S) { return S.Name == Name; });
 	if (!M) { M = &Ships.AddDefaulted_GetRef(); M->Name = Name; M->Power = Key; M->Class = (uint8)Class; M->Seed = Ship.Seed; }
 	M->Regard = FMath::Clamp(M->Regard + W.Ship, -1.f, 1.f);
 	M->Stardate = Stardate(); M->System = Where; M->Last = W.Told; M->LastDeed = (uint8)Deed; M->bSpokenOf = false; ++M->Times;

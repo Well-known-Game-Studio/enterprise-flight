@@ -29,6 +29,8 @@ protected:
 
 private:
 	TWeakObjectPtr<UShipConductComponent> With;
+	/** Somebody has been on the channel: the next one is for the captain to choose. */
+	bool bHad = false;
 	UPROPERTY() TObjectPtr<UVerticalBox> Words;
 	UPROPERTY() TObjectPtr<ULcarsList> List;
 	FString Shown;

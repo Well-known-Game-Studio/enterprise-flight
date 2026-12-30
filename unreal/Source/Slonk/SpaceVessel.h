@@ -307,6 +307,8 @@ public:
 	/** She is where she is for the sake of something else (a mission's ship): she minds nobody till she is fired on, and does not move
 	 *  from there. */
 	bool bStays = false;
+	/** She is only passing by, and will be gone again before the hour is out. */
+	bool bPassing = false;
 	/** What she can take, by her class: done as she comes into the world, unless whoever made her has said otherwise. */
 	void FitOut();
 	/** Off at warp, that way: to another station of the system if it has one, or out into the dark. */

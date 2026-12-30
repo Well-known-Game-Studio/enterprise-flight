@@ -29,6 +29,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "SlonkMaterials.h"
 #include "SlonkLoadSubsystem.h"
+#include "PlanetBody.h"
 #include "SpaceTarget.h"
 #include "ShieldComponent.h"
 #include "RunningLightsComponent.h"
@@ -2207,7 +2208,7 @@ void AProceduralStarship::FitOut()
 
 void AProceduralStarship::OnStruck(float Applied, AActor* By) { if (Conduct) { Conduct->Struck(Applied / FMath::Max(MaxHealth + MaxShields, 1.f), By); } }
 
-bool AProceduralStarship::HasYielded() const { return Conduct && Conduct->IsEngaged() && Conduct->GetMind().GetMood() == SlonkMind::EMood::Yielded; }
+bool AProceduralStarship::HasYielded() const { return Conduct && Conduct->IsEngaged() && (Conduct->GetMind().GetMood() == SlonkMind::EMood::Yielded || Conduct->GetMind().WasBetrayed()); }
 
 void AProceduralStarship::SetVelocityOf(const FVector& V)
 {
@@ -2220,7 +2221,20 @@ void AProceduralStarship::GoFrom(const FVector& Way)
 {
 	if (bCanWarp && !IsCloakActive() && WarpToRandomStation()) { return; }
 	// (Five times as far as the Earth is from the Sun.)
-	WarpTo(GetActorLocation() + Way.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector) * 7.5e13);
+	const FVector Here = GetActorLocation(), Off = Way.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+	// Not through a world that lies that way: a little to one side of it, then.
+	auto Clear = [&](const FVector& Dir)
+	{
+		for (TActorIterator<APlanetBody> It(GetWorld()); It; ++It)
+		{
+			const FVector To = It->GetActorLocation() - Here; const double Along = FVector::DotProduct(To, Dir);
+			if (Along > 0.0 && (To - Dir * Along).Size() < It->GetRadiusCm() * 1.1) { return false; }
+		}
+		return true;
+	};
+	FVector Dir = Off, Side, Up; Off.FindBestAxisVectors(Side, Up);
+	for (int32 i = 1; i < 24 && !Clear(Dir); ++i) { const double A = i * 2.4, Lean = i * 0.12; Dir = (Off + (Side * FMath::Cos(A) + Up * FMath::Sin(A)) * Lean).GetSafeNormal(); }
+	WarpTo(Here + Dir * 7.5e13);
 }
 
 void AProceduralStarship::Tick(float DeltaTime)
@@ -2242,6 +2256,7 @@ void AProceduralStarship::Tick(float DeltaTime)
 	EnsureHome();
 	if (bDying)
 	{
+		if (Conduct) { Conduct->StopBeam(); }
 		ResetCloak();
 		return;
 	}
@@ -2260,7 +2275,12 @@ void AProceduralStarship::Tick(float DeltaTime)
 	}
 	if (EchoTime > 0.f) { TickSweepReturn(DeltaTime); }
 	if (AmbushTarget.IsValid() && TickAmbush(DeltaTime)) { return; }
-	if (Conduct && Conduct->Conduct(DeltaTime)) { return; }
+	if (Conduct && Conduct->Conduct(DeltaTime))
+	{
+		// (The light of her journey goes on arriving, whoever has the conn.)
+		if (WarpPhase == EShipWarpPhase::Afterimages) { TickWarp(DeltaTime); }
+		return;
+	}
 	// She moves in the world's seconds; her turn and the stretch of her warp are the frame's.
 	const float SimDt = UGameClockSubsystem::Sim(this, DeltaTime);
 	if (WarpPhase != EShipWarpPhase::None)
@@ -2383,7 +2403,7 @@ void AProceduralStarship::SetAway(bool bAway)
 {
 	if (bAwayRun == bAway) { return; }
 	bAwayRun = bAway;
-	if (bAway) { WarpPhase = EShipWarpPhase::None; ResetImages(); SetMainVisible(true); Velocity = FVector::ZeroVector; }
+	if (bAway) { if (Conduct) { Conduct->StopBeam(); } WarpPhase = EShipWarpPhase::None; ResetImages(); SetMainVisible(true); Velocity = FVector::ZeroVector; }
 	ApplyHidden();
 	SetActorEnableCollision(!bAway);
 	SetActorTickEnabled(!bAway);

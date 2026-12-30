@@ -629,7 +629,8 @@ void UTacticalPanel::BuildContent()
 		AStarshipPawn* S = GetShip(); if (!S || !S->Weapons) { return; }
 		const bool bFired = S->Weapons->FireTorpedo();
 		const bool bEmpty = !S->Weapons->bUnlimitedTorpedoes && S->Weapons->TorpedoesCarried <= 0;
-		if (S->Systems) { S->Systems->Report(EStation::Tactical, bFired ? TEXT("Torpedo away.") : bEmpty ? TEXT("Magazine's empty, Captain.") : TEXT("Tubes reloading.")); }
+		// (Anything else that is in the way of it has been said already.)
+		if (S->Systems && (bFired || bEmpty || S->Weapons->GetTorpedoReadiness() < 1.f)) { S->Systems->Report(EStation::Tactical, bFired ? TEXT("Torpedo away.") : bEmpty ? TEXT("Magazine's empty, Captain.") : TEXT("Tubes reloading.")); }
 	});
 	AddSidebarButton(TEXT("Hail"), Lcars::Periwinkle, [this]() { if (USlonkUIRoot* UI = GetUIRoot()) { Close(); UI->PushMenu<UHailPanel>(); } });
 	AddSidebarButton(TEXT("Engineering"), Lcars::Tan, [this]() { if (USlonkUIRoot* UI = GetUIRoot()) { Close(); UI->PushMenu<UEngineeringPanel>(); } });

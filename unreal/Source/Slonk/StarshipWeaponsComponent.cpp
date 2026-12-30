@@ -247,6 +247,8 @@ float UStarshipWeaponsComponent::GetTubeReadiness(int32 Tube) const
 	return FMath::Clamp(1.f - TubeTimers[Tube] / TorpedoCooldown, 0.f, 1.f);
 }
 
+static double SurfaceDistance(const AActor& A, double ToCentre);
+
 bool UStarshipWeaponsComponent::FireTorpedo()
 {
 	AActor* Owner = GetOwner();
@@ -273,6 +275,13 @@ bool UStarshipWeaponsComponent::FireTorpedo()
 	}
 	if (TubeIndex == INDEX_NONE || (!bUnlimitedTorpedoes && TorpedoesCarried <= 0))
 	{
+		return false;
+	}
+	// (One sent after somebody it cannot come up with is one thrown away.)
+	if (const double Off = IsValid(LockedTarget) ? SurfaceDistance(*LockedTarget, FVector::Dist(LockedTarget->GetActorLocation(), Owner->GetActorLocation())) : 0.0; Off > APhotonTorpedo::ReachCm)
+	{
+		const AStarshipPawn* Us = Cast<AStarshipPawn>(Owner);
+		if (Us && Us->Systems) { Us->Systems->Report(EStation::Tactical, FString::Printf(TEXT("The target is %s off, Captain. The torpedoes reach %s."), *SlonkWatch::SayRange(Off), *SlonkWatch::SayRange(APhotonTorpedo::ReachCm))); }
 		return false;
 	}
 	NextTube = (TubeIndex + 1) % TorpedoTubeOffsets.Num();

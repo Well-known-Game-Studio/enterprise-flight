@@ -109,6 +109,10 @@ namespace SlonkMind
 		bool WeBegan() const { return bWeBegan; }
 		/** She gave in, and was let live. */
 		bool WasSpared() const { return bSpared; }
+		/** She gave in, and was fired on all the same. */
+		bool WasBetrayed() const { return bBetrayed; }
+		/** Seconds since she was last hit. */
+		float SinceHit() const { return SinceStruck; }
 		/** Seconds left before she does something about us (0 with nothing of the kind). */
 		float PatienceLeft() const { return Mood == EMood::Warning && bWillAct ? FMath::Max(Patience, 0.f) : 0.f; }
 		/** She has said something and waits for what we say to it. */
@@ -123,13 +127,15 @@ namespace SlonkMind
 		FNature Nature;
 		EMood Mood = EMood::Calm;
 		EMove Move = EMove::Own;
-		bool bShields = false, bCloak = false, bWeBegan = false, bSpared = false, bAwaits = false;
+		bool bShields = false, bCloak = false, bWeBegan = false, bSpared = false, bBetrayed = false, bAwaits = false;
 		/** Her patience running out will come to something: she is not only telling us. */
 		bool bWillAct = false;
 		bool bStruck = false, bToldLocked = false, bAlarmed = false;
 		float Taken = 0.f, SinceFirst = 1000.f, SinceStruck = 1000.f, InMood = 0.f, Patience = 0.f, ArmLeft = 0.f;
 		float LockedFor = 0.f, Content = 0.f, Truce = 0.f, Deaf = 0.f, CloakLeft = 0.f;
 		int32 Refusals = 0;
+		/** How often we have said that we are going, and are still here. */
+		int32 Promises = 0;
 
 		void Enter(EMood To);
 		void Say(ESay What) { Says.Add(What); }
@@ -155,7 +161,8 @@ namespace SlonkMind
 		bool IsRunIn() const { return bIn; }
 	private:
 		FRandomStream Rng;
-		FVector Goal = FVector::ZeroVector, Around = FVector::UpVector;
+		FVector Goal = FVector::ZeroVector, From = FVector::ForwardVector, Around = FVector::UpVector;
+		EMove Last = EMove::Own;
 		bool bBegun = false, bIn = true;
 		float Leg = 0.f;
 		void NextLeg(const FNature& Nature, double Keep, const FVector& Rel, const FVector& Vel);

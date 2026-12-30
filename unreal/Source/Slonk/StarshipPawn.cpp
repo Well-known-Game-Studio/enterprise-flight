@@ -4911,7 +4911,7 @@ void AStarshipPawn::ProcessDebugCommand()
 			const UStandingSubsystem* Standing = UStandingSubsystem::Get(this);
 			const FShipMemory* Met = ArgStr(1) == TEXT("back") && Standing ? SlonkVisits::WhoComesBack(Standing->GetShips(), 1.0e9, FString(), false, Rng) : nullptr;
 			const TOptional<FShipMemory> Kept = Met ? TOptional<FShipMemory>(*Met) : TOptional<FShipMemory>();
-			if (ArgStr(1) == TEXT("back") && !Met) { ScreenMessage(TEXT("visitors: nobody has anything to say to us"), FColor::Orange); } else { Traffic->CallVisitor(*this, Rng, Kept.GetPtrOrNull(), Class); }
+			if (ArgStr(1) == TEXT("back") && !Met) { ScreenMessage(TEXT("visitors: nobody has anything to say to us"), FColor::Orange); } else if (!Who.IsEmpty() && !Class.IsSet()) { ScreenMessage(FString::Printf(TEXT("visitors: no ship or people is called \"%s\""), *Who), FColor::Orange); } else { Traffic->CallVisitor(*this, Rng, Kept.GetPtrOrNull(), Class); }
 		}
 	}
 	else if (Op == TEXT("standing"))

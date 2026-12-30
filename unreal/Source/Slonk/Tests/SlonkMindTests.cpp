@@ -134,6 +134,23 @@ bool FSlonkMindHails::RunTest(const FString&)
 	}
 	{ FHead H(C::D7); H.Hit(20.f); H.Run(3.f); H.Own.Hull = 0.4f; H.Say(EHail::StandDown, 0.f); Mood(TEXT("A Klingon goes sooner than strike"), H, EMood::Leaving); }
 	{ FHead H(C::OrionPirate); H.Other.Might = 0.8f; H.Hit(20.f); H.Run(3.f); H.Own.Hull = 0.3f; H.Say(EHail::StandDown, 0.f); H.Run(4.f); H.Hit(10.f); H.Run(0.4f); Mood(TEXT("Fired on after she has struck she runs"), H, EMood::Leaving); TestTrue(TEXT("and says what we are"), H.Heard(ESay::Betrayed)); }
+	// Held under a beam after she has struck she says it once, runs, and does not strike again; and it is remembered of us till it is over.
+	{
+		FHead H(C::OrionPirate); H.Other.Might = 0.8f; H.Hit(20.f); H.Run(3.f); H.Own.Hull = 0.1f; H.Run(0.4f); Mood(TEXT("At the end of her hull she strikes"), H, EMood::Yielded);
+		for (int32 i = 0; i < 600; ++i) { H.Mind.Struck(0.0001f); H.Run(1.f / 60.f, 1.f / 60.f); }
+		int32 Struck = 0, Betrayed = 0; for (const ESay S : H.Said) { Struck += S == ESay::Yield; Betrayed += S == ESay::Betrayed; }
+		TestTrue(*FString::Printf(TEXT("Ten seconds of it: struck %d time, betrayed %d"), Struck, Betrayed), Struck == 1 && Betrayed == 1 && H.Mind.GetMood() == EMood::Leaving && H.Mind.WasBetrayed());
+	}
+	// When it is over it is over: nothing that was done in it is still being done.
+	{
+		FHead H(C::D7); H.Hit(20.f); H.Run(10.f); TestTrue(TEXT("We began it"), H.Mind.WeBegan()); H.Say(EHail::Peace, 0.f); H.Run(5.f); TestFalse(TEXT("and have made it up"), H.Mind.WeBegan() || H.Mind.WasSpared() || H.Mind.WasBetrayed());
+	}
+	// A shot in the first moments of a warning is a shot, even to one that waits to see what it was.
+	{ FHead H(C::VulcanCruiser); H.Other.bLocked = true; H.Run(5.f); Mood(TEXT("A Vulcan with our weapons on her asks why"), H, EMood::Warning); H.Hit(5.f); H.Run(0.4f); TestTrue(TEXT("and one shot is our beginning it"), H.Mind.WeBegan()); }
+	// Going is believed the first time.
+	{ FHead H(C::D7); H.Own.bHome = true; H.Run(2.f); H.Say(EHail::Withdraw, 0.f); H.Run(5.f); const float Second = H.Mind.Odds(EHail::Withdraw, 0.f, H.Other, H.Own); H.Say(EHail::Withdraw, 0.f); TestTrue(*FString::Printf(TEXT("Said again it is worth less: %.2f, then %.2f"), Second, H.Mind.Odds(EHail::Withdraw, 0.f, H.Other, H.Own)), Second < 0.7f && H.Mind.Odds(EHail::Withdraw, 0.f, H.Other, H.Own) < 0.3f); }
+	// A lock let go is not complained of afterwards.
+	{ FHead H(C::VulcanCruiser); H.Hit(5.f); H.Run(1.f); H.Say(EHail::Peace, 0.f); H.Other.bLocked = true; H.Run(280.f); H.Other.bLocked = false; H.Said.Reset(); H.Run(60.f); TestFalse(TEXT("A lock released is not complained of"), H.Heard(ESay::Locked)); }
 	// We strike.
 	{ FHead H(C::D7); H.Hit(20.f); H.Run(5.f); TestTrue(TEXT("Our striking is taken"), H.Say(EHail::Strike, 0.99f)); Mood(TEXT("and she is done with us"), H, EMood::Leaving); TestTrue(TEXT("having won"), H.Heard(ESay::Won)); }
 	{ FHead H(C::D7); H.Hit(20.f); H.Run(5.f); H.Other.bBeaten = true; H.Run(0.4f); Mood(TEXT("So she is when we can fight no more"), H, EMood::Leaving); TestTrue(TEXT("and says so"), H.Heard(ESay::Won)); }

@@ -63,6 +63,7 @@ that a duel lasts long enough to be one and ends, and that a helm never flies th
 the same with real ships: shields and hull, a Klingon talked out of a fight, a patrol that comes to help, two others at it
 without us, a station fired on, a fight lost (crippled, plundered once, mended only so far) and one given up, what is
 remembered, and who comes by. `ship visitors now <who>` brings one out of warp, and `ship visitors back` one that has met us.
+`Slonk.Torpedo` sends torpedoes after ships that lie still, come on fast, cross and run, at 24 and at 90 frames a second.
 
 What is covered now: the complement (502 named people, every department with a head, deterministic by seed), a
 check that cannot fail and one that cannot pass, an experience moving trust, a transfer out and a join back (the

@@ -402,6 +402,8 @@ AProceduralStarship* ASpaceTraffic::SpawnShip(EStarshipClass Class, const FVecto
 		auto Taken = [&](const FString& N) { return (Standing && Standing->Remembers(N)) || Spawned.ContainsByPredicate([&](const TObjectPtr<ASpaceVessel>& V) { return IsValid(V) && V->GetDisplayName() == N; }); };
 		Ship->VesselName = SlonkPowers::ShipName(Class, Ship->Seed);
 		for (int32 Try = 0; Try < 60 && !Ship->VesselName.IsEmpty() && Taken(Ship->VesselName); ++Try) { Ship->Seed = Rng.RandRange(1, 1 << 20); Ship->VesselName = SlonkPowers::ShipName(Class, Ship->Seed); }
+		// (All of them taken, she goes by a number.)
+		if (Taken(Ship->VesselName)) { Ship->VesselName.Reset(); }
 	}
 	if (Ship->VesselName.IsEmpty()) { const FString Kind = SlonkWatch::KindOf(Class); Ship->VesselName = FString::Printf(TEXT("%s%s %d"), *Kind.Left(1).ToUpper(), *Kind.Mid(1), Rng.RandRange(10, 99)); }
 	Ship->HomeLocation = Loc;
