@@ -40,6 +40,8 @@ In a fight they fly: runs in and past for the small ones, broadsides from a dist
 
 Backspace opens a channel to a ship within 3,000 km, the one that waits for an answer first. The channel shows her range, shields, hull, how she looks at us and what she last said, with what we may say to her: a greeting, that we mean no harm, that she is to stand down, that we are going, or that we strike. Beside each is how likely she is to take it, which goes by her temper, what she thinks of us, how the fight stands and who aboard is best at talking. The clock keeps to real time while there is anything to settle.
 
+![A Klingon that has our weapons on her, on the hail panel with what we may say; a fight with another, close by; the end of it, with the Enterprise crippled and let live; and the same captain, met again](media/captains.jpg)
+
 ### Losing
 
 A lost fight does not end the ship. At the end of her hull she is crippled: people are hurt and some die, and the victor takes something and goes. A Klingon takes torpedoes, an Orion the spares and medicines, a Romulan what is in the computers. A crippled ship is let be, till she fires on somebody. The damage-control team can then mend her only so far (a quarter of the guns and shields, about warp three), and she needs a starbase, which takes three times as long over it as usual. Giving in before it comes to that costs only what they came for.
