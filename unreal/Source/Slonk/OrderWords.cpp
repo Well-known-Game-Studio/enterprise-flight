@@ -264,6 +264,8 @@ namespace SlonkOrders
 			bool bQuestion = false;
 			/** Who the clause before was about: "scan her and then hail her". */
 			AActor* Lately = nullptr;
+			/** "Her" might have been either of two. */
+			mutable bool bWhich = false;
 			const TArray<FOrder>* Sofar = nullptr;
 			/** Somebody or something that was named, and is not to be found. */
 			FString Unknown;
@@ -324,7 +326,7 @@ namespace SlonkOrders
 				return A;
 			}
 			/** "Her": whoever was spoken of just before, the one we are locked on, the one we speak to, the one we steer for; or the only
-			 *  ship there is. With bShip a ship it must be, and not the world that the course is for. */
+			 *  ship that is anywhere near. With bShip a ship it must be, and not the world that the course is for. */
 			AActor* Her(bool bShip = false) const
 			{
 				auto Fits = [bShip](const AActor* A) { return A && (!bShip || A->IsA<ASpaceVessel>()); };
@@ -333,8 +335,15 @@ namespace SlonkOrders
 				if (!Hud) { return nullptr; }
 				if (Fits(Hud->OnChannel.Get())) { return Hud->OnChannel.Get(); }
 				if (Fits(Hud->NavTarget.Get())) { return Hud->NavTarget.Get(); }
-				AActor* Only = nullptr; for (const FNavObject& O : Hud->GetNavObjects()) { if (O.Actor && (O.Kind == ENavObjectKind::Ship || O.Kind == ENavObjectKind::Stranger || O.Kind == ENavObjectKind::Hostile)) { if (Only) { return nullptr; } Only = O.Actor; } }
-				return Only;
+				// (Those on the far side of the system are not whom anybody means. Of two that are about as near, one has to be asked which.)
+				AActor* Near = nullptr; double First = TNumericLimits<double>::Max(), Second = First; const FVector Here = Us.GetActorLocation();
+				for (const FNavObject& O : Hud->GetNavObjects())
+				{
+					if (!O.Actor || (O.Kind != ENavObjectKind::Ship && O.Kind != ENavObjectKind::Stranger && O.Kind != ENavObjectKind::Hostile)) { continue; }
+					const double Off = FVector::Dist(O.Location, Here); if (Off < First) { Second = First; First = Off; Near = O.Actor; } else { Second = FMath::Min(Second, Off); }
+				}
+				if (Near && Second < First * 5.0) { bWhich = true; return nullptr; }
+				return Near;
 			}
 			static bool IsPronoun(const FString& S) { return Among(S, TEXT("her|them|him|it|that|this|target|that target|this target|ship|that ship|this ship|vessel|that vessel|contact|that contact|this contact")); }
 			/** What these words, all of them, are the name of. */
@@ -609,10 +618,10 @@ namespace SlonkOrders
 
 	AActor* Whom(AStarshipPawn& Us, const FString& Words) { Heard::FReader R(Us, Words); return R.W.Num() > 0 ? R.Thing(0, R.W.Num()) : nullptr; }
 
-	bool ReadAll(AStarshipPawn& Us, const FString& Said, TArray<FOrder>& Out, FString* Unknown)
+	bool ReadAll(AStarshipPawn& Us, const FString& Said, TArray<FOrder>& Out, FString* Answer)
 	{
 		Heard::FReader R(Us, Said); const bool bRead = R.Read(Out);
-		if (!bRead) { Out.Reset(); if (Unknown) { *Unknown = R.Unknown; } }
+		if (!bRead) { Out.Reset(); if (Answer) { *Answer = !R.Unknown.IsEmpty() ? FString::Printf(TEXT("I know of no \"%s\", Captain. Say again?"), *R.Unknown) : FString(R.bWhich ? TEXT("Which of them, Captain?") : TEXT("Say again, Captain?")); } }
 		return bRead;
 	}
 

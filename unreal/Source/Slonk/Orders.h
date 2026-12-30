@@ -43,8 +43,8 @@ namespace SlonkOrders
 	SLONK_API TArray<FOrder> About(AStarshipPawn& Us, AActor* Thing);
 
 	/** The captain's words made orders of, in the order that they were said in; false when nothing is to be made of them, or not of all
-	 *  of them. (Unknown: somebody or something that was named and is not to be found.) */
-	SLONK_API bool ReadAll(AStarshipPawn& Us, const FString& Said, TArray<FOrder>& Out, FString* Unknown = nullptr);
+	 *  of them. (Answer: what the bridge says when there is no order in it, as well as it can say why.) */
+	SLONK_API bool ReadAll(AStarshipPawn& Us, const FString& Said, TArray<FOrder>& Out, FString* Answer = nullptr);
 	/** The same for words that are one order and no more. */
 	SLONK_API bool Read(AStarshipPawn& Us, const FString& Said, FOrder& Out);
 	/** Said on the bridge: made out and given, or asked for again. */

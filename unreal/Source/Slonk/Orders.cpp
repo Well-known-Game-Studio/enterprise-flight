@@ -520,15 +520,15 @@ namespace SlonkOrders
 	// (What the captain's words are made of is in OrderWords.cpp.)
 	bool Hear(AStarshipPawn& Us, const FString& Said)
 	{
-		TArray<FOrder> All; FString Unknown;
-		if (ReadAll(Us, Said, All, &Unknown))
+		TArray<FOrder> All; FString No;
+		if (ReadAll(Us, Said, All, &No))
 		{
 			// One after another; and what cannot be done is no reason to leave the others undone, for each is judged by itself.
 			bool bDone = true; for (const FOrder& O : All) { UE_LOG(LogTemp, Log, TEXT("Heard \"%s\": %s"), *Said, *Say(Us, O)); bDone &= Give(Us, O); }
 			return bDone;
 		}
-		UE_LOG(LogTemp, Log, TEXT("Heard \"%s\", and made nothing of it%s%s"), *Said, Unknown.IsEmpty() ? TEXT("") : TEXT(": there is no "), *Unknown);
-		Answer(Us, EStation::Operations, Unknown.IsEmpty() ? FString(TEXT("Say again, Captain?")) : FString::Printf(TEXT("I know of no \"%s\", Captain. Say again?"), *Unknown), false);
+		UE_LOG(LogTemp, Log, TEXT("Heard \"%s\", and made nothing of it: %s"), *Said, *No);
+		Answer(Us, EStation::Operations, No, false);
 		return false;
 	}
 }

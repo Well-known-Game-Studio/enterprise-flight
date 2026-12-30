@@ -37,7 +37,9 @@ middle of something else. What cannot be made out is asked for again, and never 
 said back: "Fire on the Potemkin" is answered with "I know of no Potemkin", and never with shots at somebody else.
 
 - **Numbers** as they are said: "two one three", "twenty five", "three fifteen", "six point five".
-- **Names** with or without "the" or "USS", and "her", "the station", "the planet".
+- **Names** with or without "the" or "USS", and "the station", "the planet", "the enemy".
+- **"Her"** is whoever was spoken of last, who is locked on, who is on the channel or who the course is for; or else the one
+  ship that is near. Of two that are about as near it is asked which.
 - **Several at once.** "Red alert, raise shields", "Set a course for the Hood, warp six. Engage." Each part has to be
   understood, or none of it is done. Then each is judged by itself, and what one of them hangs on is settled before any is
   carried out: "Target the Hood and fire" with the Hood too far off fires at nobody.

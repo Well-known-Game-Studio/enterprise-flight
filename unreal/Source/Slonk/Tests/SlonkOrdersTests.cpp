@@ -86,7 +86,7 @@ bool FSlonkOrdersWordsTest::RunTest(const FString& Parameters)
 		TArray<FOrder> All; const bool bRead = ReadAll(Us, Said, All); FString Is; for (const FOrder& X : All) { Is += X.Id.ToString() + TEXT(" "); } TestFalse(*FString::Printf(TEXT("\"%s\" is no order (%s)"), Said, *Is), bRead);
 	}
 	// Whom we do not know is asked after by the name that was said.
-	{ TArray<FOrder> All; FString Who; ReadAll(Us, TEXT("Fire on the Defiant!"), All, &Who); TestEqual(TEXT("Nobody of that name"), Who, FString(TEXT("Defiant"))); ReadAll(Us, TEXT("Take us to Wolf 359, please"), All, &Who); TestEqual(TEXT("Nor there"), Who, FString(TEXT("Wolf 359"))); }
+	{ TArray<FOrder> All; FString Who; ReadAll(Us, TEXT("Fire on the Defiant!"), All, &Who); TestEqual(TEXT("Nobody of that name"), Who, FString(TEXT("I know of no \"Defiant\", Captain. Say again?"))); ReadAll(Us, TEXT("Take us to Wolf 359, please"), All, &Who); TestEqual(TEXT("Nor there"), Who, FString(TEXT("I know of no \"Wolf 359\", Captain. Say again?"))); }
 	// Several in one breath are given one after another, and none of them is lost.
 	{
 		AProceduralStarship* Slow = M.Add(EStarshipClass::Freighter, TEXT("Slow and Steady"), FVector(-90.0, 0.0, 0.0)); AProceduralStarship* Ballast = M.Add(EStarshipClass::Freighter, TEXT("A Port in a Storm"), FVector(-90.0, 30.0, 0.0)); M.Hud->GetNavObjects(true);
@@ -184,6 +184,13 @@ bool FSlonkOrdersHelmTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("Too far to lock on"), Hear(Us, TEXT("Target the Beyond and fire torpedoes"))); TestTrue(TEXT("and nobody else is fired on"), Us.Weapons->LockedTarget == Far && Us.Weapons->TorpedoesCarried == Shots && !Us.Weapons->IsFiringPhasers()); Us.Weapons->ClearTarget(); TestNotNull(TEXT("There"), Beyond);
 		TestFalse(TEXT("Nor is a torpedo sent off at nothing"), Hear(Us, TEXT("Fire torpedoes"))); TestTrue(TEXT("Not one"), Us.Weapons->TorpedoesCarried == Shots); TestTrue(TEXT("At what?"), Told(Us, TEXT("Fire at what")));
 		TestFalse(TEXT("Asked for again"), Hear(Us, TEXT("Tea, Earl Grey, hot"))); TestTrue(TEXT("Say again"), Told(Us, TEXT("Say again")));
+	}
+	// With nothing said before it "her" is the one ship that is near, whoever else there is far off; and of two it is asked which.
+	{
+		FHelmStage M(TEXT("SlonkOrdersWhich"), 1.f); AStarshipPawn& Us = *M.Us; AProceduralStarship* D7 = M.Add(EStarshipClass::D7, TEXT("Kesh'dar"), FVector(25.0, 0.0, 0.0)); M.Add(EStarshipClass::Miranda, TEXT("USS Reliant"), FVector(2.0e9, 0.0, 0.0)); for (int32 i = 0; i < 20; ++i) { Us.Watch->TickComponent(0.05f, LEVELTICK_All, nullptr); } M.Hud->GetNavObjects(true); FOrder O;
+		TestTrue(TEXT("The one that is near"), Read(Us, TEXT("Hail her"), O) && O.Is(TEXT("hail.open")) && O.Of == D7); TestTrue(TEXT("Whatever she is called"), Read(Us, TEXT("Lock on that ship"), O) && O.Of == D7);
+		M.Add(EStarshipClass::Freighter, TEXT("Long Haul"), FVector(28.0, 6.0, 0.0)); for (int32 i = 0; i < 20; ++i) { Us.Watch->TickComponent(0.05f, LEVELTICK_All, nullptr); } M.Hud->GetNavObjects(true);
+		TestFalse(TEXT("One of two"), Hear(Us, TEXT("Lock on her"))); TestTrue(TEXT("Which?"), Told(Us, TEXT("Which of them")) && !Told(Us, TEXT("Say again")) && !Us.Weapons->LockedTarget); TestTrue(TEXT("By her name"), Hear(Us, TEXT("Lock on the Long Haul"))); TestTrue(TEXT("and from then on she is her"), Read(Us, TEXT("Scan her"), O) && O.Of == M.Ships.Last());
 	}
 	// In a held orbit the throttle does nothing: an order for it breaks the orbit, or says why it is not done. And one nobody named is of somewhere near.
 	{
