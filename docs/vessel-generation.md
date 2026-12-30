@@ -790,3 +790,11 @@ Use seed 66 under fixed lighting, then inspect the stern and engine ends in flig
 The standard warbird adds thickness towards the inner surface where the arch permits. The housing, cover strips and shafts share the curved cross section. Keep the flight clearance box in Slonk.Vessel.RomulanHulls clear of every mesh, including luminous trim. The inner aft gallery uses the stern loft for its window positions.
 
 The standard ship uses a brighter yellow-green emissive material on the engine ends and short side strips. Check the dark center louvers at close range. The heavy warbird keeps its continuous illuminated strip and wider span.
+
+## R117 D’deridex angular detailing and distance rendering
+
+Inspect seed 66 at a low forward quarter to see the ridge, brow plates and swept jaw. In profile, the long nacelle rails terminate in slanted apertures. Four additive engine halos use the existing thruster flare material. They follow the engine spacing and share the main glow component’s visibility during cloak and warp.
+
+The standard warbird records the triangle ranges for its secondary feather sweeps. At a projected length below 20% of horizontal view width the hull renderer omits those ranges. Above 25% the full mesh returns. These thresholds use the first player's camera distance and field of view, so zoom can restore the detail. The underlying collision mesh, engine meshes and windows remain intact. The heavy warbird uses its original render path.
+
+Compare the hull component's GetRenderMesh triangle count with GetDynamicMesh while approaching and receding. The render count should drop in the far view and recover on approach. The source count should stay fixed. Run Slonk.Vessel.RomulanHulls to verify the range boundaries, central clearance, aft gallery and downturned tip.

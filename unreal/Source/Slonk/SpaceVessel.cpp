@@ -18,6 +18,7 @@
 
 #include "Components/DynamicMeshComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "ExplosionEffect.h"
 #include "HullDebris.h"
 #include "Engine/World.h"
@@ -1991,8 +1992,95 @@ EStationStyle ASpaceStation::GetBuiltStyle() const
 	return SlonkDesign::ResolveStation(Style, Stream);
 }
 
+namespace
+{
+	// Filter the render copy only. Collision, cloak field and damage calculations
+	// continue to use the complete hull. Ranges are half-open and ordered.
+	class FWarbirdDistanceMesh final : public IRenderMeshPostProcessor
+	{
+		TArray<FIntPoint> Trim;
+	public:
+		explicit FWarbirdDistanceMesh(const TArray<FIntPoint>& Ranges) : Trim(Ranges) {}
+		virtual void ProcessMesh(const UE::Geometry::FDynamicMesh3& Source, UE::Geometry::FDynamicMesh3& Output) override
+		{
+			using namespace UE::Geometry;
+			TArray<int32> Keep;
+			Keep.Reserve(Source.TriangleCount());
+			int32 Range=0;
+			for (int32 ID : Source.TriangleIndicesItr())
+			{
+				while (Range<Trim.Num() && ID>=Trim[Range].Y) { ++Range; }
+				if (Range==Trim.Num() || ID<Trim[Range].X) { Keep.Add(ID); }
+			}
+			Output.Clear();
+			Output.EnableMatchingAttributes(Source);
+			FDynamicMeshEditor Editor(&Output);
+			FMeshIndexMappings Maps;
+			FDynamicMeshEditResult Result;
+			Editor.AppendTriangles(&Source,Keep,Maps,Result,false);
+		}
+	};
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWarbirdDetailTest,"Slonk.Vessel.WarbirdDistance",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FWarbirdDetailTest::RunTest(const FString&)
+{
+	auto* Hull=NewObject<UDynamicMesh>();
+	TArray<FRunningLight> Lamps;
+	TArray<FHullFloodlight> Floods;
+	TArray<FIntPoint> Trim;
+	SlonkDesign::BuildRomulan(EStarshipClass::Dderidex,66,135300.f,Hull,NewObject<UDynamicMesh>(),
+		NewObject<UDynamicMesh>(),Lamps,Floods,&Trim);
+	const auto& Source=Hull->GetMeshRef();
+	const int32 Full=Source.TriangleCount();
+	int32 Expected=Full;
+	for (const auto& Range : Trim) { Expected-=Range.Y-Range.X; }
+	FWarbirdDistanceMesh Filter(Trim);
+	UE::Geometry::FDynamicMesh3 Reduced;
+	Filter.ProcessMesh(Source,Reduced);
+	TestEqual(TEXT("Source intact"),Source.TriangleCount(),Full);
+	TestEqual(TEXT("Only fine sweeps removed"),Reduced.TriangleCount(),Expected);
+	TestTrue(TEXT("At least a third fewer hull triangles"),Expected>0 && 3*Expected<2*Full);
+	if (!TestTrue(TEXT("Retained material IDs"),Reduced.HasAttributes() && Reduced.Attributes()->HasMaterialID()))
+	{
+		return false;
+	}
+	int32 Slots=0;
+	for (int32 ID : Reduced.TriangleIndicesItr())
+	{
+		const int32 Slot=Reduced.Attributes()->GetMaterialID()->GetValue(ID);
+		if (Slot>=0 && Slot<5) { Slots|=1<<Slot; }
+	}
+	TestEqual(TEXT("All hull finishes still present"),Slots,31);
+	return true;
+}
+#endif
+
+void AProceduralStarship::UpdateWarbirdDetail()
+{
+	const APlayerController* PC=GetWorld()->GetFirstPlayerController();
+	const APlayerCameraManager* Camera=PC ? PC->PlayerCameraManager.Get() : nullptr;
+	if (!Camera || !Hull) { return; }
+	// Use projected length so zoom restores detail. The gap prevents rapid
+	// toggling at the boundary. Keep the complete mesh during visual transitions.
+	const double Distance=FVector::Dist(Camera->GetCameraLocation(),GetActorLocation());
+	const double ViewWidth=2.*Distance*FMath::Tan(FMath::DegreesToRadians(.5*Camera->GetFOVAngle()));
+	const bool Far=ViewWidth*(bDistantWarbird?.25:.20)>SizeCm && !IsInWarp() && CloakPhase==0.f;
+	if (Far==bDistantWarbird) { return; }
+	bDistantWarbird=Far;
+	if (Far) { Hull->SetRenderMeshPostProcessor(MakeUnique<FWarbirdDistanceMesh>(WarbirdTrim)); }
+	else { Hull->SetRenderMeshPostProcessor(nullptr); }
+	Hull->NotifyMeshUpdated();
+}
+
 void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRandomStream& Rng)
 {
+	if (bDistantWarbird) { Hull->SetRenderMeshPostProcessor(nullptr); bDistantWarbird=false; }
+	WarbirdTrim.Reset();
+	if (WarbirdFlares) { WarbirdFlares->DestroyComponent(); WarbirdFlares=nullptr; }
 	// Everything in units of the ship length L, nose at +X, up +Z, origin at the ship's middle.
 	const float L = SizeCm;
 	FShipLayout Lay;
@@ -2147,7 +2235,7 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 			GlowIntensity=44.f;
 			WarmGlowColor=FLinearColor(1.f,.88f,.59f);
 		}
-		SlonkDesign::BuildRomulan(BuiltClass,Seed,L,HM,GM,WarmMesh,PendingLights,PendingFloods);
+		SlonkDesign::BuildRomulan(BuiltClass,Seed,L,HM,GM,WarmMesh,PendingLights,PendingFloods,&WarbirdTrim);
 		return;
 	}
 	if (SlonkDesign::IsKlingon(BuiltClass))
@@ -2398,6 +2486,38 @@ void AProceduralStarship::OnMeshesBuilt()
 	}
 	if (SlonkDesign::IsRomulan(Built))
 	{
+		if (Built==EStarshipClass::Dderidex && PendingLights.Num()==2)
+		{
+			// The existing radial flare material fades to zero at the limb.
+			// Both apertures share the seeded engine centerline of the marker.
+			auto* Sphere=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+			auto* Flare=LoadObject<UMaterialInterface>(nullptr,SlonkMaterials::ThrusterFlarePath);
+			if (Sphere && Flare)
+			{
+				auto* Halo=NewObject<UInstancedStaticMeshComponent>(this);
+				WarbirdFlares=Halo;
+				Halo->SetupAttachment(Glow);
+				Halo->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				Halo->SetGenerateOverlapEvents(false);
+				Halo->SetCastShadow(false);
+				Halo->SetStaticMesh(Sphere);
+				auto* Tint=UMaterialInstanceDynamic::Create(Flare,this);
+				Tint->SetVectorParameterValue(TEXT("Color"),FLinearColor(.03f,5.f,.02f));
+				Tint->SetScalarParameterValue(TEXT("Intensity"),1.65f);
+				Halo->SetMaterial(0,Tint);
+				Halo->SetVisibility(Glow->IsVisible());
+				Halo->RegisterComponent();
+				for (const auto& Marker : PendingLights)
+				{
+					const double Y=Marker.LocalPosition.Y-FMath::Sign(Marker.LocalPosition.Y)*.016*.84*SizeCm;
+					for (double X : {-.331,.047})
+					{
+						const FVector Center((.159+.91*X)*SizeCm,Y,0.);
+						Halo->AddInstance(FTransform(FQuat::Identity,Center,FVector(SizeCm*.00054)));
+					}
+				}
+			}
+		}
 		RomulanFinish(HullMID,Built,SizeCm,Seed,0);
 		for (int I=0; I<AccentMIDs.Num(); ++I) { RomulanFinish(AccentMIDs[I],Built,SizeCm,Seed,I+1); }
 	}
@@ -2580,6 +2700,7 @@ void AProceduralStarship::SetVulcanDrivePhase(float Phase)
 void AProceduralStarship::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	if (!WarbirdTrim.IsEmpty() && !bDying) { UpdateWarbirdDetail(); }
 	const float TargetPhase=bStowVulcanDrive?1.f:0.f;
 	if (bPlayingSortie)
 	{
@@ -2973,6 +3094,7 @@ void AProceduralStarship::SetMainVisible(bool bVisible)
 	if (VulcanLiner) { VulcanLiner->SetVisibility(bLit); }
 	if (Hull) { Hull->SetVisibility(bHull); }
 	if (Glow) { Glow->SetVisibility(bLit); }
+	if (WarbirdFlares) { WarbirdFlares->SetVisibility(bLit); }
 	if (GlowWarm) { GlowWarm->SetVisibility(bLit); }
 	if (RunningLights && RunningLights->IsVisible()!=bLit) { RunningLights->SetVisibility(bLit, true); }
 	if (CloakField) { CloakField->SetVisibility(bVisible && ((bHull && CloakPhase > .1f) || EchoTime>0.f)); }
@@ -3014,6 +3136,7 @@ void AProceduralStarship::ApplyImage(int32 Slot, const FShipImage& Image)
 	{
 		RunningLights->SetVisibility(bShow, true);
 	}
+	if (Slot == 0 && WarbirdFlares) { WarbirdFlares->SetVisibility(bShow); }
 	if (Slot == 0 && GlowWarm)
 	{
 		GlowWarm->SetVisibility(bShow);
@@ -3028,6 +3151,7 @@ void AProceduralStarship::ApplyImage(int32 Slot, const FShipImage& Image)
 	{
 		RunningLights->SetWorldLocation(Image.Position);
 	}
+	if (Slot == 0 && WarbirdFlares) { WarbirdFlares->SetVisibility(bShow); }
 	if (Slot == 0 && GlowWarm)
 	{
 		GlowWarm->SetWorldLocation(Image.Position);

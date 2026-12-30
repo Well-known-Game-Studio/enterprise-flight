@@ -12,6 +12,7 @@
 
 class AStarshipPawn;
 class UDynamicMeshComponent;
+class UInstancedStaticMeshComponent;
 class UDynamicMesh;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
@@ -390,6 +391,10 @@ protected:
 	virtual void OnMeshesBuilt() override;
 
 private:
+	TArray<FIntPoint> WarbirdTrim;
+	bool bDistantWarbird=false;
+	void UpdateWarbirdDetail();
+	UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> WarbirdFlares;
 	UPROPERTY(Transient) TObjectPtr<UDynamicMeshComponent> VulcanRotor;
 	UPROPERTY(Transient) TObjectPtr<UDynamicMeshComponent> VulcanLiner;
 	UPROPERTY(Transient) TObjectPtr<UDynamicMeshComponent> LaunchHull;
