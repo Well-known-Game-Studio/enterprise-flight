@@ -477,6 +477,12 @@ picks what burned it (0 a war, 1 from outside, 2 their own hands, 3 an accident;
 the board to be read off, and in the log where the cause was picked (`ship mission act 1` lays their sky over the chart, `ship mission act 3` works it out in a day); `ship nav
 target` and `ship jump` go there, and she comes off the bow when the ship is at rest and not low. Tests: `Slonk.Missions.ArkRules`
 and `Slonk.Missions.Ark`.
+Who burned one is section 15: `ship mission dev hand` opens the drawer of calendars of the nearest burned world, and `slonk.Hand.Kept`
+picks how they keep the night (0 as a feast, 1 hidden, 2 mourned, 3 as a victory; 4 for a world that was taken, and burned by none of
+them; -1 the world's own). Whose it was is in the log where that was picked. `ship mission act 1` puts the calendars in our own years,
+`ship mission act 2` works it out in a day, and the ship has to be over their world, not at warp, to find them. The first time that
+anybody asks, the stars round about are looked up for who lives there, and the log has how long that took. Tests:
+`Slonk.Missions.HandRules` and `Slonk.Missions.Hand`.
 
 **A mission by itself.** `ship mission dev quiet` keeps everything that would come up by itself away for the rest of the session
 (events, orders, what a new system brings), so that one mission can be played or filmed alone.
