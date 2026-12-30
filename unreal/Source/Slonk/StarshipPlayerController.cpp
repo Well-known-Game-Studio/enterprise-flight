@@ -346,8 +346,8 @@ void AStarshipPlayerController::SetupInputComponent()
 	EIC->BindAction(IA_WarpDown, ETriggerEvent::Started, this, &AStarshipPlayerController::OnWarpDown);
 	EIC->BindAction(IA_TimeUp, ETriggerEvent::Started, this, &AStarshipPlayerController::OnTimeUp);
 	EIC->BindAction(IA_TimeDown, ETriggerEvent::Started, this, &AStarshipPlayerController::OnTimeDown);
-	EIC->BindAction(IA_FirePhasers, ETriggerEvent::Started, this, &AStarshipPlayerController::OnFirePhasersStarted);
-	EIC->BindAction(IA_FirePhasers, ETriggerEvent::Completed, this, &AStarshipPlayerController::OnFirePhasersCompleted);
+	EIC->BindAction(IA_FirePhasers, ETriggerEvent::Started, this, &AStarshipPlayerController::OnFireKeyStarted);
+	EIC->BindAction(IA_FirePhasers, ETriggerEvent::Completed, this, &AStarshipPlayerController::OnFireKeyCompleted);
 	EIC->BindAction(IA_FireTorpedo, ETriggerEvent::Started, this, &AStarshipPlayerController::OnFireTorpedo);
 	EIC->BindAction(IA_CycleTarget, ETriggerEvent::Started, this, &AStarshipPlayerController::OnCycleTarget);
 	EIC->BindAction(IA_ClearTarget, ETriggerEvent::Started, this, &AStarshipPlayerController::OnClearTarget);
@@ -564,26 +564,27 @@ bool AStarshipPlayerController::WantsPointer() const
 void AStarshipPlayerController::TickPointer()
 {
 	if (!UIRoot) { return; }
-	const bool bMenu = UIRoot->IsMenuOpen(), bWas = UIRoot->IsPointing();
+	AStarshipHUD* H = Cast<AStarshipHUD>(GetHUD());
+	const bool bMenu = UIRoot->IsMenuOpen(), bWas = UIRoot->IsPointing(), bAway = bMenu || (H && H->IsLoading());
 	UIRoot->SetPointing(WantsPointer());
-	if (bMenu) { PointerLetGo(); Pointed = nullptr; if (UOrderList* L = UIRoot->GetOrders()) { L->Shut(); } }
+	if (bAway) { PointerLetGo(); Pointed = nullptr; if (UOrderList* L = UIRoot->GetOrders()) { L->Shut(); } }
 	// (With the mouse free nothing gives the keys back to the view when a panel closes.)
 	if (UIRoot->IsPointing() && !bMenu && (bMenuWas || !bWas) && FSlateApplication::IsInitialized()) { FSlateApplication::Get().SetAllUserFocusToGameViewport(); }
 	bMenuWas = bMenu;
 	// What is under it is looked for every frame: the view goes on under a pointer that stands still.
-	AStarshipHUD* H = Cast<AStarshipHUD>(GetHUD());
-	Pointed = H && UIRoot->IsPointing() && !bMenu && bPointerIn && !IsPointerHeld() ? H->ThingAt(PointerAt) : nullptr;
+	Pointed = H && UIRoot->IsPointing() && !bAway && bPointerIn && !IsPointerHeld() ? H->ThingAt(PointerAt) : nullptr;
 	if (H) { H->Pointed = Pointed; H->PointedAt = PointerAt; }
 }
 
-void AStarshipPlayerController::PointerPress(const FKey& Button, const FVector2D& At)
+void AStarshipPlayerController::PointerPress(const FKey& Button, const FVector2D& At, bool bAgain)
 {
 	PointerAt = At; bPointerIn = true;
+	if (const AStarshipHUD* H = Cast<AStarshipHUD>(GetHUD()); H && H->IsLoading()) { return; }   // (there is nobody at the helm yet)
 	if (Button == EKeys::LeftMouseButton)
 	{
-		if (bSteerHeld) { OnFirePhasersStarted(); return; }
-		// (The click that brings the window back is no order to anybody.)
-		bPressed = CameBackAt < 0.0 || FPlatformTime::Seconds() - CameBackAt > 0.25; PressedAt = At;
+		if (bSteerHeld) { bTrigger = true; OnFirePhasersStarted(); return; }
+		// (The click on the view that brings the window back is no order to anybody; and two quick ones in one place are one.)
+		bPressed = !bAgain && (CameBackAt < 0.0 || FPlatformTime::Seconds() - CameBackAt > 0.25); PressedAt = At;
 	}
 	else if (Button == EKeys::RightMouseButton) { bSteerHeld = true; bPressed = false; if (UIRoot && UIRoot->GetOrders()) { UIRoot->GetOrders()->Shut(); } }
 	else if (Button == EKeys::MiddleMouseButton) { bLookHeld = bFreeLookHeld = true; bPressed = false; }
@@ -601,17 +602,17 @@ void AStarshipPlayerController::PointerRelease(const FKey& Button, const FVector
 {
 	if (Button == EKeys::LeftMouseButton)
 	{
-		OnFirePhasersCompleted();
+		LetGoTrigger();
 		if (bPressed && !IsPointerHeld()) { bPressed = false; PickAt(At); }
 		bPressed = false;
 	}
-	else if (Button == EKeys::RightMouseButton) { bSteerHeld = false; OnFirePhasersCompleted(); }
+	else if (Button == EKeys::RightMouseButton) { bSteerHeld = false; LetGoTrigger(); }
 	else if (Button == EKeys::MiddleMouseButton) { bLookHeld = bFreeLookHeld = false; }
 }
 
 void AStarshipPlayerController::PointerLetGo()
 {
-	if (bSteerHeld) { OnFirePhasersCompleted(); }
+	LetGoTrigger();
 	if (bLookHeld) { bFreeLookHeld = false; }
 	bSteerHeld = bLookHeld = bPressed = false;
 }
@@ -629,20 +630,27 @@ FString AStarshipPlayerController::PointerCommand(const TArray<FString>& Args)
 		FString Name; for (int32 i = 2; i < Args.Num(); ++i) { Name += (i > 2 ? TEXT(" ") : TEXT("")) + Args[i]; }
 		AActor* A = GetStarship() ? SlonkOrders::Whom(*GetStarship(), Name) : nullptr; if (!A) { return TEXT("pointer: there is nothing called ") + Name; }
 		const AStarshipHUD::FNavMark* M = H->GetMarks().FindByPredicate([A](const AStarshipHUD::FNavMark& X) { return X.Of == A; }); FVector2D Px;
-		if (M) { Px = M->At; } else if (!H->SeenAt(A->GetActorLocation(), Px)) { return TEXT("pointer: it is not in the view"); }
+		if (!H->SeenAt(A->GetActorLocation(), Px)) { return TEXT("pointer: it is not in the view"); }
+		if (M) { UE_LOG(LogTemp, Log, TEXT("pointer: %s is marked at %s, and seen at %s"), *Name, *M->At.ToString(), *Px.ToString()); Px = M->At; }
 		Uv = Px / H->ViewNow().Size; Which = TEXT("left");
 	}
 	if (What == TEXT("drag")) { By = FVector2D(FCString::Atod(*Word(4)), FCString::Atod(*Word(5))); Which = Word(6); }
-	const FKey Key = Which == TEXT("right") ? EKeys::RightMouseButton : Which == TEXT("middle") ? EKeys::MiddleMouseButton : EKeys::LeftMouseButton;
+	// ("fire": the right one held and moved, with the left one down as well.)
+	const bool bFire = Which == TEXT("fire"); const FKey Key = bFire || Which == TEXT("right") ? EKeys::RightMouseButton : Which == TEXT("middle") ? EKeys::MiddleMouseButton : EKeys::LeftMouseButton;
 	const FVector2D At = FVector2D(G.LocalToAbsolute(G.GetLocalSize() * FVector2f(Uv))); FSlateApplication& App = FSlateApplication::Get(); const FModifierKeysState None;
 	auto Event = [&](const FVector2D& Where, const FVector2D& From, const TSet<FKey>& Down, const FKey& Its) { return FPointerEvent(0, FSlateApplicationBase::CursorPointerIndex, Where, From, Down, Its, 0.f, None); };
 	App.ProcessMouseMoveEvent(Event(At, At - FVector2D(1.0, 0.0), {}, EKeys::Invalid), true);
 	if (What == TEXT("move")) { return FString(); }
-	if (What != TEXT("click") && What != TEXT("pick") && What != TEXT("drag")) { return TEXT("pointer on|off | click <x> <y> [right|middle] | move <x> <y> | drag <x> <y> <dx> <dy> [button] | pick <name>   (x and y from 0 to 1)"); }
+	if (What != TEXT("click") && What != TEXT("pick") && What != TEXT("drag")) { return TEXT("pointer on|off | click <x> <y> [right|middle] | move <x> <y> | drag <x> <y> <dx> <dy> [button, or fire: both, till the next click] | pick <name>   (x and y from 0 to 1)"); }
 	CameBackAt = -1.0;
 	App.ProcessMouseButtonDownEvent(Window->GetNativeWindow(), Event(At, At, { Key }, Key));
 	// (Not as one that Slate has made up for itself: those do not reach whoever holds the mouse.)
+	if (bFire) { App.ProcessMouseButtonDownEvent(Window->GetNativeWindow(), Event(At, At, { Key, EKeys::LeftMouseButton }, EKeys::LeftMouseButton)); }
 	if (!By.IsNearlyZero()) { App.ProcessMouseMoveEvent(Event(At + By, At, { Key }, EKeys::Invalid), false); }
+	const AStarshipPawn* Craft = GetStarship();
+	UE_LOG(LogTemp, Log, TEXT("pointer: %s at %.0f %.0f%s%s"), *What, At.X, At.Y, IsPointerHeld() ? TEXT(", held") : TEXT(""), Craft && Craft->Weapons && Craft->Weapons->IsFiringPhasers() ? TEXT(", firing") : TEXT(""));
+	// (What is fired goes on: a console has no finger to keep on the button.)
+	if (bFire) { return FString(); }
 	App.ProcessMouseButtonUpEvent(Event(At + By, At + By, {}, Key));
 	return FString();
 }
@@ -816,6 +824,15 @@ void AStarshipPlayerController::OnTimeDown()
 	if (AStarshipPawn* Ship = GetStarship()) { Ship->StepTimeScale(-1); }
 	else if (UGameClockSubsystem* C = UGameClockSubsystem::Get(this)) { C->StepRequested(-1); }
 }
+
+void AStarshipPlayerController::OnFireKeyStarted()
+{
+	// (While the mouse is a pointer its pane says when it is the trigger. What gets by that is a press on some part of the display.)
+	if (UIRoot && UIRoot->IsPointing() && (IsInputKeyDown(EKeys::LeftMouseButton) || WasInputKeyJustPressed(EKeys::LeftMouseButton))) { return; }
+	bFireKey = true; OnFirePhasersStarted();
+}
+
+void AStarshipPlayerController::OnFireKeyCompleted() { if (bFireKey) { bFireKey = false; OnFirePhasersCompleted(); } }
 
 void AStarshipPlayerController::OnFirePhasersStarted()
 {

@@ -3,6 +3,7 @@
 #include "../ContactWatch.h"
 #include "../CornerDisplay.h"
 #include "../FleetAid.h"
+#include "../FleetCompany.h"
 #include "../Orders.h"
 #include "../PlanetBody.h"
 #include "../StarshipWeaponsComponent.h"
@@ -25,6 +26,7 @@ bool FSlonkOrdersNumbersTest::RunTest(const FString& Parameters)
 	struct FCase { const TCHAR* Said; double N; int32 Words; };
 	for (const FCase& C : { FCase{ TEXT("213"), 213.0, 1 }, FCase{ TEXT("twenty five degrees"), 25.0, 2 }, FCase{ TEXT("two one three mark"), 213.0, 3 }, FCase{ TEXT("zero four five"), 45.0, 3 }, FCase{ TEXT("one hundred and eighty"), 180.0, 4 },
 		FCase{ TEXT("two hundred seventy one"), 271.0, 4 }, FCase{ TEXT("a hundred"), 0.0, 0 }, FCase{ TEXT("hundred"), 100.0, 1 }, FCase{ TEXT("six point five"), 6.5, 3 }, FCase{ TEXT("nine point nine seven"), 9.97, 4 }, FCase{ TEXT("5"), 5.0, 1 }, FCase{ TEXT("0.5"), 0.5, 1 },
+		FCase{ TEXT("two seventy"), 270.0, 2 }, FCase{ TEXT("three fifteen mark"), 315.0, 2 }, FCase{ TEXT("one twenty five"), 125.0, 3 }, FCase{ TEXT("two hundred and raise"), 200.0, 2 }, FCase{ TEXT("12.5"), 12.5, 1 },
 		FCase{ TEXT("nineteen"), 19.0, 1 }, FCase{ TEXT("port"), 0.0, 0 }, FCase{ TEXT("three one niner"), 319.0, 3 } })
 	{
 		TArray<FString> W; FString(C.Said).ParseIntoArrayWS(W); int32 At = 0; double N = 0.0; const bool bRead = ReadNumber(W, At, N);
@@ -51,7 +53,7 @@ bool FSlonkOrdersWordsTest::RunTest(const FString& Parameters)
 		{ TEXT("Bring us about"), TEXT("helm.about"), 0, 0, nullptr }, { TEXT("Reverse course"), TEXT("helm.about"), 0, 0, nullptr }, { TEXT("Turn us around"), TEXT("helm.about"), 0, 0, nullptr }, { TEXT("Steady as she goes"), TEXT("helm.steady"), 0, 0, nullptr }, { TEXT("Hold this course"), TEXT("helm.steady"), 0, 0, nullptr },
 		{ TEXT("A little more"), TEXT("helm.more"), 0, 0, nullptr }, { TEXT("a bit less"), TEXT("helm.less"), 0, 0, nullptr }, { TEXT("too far"), TEXT("helm.less"), 0, 0, nullptr }, { TEXT("Belay that order"), TEXT("helm.belay"), 0, 0, nullptr }, { TEXT("Belay that"), TEXT("helm.belay"), 0, 0, nullptr },
 		{ TEXT("Ahead one quarter"), TEXT("helm.impulse"), 0.25, 0, nullptr }, { TEXT("Half impulse"), TEXT("helm.impulse"), 0.5, 0, nullptr }, { TEXT("three quarters impulse"), TEXT("helm.impulse"), 0.75, 0, nullptr }, { TEXT("Full impulse power"), TEXT("helm.impulse"), 1, 0, nullptr }, { TEXT("Ahead full"), TEXT("helm.impulse"), 1, 0, nullptr }, { TEXT("Ahead 30 percent"), TEXT("helm.impulse"), 0.3, 0, nullptr },
-		{ TEXT("All stop."), TEXT("helm.stop"), 0, 0, nullptr }, { TEXT("Full stop"), TEXT("helm.stop"), 0, 0, nullptr }, { TEXT("stop"), TEXT("helm.stop"), 0, 0, nullptr }, { TEXT("Back us off"), TEXT("helm.reverse"), 0, 0, nullptr }, { TEXT("Full reverse"), TEXT("helm.reverse"), 0, 0, nullptr }, { TEXT("Faster"), TEXT("helm.faster"), 0, 0, nullptr }, { TEXT("Slow down"), TEXT("helm.slower"), 0, 0, nullptr },
+		{ TEXT("All stop."), TEXT("helm.stop"), 0, 0, nullptr }, { TEXT("Full stop"), TEXT("helm.stop"), 0, 0, nullptr }, { TEXT("stop"), TEXT("helm.stop"), 0, 0, nullptr }, { TEXT("Back us off"), TEXT("helm.reverse"), 0, 0, nullptr }, { TEXT("Full reverse"), TEXT("helm.reverse"), 1, 0, nullptr }, { TEXT("Faster"), TEXT("helm.faster"), 0, 0, nullptr }, { TEXT("Slow down"), TEXT("helm.slower"), 0, 0, nullptr },
 		{ TEXT("Warp six"), TEXT("helm.warp"), 6, 0, nullptr }, { TEXT("Ahead warp factor two point five"), TEXT("helm.warp"), 2.5, 0, nullptr }, { TEXT("Take us to warp"), TEXT("helm.warpon"), 0, 0, nullptr }, { TEXT("Drop out of warp"), TEXT("helm.warpoff"), 0, 0, nullptr },
 		{ TEXT("Hail the Long Haul"), TEXT("hail.open"), 0, 0, Haul }, { TEXT("Open a channel to the Hood"), TEXT("hail.open"), 0, 0, Hood }, { TEXT("Scan the Long Haul"), TEXT("scan.this"), 0, 0, Haul }, { TEXT("Stop the scan"), TEXT("scan.stop"), 0, 0, nullptr }, { TEXT("Sensor sweep"), TEXT("scan.sweep"), 0, 0, nullptr }, { TEXT("Launch a probe"), TEXT("probe.send"), 0, 0, nullptr },
 		{ TEXT("Lock phasers on the Long Haul"), TEXT("target.this"), 0, 0, Haul }, { TEXT("Target the Hood"), TEXT("target.this"), 0, 0, Hood }, { TEXT("Next target"), TEXT("target.next"), 0, 0, nullptr }, { TEXT("Release the lock"), TEXT("target.clear"), 0, 0, nullptr }, { TEXT("Fire phasers"), TEXT("weapons.phasers"), 0, 0, nullptr }, { TEXT("Fire torpedoes"), TEXT("weapons.torpedo"), 0, 0, nullptr },
@@ -70,15 +72,53 @@ bool FSlonkOrdersWordsTest::RunTest(const FString& Parameters)
 		TestEqual(*FString::Printf(TEXT("\"%s\""), C.Said), O.Id.ToString(), FString(C.Id)); TestEqual(*FString::Printf(TEXT("\"%s\": how much"), C.Said), O.A, C.A, 1.0e-6); TestEqual(*FString::Printf(TEXT("\"%s\": and the other"), C.Said), O.B, C.B, 1.0e-6);
 		TestTrue(*FString::Printf(TEXT("\"%s\": of whom (%s)"), C.Said, O.Of.IsValid() ? *Named(Us, O.Of.Get()) : TEXT("nobody")), O.Of.Get() == C.Of);
 	}
-	// What no order is to be made of.
-	for (const TCHAR* Said : { TEXT(""), TEXT("the"), TEXT("Tea, Earl Grey, hot"), TEXT("What do you make of it?"), TEXT("shields"), TEXT("Good morning, Captain"), TEXT("Tell the Klingons to stand down"), TEXT("Tell me about red alert") }) { FOrder O; TestFalse(*FString::Printf(TEXT("\"%s\" is no order"), Said), Read(Us, Said, O)); }
+	// What no order is to be made of: no question, nothing that is told of, nothing that is not to be done, nothing for a word in the
+	// middle of it, and nothing with somebody in it whom we do not know.
+	for (const TCHAR* Said : { TEXT(""), TEXT("the"), TEXT("Tea, Earl Grey, hot"), TEXT("What do you make of it?"), TEXT("shields"), TEXT("Good morning, Captain"), TEXT("Tell the Klingons to stand down"), TEXT("Tell me about red alert"),
+		TEXT("Do not raise the shields"), TEXT("Don't raise shields"), TEXT("Never lower the shields"), TEXT("Do not engage"), TEXT("Don't hail her"), TEXT("Belay the torpedoes"), TEXT("Raise the shields? No"), TEXT("No, don't lower shields"),
+		TEXT("Should we fire?"), TEXT("Should we fire"), TEXT("Did they fire?"), TEXT("Fire?"), TEXT("Are the shields up"), TEXT("Can we go to warp?"), TEXT("Shields up?"),
+		TEXT("We're under fire"), TEXT("Stand by to fire"), TEXT("She is about to fire"), TEXT("There's a fire on deck six"), TEXT("Prepare to fire torpedoes"), TEXT("If she attacks, fire phasers"), TEXT("Fire phasers if she attacks"), TEXT("When they come about, raise shields"),
+		TEXT("Shields are down to forty percent"), TEXT("Her shields are down"), TEXT("The warp drive is down"), TEXT("They went to warp"), TEXT("Our course is clear"), TEXT("The port shield is weak"),
+		TEXT("Fire on the Defiant"), TEXT("Target the Defiant"), TEXT("Set a course for Starbase 12"), TEXT("Warp to Starbase 12"), TEXT("Take us to Wolf 359"), TEXT("Hail the Defiant"),
+		TEXT("Tell the captain to stand down"), TEXT("Tell all ships to lower their shields"), TEXT("Tell the Hood to raise shields"), TEXT("Tell the crew of the Long Haul we will help"), TEXT("Tell them we will not surrender"), TEXT("Tell her not to fire on us or we will fire"),
+		TEXT("Go ahead"), TEXT("Right"), TEXT("All right"), TEXT("Up"), TEXT("Down"), TEXT("Back"), TEXT("No"), TEXT("Negative, raise shields") })
+	{
+		TArray<FOrder> All; const bool bRead = ReadAll(Us, Said, All); FString Is; for (const FOrder& X : All) { Is += X.Id.ToString() + TEXT(" "); } TestFalse(*FString::Printf(TEXT("\"%s\" is no order (%s)"), Said, *Is), bRead);
+	}
+	// Whom we do not know is asked after by the name that was said.
+	{ TArray<FOrder> All; FString Who; ReadAll(Us, TEXT("Fire on the Defiant!"), All, &Who); TestEqual(TEXT("Nobody of that name"), Who, FString(TEXT("Defiant"))); ReadAll(Us, TEXT("Take us to Wolf 359, please"), All, &Who); TestEqual(TEXT("Nor there"), Who, FString(TEXT("Wolf 359"))); }
+	// Several in one breath are given one after another, and none of them is lost.
+	{
+		AProceduralStarship* Slow = M.Add(EStarshipClass::Freighter, TEXT("Slow and Steady"), FVector(-90.0, 0.0, 0.0)); AProceduralStarship* Ballast = M.Add(EStarshipClass::Freighter, TEXT("A Port in a Storm"), FVector(-90.0, 30.0, 0.0)); M.Hud->GetNavObjects(true);
+		struct FMany { const TCHAR* Said; const TCHAR* Ids; AActor* Of; };
+		for (const FMany& C : { FMany{ TEXT("Red alert, raise shields"), TEXT("alert.red shields.up"), nullptr }, FMany{ TEXT("Set a course for the Hood, warp six. Engage."), TEXT("course.lay:6 course.engage:6"), Hood }, FMany{ TEXT("Lay in a course for the Long Haul and engage"), TEXT("course.lay course.engage"), Haul },
+			FMany{ TEXT("Set a course for the Hood. Engage at warp seven"), TEXT("course.lay course.engage:7"), Hood }, FMany{ TEXT("Engage at warp seven"), TEXT("helm.warp:7"), nullptr }, FMany{ TEXT("Take us to the Hood, warp five"), TEXT("course.go:5"), Hood },
+			FMany{ TEXT("Target the Hood and fire"), TEXT("target.this weapons.phasers"), Hood }, FMany{ TEXT("Lock on the Hood. Fire torpedoes!"), TEXT("target.this weapons.torpedo"), Hood }, FMany{ TEXT("Target the Hood and fire at her"), TEXT("target.this weapons.phasers"), Hood }, FMany{ TEXT("Hail the Hood and tell the Hood to stand down"), TEXT("hail.open hail.say:2"), Hood }, FMany{ TEXT("Hail the Hood, then scan her"), TEXT("hail.open scan.this"), Hood },
+			FMany{ TEXT("All stop, and hold your fire"), TEXT("helm.stop weapons.cease"), nullptr }, FMany{ TEXT("Come to 213 mark 15, half impulse"), TEXT("helm.to:213 helm.impulse:0.5"), nullptr }, FMany{ TEXT("Twenty degrees to port, shields up"), TEXT("helm.turn shields.up"), nullptr },
+			// Who is spoken to, and what is said for the sake of saying something, is no part of it.
+			FMany{ TEXT("Mr. Sulu, ahead one quarter impulse"), TEXT("helm.impulse:0.25"), nullptr }, FMany{ TEXT("Worf, raise the shields"), TEXT("shields.up"), nullptr }, FMany{ TEXT("Very well. Ahead full"), TEXT("helm.impulse:1"), nullptr }, FMany{ TEXT("All right, shields up"), TEXT("shields.up"), nullptr }, FMany{ TEXT("Right, hail the Hood"), TEXT("hail.open"), Hood }, FMany{ TEXT("Helm, hard to port"), TEXT("helm.turn"), nullptr },
+			FMany{ TEXT("Raise the shields, Commander"), TEXT("shields.up"), nullptr }, FMany{ TEXT("Could you raise the shields?"), TEXT("shields.up"), nullptr }, FMany{ TEXT("I want you to hail the Hood"), TEXT("hail.open"), Hood }, FMany{ TEXT("Hail the U.S.S. Hood"), TEXT("hail.open"), Hood }, FMany{ TEXT("Number One, yellow alert"), TEXT("alert.yellow"), nullptr },
+			// To hold fire is understood whatever is said after it.
+			FMany{ TEXT("Don't fire!"), TEXT("weapons.cease"), nullptr }, FMany{ TEXT("Do not fire on the Hood"), TEXT("weapons.cease"), Hood }, FMany{ TEXT("Cease all fire"), TEXT("weapons.cease"), nullptr }, FMany{ TEXT("Hold phaser fire"), TEXT("weapons.cease"), nullptr }, FMany{ TEXT("Hold your fire until I give the word"), TEXT("weapons.cease"), nullptr }, FMany{ TEXT("Fire when ready"), TEXT("weapons.phasers"), nullptr }, FMany{ TEXT("Fire a probe"), TEXT("probe.send"), nullptr },
+			// One thing and the other way about.
+			FMany{ TEXT("Shut down the warp drive"), TEXT("helm.warpoff"), nullptr }, FMany{ TEXT("Cut impulse"), TEXT("helm.stop"), nullptr }, FMany{ TEXT("Stop the impulse engines"), TEXT("helm.stop"), nullptr }, FMany{ TEXT("Reverse, half impulse"), TEXT("helm.reverse:0.5"), nullptr }, FMany{ TEXT("Divert power from weapons to shields"), TEXT("power.to"), nullptr }, FMany{ TEXT("Cancel the weapons lock"), TEXT("target.clear"), nullptr }, FMany{ TEXT("Close the channel"), TEXT("hail.close"), nullptr }, FMany{ TEXT("Take off"), TEXT("helm.liftoff"), nullptr },
+			// Headings as they are said.
+			FMany{ TEXT("Come to two seventy"), TEXT("helm.to:270"), nullptr }, FMany{ TEXT("Heading three fifteen mark ten"), TEXT("helm.to:315"), nullptr }, FMany{ TEXT("Come left to 270"), TEXT("helm.to:270"), nullptr }, FMany{ TEXT("Come about to heading 090"), TEXT("helm.to:90"), nullptr }, FMany{ TEXT("Bring her to 213 mark 15"), TEXT("helm.to:213"), nullptr }, FMany{ TEXT("Bring her to course 213"), TEXT("helm.to:213"), nullptr }, FMany{ TEXT("213 mark -15"), TEXT("helm.to:213"), nullptr }, FMany{ TEXT("Ahead 12.5%"), TEXT("helm.impulse:0.125"), nullptr },
+			// A name with the words of an order in it is a name.
+			FMany{ TEXT("Take us to the Slow and Steady"), TEXT("course.go"), Slow }, FMany{ TEXT("Hail A Port in a Storm"), TEXT("hail.open"), Ballast }, FMany{ TEXT("Put our nose on the Slow and Steady and go to yellow alert"), TEXT("helm.nose alert.yellow"), Slow } })
+		{
+			TArray<FOrder> All; ReadAll(Us, C.Said, All); FString Is; for (const FOrder& X : All) { Is += (Is.IsEmpty() ? TEXT("") : TEXT(" ")) + X.Id.ToString() + (X.A != 0.0 ? FString::Printf(TEXT(":%.4g"), X.A) : FString()); }
+			TestEqual(*FString::Printf(TEXT("\"%s\""), C.Said), Is, FString(C.Ids)); if (C.Of) { TestTrue(*FString::Printf(TEXT("\"%s\": of whom"), C.Said), All.Num() > 0 && !All.ContainsByPredicate([&](const FOrder& X) { return X.Of.Get() != C.Of && !X.Is(TEXT("alert.yellow")); })); }
+		}
+		TArray<FOrder> All; TestTrue(TEXT("Below the plane it counts down from 360"), ReadAll(Us, TEXT("213 mark -15"), All) && All[0].B == 345.0);
+	}
 	// "Her" is whoever we have been about: the one locked on before the one on the channel, and that before the course.
 	FOrder O; M.Hud->NavTarget = Haul; TestTrue(TEXT("The one we steer for"), Read(Us, TEXT("hail her"), O) && O.Of == Haul);
 	M.Hud->OnChannel = Hood; TestTrue(TEXT("The one we speak to"), Read(Us, TEXT("scan her"), O) && O.Of == Hood);
 	Us.Weapons->LockedTarget = Haul; TestTrue(TEXT("The one we are locked on"), Read(Us, TEXT("take us to her"), O) && O.Of == Haul);
 	// What is said to somebody is said to whoever is on the channel, whomever we are locked on; and "stand down" by itself is still for us.
 	auto Said = [&](const TCHAR* What, SlonkMind::EHail Is) { return Read(Us, What, O) && O.Is(TEXT("hail.say")) && O.Of == Hood && (int32)O.A == (int32)Is; };
-	TestTrue(TEXT("Told to stand down"), Said(TEXT("Tell her to stand down"), SlonkMind::EHail::StandDown)); TestTrue(TEXT("To hold her fire"), Said(TEXT("Hail them and tell them to hold their fire"), SlonkMind::EHail::Peace)); TestTrue(TEXT("That we are off"), Said(TEXT("Tell the Klingons we're leaving"), SlonkMind::EHail::Withdraw));
+	TestTrue(TEXT("Told to stand down"), Said(TEXT("Tell her to stand down"), SlonkMind::EHail::StandDown)); TestTrue(TEXT("To hold her fire"), Said(TEXT("Tell them to hold their fire"), SlonkMind::EHail::Peace)); TestTrue(TEXT("That we are off"), Said(TEXT("Tell the Klingons we're leaving"), SlonkMind::EHail::Withdraw));
 	TestTrue(TEXT("A good day"), Said(TEXT("Give her a good day"), SlonkMind::EHail::Greet)); TestTrue(TEXT("We, not she"), Said(TEXT("Tell them we surrender"), SlonkMind::EHail::Strike)); TestTrue(TEXT("What only her captain would know"), Read(Us, TEXT("Ask her what only her captain would know"), O) && O.Is(TEXT("dark.prove")));
 	TestTrue(TEXT("Stand down is for us"), Read(Us, TEXT("Stand down"), O) && O.Is(TEXT("alert.green"))); TestFalse(TEXT("What we make nothing of is not done by us instead"), Read(Us, TEXT("Tell her to raise shields"), O));
 	// (A word in the middle of a name is not the name, nor is a name found within another word.)
@@ -93,12 +133,12 @@ bool FSlonkOrdersAsWrittenTest::RunTest(const FString& Parameters)
 	FHelmStage M(TEXT("SlonkOrdersWritten")); AStarshipPawn& Us = *M.Us; AProceduralStarship* Hood = M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(0.0, 20.0, 0.0));
 	Us.Weapons->LockedTarget = Hood;
 	M.Hud->OnChannel = Hood;
-	TSet<FName> Own = { TEXT("company.order"), TEXT("dark.accuse"), TEXT("helm.dir"), TEXT("repair.auto") };   // (choices among several, that are pointed at; said in the captain's own words by whoever wants to)
+	TSet<FName> Own = { TEXT("company.order"), TEXT("helm.dir") };   // (choices among several, that are pointed at; said in the captain's own words by whoever wants to)
 	for (const FName Id : All())
 	{
 		FOrder O; O.Id = Id;
 		if (Id == TEXT("helm.turn")) { O.B = -20.0; } if (Id == TEXT("helm.to")) { O.A = 213.0; O.B = 15.0; } if (Id == TEXT("helm.impulse")) { O.A = 0.25; } if (Id == TEXT("helm.warp")) { O.A = 6.0; }
-		if (Id == TEXT("target.this") || Id == TEXT("hail.open") || Id == TEXT("scan.this") || Id == TEXT("tractor.on") || Id == TEXT("course.lay") || Id == TEXT("course.go") || Id == TEXT("helm.nose") || Id == TEXT("orbit.hold") || Id == TEXT("hail.say") || Id == TEXT("company.ask") || Id == TEXT("dark.prove")) { O.Of = Hood; }
+		if (Id == TEXT("target.this") || Id == TEXT("hail.open") || Id == TEXT("scan.this") || Id == TEXT("tractor.on") || Id == TEXT("course.lay") || Id == TEXT("course.go") || Id == TEXT("helm.nose") || Id == TEXT("orbit.hold") || Id == TEXT("hail.say") || Id == TEXT("company.ask") || Id == TEXT("dark.prove") || Id == TEXT("dark.accuse")) { O.Of = Hood; }
 		const FString Said = Say(Us, O); TestFalse(*FString::Printf(TEXT("%s has words"), *Id.ToString()), Said.IsEmpty()); TestFalse(*FString::Printf(TEXT("%s has a short word"), *Id.ToString()), Short(Us, O).IsEmpty());
 		if (Own.Contains(Id)) { continue; }
 		FOrder Back; TestTrue(*FString::Printf(TEXT("%s: \"%s\" is made out"), *Id.ToString(), *Said), Read(Us, Said, Back)); TestEqual(*FString::Printf(TEXT("\"%s\" is what it was"), *Said), Back.Id.ToString(), Id.ToString());
@@ -106,7 +146,8 @@ bool FSlonkOrdersAsWrittenTest::RunTest(const FString& Parameters)
 	}
 	// Each of the systems, shields, tabs and boards by its own name.
 	auto Same = [&](const TCHAR* Id, int32 N) { for (int32 i = 0; i < N; ++i) { FOrder O(Id, nullptr, i), Back; const FString Said = Say(Us, O); TestTrue(*FString::Printf(TEXT("\"%s\""), *Said), Read(Us, Said, Back) && Back == O); } };
-	Same(TEXT("shields.reinforce"), 4); Same(TEXT("power.to"), (int32)EShipSystem::Count); Same(TEXT("repair.first"), (int32)EShipSystem::Count); Same(TEXT("show"), (int32)ECornerTab::Count); Same(TEXT("board"), 12);
+	{ FOrder O(TEXT("helm.reverse"), nullptr, 0.5), Back; TestTrue(TEXT("Half astern"), Read(Us, Say(Us, O), Back) && Back == O); O = FOrder(TEXT("course.lay"), Hood, 6.0); TestTrue(TEXT("A course, and how fast"), Read(Us, Say(Us, O), Back) && Back == O); O = FOrder(TEXT("course.go"), Hood, 6.0); TestTrue(TEXT("There, and how fast"), Read(Us, Say(Us, O), Back) && Back == O); }
+	Same(TEXT("shields.reinforce"), 4); Same(TEXT("power.to"), (int32)EShipSystem::Count); Same(TEXT("repair.first"), (int32)EShipSystem::Count); Same(TEXT("show"), (int32)ECornerTab::Count); Same(TEXT("board"), NumBoards());
 	return true;
 }
 
@@ -135,7 +176,30 @@ bool FSlonkOrdersHelmTest::RunTest(const FString& Parameters)
 		Hear(Us, TEXT("Hard to starboard")); for (int32 i = 0; i < 36; ++i) { M.Frame(); } TestTrue(TEXT("Turning"), Us.IsComingAbout()); TestTrue(TEXT("Belayed"), Hear(Us, TEXT("Belay that"))); TestFalse(TEXT("No more turning"), Us.IsComingAbout()); TestFalse(TEXT("Nothing left to belay"), Hear(Us, TEXT("Belay that")));
 		// Her way.
 		Hear(Us, TEXT("Ahead three quarters")); TestEqual(TEXT("Three quarters"), Us.Movement->Throttle, 0.75, 1.0e-6); Hear(Us, TEXT("slower")); TestEqual(TEXT("A tenth less"), Us.Movement->Throttle, 0.65, 1.0e-6); Hear(Us, TEXT("All stop")); TestEqual(TEXT("Stopped"), Us.Movement->Throttle, 0.0, 1.0e-6);
+		// "Hold our course" while we are making for somewhere is to go on; to belay it is another thing.
+		AProceduralStarship* Far = M.Add(EStarshipClass::Freighter, TEXT("Windfall"), FVector(3000.0, 0.0, 0.0)); M.Hud->GetNavObjects(true);
+		TestTrue(TEXT("Under way"), Hear(Us, TEXT("Set a course for the Windfall. Engage")) && Us.AutopilotState != 0 && M.Hud->NavTarget == Far); TestTrue(TEXT("and on"), Hear(Us, TEXT("Maintain course")) && Us.AutopilotState != 0); TestTrue(TEXT("till it is belayed"), Hear(Us, TEXT("Belay that")) && Us.AutopilotState == 0);
+		// What the rest of a sentence hangs on failing, the rest does not go somewhere else instead.
+		Us.Weapons->LockedTarget = Far; AProceduralStarship* Beyond = M.Add(EStarshipClass::Freighter, TEXT("Beyond"), FVector(9.0e5, 0.0, 0.0)); M.Hud->GetNavObjects(true); const int32 Shots = Us.Weapons->TorpedoesCarried;
+		TestFalse(TEXT("Too far to lock on"), Hear(Us, TEXT("Target the Beyond and fire torpedoes"))); TestTrue(TEXT("and nobody else is fired on"), Us.Weapons->LockedTarget == Far && Us.Weapons->TorpedoesCarried == Shots && !Us.Weapons->IsFiringPhasers()); Us.Weapons->ClearTarget(); TestNotNull(TEXT("There"), Beyond);
+		TestFalse(TEXT("Nor is a torpedo sent off at nothing"), Hear(Us, TEXT("Fire torpedoes"))); TestTrue(TEXT("Not one"), Us.Weapons->TorpedoesCarried == Shots); TestTrue(TEXT("At what?"), Told(Us, TEXT("Fire at what")));
 		TestFalse(TEXT("Asked for again"), Hear(Us, TEXT("Tea, Earl Grey, hot"))); TestTrue(TEXT("Say again"), Told(Us, TEXT("Say again")));
+	}
+	// In a held orbit the throttle does nothing: an order for it breaks the orbit, or says why it is not done. And one nobody named is of somewhere near.
+	{
+		FHelmStage M(TEXT("SlonkHelmOrbit"), 1.f); AStarshipPawn& Us = *M.Us; APlanetBody* World = M.World->SpawnActor<APlanetBody>(FVector(0.0, 5.0e9, 0.0), FRotator::ZeroRotator); World->RadiusKm = 6000.f; M.Hud->GetNavObjects(true); const double R = World->GetRadiusCm();
+		Us.SetActorLocation(World->GetActorLocation() + FVector(R * 40.0, 0.0, 0.0)); M.Hud->NavTarget = World; TestFalse(TEXT("From forty radii there is nothing to go round"), Hear(Us, TEXT("Standard orbit"))); TestFalse(TEXT("nor is she carried there"), Us.Movement->bOrbitHold);
+		Us.SetActorLocation(World->GetActorLocation() + FVector(R * 2.0, 0.0, 0.0)); M.Hud->NavTarget = nullptr; TestTrue(TEXT("From two there is"), Hear(Us, TEXT("Standard orbit")) && Us.Movement->bOrbitHold && Us.Movement->OrbitBody == World); TestFalse(TEXT("and no course is laid for it"), M.Hud->NavTarget.IsValid());
+		TestFalse(TEXT("Faster than an orbit goes"), Hear(Us, TEXT("Faster"))); TestTrue(TEXT("is said to be no use"), Us.Movement->bOrbitHold && Told(Us, TEXT("holding orbit"))); TestTrue(TEXT("Ahead breaks it"), Hear(Us, TEXT("Ahead one quarter")) && !Us.Movement->bOrbitHold && Told(Us, TEXT("Breaking orbit")));
+	}
+	// Those who are with us are not fired on, whatever is said.
+	{
+		FHelmStage M(TEXT("SlonkHelmOurs"), 1.f); AStarshipPawn& Us = *M.Us; AProceduralStarship* Hood = M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(0.0, 20.0, 0.0)); M.Hud->GetNavObjects(true);
+		TestTrue(TEXT("Locked on before she is one of ours"), Hear(Us, TEXT("Target the Hood"))); Us.Company->Ask(*Hood); if (TestNotNull(TEXT("With us"), Us.Company->Find(Hood)))
+		{
+			const int32 Shots = Us.Weapons->TorpedoesCarried; for (const TCHAR* Said : { TEXT("Fire on the Hood"), TEXT("Fire phasers"), TEXT("Fire torpedoes"), TEXT("Target the Hood") }) { TestFalse(Said, Hear(Us, Said)); }
+			TestTrue(TEXT("Not a shot"), !Us.Weapons->IsFiringPhasers() && Us.Weapons->TorpedoesCarried == Shots); TestTrue(TEXT("and why"), Told(Us, TEXT("one of ours")));
+		}
 	}
 	// Her nose on somebody, and kept there as she goes by; till another order.
 	{
@@ -150,6 +214,10 @@ bool FSlonkOrdersHelmTest::RunTest(const FString& Parameters)
 		FHelmStage M(TEXT("SlonkHelmWarp"), 1.f); AStarshipPawn& Us = *M.Us; Hear(Us, TEXT("Warp two")); for (int32 i = 0; i < 24 * 4; ++i) { M.Frame(); }
 		TestTrue(TEXT("At warp"), Us.WarpDrive->IsWarpEngaged()); Hear(Us, TEXT("Thirty degrees to starboard")); const float T = Settle(M, 60.f); const double Left = Off(Us, FRotator(0.0, 30.0, 0.0).Vector());
 		AddInfo(FString::Printf(TEXT("Thirty degrees at warp: %.1f s"), T)); TestTrue(*FString::Printf(TEXT("There (%.2f)"), Left), Left < 2.0); TestTrue(TEXT("Still at warp"), Us.WarpDrive->IsWarpEngaged());
+		// "Ahead" by itself may be this or that at warp, and is asked about. On her way out of it she is sent back by another warp factor, and not left to drop.
+		for (int32 i = 0; i < 24 * 12 && Us.WarpDrive->GetState() != EWarpState::AtWarp; ++i) { Us.WarpDrive->TickComponent(1.f / 24.f, LEVELTICK_All, nullptr); }
+		TestFalse(TEXT("Ahead full of what?"), Hear(Us, TEXT("Ahead full"))); TestTrue(TEXT("At warp yet"), Us.WarpDrive->GetState() != EWarpState::Dropping); TestTrue(TEXT("Out of it"), Hear(Us, TEXT("Half impulse")) && Us.WarpDrive->GetState() == EWarpState::Dropping);
+		TestTrue(TEXT("and back"), Hear(Us, TEXT("Warp three")) && Us.WarpDrive->IsWarpEngaged() && Us.WarpDrive->GetState() != EWarpState::Dropping);
 	}
 	// A green hand at the helm is slower about it than an old one.
 	{

@@ -30,9 +30,19 @@ already locked on, and in its own colour.
 
 ## 3. In words
 
-`Read` makes an order of a sentence. It knows numbers as they are said ("two one three", "twenty five", "six point
-five"), names with or without "the" or "USS", and "her", "the station", "the planet". What begins with a question word is
-no order. What it cannot make out is asked for again, and never guessed at.
+`Read` (OrderWords.cpp) makes orders of a sentence. The rule is that **a sentence is an order only when a phrase that we
+know fits it from its first word to its last.** "Fire", "open fire" and "fire at the Hood" are phrases; "don't fire", "her
+shields are down" and "why did we fire" have words left over, and nothing is ever done for the sake of one word in the
+middle of something else. What cannot be made out is asked for again, and never guessed at. A name that we do not know is
+said back: "Fire on the Potemkin" is answered with "I know of no Potemkin", and never with shots at somebody else.
+
+- **Numbers** as they are said: "two one three", "twenty five", "three fifteen", "six point five".
+- **Names** with or without "the" or "USS", and "her", "the station", "the planet".
+- **Several at once.** "Red alert, raise shields", "Set a course for the Hood, warp six. Engage." Each part has to be
+  understood, or none of it is done. Then each is judged by itself, and what one of them hangs on is settled before any is
+  carried out: "Target the Hood and fire" with the Hood too far off fires at nobody.
+- **Manners** are passed over: "please", "Mister Sulu", "now", "would you". Any other question is no order.
+- **Our own side** is never fired on, whatever is said. "Fire" with nothing locked is answered with "At what?"
 
 What another ship is to be told is said to her: "Tell her to stand down", "Ask the Hood to join us", "Tell them we mean no
 harm". "Her" is then whoever is on the channel. "Stand down" by itself is for our own crew, and what we can make nothing of
@@ -48,6 +58,7 @@ Orders for the helm are the kind given on a bridge, never movements of a stick.
   station". So many degrees are counted from where her head is when the order is given.
 - **Correct:** "a little more", "a little less" (from where she is being brought to), "steady as she goes", "belay that".
 - **Speed:** "ahead one quarter", "all stop", "back her off", "faster", "warp six", "drop out of warp".
+- **A course:** "take us to the station", "lay in a course for the Hood, warp six", "engage", "hold orbit", "take off".
 
 The helm holds what it was told until something else is said or somebody touches the stick. How quickly and how cleanly
 she comes round is the officer's: their skill, and how well they are.
@@ -58,4 +69,6 @@ manoeuvres in a fight ("evasive", "put that moon between us").
 ## 5. Trying it
 
 `Slonk.Orders.*` are tests of the words, of the lists, and of turns flown by the real movement; `Slonk.Pointer.*` of what
-is under the pointer, of the list, and of every tab of the corner display at three window sizes and in three typefaces.
+is under the pointer, against the picture that the engine makes in windows of five shapes; of every way that two buttons
+can go down and come up, sent through the engine's own routing with a mouse of the test's own; of the list; and of every
+tab of the corner display at three window sizes and in three typefaces.

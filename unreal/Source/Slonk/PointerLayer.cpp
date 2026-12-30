@@ -1,10 +1,12 @@
 // Slonk - the mouse as a pointer.
 #include "PointerLayer.h"
+#include "CloakContact.h"
 #include "ContactWatch.h"
 #include "LcarsPanel.h"
 #include "LcarsTheme.h"
 #include "LcarsWidgets.h"
 #include "PlanetBody.h"
+#include "SpaceVessel.h"
 #include "StarshipHUD.h"
 #include "StarshipPawn.h"
 #include "StarshipPlayerController.h"
@@ -21,6 +23,8 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/Application/SlateUser.h"
 
 // ---------------------------------------------------------------------------------------------------------------------
 // What the parts with buttons have in common
@@ -79,23 +83,39 @@ bool UPointerLayer::Initialize()
 
 void UPointerLayer::SetTaking(bool bTake) { const ESlateVisibility V = bTake ? ESlateVisibility::Visible : ESlateVisibility::Collapsed; if (GetVisibility() != V) { SetVisibility(V); } }
 
-AStarshipPlayerController* UPointerLayer::Player() const { return Cast<AStarshipPlayerController>(GetOwningPlayer()); }
+AStarshipPlayerController* UPointerLayer::Player() const
+{
+	if (AStarshipPlayerController* PC = Cast<AStarshipPlayerController>(GetOwningPlayer())) { return PC; }
+	return UOrderWidget::StandInShip.IsValid() ? Cast<AStarshipPlayerController>(UOrderWidget::StandInShip->GetController()) : nullptr;
+}
 
 FVector2D UPointerLayer::At(const FGeometry& G, const FPointerEvent& E) const { return FVector2D(G.AbsoluteToLocal(E.GetScreenSpacePosition())) * G.Scale; }
 
-FReply UPointerLayer::NativeOnMouseButtonDown(const FGeometry& G, const FPointerEvent& E)
+FReply UPointerLayer::NativeOnMouseButtonDown(const FGeometry& G, const FPointerEvent& E) { return Pressed(G, E, false); }
+
+FReply UPointerLayer::Pressed(const FGeometry& G, const FPointerEvent& E, bool bAgain)
 {
 	AStarshipPlayerController* PC = Player(); if (!PC) { return FReply::Unhandled(); }
-	const bool bWas = PC->IsPointerHeld(); PC->PointerPress(E.GetEffectingButton(), At(G, E));
-	FReply R = FReply::Handled().CaptureMouse(TakeWidget());
-	// (Held to steer or to look, it is the way it goes that counts and not where it is: it stands still, out of sight.)
-	return PC->IsPointerHeld() && !bWas ? R.UseHighPrecisionMouseMovement(TakeWidget()) : R;
+	const bool bWas = PC->IsPointerHeld(), bOurs = HasMouseCapture(); PC->PointerPress(E.GetEffectingButton(), At(G, E), bAgain); bTakenAgain = false;
+	// Held to steer or to look, it is the way it goes that counts and not where it is: it stands still, out of sight.
+	if (PC->IsPointerHeld() && !bWas)
+	{
+		const FVector2D On(E.GetScreenSpacePosition()); Stood = FIntPoint(FMath::RoundToInt32(On.X), FMath::RoundToInt32(On.Y));
+		bTakenAgain = bOurs; return FReply::Handled().UseHighPrecisionMouseMovement(TakeWidget());
+	}
+	// (What is ours is not taken again: Slate would first tell us that it is lost, and whatever is held would be let go.)
+	return bOurs ? FReply::Handled() : FReply::Handled().CaptureMouse(TakeWidget());
 }
 
 FReply UPointerLayer::NativeOnMouseButtonUp(const FGeometry& G, const FPointerEvent& E)
 {
 	AStarshipPlayerController* PC = Player(); if (!PC) { return FReply::Unhandled(); }
-	PC->PointerRelease(E.GetEffectingButton(), At(G, E));
+	const bool bWas = PC->IsPointerHeld(); PC->PointerRelease(E.GetEffectingButton(), At(G, E)); bTakenAgain = false;
+	// No longer held, it is a pointer again, and where it was; whatever other button is still down is let go of with it.
+	if (bWas && !PC->IsPointerHeld())
+	{
+		FReply R = FReply::Handled().ReleaseMouseCapture(); if (Stood) { R.SetMousePos(*Stood); } Stood.Reset(); return R;
+	}
 	const bool bAny = E.IsMouseButtonDown(EKeys::LeftMouseButton) || E.IsMouseButtonDown(EKeys::RightMouseButton) || E.IsMouseButtonDown(EKeys::MiddleMouseButton);
 	return bAny ? FReply::Handled() : FReply::Handled().ReleaseMouseCapture();
 }
@@ -103,7 +123,7 @@ FReply UPointerLayer::NativeOnMouseButtonUp(const FGeometry& G, const FPointerEv
 FReply UPointerLayer::NativeOnMouseMove(const FGeometry& G, const FPointerEvent& E)
 {
 	AStarshipPlayerController* PC = Player(); if (!PC) { return FReply::Unhandled(); }
-	PC->PointerMove(At(G, E), FVector2D(E.GetCursorDelta())); return FReply::Handled();
+	bTakenAgain = false; PC->PointerMove(At(G, E), FVector2D(E.GetCursorDelta())); return FReply::Handled();
 }
 
 FReply UPointerLayer::NativeOnMouseWheel(const FGeometry& G, const FPointerEvent& E)
@@ -113,7 +133,15 @@ FReply UPointerLayer::NativeOnMouseWheel(const FGeometry& G, const FPointerEvent
 }
 
 void UPointerLayer::NativeOnMouseLeave(const FPointerEvent& E) { Super::NativeOnMouseLeave(E); if (AStarshipPlayerController* PC = Player()) { PC->PointerGone(); } }
-void UPointerLayer::NativeOnMouseCaptureLost(const FCaptureLostEvent& E) { Super::NativeOnMouseCaptureLost(E); if (AStarshipPlayerController* PC = Player()) { PC->PointerLetGo(); } }
+void UPointerLayer::NativeOnMouseCaptureLost(const FCaptureLostEvent& E)
+{
+	Super::NativeOnMouseCaptureLost(E); if (bTakenAgain) { bTakenAgain = false; return; }
+	if (AStarshipPlayerController* PC = Player()) { PC->PointerLetGo(); }
+	// (A panel has opened over it. Gone to another program, the pointer is that one's.)
+	FSlateApplication& App = FSlateApplication::Get(); const TSharedPtr<FSlateUser> User = App.GetUser(E.UserIndex);
+	if (Stood && User && App.IsActive()) { User->SetCursorPosition(FVector2D(*Stood)); }
+	Stood.Reset();
+}
 
 FCursorReply UPointerLayer::NativeOnCursorQuery(const FGeometry& G, const FPointerEvent& E)
 {
@@ -200,6 +228,8 @@ void UOrderList::Refresh()
 {
 	AStarshipPawn* Us = Ship();
 	if (!Us || (bOfThing && !Thing.IsValid())) { Shut(); return; }
+	// (A ship that the bridge has lost sight of is not to be followed by what stands at the head of a list.)
+	if (const ASpaceVessel* V = Cast<ASpaceVessel>(Thing.Get()); V && (!SlonkCloak::CanTrack(V) || !UContactWatchComponent::Has(Us, V))) { Shut(); return; }
 	// The rows stay where they are: what can no longer be done goes dull, and nothing takes its place under the hand.
 	for (int32 i = 0; i < RowButtons.Num() && i < Orders.Num(); ++i) { const bool bCan = SlonkOrders::Why(*Us, Orders[i]).IsEmpty(); if (RowButtons[i]->GetIsEnabled() != bCan) { RowButtons[i]->SetIsEnabled(bCan); } }
 	// (A ship seen first as a contact is known by her name later.)

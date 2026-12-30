@@ -148,8 +148,9 @@ public:
 	/** The setting, for whoever flies a ship: on foot the mouse looks round, as ever. */
 	bool WantsPointer() const;
 	/** The left button picks: a thing, and what can be ordered of it opens beside it; empty space, and the helm turns there. Held,
-	 *  the right button steers (the left one then fires the phasers) and the middle one looks round (the wheel then zooms). */
-	void PointerPress(const FKey& Button, const FVector2D& At);
+	 *  the right button steers (the left one then fires the phasers) and the middle one looks round (the wheel then zooms).
+	 *  Again: it is the second of two in one place, quick after each other. */
+	void PointerPress(const FKey& Button, const FVector2D& At, bool bAgain = false);
 	void PointerMove(const FVector2D& At, const FVector2D& By);
 	void PointerRelease(const FKey& Button, const FVector2D& At);
 	void PointerWheel(float Notches);
@@ -177,6 +178,9 @@ public:
 	TWeakObjectPtr<AActor> Pointed;
 	FVector2D PointerAt = FVector2D::ZeroVector, PressedAt = FVector2D::ZeroVector;
 	bool bPointerIn = false, bPressed = false, bSteerHeld = false, bLookHeld = false, bMenuWas = false;
+	/** The phasers are firing by its left button: it stops those, and not what somebody else has begun. */
+	bool bTrigger = false;
+	void LetGoTrigger() { if (bTrigger) { bTrigger = false; OnFirePhasersCompleted(); } }
 	/** When the window was last come back to: the click that did it is no order. */
 	double CameBackAt = -1.0;
 
@@ -211,6 +215,9 @@ protected:
 	void OnWarpDown();
 	void OnTimeUp();
 	void OnTimeDown();
+	void OnFireKeyStarted();
+	void OnFireKeyCompleted();
+	bool bFireKey = false;
 	void OnFirePhasersStarted();
 	void OnFirePhasersCompleted();
 	void OnFireTorpedo();

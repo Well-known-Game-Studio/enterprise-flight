@@ -116,6 +116,8 @@ public:
 	/** Distance to the nav target this frame, km (-1 without one). */
 	UPROPERTY(BlueprintReadOnly, Category = "Autopilot") float NavDistanceKm = -1.f;
 	void SetAutopilot(int32 Mode, double StandoffKm, float Seconds);
+	/** So fast a warp leg is to go from here on, however long it takes: the rest of it is planned anew. */
+	void SetAutopilotCruise(float Factor) { AutopilotCruiseFactor = Factor; AutopilotScale0 = 0.f; }
 	/** A frame of the clock's holds and of the autopilot, for tests that fly her themselves. */
 	void HelmForTest(float DeltaTime) { TickClock(DeltaTime); TickAutopilot(DeltaTime); TickComeAbout(DeltaTime); }
 	/** The player's HUD: through our controller, or the player's while they are on foot or in the shuttle from here. */

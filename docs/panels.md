@@ -47,10 +47,10 @@ At the bottom right is the corner display: the map, and a tab for each station.
 | Map | the nav objects about us; a dot opens the list of what can be ordered of it |
 | Tactical | the condition, the shields and each side of them (reinforce), phasers and torpedoes, and who is about (lock on) |
 | Systems | each system as it is (repair first) and its share of power (give it more) |
-| Comms | who is in hail; with the channel open, what was said and what can be said, and how likely it is to be taken well |
+| Comms | who is in hail; with the channel open, what was said and what can be said, how likely it is to be taken well, and "Close" |
 | Science | the sweep, a probe, and what there is to scan |
 | Mission | what we are about and where (lay in a course), the board and the messages |
 
-"..." at the end of a row opens the list of everything that can be ordered of that ship or place. Tactical comes up by itself when somebody means us harm, and Comms when somebody waits for an answer; that, and whether the mouse is a pointer or flies the ship, is in the settings.
+"..." at the end of a row opens the list of everything that can be ordered of that ship or place, and "6 more" the board that has the rest. Tactical comes up by itself when somebody means us harm, and Comms when somebody waits for an answer; that, and whether the mouse is a pointer or flies the ship, is in the settings.
 
 How all this was designed is in [ui-design.md](ui-design.md).

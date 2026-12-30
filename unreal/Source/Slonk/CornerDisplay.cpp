@@ -36,12 +36,13 @@ namespace SlonkCorner
 	}
 }
 
-void FCornerTurn::Tick(float Dt, uint32 Needs, bool bByItself)
+void FCornerTurn::Tick(float Dt, uint32 Needs, bool bByItself, uint32 Fresh)
 {
-	const uint32 New = Needs & ~Last; Last = Needs;
+	const uint32 New = Needs & (~Last | Fresh); Last = Needs;
 	Hold = FMath::Max(Hold - Dt, 0.f);
-	// (What came up while the captain was busy with something picked is left to its light on the tab: it does not come up late.)
-	Asked &= Needs; if (Hold > 0.f) { Asked |= New; }
+	// (What came up while the captain was busy with something picked is left to its light on the tab: it does not come up late. But
+	// somebody else is another matter.)
+	Asked &= Needs & ~Fresh; if (Hold > 0.f) { Asked |= New; }
 	const uint32 Open = bByItself ? Needs & ~Asked : 0;
 	// The newest of them; and when what is up is over, whichever is still open, or home again after a little.
 	for (int32 t = 0; t < (int32)ECornerTab::Count; ++t) { if (Open & New & (1u << t)) { Shown = (ECornerTab)t; Leaving = 0.f; } }
@@ -52,6 +53,17 @@ void FCornerTurn::Tick(float Dt, uint32 Needs, bool bByItself)
 	Leaving = 0.f; Shown = Open ? (ECornerTab)FMath::CountTrailingZeros(Open) : Home;
 }
 
+TArray<AActor*> FCornerPlaces::Settle(ECornerTab For, const TArray<AActor*>& Likeliest, int32 Room)
+{
+	Turn(For);
+	TArray<AActor*> Now(Likeliest.GetData(), FMath::Clamp(Room, 0, Likeliest.Num())), Out;
+	for (const TWeakObjectPtr<AActor>& Was : In) { AActor* A = Was.Get(); Out.Add(A && Now.Remove(A) ? A : nullptr); }
+	for (AActor*& Place : Out) { if (!Place && Now.Num()) { Place = Now[0]; Now.RemoveAt(0); } }
+	Out.Append(Now); Out.Remove(nullptr);
+	In.Reset(); for (AActor* A : Out) { In.Add(A); }
+	return Out;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // The display
 
@@ -60,7 +72,7 @@ FString FCornerReadout::Shape() const
 	FString S = FString::Printf(TEXT("%d%d%d"), bUp ? 1 : 0, bTabs ? 1 : 0, (int32)Tab);
 	for (const FCornerRow& R : Rows)
 	{
-		S += FString::Printf(TEXT("|%d"), R.Lines);
+		S += FString::Printf(TEXT("|%d%s"), R.Lines, R.bProse ? TEXT("p") : TEXT(""));
 		// (What a button is called and does is its shape; a line that is only read may say another thing.)
 		for (const FCornerCell& C : R.Cells) { S += FString::Printf(TEXT("/%s,%u,%g,%g,%u,%g,%d"), *C.Order.Id.ToString(), GetTypeHash(C.Order.Of), C.Order.A, C.Order.B, GetTypeHash(C.Thing), C.Weight, C.Bar >= 0.f ? 1 : 0); if (C.IsButton()) { S += C.Text; } }
 	}
@@ -128,7 +140,7 @@ void UCornerDisplay::Show(const FCornerReadout& Now)
 	if (Its != Shape)
 	{
 		// (Between the button going down and coming up nothing is changed: the click would be lost, or be another's.)
-		if (IsHeld() && Now.Tab == Tab) { return; }
+		if (IsHeld()) { return; }
 		if (Now.Tab != Tab) { Age = 0.f; }
 		Shape = Its; Tab = Now.Tab; Build(Now);
 	}
@@ -162,13 +174,13 @@ void UCornerDisplay::Build(const FCornerReadout& Now)
 			W.Ground = MakeBlock(WidgetTree, Clear(Panel, 0.72f), NoRadii);
 			UOverlay* Over = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass());
 			UHorizontalBox* Said = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
-			W.Text = MakeText(WidgetTree, FString(), R.Lines > 1 ? TextSize + 0.5f : Type, Ink, false, R.Lines == 1);
-			if (R.Lines > 1) { W.Text->SetAutoWrapText(false); W.Text->SetWrapTextAt(W.Width - 20.f); W.Text->SetTextOverflowPolicy(ETextOverflowPolicy::MultilineEllipsis); } else { Cut(W.Text); }
+			W.Text = MakeText(WidgetTree, FString(), R.bProse ? TextSize + 0.5f : Type, Ink, false, !R.bProse); Cut(W.Text);
+			if (R.bProse) { W.Text->SetAutoWrapText(false); W.Text->SetWrapTextAt(W.Width - 20.f); W.Text->SetTextOverflowPolicy(ETextOverflowPolicy::MultilineEllipsis); }
 			W.Value = MakeText(WidgetTree, FString(), Type, Ink, false, true);
-			if (UHorizontalBoxSlot* S = Said->AddChildToHorizontalBox(W.Text)) { S->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); S->SetVerticalAlignment(R.Lines > 1 ? VAlign_Top : VAlign_Center); }
+			if (UHorizontalBoxSlot* S = Said->AddChildToHorizontalBox(W.Text)) { S->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); S->SetVerticalAlignment(R.bProse ? VAlign_Fill : VAlign_Center); }
 			if (UHorizontalBoxSlot* S = Said->AddChildToHorizontalBox(W.Value)) { S->SetPadding(FMargin(6.f, 0.f, 0.f, 0.f)); S->SetVerticalAlignment(VAlign_Center); }
 			const float Side = W.Width < 60.f ? 5.f : W.Width < 90.f ? 7.f : 9.f;
-			if (UOverlaySlot* S = Over->AddChildToOverlay(Said)) { S->SetHorizontalAlignment(HAlign_Fill); S->SetVerticalAlignment(VAlign_Fill); S->SetPadding(FMargin(Side, R.Lines > 1 ? 4.f : 0.f, Side, C.Bar >= 0.f ? 4.f : 1.f)); }
+			if (UOverlaySlot* S = Over->AddChildToOverlay(Said)) { S->SetHorizontalAlignment(HAlign_Fill); S->SetVerticalAlignment(VAlign_Fill); S->SetPadding(FMargin(Side, R.bProse ? 4.f : 0.f, Side, C.Bar >= 0.f || R.bProse ? 4.f : 1.f)); }
 			if (C.Bar >= 0.f)
 			{
 				W.FillInk = MakeBlock(WidgetTree, C.Color, NoRadii); W.Fill = Sized(W.FillInk, 1.f, 3.f);
@@ -212,7 +224,7 @@ void UCornerDisplay::Dress(const FCornerReadout& Now)
 	{
 		if (!Cells.IsValidIndex(i)) { return; }
 		FCellW& W = Cells[i++];
-		Say(W.Text, R.Lines > 1 ? C.Text : C.Text.ToUpper()); Say(W.Value, C.Value);
+		Say(W.Text, R.bProse ? C.Text : C.Text.ToUpper()); Say(W.Value, C.Value);
 		const ESlateVisibility Figure = C.Value.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible; if (W.Value->GetVisibility() != Figure) { W.Value->SetVisibility(Figure); }
 		W.Text->SetColorAndOpacity(C.bLit ? Orange : C.bDull ? Dim : C.IsButton() ? Ink : C.Value.IsEmpty() && C.Bar < 0.f ? C.Color : Dim); W.Value->SetColorAndOpacity(C.bDull ? Dim : C.Color);
 		if (W.Fill) { W.Fill->SetWidthOverride(FMath::Max(W.Width * FMath::Clamp(C.Bar, 0.f, 1.f), 0.01f)); W.FillInk->SetBrushColor(C.Color); }
@@ -224,7 +236,7 @@ void UCornerDisplay::Dress(const FCornerReadout& Now)
 	} }
 }
 
-void UCornerDisplay::EachText(TFunctionRef<void(const UTextBlock&, const UTextBlock*, float)> Do) const { for (const FCellW& W : Cells) { Do(*W.Text, W.Value, W.Width); } }
+void UCornerDisplay::EachText(TFunctionRef<void(const UTextBlock&, const UTextBlock*, float, const UWidget&)> Do) const { for (const FCellW& W : Cells) { Do(*W.Text, W.Value, W.Width, *W.Ground); } }
 
 void UCornerDisplay::Advance(float Dt)
 {
@@ -248,8 +260,8 @@ void UCornerDisplay::NativeTick(const FGeometry& Geometry, float Dt)
 	if (H && FApp::GetCurrentTime() >= NextRead)
 	{
 		NextRead = FApp::GetCurrentTime() + 0.15;
-		// (Under a panel there is nothing of it; in the tests there is a ship and no interface.)
-		FCornerReadout Now; if (H->bShowHUD && (UI ? !UI->IsMenuOpen() : StandInShip.IsValid())) { H->ReadCorner(Now); }
+		// (Under a panel there is nothing of it, nor while the game is got ready; in the tests there is a ship and no interface.)
+		FCornerReadout Now; if (H->bShowHUD && !H->IsLoading() && (UI ? !UI->IsMenuOpen() : StandInShip.IsValid())) { H->ReadCorner(Now); }
 		Show(Now);
 	}
 	Advance((float)FMath::Min(FApp::GetDeltaTime(), 0.1));

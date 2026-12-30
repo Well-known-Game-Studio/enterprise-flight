@@ -33,6 +33,9 @@ public:
 	static TWeakObjectPtr<AStarshipPawn> StandInShip;
 
 protected:
+	/** A press on any of it is meant for it, and where there is nothing to be pressed as well: the view has a trigger behind it. */
+	virtual FReply NativeOnMouseButtonDown(const FGeometry& G, const FPointerEvent& E) override { return FReply::Handled(); }
+	virtual FReply NativeOnMouseButtonDoubleClick(const FGeometry& G, const FPointerEvent& E) override { return FReply::Handled(); }
 	ULcarsButton* MakeButton(const FString& Name, TFunction<void()> OnClick);
 	void DropButtons();
 	void AdvanceButtons(float Dt);
@@ -57,7 +60,7 @@ public:
 
 protected:
 	virtual FReply NativeOnMouseButtonDown(const FGeometry& G, const FPointerEvent& E) override;
-	virtual FReply NativeOnMouseButtonDoubleClick(const FGeometry& G, const FPointerEvent& E) override { return NativeOnMouseButtonDown(G, E); }
+	virtual FReply NativeOnMouseButtonDoubleClick(const FGeometry& G, const FPointerEvent& E) override { return Pressed(G, E, true); }
 	virtual FReply NativeOnMouseButtonUp(const FGeometry& G, const FPointerEvent& E) override;
 	virtual FReply NativeOnMouseMove(const FGeometry& G, const FPointerEvent& E) override;
 	virtual FReply NativeOnMouseWheel(const FGeometry& G, const FPointerEvent& E) override;
@@ -67,8 +70,14 @@ protected:
 
 private:
 	AStarshipPlayerController* Player() const;
+	FReply Pressed(const FGeometry& G, const FPointerEvent& E, bool bAgain);
 	/** Where in the view it is, in the pixels that the HUD draws by. */
 	FVector2D At(const FGeometry& G, const FPointerEvent& E) const;
+	/** Where on the screen the pointer stood when it was held, to steer or to look: it is there again when it is let go. (Held, it
+	 *  is only out of sight. The system's own goes on with the hand, out of the window if need be.) */
+	TOptional<FIntPoint> Stood;
+	/** The mouse is taken a second time, for the way it goes: the loss that Slate tells us of then is of our own doing. */
+	bool bTakenAgain = false;
 };
 
 /** The orders that can be given about a thing, beside the place that was clicked. */

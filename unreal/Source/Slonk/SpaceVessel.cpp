@@ -367,6 +367,20 @@ void ASpaceVessel::Rebuild()
 	}
 }
 
+double ASpaceVessel::MeetsHull(const FVector& From, const FVector& Way) const
+{
+	if (!Hull) { return -1.0; }
+	const FTransform& T = Hull->GetComponentTransform(); const FVector O = T.InverseTransformPosition(From), D = T.InverseTransformVector(Way);
+	FBox Box = Hull->GetLocalBounds().GetBox(); if (Box.GetExtent().GetMax() < 1.0) { Box = FBox::BuildAABB(FVector::ZeroVector, FVector(GetBoundingRadiusCm())); }   // (not built yet)
+	double In = 0.0, Out = TNumericLimits<double>::Max();
+	for (int32 a = 0; a < 3; ++a)
+	{
+		if (FMath::Abs(D[a]) < 1.0e-12) { if (O[a] < Box.Min[a] || O[a] > Box.Max[a]) { return -1.0; } continue; }
+		const double A = (Box.Min[a] - O[a]) / D[a], B = (Box.Max[a] - O[a]) / D[a]; In = FMath::Max(In, FMath::Min(A, B)); Out = FMath::Min(Out, FMath::Max(A, B));
+	}
+	return In > 0.0 && In <= Out ? In : -1.0;
+}
+
 void ASpaceVessel::KeepBy(AStarshipPawn* With, const AActor* Over)
 {
 	if (KeptBy.IsValid() && KeptBy->Movement) { KeptBy->Movement->OnTakenRound.RemoveAll(this); }

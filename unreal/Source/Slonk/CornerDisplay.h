@@ -23,8 +23,9 @@ struct FCornerTurn
 {
 	/** The captain picks one: it is up now, whatever else there is, and it is what the display goes back to. */
 	void Pick(ECornerTab To) { Home = Shown = To; Hold = HoldSeconds; Asked = Last; Leaving = 0.f; }
-	/** Which stations have something that will not wait (a bit for each tab), and whether they may come up for it. */
-	SLONK_API void Tick(float Dt, uint32 Needs, bool bByItself);
+	/** Which stations have something that will not wait (a bit for each tab), and whether they may come up for it. Fresh: those with
+	 *  something more of the kind, over what they had already. */
+	SLONK_API void Tick(float Dt, uint32 Needs, bool bByItself, uint32 Fresh = 0);
 	ECornerTab Now() const { return Shown; }
 	/** Up by itself, and not because it was picked. */
 	bool IsCalled() const { return Shown != Home; }
@@ -40,6 +41,18 @@ private:
 	/** Asked: the needs that have been put off or answered by a pick, till they are over. Last: those of the last frame. */
 	uint32 Asked = 0, Last = 0;
 	float Hold = 0.f, Leaving = 0.f;
+};
+
+/** Who stands in which row of a list. Whoever is there stays there, and somebody new takes the place of one who has gone: nobody changes
+ *  places under the hand because he has come nearer, or been aimed at. Turned to anew, the list is made anew, the likeliest first. */
+struct FCornerPlaces
+{
+	SLONK_API TArray<AActor*> Settle(ECornerTab For, const TArray<AActor*>& Likeliest, int32 Room);
+	/** This tab is up now. */
+	void Turn(ECornerTab To) { if (Tab != To) { Tab = To; In.Reset(); } }
+private:
+	ECornerTab Tab = ECornerTab::Count;
+	TArray<TWeakObjectPtr<AActor>> In;
 };
 
 /** One thing on the display: words, a figure, a bar; and, where it can be clicked, what is then ordered or whose list is opened. */
@@ -66,11 +79,12 @@ struct FCornerCell
 	FCornerCell& Dull(bool b) { bDull = b; return *this; }
 };
 
-/** A row of it; prose takes the height of several. */
+/** A row of it; prose is set as it is written, in the height of as many rows as it is given, and ends in dots where there is more. */
 struct FCornerRow
 {
 	TArray<FCornerCell> Cells;
 	int32 Lines = 1;
+	bool bProse = false;
 	FCornerCell& Add(const FCornerCell& C) { return Cells.Add_GetRef(C); }
 };
 
@@ -82,7 +96,8 @@ struct FCornerReadout
 	/** The tabs that have something to say (FCornerTurn::Bit). */
 	uint32 Calls = 0;
 	TArray<FCornerRow> Rows;
-	FCornerRow& Row(int32 Lines = 1) { FCornerRow& R = Rows.AddDefaulted_GetRef(); R.Lines = Lines; return R; }
+	FCornerRow& Row() { return Rows.AddDefaulted_GetRef(); }
+	void Prose(int32 Lines, const FString& Text, const FLinearColor& Color) { FCornerRow& R = Row(); R.Lines = Lines; R.bProse = true; R.Add(FCornerCell(Text, FString(), Color)); }
 	int32 Height() const { int32 N = 0; for (const FCornerRow& R : Rows) { N += R.Lines; } return N; }
 	/** What it is made of. While that holds only words, figures and lights change, and nothing moves from under the pointer. */
 	FString Shape() const;
@@ -99,10 +114,15 @@ namespace SlonkCorner
 	/** What a station's tab shows of the ship now (the map is the HUD's own); and a word for the head. */
 	SLONK_API void Read(AStarshipPawn& Us, ECornerTab Tab, FCornerReadout& Out);
 	SLONK_API FString Note(AStarshipPawn& Us, ECornerTab Tab);
-	/** Which stations have something that will not wait: somebody who waits for an answer, somebody who means us harm. */
-	SLONK_API uint32 Needs(const AStarshipPawn& Us);
-	/** Whom we are talking to: who was called, while they can hear us, or whoever waits for an answer. */
+	/** What will not wait, and whose station it is: everybody who waits for an answer of ours, everybody who means us harm. */
+	struct FNeed { ECornerTab Tab; uint32 Who; bool operator==(const FNeed& O) const { return Tab == O.Tab && Who == O.Who; } };
+	SLONK_API TArray<FNeed> Needs(const AStarshipPawn& Us);
+	/** She has said something to us, and waits for what we say to it. */
+	SLONK_API bool Waits(const UShipConductComponent& Her);
+	/** Whom we are talking to: who was called, while they can hear us; else whoever waits for an answer, if the captain has not closed that call. */
 	SLONK_API UShipConductComponent* Channel(const AStarshipPawn& Us);
+	/** Whoever has gone out of hail is off the channel; and a call that was closed is forgotten when it is over. */
+	SLONK_API void Tend(const AStarshipPawn& Us);
 }
 
 /** The display itself: the tabs down the side, as the view's blocks stand over them, and the rows of the one that is up. */
@@ -121,8 +141,8 @@ public:
 	bool IsShown() const;
 	const UWidget* RailWidget() const;
 	const UWidget* FaceWidget() const;
-	/** Every row's words with the room that they have, for the tests. */
-	void EachText(TFunctionRef<void(const UTextBlock&, const UTextBlock*, float)> Do) const;
+	/** Every row's words with the room that they have and what they stand on, for the tests. */
+	void EachText(TFunctionRef<void(const UTextBlock&, const UTextBlock*, float, const UWidget&)> Do) const;
 	int32 TimesBuilt() const { return Built; }
 
 private:

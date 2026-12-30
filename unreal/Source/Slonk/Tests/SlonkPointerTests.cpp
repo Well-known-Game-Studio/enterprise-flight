@@ -1,7 +1,9 @@
 // Slonk - tests of the mouse as a pointer, the list of orders that a click opens, and the corner display.
 #include "SlonkHelmStage.h"
 #include "../ContactWatch.h"
+#include "../CloakContact.h"
 #include "../CornerDisplay.h"
+#include "../FleetCompany.h"
 #include "../FlightDisplay.h"
 #include "../LcarsTheme.h"
 #include "../LcarsWidgets.h"
@@ -9,11 +11,17 @@
 #include "../PointerLayer.h"
 #include "../StarshipWeaponsComponent.h"
 #include "Blueprint/UserWidget.h"
+#include "Camera/CameraTypes.h"
 #include "Components/TextBlock.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/Application/SlateUser.h"
+#include "HAL/IConsoleManager.h"
 #include "Input/HittestGrid.h"
+#include "Layout/WidgetPath.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "Rendering/DrawElements.h"
+#include "SceneView.h"
 #include "Widgets/SVirtualWindow.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -29,10 +37,10 @@ namespace SlonkPointerHelpers
 	/** One of the display's parts in a window that is nowhere, over the ship of a stage. */
 	struct FPart
 	{
-		TSharedPtr<SVirtualWindow> Window; FHittestGrid Grid; FVector2D Size; double AppWas = FApp::GetCurrentTime(); UOrderWidget* Its = nullptr; ELcarsTypeface FaceWas = Lcars::GetTypeface();
+		TSharedPtr<SVirtualWindow> Window; FHittestGrid Grid; FVector2D Size; double AppWas = FApp::GetCurrentTime(); UUserWidget* Its = nullptr; ELcarsTypeface FaceWas = Lcars::GetTypeface();
 		FPart(FHelmStage& M, UClass* Class, const FVector2D& InSize, ELcarsTypeface Face = ELcarsTypeface::Lcars) : Size(InSize)
 		{
-			Lcars::SetTypeface(Face); UOrderWidget::StandInShip = M.Us; Its = CreateWidget<UOrderWidget>(M.World, Class); Its->AddToRoot(); Window = SNew(SVirtualWindow).Size(Size); Window->SetContent(Its->TakeWidget());
+			Lcars::SetTypeface(Face); UOrderWidget::StandInShip = M.Us; Its = CreateWidget<UUserWidget>(M.World, Class); Its->AddToRoot(); Window = SNew(SVirtualWindow).Size(Size); Window->SetContent(Its->TakeWidget());
 		}
 		~FPart()
 		{
@@ -58,6 +66,25 @@ namespace SlonkPointerHelpers
 		/** And whether anything of it is in the way of the mouse there. */
 		bool Clear(const FVector2D& At) const { return const_cast<FHittestGrid&>(Grid).GetBubblePath(FVector2f(At), 0.f, false, INDEX_NONE).Num() <= 1; }
 	};
+
+	/** A hand on a mouse of its own, over such a window: what it does goes the way that Slate sends it, with all that Slate does about who
+	 *  has the mouse. (The one on the desk is not touched.) */
+	struct FHand
+	{
+		FPart& P; TSharedRef<FSlateVirtualUserHandle> Its = FSlateApplication::Get().FindOrCreateVirtualUser(7); TSet<FKey> Down; FVector2D At = FVector2D::ZeroVector;
+		explicit FHand(FPart& In) : P(In) {}
+		~FHand() { User()->ReleaseAllCapture(); }
+		TSharedRef<FSlateUser> User() const { return FSlateApplication::Get().GetUser(Its->GetUserIndex()).ToSharedRef(); }
+		FWidgetPath Path() { TArray<FWidgetAndPointer> Under = P.Grid.GetBubblePath(FVector2f(At), 0.f, false, INDEX_NONE); return FWidgetPath(Under); }
+		FPointerEvent Event(const FVector2D& From, const FKey& Key) const { return FPointerEvent((uint32)Its->GetUserIndex(), FSlateApplicationBase::CursorPointerIndex, At, From, Down, Key, 0.f, FModifierKeysState()); }
+		/** Whether anybody had a use for it. What nobody has goes to the view, and there it is a trigger. */
+		bool Press(const FKey& Key, bool bAgain = false) { Down.Add(Key); return (bAgain ? FSlateApplication::Get().RoutePointerDoubleClickEvent(Path(), Event(At, Key)) : FSlateApplication::Get().RoutePointerDownEvent(Path(), Event(At, Key))).IsEventHandled(); }
+		void Release(const FKey& Key) { Down.Remove(Key); FSlateApplication::Get().RoutePointerUpEvent(Path(), Event(At, Key)); }
+		/** To the middle of something. (A button is pressed by who is seen to be over it.) */
+		void Over(const UWidget* W) { const FSlateRect R = FPart::RectOf(W); Move(FVector2D((R.Left + R.Right) * 0.5, (R.Top + R.Bottom) * 0.5) - At); }
+		void Move(const FVector2D& By) { const FVector2D From = At; At += By; User()->SetCursorPosition(At); FSlateApplication::Get().RoutePointerMoveEvent(Path(), Event(From, EKeys::Invalid), false); }
+		bool Has() const { return User()->HasCursorCapture(); }
+	};
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkPointerPickTest, "Slonk.Pointer.Pick", SLONK_TEST_FLAGS)
@@ -81,7 +108,37 @@ bool FSlonkPointerPickTest::RunTest(const FString& Parameters)
 	{
 		AStarshipHUD::FNavMark A{ Haul, FVector2D(500.0, 500.0), 13.0, FBox2D(FVector2D(520.0, 490.0), FVector2D(640.0, 510.0)) }, B{ World, FVector2D(515.0, 500.0), 13.0 };
 		H.SetMarksForTest({ A, B }); TestTrue(TEXT("The nearer of two marks"), H.ThingAt(FVector2D(505.0, 500.0)) == Haul && H.ThingAt(FVector2D(512.0, 500.0)) == World); TestTrue(TEXT("By her name"), H.ThingAt(FVector2D(600.0, 505.0)) == Haul); TestNull(TEXT("Beside them"), H.ThingAt(FVector2D(505.0, 540.0)));
-		GFrameCounter += 10; TestNull(TEXT("Marks of long ago are none"), H.ThingAt(FVector2D(505.0, 500.0)));
+		// What the display has drawn over the view is no part of it; put away, it is.
+		const FBox2D Part(FVector2D(900.0, 60.0), FVector2D(1100.0, 160.0)); const FVector2D Under(960.0, 100.0); H.SetMarksForTest({}, { Part }); C.PickAt(Under); TestFalse(TEXT("Nobody turns to a figure"), Us.IsComingAbout());
+		GFrameCounter += 10; TestNull(TEXT("Marks of long ago are none"), H.ThingAt(FVector2D(505.0, 500.0))); C.PickAt(Under); TestTrue(TEXT("With the display put away that is the sky"), Us.IsComingAbout()); Us.BelayComeAbout();
+	}
+	// Near by, a ship is as large as she is built: she is met wherever she can be seen, with a mark round her or too near for one, and past
+	// her on every side is the sky.
+	{
+		AProceduralStarship* Near = M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(20.0, 0.0, 0.0)); Near->SetActorRotation(FRotator(0.0, 90.0, 0.0)); Near->Rebuild(); const double Length = Near->SizeCm;
+		for (const double Fills : { 0.3, 0.7 })
+		{
+			Near->SetActorLocation(FVector(Length * V.Focal / (V.Size.X * Fills), 0.0, 0.0)); H.GetNavObjects(true); FVector2D At; H.SeenAt(Near->GetActorLocation(), At); const double Half = V.Size.X * Fills * 0.5; int32 Along = 0, Over = 0;
+			for (const bool bMarked : { false, true })
+			{
+				if (bMarked) { H.SetMarksForTest(Fills < 0.5 ? TArray<AStarshipHUD::FNavMark>{ { Near, At, Half * 1.2 } } : TArray<AStarshipHUD::FNavMark>()); }
+				Along = Over = 0; for (int32 i = -9; i <= 9; ++i) { Along += H.ThingAt(At + FVector2D(Half * i / 10.0, 0.0)) == Near ? 1 : 0; Over += H.ThingAt(At + FVector2D(Half * i / 10.0, -Half * 0.75)) == Near ? 1 : 0; }
+				TestTrue(*FString::Printf(TEXT("She fills %.0f%% of the view%s: met at %d of 19 places along her, and at %d of 19 well over her"), Fills * 100.0, bMarked ? TEXT(", with the marks drawn") : TEXT(""), Along, Over), Along >= 17 && Over == 0);
+			}
+			GFrameCounter += 10;
+		}
+		// From within the box that she is built in, a click is for the view.
+		{ const AStarshipHUD::FViewNow Was = V; V.Eye = Near->GetActorLocation(); H.ViewForTest = V; TestFalse(TEXT("Nobody picks what is all round"), H.ThingAt(Mid) == Near); V = Was; H.ViewForTest = V; }
+		// Far off, and put away with the marks of her kind: she is a dot like any other, and the click is for the helm. (With no marks at all she can be found.)
+		Near->SetActorLocation(FVector(3.0e7, 0.0, 0.0)); H.GetNavObjects(true); H.SetMarksForTest({}); TestNull(TEXT("Put away, and too far to be seen"), H.ThingAt(Mid)); GFrameCounter += 10; TestTrue(TEXT("With no marks drawn she is found"), H.ThingAt(Mid) == Near);
+		M.Ships.Remove(Near); Near->Destroy(); H.GetNavObjects(true);
+	}
+	// While the game is got ready there is nobody to turn her.
+	if (IConsoleVariable* Loading = IConsoleManager::Get().FindConsoleVariable(TEXT("slonk.UI.Loading")))
+	{
+		const float Was = Loading->GetFloat(); Loading->Set(0.5f, ECVF_SetByCode); TestTrue(TEXT("Loading"), H.IsLoading()); const FVector2D There(1300.0, 300.0);
+		C.PointerPress(EKeys::LeftMouseButton, There); C.PointerRelease(EKeys::LeftMouseButton, There); C.PointerPress(EKeys::RightMouseButton, There); TestFalse(TEXT("No click and no hand is of any use yet"), Us.IsComingAbout() || C.IsPointerHeld()); C.PointerRelease(EKeys::RightMouseButton, There);
+		Loading->Set(Was, ECVF_SetByCode); TestFalse(TEXT("and then it is"), H.IsLoading());
 	}
 
 	// The empty view clicked: she turns there. (By the mouse's own road: down and up in one place.)
@@ -100,6 +157,61 @@ bool FSlonkPointerPickTest::RunTest(const FString& Parameters)
 	// On a thing it is no order to turn; and in a held orbit she is asked about first.
 	C.PickAt(AtHaul); TestFalse(TEXT("A click on her turns nobody"), Us.IsComingAbout());
 	Us.SetActorLocation(World->GetActorLocation() - FVector(World->GetRadiusCm() * 2.0, 0.0, 0.0)); Us.SetOrbitHold(true); if (TestTrue(TEXT("In orbit"), Us.Movement->bOrbitHold)) { C.PickAt(FVector2D(30.0, 30.0)); TestTrue(TEXT("Not out of an orbit by one click"), Us.Movement->bOrbitHold && !Us.IsComingAbout()); }
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkPointerViewTest, "Slonk.Pointer.View", SLONK_TEST_FLAGS)
+bool FSlonkPointerViewTest::RunTest(const FString& Parameters)
+{
+	// Where a thing is seen, and the way that a place is seen in, are the same as in the picture that the engine makes: in a window of any
+	// shape, through any lens, and whichever way the field of view is kept.
+	FHelmStage M(TEXT("SlonkPointerView"), 1.f); AStarshipHUD& H = *M.Hud;
+	for (const FIntPoint& Size : { FIntPoint(1920, 1080), FIntPoint(1440, 1080), FIntPoint(1280, 1024), FIntPoint(3440, 1440), FIntPoint(1080, 1920) }) { for (const float Fov : { 40.f, 90.f, 110.f }) { for (const EAspectRatioAxisConstraint Axis : { AspectRatio_MaintainYFOV, AspectRatio_MaintainXFOV })
+	{
+		FMinimalViewInfo Camera; Camera.FOV = Fov; Camera.Location = FVector(3.0e5, -2.0e5, 1.0e5); Camera.Rotation = FRotator(-20.0, 130.0, 0.0);
+		AStarshipHUD::FViewNow V; V.Eye = Camera.Location; V.Look = Camera.Rotation; V.Size = FVector2D(Size); V.Focal = AStarshipHUD::FocalFor(Camera, (int32)Axis, V.Size); H.ViewForTest = V;
+		const FIntRect Whole(FIntPoint::ZeroValue, Size); FSceneViewProjectionData P; P.SetViewRectangle(Whole); P.ViewOrigin = Camera.Location; P.ViewRotationMatrix = FInverseRotationMatrix(Camera.Rotation) * FMatrix(FPlane(0, 0, 1, 0), FPlane(1, 0, 0, 0), FPlane(0, 1, 0, 0), FPlane(0, 0, 0, 1));
+		FMinimalViewInfo::CalculateProjectionMatrixGivenViewRectangle(Camera, Axis, Whole, P); double Worst = 0.0; int32 Seen = 0;
+		for (const FVector2D& Uv : { FVector2D(0.5, 0.5), FVector2D(0.05, 0.05), FVector2D(0.95, 0.2), FVector2D(0.3, 0.9) })
+		{
+			const FVector2D Px = Uv * V.Size; const FVector There = V.Eye + H.WayAt(Px) * 4.0e7; FVector2D Theirs, Ours; if (!FSceneView::ProjectWorldToScreen(There, Whole, P.ComputeViewProjectionMatrix(), Theirs) || !H.SeenAt(There, Ours)) { continue; }
+			++Seen; Worst = FMath::Max3(Worst, FVector2D::Distance(Theirs, Px), FVector2D::Distance(Theirs, Ours));
+		}
+		TestTrue(*FString::Printf(TEXT("%d x %d, %.0f degrees, by its %s: at most %.2f pixels off, %d places"), Size.X, Size.Y, Fov, Axis == AspectRatio_MaintainYFOV ? TEXT("height") : TEXT("breadth"), Worst, Seen), Seen == 4 && Worst < 1.0);
+	} } }
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkPointerButtonsTest, "Slonk.Pointer.Buttons", SLONK_TEST_FLAGS)
+bool FSlonkPointerButtonsTest::RunTest(const FString& Parameters)
+{
+	using namespace SlonkPointerHelpers; const FKey Left = EKeys::LeftMouseButton, Right = EKeys::RightMouseButton, Middle = EKeys::MiddleMouseButton;
+	FHelmStage M(TEXT("SlonkPointerButtons"), 1.f); AStarshipPawn& Us = *M.Us; AStarshipPlayerController& C = *M.Captain; AProceduralStarship* Haul = M.Add(EStarshipClass::Freighter, TEXT("Long Haul"), FVector(20.0, 0.0, 0.0)); M.Hud->GetNavObjects(true);
+	AStarshipHUD::FViewNow V; M.Hud->ViewForTest = V; FPart P(M, UPointerLayer::StaticClass(), V.Size); CastChecked<UPointerLayer>(P.Its)->SetTaking(true); P.Frames([](float) {}, 0.1f); FHand Hand(P); const FVector2D Sky(1300.0, 300.0);
+	auto Fires = [&]() { return Us.Weapons->IsFiringPhasers(); }; auto Steered = [&, Was = C.GoneToSteer()]() mutable { const FVector2D By = C.GoneToSteer() - Was; Was = C.GoneToSteer(); return By; }; Us.Weapons->LockedTarget = Haul; Hand.At = Sky;
+	// Held to steer, with the trigger pulled twice: she goes on being steered all the while.
+	TestTrue(TEXT("The pane has it"), Hand.Press(Right) && C.IsPointerHeld() && Hand.Has()); Hand.Move(FVector2D(40.0, 0.0)); TestTrue(TEXT("Steered"), Steered().Equals(FVector2D(40.0, 0.0), 0.01));
+	for (int32 i = 0; i < 2; ++i)
+	{
+		Hand.Press(Left); TestTrue(TEXT("The trigger, and still steered"), Fires() && C.IsPointerHeld() && Hand.Has()); Hand.Move(FVector2D(0.0, 30.0)); TestTrue(TEXT("while it fires"), Steered().Equals(FVector2D(0.0, -30.0), 0.01) && Fires());
+		Hand.Release(Left); TestTrue(TEXT("Let go: no fire, and still steered"), !Fires() && C.IsPointerHeld()); Hand.Move(FVector2D(10.0, 0.0)); TestTrue(TEXT("after it"), Steered().Equals(FVector2D(10.0, 0.0), 0.01));
+	}
+	Hand.Release(Right); TestTrue(TEXT("Let go, and it is where it was taken"), !C.IsPointerHeld() && !Hand.Has() && FVector2D::Distance(FVector2D(Hand.User()->GetCursorPosition()), Sky) < 1.0); TestFalse(TEXT("None of it was a click"), Us.IsComingAbout());
+	// The left button first: then it is no trigger, and no click either; the other holds.
+	Hand.At = Sky; Hand.Press(Left); Hand.Press(Right); TestTrue(TEXT("Held to steer, the left one down before it"), C.IsPointerHeld() && Hand.Has() && !Fires()); Steered(); Hand.Move(FVector2D(25.0, 0.0)); TestTrue(TEXT("and steered"), Steered().Equals(FVector2D(25.0, 0.0), 0.01));
+	Hand.Release(Right); Hand.Release(Left); TestFalse(TEXT("All let go, and nobody turns"), C.IsPointerHeld() || Us.IsComingAbout() || Hand.Has());
+	// Both of the others: held till the last of them is up.
+	Hand.At = Sky; Hand.Press(Middle); Hand.Press(Right); Hand.Release(Middle); TestTrue(TEXT("One up, one down"), C.IsPointerHeld() && Hand.Has()); Hand.Release(Right); TestFalse(TEXT("Both up"), C.IsPointerHeld() || Hand.Has());
+	// The right one up with the trigger still pulled: it is no trigger any more.
+	Hand.At = Sky; Hand.Press(Right); Hand.Press(Left); Hand.Release(Right); TestFalse(TEXT("No fire without the hand on the helm"), Fires() || C.IsPointerHeld()); Hand.Release(Left); TestFalse(TEXT("and no click"), Us.IsComingAbout());
+	// It is taken from us (a panel opens): all is let go.
+	Hand.At = Sky; Hand.Press(Right); Hand.Press(Left); Hand.User()->ReleaseAllCapture(); TestFalse(TEXT("Taken away"), Fires() || C.IsPointerHeld()); Hand.Down.Reset();
+	// What somebody else has begun is not stopped by a click, nor by a look round.
+	Us.Weapons->FirePhasersFor(3.f); Hand.At = Sky; Hand.Press(Left); Hand.Release(Left); TestTrue(TEXT("A click: she turns, and they fire as they were told to"), Fires() && Us.IsComingAbout()); Us.BelayComeAbout();
+	Hand.Press(Right); Hand.Release(Right); TestTrue(TEXT("Steered, and they fire"), Fires()); Us.Weapons->StopPhasers();
+	// Two quick clicks in one place are one.
+	Hand.Press(Left); Hand.Release(Left); TestTrue(TEXT("One"), Us.IsComingAbout()); Us.BelayComeAbout(); Hand.Press(Left, true); Hand.Release(Left); TestFalse(TEXT("and the second of them is nothing"), Us.IsComingAbout()); Hand.Press(Left); Hand.Release(Left); TestTrue(TEXT("A third is one again"), Us.IsComingAbout()); Us.BelayComeAbout();
+	Hand.Press(Right); Hand.Press(Left, true); TestTrue(TEXT("but the trigger may be pulled as quickly as one likes"), Fires()); Hand.Release(Left); Hand.Release(Right); Us.Weapons->ClearTarget();
 	return true;
 }
 
@@ -130,6 +242,12 @@ bool FSlonkPointerListTest::RunTest(const FString& Parameters)
 	{
 		AStarshipHUD::FViewNow V; M.Hud->ViewForTest = V; FPart P(M, UOrderList::StaticClass(), V.Size); UOrderList* L = CastChecked<UOrderList>(P.Its); AProceduralStarship* Other = M.Add(EStarshipClass::Freighter, TEXT("Other"), FVector(20.0, 5.0, 0.0)); L->Open(Other, TEXT("Other"), SlonkOrders::About(Us, Other), FVector2D(500.0, 500.0)); P.Frames([&](float Dt) { L->Advance(Dt); });
 		TestTrue(TEXT("Up"), L->IsUp()); M.Ships.Remove(Other); Other->Destroy(); CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); P.Frames([&](float Dt) { L->Advance(Dt); }); TestFalse(TEXT("She is gone, and it with her"), L->IsUp());
+		// Nor has one that the bridge has lost: what stands at its head would tell where she is.
+		L->Open(Haul, TEXT("Long Haul"), SlonkOrders::About(Us, Haul), FVector2D(500.0, 500.0)); P.Frames([&](float Dt) { L->Advance(Dt); }); TestTrue(TEXT("Up"), L->IsUp()); FHand Hand(P); const FSlateRect R = FPart::RectOf(L->Whole());
+		// (A click on its head, where there is nothing to be pressed, goes no further: behind it is a trigger.)
+		Hand.At = FVector2D(R.Left + 60.0, R.Top + 15.0); TestTrue(TEXT("The list keeps what is clicked on it"), Hand.Press(EKeys::LeftMouseButton)); Hand.Release(EKeys::LeftMouseButton); TestTrue(TEXT("and stays"), L->IsUp());
+		AProceduralStarship* Bird = M.Add(EStarshipClass::RomulanBirdOfPrey, TEXT("Raptor"), FVector(22.0, 3.0, 0.0)); for (int32 i = 0; i < 40; ++i) { Us.Watch->TickComponent(0.05f, LEVELTICK_All, nullptr); } L->Open(Bird, TEXT("Contact 2"), SlonkOrders::About(Us, Bird), FVector2D(500.0, 500.0)); P.Frames([&](float Dt) { L->Advance(Dt); }); const bool bWas = L->IsUp();
+		if (TestTrue(TEXT("Up"), bWas) && TestTrue(TEXT("and she cloaks"), Bird->BeginCloaked() && !SlonkCloak::CanTrack(Bird))) { P.Frames([&](float Dt) { L->Advance(Dt); }); TestFalse(TEXT("Out of sight, and no list of her"), L->IsUp()); }
 	}
 	return true;
 }
@@ -137,13 +255,20 @@ bool FSlonkPointerListTest::RunTest(const FString& Parameters)
 /** Every word on the display is all there, but for the names, which may be cut: and then by themselves, not by running under what is beside them. */
 static void Whole(FAutomationTestBase& T, const UCornerDisplay& D, const FCornerReadout& R, const FString& On)
 {
-	struct FIs { bool bName = false; int32 Lines = 1; }; TArray<FIs> Cells;
-	for (const FCornerRow& Row : R.Rows) { for (int32 c = 0; c < Row.Cells.Num(); ++c) { const FCornerCell& C = Row.Cells[c]; Cells.Add({ C.Order.Of.IsValid() && !C.Order.Is(TEXT("hail.say")) && !C.Order.Is(TEXT("company.ask")) && !C.Order.Is(TEXT("company.order")) ? true : Row.Cells.IsValidIndex(c + 1) && Row.Cells[c + 1].Thing.IsValid(), Row.Lines }); } }
+	struct FIs { bool bName = false, bProse = false; }; TArray<FIs> Cells;
+	for (const FCornerRow& Row : R.Rows) { for (int32 c = 0; c < Row.Cells.Num(); ++c) { const FCornerCell& C = Row.Cells[c]; Cells.Add({ C.Order.Of.IsValid() && !C.Order.Is(TEXT("hail.say")) && !C.Order.Is(TEXT("company.ask")) && !C.Order.Is(TEXT("company.order")) ? true : Row.Cells.IsValidIndex(c + 1) && Row.Cells[c + 1].Thing.IsValid(), Row.bProse }); } }
 	int32 i = 0;
-	D.EachText([&](const UTextBlock& Text, const UTextBlock* Value, float Room)
+	D.EachText([&](const UTextBlock& Text, const UTextBlock* Value, float Room, const UWidget& Ground)
 	{
 		if (!Cells.IsValidIndex(i)) { T.AddError(On + TEXT(": more texts than there are cells")); return; }
-		const FIs Is = Cells[i++]; if (Is.Lines > 1) { return; }
+		const FIs Is = Cells[i++];
+		if (Is.bProse)
+		{
+			// (It may be longer than its place: then it ends there, in dots, and nothing of it is over what is under it. And nothing is marked in it.)
+			const FSlateRect In = SlonkPointerHelpers::FPart::RectOf(&Text), On_ = SlonkPointerHelpers::FPart::RectOf(&Ground); const FString Said = Text.GetText().ToString();
+			T.TestTrue(*FString::Printf(TEXT("%s: \"%s\" keeps to its place (%.0f to %.0f in %.0f to %.0f)"), *On, *Said.Left(30), In.Top, In.Bottom, On_.Top, On_.Bottom), In.Top >= On_.Top && In.Bottom <= On_.Bottom && In.GetSize().Y > 14.f && Text.GetClipping() == EWidgetClipping::ClipToBounds && !Said.IsEmpty() && !Said.Contains(TEXT("*")) && !Said.Contains(TEXT("\n")));
+			return;
+		}
 		const FString Name = Text.GetText().ToString(), Figure = Value ? Value->GetText().ToString() : FString(); const float Its = Figure.IsEmpty() ? 0.f : (float)Value->GetDesiredSize().X + 6.f, Sides = Room < 60.f ? 10.f : Room < 90.f ? 14.f : 18.f, All = (float)Text.GetDesiredSize().X + Its + Sides;
 		if (!Is.bName) { T.TestTrue(*FString::Printf(TEXT("%s: all of \"%s %s\" is there (%.0f in %.0f)"), *On, *Name, *Figure, All, Room), All <= Room); return; }
 		T.TestTrue(*FString::Printf(TEXT("%s: \"%s\" has room for some of it beside \"%s\" (%.0f of %.0f)"), *On, *Name, *Figure, Room - Its - Sides, Room), Room - Its - Sides > 80.f || All <= Room);
@@ -173,7 +298,7 @@ bool FSlonkPointerCornerTest::RunTest(const FString& Parameters)
 			D->EachButton([&](ULcarsButton& B, const FString& Name) { if (B.GetIsEnabled()) { const FSlateRect Is = FPart::RectOf(&B); TestTrue(*FString::Printf(TEXT("%s: \"%s\" can be clicked (%.0f to %.0f, %.0f to %.0f)"), *On, *Name, Is.Left, Is.Right, Is.Top, Is.Bottom), P.Meets(B)); } });
 			// A figure is never cut; a name may be, and then it stops short of what is beside it.
 			Whole(*this, *D, Now(), On);
-			D->EachText([&](const UTextBlock& T, const UTextBlock* Value, float Room) { const float Its = Value && !Value->GetText().IsEmpty() ? (float)Value->GetDesiredSize().X : 0.f; TestTrue(*FString::Printf(TEXT("%s: %s with \"%s\" (%.0f) beside it has room (%.0f)"), *On, *T.GetText().ToString(), Value ? *Value->GetText().ToString() : TEXT(""), Its, Room), Its <= 0.f || Its + 38.f < Room); });
+			D->EachText([&](const UTextBlock& T, const UTextBlock* Value, float Room, const UWidget&) { const float Its = Value && !Value->GetText().IsEmpty() ? (float)Value->GetDesiredSize().X : 0.f; TestTrue(*FString::Printf(TEXT("%s: %s with \"%s\" (%.0f) beside it has room (%.0f)"), *On, *T.GetText().ToString(), Value ? *Value->GetText().ToString() : TEXT(""), Its, Room), Its <= 0.f || Its + 38.f < Room); });
 			// Figures change and nothing is made again.
 			const int32 Times = D->TimesBuilt(); Us.ShieldFacing[2] = 40.f + t; P.Frames(Run, 0.3f); TestEqual(*(On + TEXT(": the same rows")), D->TimesBuilt(), Times);
 		}
@@ -184,12 +309,61 @@ bool FSlonkPointerCornerTest::RunTest(const FString& Parameters)
 	H.PickTab(ECornerTab::Tactical); P.Frames(Run);
 	TestTrue(TEXT("Yellow alert"), D->PressNamed(TEXT("Yellow alert")) && Us.Systems->GetAlert() == EAlertState::Yellow && Row(TEXT("Yellow")).bLit); P.Frames(Run); TestTrue(TEXT("The port shield"), D->PressNamed(TEXT("Reinforce the port shield")) && Us.Systems->GetReinforcedFacing() == 2 && Row(TEXT("Port")).bLit); P.Frames(Run);
 	TestTrue(TEXT("Clicked again they are even"), D->PressNamed(TEXT("Even the shields")) && Us.Systems->GetReinforcedFacing() == -1); P.Frames(Run);
-	TestTrue(TEXT("Locked on her"), D->PressNamed(TEXT("Lock weapons on the Long Haul")) && Us.Weapons->LockedTarget == Haul && Row(TEXT("Long Haul")).bLit); TestTrue(TEXT("She heads the list of ships"), Now().Rows[3].Cells[0].Text.StartsWith(TEXT("Long Haul"))); P.Frames(Run); TestTrue(TEXT("and let go"), D->PressNamed(TEXT("Release the lock")) && !Us.Weapons->LockedTarget);
+	TestTrue(TEXT("Locked on her"), D->PressNamed(TEXT("Lock weapons on the Long Haul")) && Us.Weapons->LockedTarget == Haul && Row(TEXT("Long Haul")).bLit); P.Frames(Run); TestTrue(TEXT("and let go"), D->PressNamed(TEXT("Release the lock")) && !Us.Weapons->LockedTarget);
 	H.PickTab(ECornerTab::Systems); P.Frames(Run); TestTrue(TEXT("The sensors first"), D->PressNamed(TEXT("Repair sensors first")) && Us.Systems->GetRepairPriority() == EShipSystem::Sensors); P.Frames(Run); TestTrue(TEXT("As the chief sees fit"), D->PressNamed(TEXT("Repair as you see fit")) && Us.Systems->GetRepairPriority() == EShipSystem::Count);
+	// Nobody changes places under the hand: not for being locked, nor for coming nearer. There are more of them than there is room for, and
+	// that is said; one from beyond the edge that is locked is there, in place of another; and one that goes leaves the rest as they were.
+	{
+		H.PickTab(ECornerTab::Map); Now(); H.PickTab(ECornerTab::Tactical); auto Names = [&]() { TArray<FString> N; const FCornerReadout R = Now(); for (int32 i = 3; i < R.Rows.Num(); ++i) { N.Add(R.Rows[i].Cells[0].Text); } return N; }; const TArray<FString> Was = Names(); TArray<FVector> Places; for (const AProceduralStarship* S : M.Ships) { Places.Add(S->GetActorLocation()); }
+		if (TestEqual(TEXT("Four of them, and the rest on the board"), Was.Num(), 5)) { const FCornerCell More = Now().Rows.Last().Cells[0]; TestTrue(*FString::Printf(TEXT("%s: %s"), *More.Text, *More.Value), More.Value == TEXT("6 more") && More.Order.Is(TEXT("board"))); }
+		auto ShipOf = [&](const FString& Name) { return M.Ships.FindByPredicate([&](const AProceduralStarship* S) { return Name.Contains(S->GetDisplayName().Replace(TEXT("USS "), TEXT(""))); }); };
+		if (AProceduralStarship** Third = Was.Num() > 2 ? ShipOf(Was[2]) : nullptr) { Us.Weapons->LockedTarget = *Third; TestTrue(TEXT("The third of them locked, and all where they were"), Names() == Was); (*Third)->SetActorLocation(FVector(3.0e5, 0.0, 0.0)); TestTrue(TEXT("Nearer than any other, and still there"), Names() == Was); } else { AddError(TEXT("There is no third ship")); }
+		AProceduralStarship* Far = nullptr; for (AProceduralStarship* S : M.Ships) { if (!Was.ContainsByPredicate([&](const FString& N) { return N.Contains(S->GetDisplayName().Replace(TEXT("USS "), TEXT(""))); })) { Far = S; } }
+		if (TestNotNull(TEXT("One that is not shown"), Far)) { Us.Weapons->LockedTarget = Far; const TArray<FString> With = Names(); int32 Same = 0; for (int32 i = 0; i < 4; ++i) { Same += With[i] == Was[i] ? 1 : 0; } TestTrue(*FString::Printf(TEXT("Locked from the board she is shown, and %d of the others are where they were"), Same), Same == 3 && With.ContainsByPredicate([&](const FString& N) { return N.Contains(Far->GetDisplayName().Replace(TEXT("USS "), TEXT(""))); })); }
+		Us.Weapons->ClearTarget(); for (int32 i = 0; i < M.Ships.Num(); ++i) { M.Ships[i]->SetActorLocation(Places[i]); } H.PickTab(ECornerTab::Map); Now(); H.PickTab(ECornerTab::Tactical); TestTrue(TEXT("Turned to anew it is made anew"), Names() == Was);
+		// The hails and what there is to scan as well.
+		for (const ECornerTab T : { ECornerTab::Comms, ECornerTab::Science }) { H.PickTab(T); auto Things = [&]() { TArray<const AActor*> Out; for (const FCornerRow& R : Now().Rows) { for (const FCornerCell& C : R.Cells) { if (C.Thing.IsValid()) { Out.Add(C.Thing.Get()); } } } return Out; }; const TArray<const AActor*> Then = Things(); TestTrue(TEXT("Several of them"), Then.Num() >= 4); Haul->SetActorLocation(FVector(3.2e6, 0.0, 0.0)); TestTrue(*FString::Printf(TEXT("%s: another is nearer now, and nobody moves"), SlonkCorner::TabName(T)), Things() == Then); Haul->SetActorLocation(Places[0]); }
+		bool bSaid = false; for (const FCornerCell& C : [&]() { H.PickTab(ECornerTab::Comms); return Now().Rows.Last().Cells; }()) { bSaid |= C.Value.EndsWith(TEXT(" more")); } TestTrue(TEXT("More in hail than there is room for: it says so"), bSaid);
+	}
+	// With the button down on one of its rows nothing changes, whatever comes up. A click on what is dull, or only to be read, goes no further.
+	{
+		Us.Systems->SetAlert(EAlertState::Green); H.PickTab(ECornerTab::Tactical); P.Frames(Run); FHand Hand(P); const ULcarsButton* On = nullptr; const ULcarsButton* Dull = nullptr; D->EachButton([&](ULcarsButton& B, const FString& Name) { if (Name == TEXT("Yellow alert")) { On = &B; } if (!B.GetIsEnabled() && !Dull) { Dull = &B; } });
+		if (TestTrue(TEXT("There are both"), On && Dull))
+		{
+			Hand.Over(Dull); TestTrue(TEXT("Dull, and all the same it keeps the click"), Hand.Press(EKeys::LeftMouseButton) && Hand.Press(EKeys::LeftMouseButton, true)); Hand.Release(EKeys::LeftMouseButton); const int32 Times = D->TimesBuilt();
+			Hand.Over(On); Hand.Press(EKeys::LeftMouseButton); TestTrue(TEXT("Down on it"), On->IsPressed()); H.PickTab(ECornerTab::Systems); P.Frames(Run, 0.3f); TestEqual(TEXT("Another tab comes up, and waits"), D->TimesBuilt(), Times);
+			Hand.Release(EKeys::LeftMouseButton); TestTrue(TEXT("The click is what it was"), Us.Systems->GetAlert() == EAlertState::Yellow); P.Frames(Run, 0.3f); TestTrue(TEXT("and now the tab is up"), D->TimesBuilt() > Times);
+		}
+	}
+	// A long text keeps to its rows, however long, and is set as it is written.
+	// (The display is given it, and does not read the ship.)
+	UOrderWidget::StandInShip = nullptr;
+	for (const int32 Lines : { 1, 2, 3 })
+	{
+		FCornerReadout R; R.bUp = R.bTabs = true; R.Tab = ECornerTab::Mission; FString Long; for (int32 i = 0; i < 12; ++i) { Long += TEXT("The Long Haul has been adrift for nine days, and somebody aboard is still answering. "); } R.Prose(Lines, Long, Lcars::Ink); while (R.Height() < SlonkCorner::Rows) { R.Row().Add(FCornerCell(TEXT("Under it"), FString(), Lcars::Ink)); }
+		P.Frames([&](float Dt) { D->Show(R); D->Advance(Dt); }); Whole(*this, *D, R, FString::Printf(TEXT("A long text in %d rows"), Lines));
+	}
+	UOrderWidget::StandInShip = &Us;
+	// Loading, there is none of it. (By its own clock, as the game has it.)
+	if (IConsoleVariable* Loading = IConsoleManager::Get().FindConsoleVariable(TEXT("slonk.UI.Loading")))
+	{
+		const float Was = Loading->GetFloat(); auto Tick = [&](float Dt) { D->NativeTick(FGeometry(), Dt); }; P.Frames(Tick); TestTrue(TEXT("There"), D->IsShown()); Loading->Set(0.5f, ECVF_SetByCode); P.Frames(Tick); TestFalse(TEXT("Not on the loading screen"), D->IsShown()); Loading->Set(Was, ECVF_SetByCode); P.Frames(Tick); TestTrue(TEXT("and there again"), D->IsShown());
+	}
 	// A ship called: she is on the channel, and what can be said to her is there; said, she answers.
 	H.PickTab(ECornerTab::Comms); P.Frames(Run); TestTrue(TEXT("Hailed"), D->PressNamed(TEXT("Hail the Long Haul")) && H.OnChannel == Haul && SlonkCorner::Channel(Us) == Haul->Conduct); P.Frames(Run); TestTrue(TEXT("Her name at the head"), Now().Rows[0].Cells[0].Text.StartsWith(TEXT("Long Haul")) && Now().Rows[0].Cells[1].Thing == Haul);
 	bool bSaid = false; for (const FCornerRow& R : Now().Rows) { for (const FCornerCell& C : R.Cells) { if (C.Order.Is(TEXT("hail.say")) && !bSaid) { bSaid = true; TestTrue(*FString::Printf(TEXT("\"%s\" said"), *C.Text), D->PressNamed(C.Text)); } } } TestTrue(TEXT("Something could be said"), bSaid); P.Frames(Run);
 	TestTrue(*FString::Printf(TEXT("She answers: %s"), *Haul->Conduct->GetLastWords()), !Haul->Conduct->GetLastWords().IsEmpty() && Now().Rows[1].Cells[0].Text.Contains(Haul->Conduct->GetLastWords()));
+	TestTrue(TEXT("The channel closed"), D->PressNamed(TEXT("Close the channel")) && !H.OnChannel.IsValid() && !SlonkCorner::Channel(Us) && SlonkOrders::Why(Us, SlonkOrders::FOrder(TEXT("hail.close"))).Contains(TEXT("no channel"))); P.Frames(Run); TestTrue(TEXT("and the others are there to be called"), Now().Rows[0].Cells[0].Text.StartsWith(TEXT("Hail ")));
+	// One of ours, with us: everything that she can be told is there.
+	{
+		FHelmStage K(TEXT("SlonkCornerMate"), 1.f); AProceduralStarship* Hood = K.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(0.0, 4.0, 0.0)); K.Us->Company->Ask(*Hood); for (int32 i = 0; i < 600 && !Hood->Conduct->IsBeside(); ++i) { K.Us->Company->TickComponent(0.05f, LEVELTICK_All, nullptr); Hood->Tick(0.05f); }
+		K.Hud->GetNavObjects(true); K.Hud->OnChannel = Hood;
+		for (ELcarsTypeface Face : { ELcarsTypeface::Lcars, ELcarsTypeface::Condensed, ELcarsTypeface::Standard })
+		{
+			FPart Q(K, UCornerDisplay::StaticClass(), FVector2D(1920.0, 1080.0), Face); UCornerDisplay* C = CastChecked<UCornerDisplay>(Q.Its); K.Hud->PickTab(ECornerTab::Comms); FCornerReadout R; Q.Frames([&](float Dt) { R = FCornerReadout(); K.Hud->ReadCorner(R); C->Show(R); C->Advance(Dt); });
+			int32 Told = 0; for (const FCornerRow& W : R.Rows) { for (const FCornerCell& X : W.Cells) { Told += X.Order.Is(TEXT("company.order")) ? 1 : 0; } } TestEqual(*FString::Printf(TEXT("%s: all five orders"), Lcars::TypefaceName(Face)), Told, (int32)SlonkAid::EOrder::Count); TestTrue(TEXT("in the room there is"), R.Height() <= SlonkCorner::Rows); Whole(*this, *C, R, FString::Printf(TEXT("%s, with us"), Lcars::TypefaceName(Face)));
+		}
+	}
 	// However it stands between us and a Klingon, all that can be said to him is there, and how he is.
 	{
 		FHelmStage K(TEXT("SlonkCornerTalk"), 1.f); AProceduralStarship* D7 = K.Add(EStarshipClass::D7, TEXT("Kesh'dar of the House of Mogh"), FVector(25.0, 0.0, 0.0)); K.Hud->GetNavObjects(true); TSet<FString> Words;
@@ -199,12 +373,42 @@ bool FSlonkPointerCornerTest::RunTest(const FString& Parameters)
 			for (ELcarsTypeface Face : { ELcarsTypeface::Lcars, ELcarsTypeface::Condensed, ELcarsTypeface::Standard })
 			{
 				FPart Q(K, UCornerDisplay::StaticClass(), FVector2D(1920.0, 1080.0), Face); UCornerDisplay* C = CastChecked<UCornerDisplay>(Q.Its); K.Hud->PickTab(ECornerTab::Comms); FCornerReadout R; Q.Frames([&](float Dt) { R = FCornerReadout(); K.Hud->ReadCorner(R); C->Show(R); C->Advance(Dt); });
-				Whole(*this, *C, R, FString::Printf(TEXT("%s, %s"), Lcars::TypefaceName(Face), How)); if (TestTrue(*FString::Printf(TEXT("%s: he is on the channel (%s)"), How, R.Rows.Num() ? *R.Rows[0].Cells[0].Text : TEXT("no rows")), R.Rows.Num() > 1 && R.Rows[0].Cells.Num() == 2 && R.Rows[0].Cells[1].Thing == D7)) { Words.Add(R.Rows[0].Cells[0].Value); }
+				Whole(*this, *C, R, FString::Printf(TEXT("%s, %s"), Lcars::TypefaceName(Face), How)); if (TestTrue(*FString::Printf(TEXT("%s: he is on the channel (%s)"), How, R.Rows.Num() ? *R.Rows[0].Cells[0].Text : TEXT("no rows")), R.Rows.Num() > 1 && R.Rows[0].Cells.Num() == 3 && R.Rows[0].Cells[1].Thing == D7 && R.Rows[0].Cells[2].Order.Is(TEXT("hail.close")))) { Words.Add(R.Rows[0].Cells[0].Value); }
 			}
 		};
 		auto Go = [&](float Seconds) { K.Run(Seconds, [&]() { K.Us->Watch->TickComponent(0.05f, LEVELTICK_All, nullptr); }); };
 		Go(1.f); Look(TEXT("At peace"), EMood::Calm); K.Us->Weapons->LockedTarget = D7; Go(6.f); Look(TEXT("He asks why"), EMood::Warning); K.Hit(D7, 40.f); Go(0.5f); Look(TEXT("He fights"), EMood::Fighting);
 		AddInfo(TEXT("How he is: ") + FString::Join(Words, TEXT(", "))); TestTrue(TEXT("Another word for each"), Words.Num() >= 3);
+	}
+	// While we talk to one ship another has something to say to us: she can be seen to wait, and be turned to. A call that is closed stays
+	// closed till she has something new to say; whoever has gone is off the channel; and one that has struck asks for nothing.
+	{
+		FHelmStage K(TEXT("SlonkCornerWaits"), 1.f); AProceduralStarship* Trader = K.Add(EStarshipClass::Freighter, TEXT("Long Haul"), FVector(20.0, 0.0, 0.0)); AProceduralStarship* D7 = K.Add(EStarshipClass::D7, TEXT("Kesh'dar"), FVector(25.0, 3.0, 0.0)); AStarshipHUD& Hud = *K.Hud; Hud.GetNavObjects(true);
+		auto Go = [&](float Seconds) { K.Run(Seconds, [&]() { K.Us->Watch->TickComponent(0.05f, LEVELTICK_All, nullptr); }); }; auto Read = [&]() { FCornerReadout R; Hud.ReadCorner(R); return R; }; auto Give = [&](const TCHAR* Id, AActor* Of = nullptr) { return SlonkOrders::Give(*K.Us, SlonkOrders::FOrder(Id, Of)); };
+		auto Calls = [&](ECornerTab T) { return SlonkCorner::Needs(*K.Us).ContainsByPredicate([T](const SlonkCorner::FNeed& N) { return N.Tab == T; }); };
+		Go(1.f); TestFalse(TEXT("Nobody needs anything"), Calls(ECornerTab::Comms) || Calls(ECornerTab::Tactical)); TestTrue(TEXT("The trader called"), Give(TEXT("hail.open"), Trader)); K.Us->Weapons->LockedTarget = D7; Go(6.f); K.Us->Weapons->ClearTarget();
+		if (TestTrue(TEXT("The Klingon asks what we are about"), SlonkCorner::Waits(*D7->Conduct)))
+		{
+			TestTrue(TEXT("Comms has something that will not wait"), Calls(ECornerTab::Comms)); TestTrue(TEXT("We are still talking to the trader"), SlonkCorner::Channel(*K.Us) == Trader->Conduct); const FCornerReadout R = Read(); TestTrue(TEXT("and he is over her, waiting"), R.Rows[0].Cells[0].Order.Is(TEXT("hail.open")) && R.Rows[0].Cells[0].Order.Of == D7 && R.Rows[0].Cells[0].Value.StartsWith(TEXT("waiting")) && R.Rows[1].Cells[1].Thing == Trader && R.Height() <= SlonkCorner::Rows);
+			TestTrue(TEXT("Closed, it is he"), Give(TEXT("hail.close")) && SlonkCorner::Channel(*K.Us) == D7->Conduct); TestTrue(TEXT("Closed again, it is nobody"), Give(TEXT("hail.close")) && !SlonkCorner::Channel(*K.Us)); SlonkCorner::Tend(*K.Us); TestTrue(TEXT("and stays so, while he waits"), !SlonkCorner::Channel(*K.Us) && Hud.HungUp == D7);
+			const FCornerReadout L = Read(); TestTrue(TEXT("On the list he is told from the others"), L.Rows.ContainsByPredicate([&](const FCornerRow& W) { return W.Cells[0].Order.Of == D7 && W.Cells[0].Value.StartsWith(TEXT("waiting")); }));
+			// Answered from the list, he is on the channel from then on, whatever he says to it.
+			SlonkOrders::FOrder Say(TEXT("hail.say"), D7, (double)(int32)SlonkMind::EHail::Peace); TestTrue(TEXT("Answered"), SlonkOrders::Give(*K.Us, Say) && Hud.OnChannel == D7 && SlonkCorner::Channel(*K.Us) == D7->Conduct); Go(1.f); TestTrue(TEXT("and still on it"), SlonkCorner::Channel(*K.Us) == D7->Conduct);
+		}
+		const FVector Was = D7->GetActorLocation(); D7->SetActorLocation(FVector(9.0e8, 0.0, 0.0)); Go(0.2f); SlonkCorner::Tend(*K.Us); D7->SetActorLocation(Was); Go(0.2f); TestTrue(TEXT("Gone out of hail and back: off the channel"), Hud.OnChannel != D7);
+		// He fights, and is a threat; a second is another.
+		K.Hit(D7, 30.f); Go(4.f); TestTrue(TEXT("A threat"), Calls(ECornerTab::Tactical)); const int32 One = SlonkCorner::Needs(*K.Us).Num(); AProceduralStarship* Other = K.Add(EStarshipClass::D7, TEXT("Vor'nak"), FVector(26.0, -3.0, 0.0), 9); K.Hit(Other, 30.f); Go(4.f); TestTrue(TEXT("Two of them"), SlonkCorner::Needs(*K.Us).Num() > One);
+	}
+	// One that has struck waits for our mercy, and not for an answer: she calls nobody to the board, and can be told what there is to tell her.
+	{
+		FHelmStage K(TEXT("SlonkCornerStruck"), 1.f); AProceduralStarship* Pirate = K.Add(EStarshipClass::OrionPirate, TEXT("Fair Share"), FVector(30.0, 0.0, 0.0)); K.Hud->GetNavObjects(true); auto Go = [&](float Seconds) { K.Run(Seconds, [&]() { K.Us->Watch->TickComponent(0.05f, LEVELTICK_All, nullptr); }); };
+		K.Hit(Pirate, 10.f); Go(0.5f); Pirate->Shields = 0.f; Pirate->Health = Pirate->MaxHealth * 0.12f; for (int32 i = 0; i < 20 && K.Mood(Pirate) != EMood::Yielded; ++i) { K.Hit(Pirate, 0.5f); Go(0.3f); }
+		if (TestTrue(TEXT("She strikes"), K.Mood(Pirate) == EMood::Yielded)) { TestFalse(TEXT("and waits for no answer"), SlonkCorner::Waits(*Pirate->Conduct) || SlonkCorner::Needs(*K.Us).ContainsByPredicate([](const SlonkCorner::FNeed& N) { return N.Tab == ECornerTab::Comms; })); K.Hud->OnChannel = Pirate; K.Hud->PickTab(ECornerTab::Comms); FCornerReadout R; K.Hud->ReadCorner(R); TestTrue(*FString::Printf(TEXT("How she is: %s"), R.Rows.Num() ? *R.Rows[0].Cells[0].Value : TEXT("no rows")), R.Rows.Num() > 2 && !R.Rows[0].Cells[0].Value.IsEmpty() && !R.Rows[0].Cells[0].Value.StartsWith(TEXT("waiting"))); }
+	}
+	// Something more of the same kind, long after the captain has turned to something else: it comes up for that.
+	{
+		using enum ECornerTab; const uint32 Fight = FCornerTurn::Bit(Tactical); FCornerTurn C; C.Tick(0.1f, Fight, true); C.Pick(Systems); for (int32 i = 0; i < 600; ++i) { C.Tick(0.1f, Fight, true); } TestTrue(TEXT("The first was put off"), C.Now() == Systems); C.Tick(0.1f, Fight, true, Fight); TestTrue(TEXT("The second is news"), C.Now() == Tactical && C.IsCalled());
+		FCornerTurn B; B.Tick(0.1f, Fight, true); B.Pick(Systems); B.Tick(0.1f, Fight, true, Fight); TestTrue(TEXT("but not in the middle of something"), B.Now() == Systems && B.Calls(Tactical));
 	}
 	// A list that is open on a ship goes by her name when it is known.
 	{

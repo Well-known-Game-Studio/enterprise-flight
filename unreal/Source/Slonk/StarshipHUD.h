@@ -63,6 +63,8 @@ public:
 	/** The figures as they are now, for the flight display. */
 	void Read(struct FFlightReadout& Out);
 	void ReadLoading(struct FLoadingReadout& Out) const;
+	/** The game is still being got ready, and the loading screen is up. */
+	bool IsLoading() const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HUD")
 	bool bShowHelp = true;
@@ -97,6 +99,10 @@ public:
 
 	/** The ship that the captain is speaking to, as the corner display has it. */
 	TWeakObjectPtr<AActor> OnChannel;
+	/** One that waits for an answer, and whose call the captain has closed: she is on the list with the others till she has something new to say. */
+	TWeakObjectPtr<AActor> HungUp;
+	/** Who stands where on the corner display's lists. */
+	FCornerPlaces CornerPlaces;
 	/** The corner display: the captain picks a tab. */
 	void PickTab(ECornerTab To) { bShowMinimap = true; Corner.Pick(To); }
 	/** What stands on the corner display now. */
@@ -109,6 +115,9 @@ public:
 	/** The view that a frame is seen by. */
 	struct FViewNow { FVector Eye = FVector::ZeroVector; FRotator Look = FRotator::ZeroRotator; double Focal = 960.0; FVector2D Size = FVector2D(1920.0, 1080.0); };
 	FViewNow ViewNow() const;
+	/** How many of the view's pixels it is from the eye to the picture, for a camera and a window of that size: as the engine makes
+	 *  its picture (here it is the height that a field of view is kept for, and a broader window sees more to the sides). */
+	static double FocalFor(struct FMinimalViewInfo Camera, int32 Axis, const FVector2D& Size);
 	/** (The tests have no camera.) */
 	TOptional<FViewNow> ViewForTest;
 	/** What is there to be pointed at: a mark or its name, a dot on the map, a world itself. Null for the empty view. */
@@ -117,8 +126,9 @@ public:
 	FVector WayAt(const FVector2D& Px) const;
 	/** Where in the view a place in space is seen; false when it is behind us. */
 	bool SeenAt(const FVector& Where, FVector2D& OutPx) const;
-	/** Under one of the display's own parts. */
-	bool IsOnDisplay(const FVector2D& Px) const { for (const FBox2D& B : Parts) { if (B.IsInside(Px)) { return true; } } return false; }
+	/** Under one of the display's own parts, as they were last drawn (put away, they are nowhere). */
+	bool IsOnDisplay(const FVector2D& Px) const { if (!IsDrawn()) { return false; } for (const FBox2D& B : Parts) { if (B.IsInside(Px)) { return true; } } return false; }
+	bool IsDrawn() const { return GFrameCounter <= MarksAt + 2; }
 	/** Pixels to a unit of the display's; and the window in those. */
 	double UnitScale() const;
 	FVector2D WindowUnits() const { return ViewNow().Size / FMath::Max(UnitScale(), 0.01); }
@@ -128,7 +138,7 @@ public:
 	/** A mark as it was last drawn. */
 	struct FNavMark { TWeakObjectPtr<AActor> Of; FVector2D At = FVector2D::ZeroVector; double Reach = 0.0; FBox2D Name = FBox2D(ForceInit); };
 	const TArray<FNavMark>& GetMarks() const { return Marks; }
-	void SetMarksForTest(const TArray<FNavMark>& In) { Marks = In; MarksAt = GFrameCounter; }
+	void SetMarksForTest(const TArray<FNavMark>& In, const TArray<FBox2D>& InParts = {}) { Marks = In; Parts = InParts; MarksAt = GFrameCounter; }
 
 	UFUNCTION(BlueprintCallable, Category = "HUD|Nav") void ToggleNavMarkers() { bShowNavMarkers = !bShowNavMarkers; }
 	UFUNCTION(BlueprintCallable, Category = "HUD|Nav") void ToggleMinimap() { bShowMinimap = !bShowMinimap; }
@@ -164,7 +174,7 @@ private:
 	FCornerTurn Corner;
 	/** The corner is turned: once a frame, whatever is drawn. */
 	void TurnCorner(const AStarshipPawn& Ship, float Dt);
-	uint32 CornerNeeds = 0; float CornerLook = 0.f;
+	TArray<SlonkCorner::FNeed> CornerNeeds; float CornerLook = 0.f;
 	TArray<FNavMark> Marks; uint64 MarksAt = 0;
 	/** The display's own parts, as the marks were last drawn round them. */
 	TArray<FBox2D> Parts;

@@ -110,23 +110,40 @@ aboard, the deck's.
 
 A pane under everything else takes the mouse in flight, so the display's own buttons come before it. What a press means is
 the controller's: the left button acts when it comes up, and not if it has gone more than eight pixels; held, the right
-steers and the middle looks. The click that brings the window back to the front is no order.
+steers and the middle looks. With the right one held the left is a trigger, and it stops only what it began: phasers that
+the tactical officer was told to fire go on. The second click of a double click is no order, and neither is a click on
+the view that brings the window back to the front. When a button that steers or looks comes up the pointer is where it
+was when it went down.
 
 What is under the pointer is looked for in the order that the eye would: the marks, the nearest first; their names; and
 then the things themselves, the first that lies that way. A ship before a world is the ship, and a world before a ship is
-the world. What it is on is ringed and named in white.
+the world. A ship near enough to be seen as one is met by the box that she is built in, so past her bow is the sky; one
+whose mark has been put away, and that is too far off to be seen, is not there to be clicked. What it is on is ringed and
+named in white.
 
 The list opens beside the place, wholly in the window. Its rows stay where they are while it is up: what can no longer be
 done goes dull and nothing takes its place under the hand. Its heading goes by the name that we have for the ship, and
-changes when we learn it. A click on something else opens that thing's list; one on the empty view closes it, and does no
+changes when we learn it. When the watch loses her the list closes, since a list that stayed would tell where she is. A click on something else opens that thing's list; one on the empty view closes it, and does no
 more than that.
 
 ### The corner display
 
 Eight rows and six tabs. Each row has one to four cells; a cell with a ground of its own can be clicked. A row is made
-anew only when what it does has changed, and never between a button going down and coming up. Contacts stand with those
-who mean us harm first and then in the order they were first seen in, not by how far off they are, so that nobody
-changes places while they are being pointed at. "..." opens the list of all that can be ordered of the thing in that row.
+anew only when what it does has changed, and never between a button going down and coming up. A click on any of it goes no
+further, though there be nothing there to press: behind it is the view, and there the button is a trigger.
+
+A list has the likeliest in it: who we have locked, those who mean us harm, then the nearest. Once in it a thing keeps its
+row, whatever it does, until it is gone or something that matters more needs the room; turned to anew, the list is made
+anew. What there is no room for is counted ("6 more"), and the count opens the board that has all of it. "..." opens the
+list of all that can be ordered of the thing in that row. Prose has as many rows as it is given, and ends in dots.
+
+A tab comes up by itself for somebody new: a second ship that opens fire is news, though we have been in a fight for a
+minute. It goes back when it is over. It does not come up in the middle of something that was picked, nor late for what
+came up meanwhile; the tab has a light on it then.
+
+On Comms, whoever was called is on the channel, and whoever says something to us is if nobody else is. Another who waits
+stands over them, with the seconds that are left. "Close" closes the call: one that was waiting goes on waiting, on the
+list with the others, until there is something new to say.
 
 It turns by itself for two things: somebody means us harm (tactical), somebody waits for an answer (comms). The newest
 comes up; when it is over the display waits six seconds and goes back to where it was. A tab that the captain picks is

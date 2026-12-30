@@ -42,7 +42,10 @@ namespace SlonkOrders
 	/** What can be ordered of a thing now, what is likeliest first. */
 	SLONK_API TArray<FOrder> About(AStarshipPawn& Us, AActor* Thing);
 
-	/** The captain's words made an order of; false when nothing is to be made of them. */
+	/** The captain's words made orders of, in the order that they were said in; false when nothing is to be made of them, or not of all
+	 *  of them. (Unknown: somebody or something that was named and is not to be found.) */
+	SLONK_API bool ReadAll(AStarshipPawn& Us, const FString& Said, TArray<FOrder>& Out, FString* Unknown = nullptr);
+	/** The same for words that are one order and no more. */
 	SLONK_API bool Read(AStarshipPawn& Us, const FString& Said, FOrder& Out);
 	/** Said on the bridge: made out and given, or asked for again. */
 	SLONK_API bool Hear(AStarshipPawn& Us, const FString& Said);
@@ -55,6 +58,9 @@ namespace SlonkOrders
 	SLONK_API FString SayHeading(const FVector& Dir);
 	/** "one quarter impulse". */
 	SLONK_API FString SayShare(double Share);
+	/** The boards that fill the screen, and what each may be asked for as (with a bar between). */
+	int32 NumBoards();
+	const TCHAR* BoardWords(int32 Which);
 	/** What the bridge calls it in a sentence: "the Long Haul", "contact 3", "Vulcan". */
 	SLONK_API FString Named(AStarshipPawn& Us, const AActor* A);
 }
