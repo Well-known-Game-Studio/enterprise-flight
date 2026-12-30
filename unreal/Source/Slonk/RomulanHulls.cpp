@@ -17,7 +17,7 @@ namespace SlonkDesign
 		const bool Escort=Class==EStarshipClass::RomulanEscort;
 		const bool Large=IsWarbird(Class);
 		FRandomStream R(Seed);
-		const double Span=(Classic?.579:Heavy?.428:Large?.284:Scout?.54:Escort?.372:.423)*R.FRandRange(.97f,1.03f);
+		const double Span=(Classic?.624:Heavy?.428:Large?.284:Scout?.54:Escort?.372:.423)*R.FRandRange(.97f,1.03f);
 		const double Rise=(Large?.142:.074)*R.FRandRange(.95f,1.05f);
 		const int Count=R.RandRange(7,10);
 		const FVector X=FVector::ForwardVector, Y=FVector::RightVector, Z=FVector::UpVector;
@@ -172,61 +172,112 @@ namespace SlonkDesign
 
 		if (Classic)
 		{
-			const FVector C(.19,0,0);
-			Turn(0,C,false,{{0,-.078},{.205,-.078},{.245,-.049},{.297,-.022},{.31,-.009},
-				{.31,.009},{.299,.023},{.223,.055},{.126,.073},{0,.073}});
-			Turn(2,C,false,{{.304,-.007},{.311,-.006},{.311,.006},{.304,.007}});
-			Turn(2,C,false,{{0,.07},{.109,.071},{.096,.078},{0,.078}});
-			Turn(0,C,false,{{0,.077},{.078,.077},{.054,.093},{.032,.099},{0,.1}});
-			Plate(0,{},X,Z,.024,{{-.175,.02},{-.17,.074},{-.098,.186},{-.068,.19},{.103,.074},{.093,.012}});
-			Plate(2,{},X,Z,.026,{{-.153,.072},{-.092,.175},{-.076,.175},{-.122,.071}});
-			Body(0,0,{{-.215,.025,.019,.023},{-.139,.071,.043,.03},{.004,.098,.061,.021},{.152,.067,.045,.04}});
-			for (int I=-23; I<=23; ++I)
+			// The wide fan and the inner wing share one flat painting surface.
+			// All dimensions below are fractions of nominal ship length.
+			constexpr double Root=.34;
+			constexpr double Belly=-.035;
+			const double TipHeight=.217+R.FRandRange(-.009f,.009f);
+			const double Slope=TipHeight/(Span-Root);
+			const FVector C(.135,0,0);
+			Turn(0,C,false,{{0,-.032},{.322,-.032},{.35,-.022},{.365,-.009},
+				{.365,.008},{.339,.026},{.242,.052},{.122,.075},{0,.075}});
+			Turn(2,C,false,{{.362,-.005},{.366,-.004},{.366,.004},{.362,.005}});
+			Turn(2,C,false,{{0,.072},{.116,.072},{.101,.081},{0,.081}});
+			Turn(0,C,false,{{0,.08},{.082,.08},{.065,.091},{0,.093}});
+			Plate(0,-Z*.017,X,Y,.036,{
+				{-.5,-.244},{-.282,-Root},{.135,-Root},{.235,-.322},{.326,-.282},
+				{.407,-.209},{.456,-.119},{.474,0},{.456,.119},{.407,.209},{.326,.282},
+				{.235,.322},{.135,Root},{-.282,Root},{-.5,.244},{-.465,.185},
+				{-.44,.116},{-.428,.052},{-.425,0},{-.428,-.052},{-.44,-.116},{-.465,-.185}});
+			Body(0,0,{{-.423,.027,.014,.008},{-.302,.126,.029,.019},
+				{-.134,.208,.042,.025},{.039,.194,.053,.028},{.172,.101,.042,.028}});
+			Plate(0,{},X,Z,.012,{{-.463,.006},{-.445,.125},{-.425,.122},{-.138,.055},{-.192,.027},{-.414,-.014}});
+			Plate(2,{},X,Z,.013,{{-.451,.023},{-.441,.105},{-.428,.099},{-.427,.029}});
+			for (int I=-10; I<=10; ++I)
 			{
 				const FRotator Rot(0,I*6.,0);
-				if (I%4) { Light(W,C+Rot.Vector()*.311,{.003,.008,.004},Rot); }
+				if (I%4) { Light(W,C+Rot.Vector()*.366,{.003,.007,.003},Rot); }
 			}
-			Panel(1,{.498,0,-.006},{.005,.052,.023});
-			Light(G,{.5,0,-.006},{.002,.038,.008});
-			// A ventral bird assembled from nested, tapered vanes on the flat belly.
-			Plate(3,-Z*.0785,X,Y,.002,{{.004,-.062},{.121,-.026},{.228,-.046},{.292,-.025},
-				{.325,-.014},{.348,.012},{.303,.015},{.253,.043},{.129,.032},{.008,.064},{.041,0}});
-			Plate(4,-Z*.08,X,Y,.0018,{{.018,-.041},{.148,-.013},{.249,-.012},{.279,0},
-				{.224,.016},{.157,.009},{.027,.044},{.074,0}});
-			Plate(4,-Z*.08,X,Y,.0018,{{.309,-.009},{.321,-.011},{.334,.005},{.314,.002}});
+			Panel(1,{.5,0,0},{.003,.026,.014});
+			Light(G,{.501,0,0},{.001,.014,.005});
+
+			// Thin, layered inlays use the existing dark, vermilion and gold
+			// material slots. Keep each color at its own depth on the silver skin.
+			auto Paint=[&](int Slot,int Layer,FVector Across,std::initializer_list<FVector2D> Shape)
+			{
+				Plate(Slot,Z*(Belly-.00045-.00048*Layer),X,Across,.00062,Shape);
+			};
+			// The central bird crosses the innermost scallops on layer 4.
+			Paint(1,5,Y,{{-.356,-.112},{-.241,-.058},{-.174,-.043},{-.06,-.093},{.083,-.098},
+				{.178,-.071},{.21,-.033},{.353,0},{.21,.033},{.178,.071},{.083,.098},
+				{-.06,.093},{-.174,.043},{-.241,.058},{-.356,.112},{-.318,0}});
+			Paint(3,6,Y,{{-.338,-.097},{-.172,-.035},{-.045,-.085},{.078,-.09},{.171,-.062},
+				{.208,-.021},{.32,0},{.208,.021},{.171,.062},{.078,.09},{-.045,.085},
+				{-.172,.035},{-.338,.097},{-.301,0}});
+			Paint(4,7,Y,{{-.38,0},{-.274,-.036},{-.16,-.023},{-.039,-.071},{.093,-.072},
+				{.176,-.043},{.257,0},{.176,.043},{.093,.072},{-.039,.071},{-.16,.023},{-.274,.036}});
+
 			for (double S : {-1.,1.})
 			{
-				Plate(0,{},X,Y*S,.045,{{-.323,Span},{-.014,Span},{.224,.222},{.079,.162},{-.063,.145}});
-				Plate(2,Z*.024,X,Y*S,.006,{{-.279,Span-.029},{-.075,Span-.03},{.141,.264},{.022,.235}});
-				for (int I=0; I<Count; ++I)
+				const FVector Across=Y*S;
+				Paint(1,8,Across,{{-.153,.024},{-.097,.055},{.064,.055},{.105,.028},{-.086,.016}});
+				Paint(3,9,Across,{{-.114,.027},{-.085,.045},{.034,.045},{.069,.029}});
+				Paint(1,8,Across,{{.116,.051},{.175,.017},{.205,.018},{.155,.049}});
+				Paint(4,9,Across,{{.156,.037},{.177,.024},{.186,.025},{.164,.037}});
+				Paint(1,0,Across,{{-.376,.17},{-.269,.064},{-.151,.038},{-.217,.112},{-.294,.153}});
+				Paint(3,1,Across,{{-.36,.161},{-.261,.068},{-.169,.046},{-.223,.106},{-.285,.143}});
+				Paint(4,2,Across,{{-.335,.146},{-.253,.073},{-.19,.056},{-.243,.112}});
+
+				// Extrude and color the outer panel in plan, then shear the
+				// entire tip assembly through the same dihedral about the root.
+				const int32 First=H->GetMeshRef().MaxVertexID();
+				Plate(0,Z*-.017,X,Across,.036,{{-.282,Root},{.135,Root},{.346,Span},{.147,Span}});
+				Plate(2,Z*.002,X,Across,.003,{{-.255,.346},{-.225,.346},{.163,Span},{.146,Span}});
+				auto Feathers=[&](double Start,double End,int Num,double Back,double LastBack,double Front,double LastFront)
 				{
-					const double V=.038+I*.014;
-					const double A=.269-I*.003;
-					Plate(I%3?3:4,-Z*.0793,X,Y*S,.0014,{{A,V-.012},{A+.025,V+.001},
-						{.13+I*.005,V+.002},{.088+I*.004,V-.002}});
-				}
-				Plate(3,-Z*.0803,X,Y*S,.0013,{{.19,.023},{.263,.159},{.303,.138},{.274,.038}});
-				Plate(4,-Z*.081,X,Y*S,.0013,{{.231,.04},{.267,.142},{.284,.134},{.26,.052}});
-				for (int J=0; J<3; ++J)
+					for (int I=0; I<Num; ++I)
+					{
+						const double A=double(I)/Num, B=double(I+1)/Num;
+						const double U=FMath::Lerp(Start,End,A), V=FMath::Lerp(Start,End,B);
+						const double F0=FMath::Lerp(Front,LastFront,A), F1=FMath::Lerp(Front,LastFront,B);
+						const double R0=FMath::Lerp(Back,LastBack,A), R1=FMath::Lerp(Back,LastBack,B);
+						const double Tip=(R0+R1)*.5+(I%2?.007:0.);
+						const double Mid=(U+V)*.5;
+						Paint(1,0,Across,{{F0,U},{F1,V},{R1+.066,V},{Tip+.014,Mid+.013},{Tip+.003,Mid+.007},{Tip,Mid},{Tip+.003,Mid-.007},{Tip+.014,Mid-.013},{R0+.066,U}});
+						Paint(3,1,Across,{{F0-.004,U+.002},{F1-.004,V-.002},{R1+.069,V-.002},{Tip+.022,Mid+.009},{Tip+.012,Mid},{Tip+.022,Mid-.009},{R0+.069,U+.002}});
+						Paint(4,2,Across,{{F0-.008,U+.003},{F1-.008,V-.003},{R1+.081,V-.003},{Tip+.045,Mid+.01},{Tip+.033,Mid},{Tip+.045,Mid-.01},{R0+.081,U+.003}});
+						const double Scallop=(F0+F1)*.5-(F0-R0)*.36;
+						Paint(1,3,Across,{{F0,U+.001},{F1,V-.001},{Scallop,Mid+.01},{Scallop-.012,Mid},{Scallop,Mid-.01}});
+						Paint(4,4,Across,{{F0-.002,U+.004},{F1-.002,V-.004},{Scallop+.007,Mid+.008},{Scallop,Mid},{Scallop+.007,Mid-.008}});
+					}
+				};
+				Feathers(Root,Span,6,-.25,.156,.117,.324);
+				auto& Wing=H->GetMeshRef();
+				for (int32 V=First; V<Wing.MaxVertexID(); ++V)
 				{
-					const double D=.027*J;
-					Plate(2,Z*.068,X,Y*S,.007,{{.105+D,.034},{.115+D,.036},{.174+D,.127},{.164+D,.128}});
+					FVector P=Wing.GetVertex(V);
+					P.Z+=Slope*(S*P.Y-Root*L);
+					Wing.SetVertex(V,P);
 				}
-				for (int I=0; I<6; ++I)
-				{
-					const double A=.149-I*.037;
-					Plate(I==2?4:3,-Z*.023,X,Y*S,.002,{{A,.265},{A-.025,.269},{A-.209,Span-.054},{A-.179,Span-.046}});
-				}
-				const FVector Engine(0,S*Span,0);
-				Turn(0,Engine,true,{{0,-.5},{.034,-.496},{.052,-.462},{.061,-.32},{.061,.045},{.052,.076},{0,.076}});
-				Turn(1,Engine,true,{{.054,.035},{.063,.035},{.063,.06},{.054,.06}});
+				Feathers(.079,Root,5,-.176,-.25,.158,.117);
+
+				// Long silver tubes with dark recessed end bells and cool collectors.
+				const FVector Engine(0,S*Span,TipHeight);
+				Turn(0,Engine,true,{{0,-.177},{.034,-.177},{.041,-.158},{.045,-.059},
+					{.046,.401},{.044,.45},{.039,.465},{0,.465}});
+				Turn(1,Engine,true,{{.033,-.179},{.044,-.176},{.044,-.113},{.038,-.099}});
+				Turn(2,Engine,true,{{.042,-.116},{.046,-.115},{.046,-.102},{.042,-.101}});
+				Turn(1,Engine,true,{{0,-.181},{.031,-.181},{.035,-.175},{0,-.174}});
+				Turn(1,Engine,true,{{0,.461},{.046,.453},{.047,.467},{.038,.48},{.024,.488},{0,.49}});
+				Turn(2,Engine,true,{{.044,.443},{.047,.444},{.047,.452},{.044,.453}});
 				CurrentMaterialID()=0;
-				RevolveX(G,Engine*L,Scaled({{0,.073},{.05,.073},{.045,.094},{.029,.113},{0,.12}},L,L),28);
-				for (int I=0; I<5; ++I)
+				RevolveX(G,Engine*L,Scaled({{0,.488},{.019,.485},{.012,.492},{0,.495}},L,L),24);
+				for (int J=0; J<5; ++J)
 				{
-					Panel(2,Engine+FVector(-.409+I*.016,S*.056,0),{.008,.007,.028});
+					Panel(2,Engine+FVector(-.164+.01*J,S*.044,0),{.004,.002,.013});
 				}
-				Lamps.Emplace((Engine+FVector(-.372,S*.059,.012))*L,URunningLightsComponent::FormationAmber(),ERunningLightMode::Blink,2.f,0.f,.002f*L);
+				Lamps.Emplace((Engine+FVector(.401,S*.046,.006))*L,URunningLightsComponent::FormationAmber(),
+					ERunningLightMode::Blink,2.f,0.f,.0016f*L);
 			}
 			return;
 		}
@@ -1186,6 +1237,29 @@ bool FRomulanHullTest::RunTest(const FString&)
 				TestEqual(TEXT("Four separate heavy drive faces"),Drives,15u);
 			}
 			if (Small) { TestEqual(TEXT("Scout has wider wings"),Bounds.Max.Y>.5*L,Class==EStarshipClass::RomulanScout); }
+			if (Class==EStarshipClass::RomulanBirdOfPrey)
+			{
+				FBox Collectors(ForceInit);
+				const auto& Emission=G->GetMeshRef();
+				for (int V : Emission.VertexIndicesItr())
+				{
+					const FVector P=Emission.GetVertex(V)/L;
+					if (FMath::Abs(P.Y)>.55) { Collectors+=P; }
+				}
+				TestTrue(TEXT("Paired raised collectors near the bow"),Collectors.IsValid &&
+					Collectors.Min.Z>.18 && Collectors.Min.X>.46 && Collectors.GetSize().Y>1.2);
+				int32 PaintedTips=0;
+				const auto& Shell=H->GetMeshRef();
+				const auto* IDs=Shell.Attributes()->GetMaterialID();
+				for (int T : Shell.TriangleIndicesItr())
+				{
+					if (IDs->GetValue(T)!=4) { continue; }
+					const FVector P=Shell.GetTriCentroid(T)/L;
+					if (FMath::Abs(P.Y)>.50 && P.Z>.05) { PaintedTips|=P.Y>0?1:2; }
+				}
+				TestEqual(TEXT("Gold feathers on both raised wings"),PaintedTips,3);
+				TestTrue(TEXT("Fan extends behind both engines"),Bounds.Min.X<-.49*L);
+			}
 			TestEqual(TEXT("Engine lights"),Lamps.Num(),2);
 			if (Span>0.) { TestEqual(TEXT("Seed repeatability"),FMath::IsNearlyEqual(Span,Bounds.Max.Y,.01),Seed==17); }
 			Span=Bounds.Max.Y;

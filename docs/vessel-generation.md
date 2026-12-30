@@ -804,3 +804,11 @@ Compare the hull component's GetRenderMesh triangle count with GetDynamicMesh wh
 Spawn `RomulanHeavyWarbird` with SizeCm 158000 and seed 66. This original command ship uses a wide, faceted flag bridge, gold-trimmed brow plates, paired communications arrays and two engine housings at each wingtip. Seed controls the wing span, armor courses and longitudinal stagger of the upper and lower drives. Inspect from the bow and side to see all four apertures and the clear passage between the wing roots.
 
 Both large warbirds use the R117 render filter. The heavy retains the structural foil and broad armor courses at distance, dropping raised shafts and inner ribs. Run `Slonk.Vessel.RomulanHulls` for engine placement, clearance, light positions, window coverage, symmetry and detail ranges. Compare with a `Dderidex` using the same seed at 135300 cm.
+
+## R119 Classic Romulan Bird-of-Prey
+
+Spawn `RomulanBirdOfPrey` at SizeCm 13100 with seed 66. From the bow, check that the central disk sits below both nacelles. In plan, the engine bells end well forward of the concave trailing edge. The low aft angle in *Balance of Terror* shows the gap between the bells and tail particularly well. Check the swept fin from above and the spread bird from below.
+
+Five inner and six outer feathers on each side use thin plates in the hull's accent material slots. The outer feathers and wing share a transform so the pattern follows changes in span and rise. Keep the central bird above the innermost feather layers to avoid coplanar surfaces. The small blue collectors use the glow mesh, separate from the amber running lights.
+
+Run `Slonk.Vessel.RomulanHulls` to check the raised collector positions, feather coverage on both wings and aft extent. For visual comparison, use the [episode stills and illustrated views](https://www.ex-astris-scientia.org/scans/romulans1.htm). The drawings are a proportion guide. The episode frames are perspective views.

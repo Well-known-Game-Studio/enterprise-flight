@@ -2215,20 +2215,20 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 		WindowSaucerRadius=0.f;
 		WindowHullMinX=L;
 		WindowHullMaxX=-L;
-		HullColor=Classic ? FLinearColor(.44f,.458f,.412f) :
+		HullColor=Classic ? FLinearColor(.56f,.58f,.605f) :
 			BuiltClass==EStarshipClass::RomulanScout ? FLinearColor(.175f,.395f,.338f) :
 			BuiltClass==EStarshipClass::RomulanEscort ? FLinearColor(.095f,.245f,.205f) :
 			BuiltClass==EStarshipClass::RomulanHeavyWarbird ? FLinearColor(.13f,.297f,.148f) :
 			Warbird ? FLinearColor(.086f,.285f,.192f) : FLinearColor(.158f,.302f,.245f);
 		HullAccentColors={FLinearColor(.021f,.042f,.047f),
 			Classic ? FLinearColor(.24f,.28f,.29f) : FLinearColor(.035f,.138f,.117f),
-			Classic ? FLinearColor(.58f,.083f,.034f) : FLinearColor(.193f,.385f,.226f),
-			Classic ? FLinearColor(.88f,.39f,.099f) : FLinearColor(.375f,.278f,.105f)};
-		HullMetallic=Classic?.24f:.45f;
-		HullRoughness=Classic?.5f:.395f;
-		GlowColor=Classic ? FLinearColor(1.f,.15f,.025f) : FLinearColor(.048f,1.f,.415f);
+			Classic ? FLinearColor(.58f,.105f,.032f) : FLinearColor(.193f,.385f,.226f),
+			Classic ? FLinearColor(.97f,.565f,.146f) : FLinearColor(.375f,.278f,.105f)};
+		HullMetallic=Classic?.59f:.45f;
+		HullRoughness=Classic?.32f:.395f;
+		GlowColor=Classic ? FLinearColor(.05f,.26f,1.f) : FLinearColor(.048f,1.f,.415f);
 		WarmGlowColor=FLinearColor(1.f,.73f,.39f);
-		GlowIntensity=Classic?14.f:28.f;
+		GlowIntensity=Classic?3.f:28.f;
 		if (BuiltClass==EStarshipClass::Dderidex)
 		{
 			GlowColor=FLinearColor(.13f,1.f,.035f);
