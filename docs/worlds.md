@@ -42,6 +42,10 @@ Forests stand in the valleys and thin out on the ridges, with meadows by the riv
 
 Some worlds are strange, more or less so. Their plants have other shapes and other colours, some of them glow, and where the air is thick there may be jellies up to eighty metres across drifting in the sky.
 
+Come down near a clearing and watch the animals before you move in. A grazer lowers its head to feed. A long-ear turns one ear at a time. Startle a group and the animals break into different strides as they scatter. On other planets you can find six-legged grazers with fans of horns, or creatures with folded sickles for forelimbs.
+
+See [wildlife in motion](wildlife-r127.md) for the close-ups, [coats and ground cover](wildlife-r126.md) for the variation within a species and [planetary ecosystems](wildlife-r124.md) for the range of habitats.
+
 ## Peoples
 
 A people has an age, from stone to starfaring, and builds as its age does: hamlets round a fire, walled villages, brick towns with chimneys, cities with streets and towers and suburbs, spires and domes. Some grow their buildings instead of building them. Some live on cliffs. The stranger ones stack their cities, or hang them, or dig them in, on honeycombs or in rings, at whatever size their own bodies are.
