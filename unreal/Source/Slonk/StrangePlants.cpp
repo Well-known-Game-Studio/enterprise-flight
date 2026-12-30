@@ -460,7 +460,7 @@ namespace SlonkStrange
 		const bool bTrunk = TreeLike(F.Class);
 		const bool bShrub = F.Class == EFloraClass::Shrub;
 		const int32 Most = bTrunk || bShrub ? 5 : 3;
-		const int32 Bulbs = FMath::Clamp(F.Parts == 0 ? (bShrub ? 4 : 3) : 1 + (int32)F.Parts, 1, Most);
+		const int32 Bulbs = bTrunk && F.Parts == 1 && F.Variant % 4 == 1 ? 1 : FMath::Clamp(F.Parts == 0 ? (bShrub ? 4 : 3) : 1 + (int32)F.Parts, 1, Most);
 		const double Girth = bTrunk ? FMath::Lerp(13.0, 28.0, (double)F.Spread) : (bShrub ? FMath::Lerp(12.0, 22.0, (double)F.Spread) : FMath::Lerp(8.0, 15.0, (double)F.Spread));
 		const double Aspect = FMath::Lerp(1.9, 3.3, (double)F.Arch);
 		const double FootZ = bTrunk ? -4.0 : -1.0;

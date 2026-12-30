@@ -1185,11 +1185,11 @@ bool FSlonkFaunaStartleTest::RunTest(const FString& Parameters)
 		SlonkFauna::FrightData(P, Now, Rot, 0.0, C.Group);
 		if (bAsBefore && P.IsLive(Now))
 		{
-			const FVector Fled = Rot.UnrotateVector(P.Dir).GetSafeNormal();
+			const FVector ScatterDirection = Rot.UnrotateVector(P.Dir).GetSafeNormal();
 			C.Group[SlonkFauna::GroupData::ScatterT0] = C.Group[SlonkFauna::GroupData::PanicT0];
-			C.Group[SlonkFauna::GroupData::ScatterDirX] = (float)Fled.X;
-			C.Group[SlonkFauna::GroupData::ScatterDirY] = (float)Fled.Y;
-			C.Group[SlonkFauna::GroupData::ScatterDirZ] = (float)Fled.Z;
+			C.Group[SlonkFauna::GroupData::ScatterDirX] = (float)ScatterDirection.X;
+			C.Group[SlonkFauna::GroupData::ScatterDirY] = (float)ScatterDirection.Y;
+			C.Group[SlonkFauna::GroupData::ScatterDirZ] = (float)ScatterDirection.Z;
 		}
 		return C;
 	};
@@ -3837,7 +3837,7 @@ bool FSlonkFaunaHerdStartleTest::RunTest(const FString& Parameters)
 		First.PosCm = S.FramePos + S.FrameRot.GetAxisX() * 5000.0 + S.FramePos.GetSafeNormal() * 3000.0;
 		First.AltitudeCm = 3000.0;
 		SlonkFauna::StartleHerd(P, S, G, D, R, First, T0);
-		double Fastest = 0.0;
+		double PeakReturnSpeed = 0.0;
 		const int32 AgainAt = FMath::RoundToInt32(AfterSec * 20.0);
 		for (int32 k = 1; k <= 20 * 700; ++k)
 		{
@@ -3852,10 +3852,10 @@ bool FSlonkFaunaHerdStartleTest::RunTest(const FString& Parameters)
 				OutLive = P.LiveSec;
 			}
 			Step(S, P, Now, 1.0 / 20.0, k);
-			if (k > AgainAt && Now - P.T0 > D.FleeBackSec) { Fastest = FMath::Max(Fastest, (SlonkFauna::HerdFrightOffset(G, D, P, R, Now) - SlonkFauna::HerdFrightOffset(G, D, P, R, Now - 0.05)).Size() / 5.0); }
+			if (k > AgainAt && Now - P.T0 > D.FleeBackSec) { PeakReturnSpeed = FMath::Max(PeakReturnSpeed, (SlonkFauna::HerdFrightOffset(G, D, P, R, Now) - SlonkFauna::HerdFrightOffset(G, D, P, R, Now - 0.05)).Size() / 5.0); }
 			if (k > AgainAt && !P.IsLive(Now)) { break; }
 		}
-		return Fastest;
+		return PeakReturnSpeed;
 	};
 	double Live8 = 0.0, Live30 = 0.0;
 	const double Back8 = Restartled(8.0, Live8), Back30 = Restartled(30.0, Live30);
@@ -4251,6 +4251,89 @@ bool FSlonkFaunaHerdStaysPutTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCloseGrazersTest, "Slonk.Fauna.CloseGrazers", SLONK_TEST_FLAGS)
+bool FSlonkCloseGrazersTest::RunTest(const FString&)
+{
+	using namespace UE::Geometry;
+	namespace Vc = SlonkFauna::Vc;
+	FRandomStream Rng(123);
+	int32 BadFaces = 0, BadFeet = 0, BadPose = 0, MinTris = MAX_int32, MaxTris = 0;
+	double Lowest = 100.;
+	TSet<UStaticMesh*> Breeds;
+	TSet<uint32> Profiles;
+	for (int32 Case = 0; Case < 68; ++Case)
+	{
+		const bool Alien = Case >= SlonkFaunaMeshes::GrazerBreeds;
+		float Factors[SlonkFauna::SpeciesShapeDraws], Size = 1.f;
+		for (float& F : Factors) { F = Case == 4 ? 0.f : Case == 5 ? .9999f : Rng.FRand(); }
+		const FFaunaBodyPlan Plan = Alien ? SlonkFauna::AlienPlan(EFaunaKind::Herd, 0, Factors, Size)
+			: SlonkFauna::EarthPlan(EFaunaKind::Herd);
+		FDynamicMesh3 M;
+		if (!SlonkFaunaMeshes::BuildCloseGrazer(Plan, static_cast<uint8>(Case % 4), M)) { return false; }
+		if (!Alien)
+		{
+			UStaticMesh* Asset = SlonkFaunaMeshes::GetMesh(Plan, EFaunaKind::Herd, Case);
+			if (!Asset || Asset->GetNumLODs() != 4) { return false; }
+			Breeds.Add(Asset);
+			const FStaticMeshRenderData* Data = Asset->GetRenderData();
+			if (!Data) { return false; }
+			const int32 Expected[] = { M.TriangleCount(), 150, 30, 2 };
+			for (int32 L = 0; L < 4; ++L)
+			{
+				TestEqual(TEXT("Rendered tier matches its budget"), int32(Data->LODResources[L].GetNumTriangles()), Expected[L]);
+			}
+		}
+		MinTris = FMath::Min(MinTris, M.TriangleCount());
+		MaxTris = FMath::Max(MaxTris, M.TriangleCount());
+		const auto* Normals = M.Attributes()->PrimaryNormals();
+		const auto* Colors = M.Attributes()->PrimaryColors();
+		const auto S = SlonkFauna::Walker::ShapeOf(Plan);
+		for (const int32 T : M.TriangleIndicesItr())
+		{
+			const auto N = Normals->GetTriangle(T);
+			const FVector Sum(Normals->GetElement(N.A) + Normals->GetElement(N.B) + Normals->GetElement(N.C));
+			if (M.GetTriArea(T) < 1.e-6 || M.GetTriNormal(T).Dot(Sum) <= 0.) { ++BadFaces; }
+		}
+		uint32 Fingerprint = 0;
+		bool Planted[6] = {};
+		for (const int32 V : M.VertexIndicesItr())
+		{
+			const FVector P = M.GetVertex(V);
+			Fingerprint = HashCombine(Fingerprint, GetTypeHash(P));
+			const FVector4f C = Colors->GetElement(V);
+			if (P.ContainsNaN() || P.Z < 0.) { ++BadPose; }
+			if (C.W == Vc::JointNeck)
+			{
+				// Full grazing dip, including the material's smooth neck weight.
+				const double A = -1.25 * S.Rig.PitchScale * FMath::SmoothStep(0., .30, double(C.Y));
+				const double GrazingZ = S.Rig.NeckZ + (P.X-S.Rig.NeckX)*FMath::Sin(A) + (P.Z-S.Rig.NeckZ)*FMath::Cos(A);
+				Lowest = FMath::Min(Lowest, GrazingZ);
+			}
+			if (P.Z != 0.) { continue; }
+			bool Found = false;
+			for (int32 I = 0; I < S.NumLegs; ++I)
+			{
+				const auto& Leg = S.Legs[I];
+				if (C.W == Vc::JointLeg && C.Y == 1.f && C.Z == Leg.Phase && FVector::Dist(P, FVector(Leg.Foot)) < 4.5)
+				{
+					Found = Planted[I] = true;
+				}
+			}
+			if (!Found) { ++BadFeet; }
+		}
+		for (int32 I = 0; I < S.NumLegs; ++I) { if (!Planted[I]) { ++BadFeet; } }
+		Profiles.Add(Fingerprint);
+	}
+	AddInfo(FString::Printf(TEXT("68 samples, %d unique, %d-%d triangles, lowest head point %.3f cm, %d bad faces, %d bad feet"), Profiles.Num(), MinTris, MaxTris, Lowest, BadFaces, BadFeet));
+	TestEqual(TEXT("Cache holds four herd builds"), Breeds.Num(), 4);
+	TestEqual(TEXT("Distinct close meshes"), Profiles.Num(), 68);
+	TestTrue(TEXT("Close mesh triangle ceiling"), MaxTris <= 3200);
+	TestEqual(TEXT("Consistent winding and nonzero area"), BadFaces, 0);
+	TestEqual(TEXT("Hoof anchors and phases"), BadFeet, 0);
+	TestTrue(TEXT("All heads clear the ground while grazing"), Lowest > 0. && BadPose == 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkGrazerStudyTest, "Slonk.Fauna.GrazerStudy", SLONK_TEST_FLAGS)
 bool FSlonkGrazerStudyTest::RunTest(const FString&)
 {
@@ -4492,7 +4575,7 @@ bool FSlonkFaunaWalkerTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the walker's mesh is made, and kept"), Mesh != nullptr && Mesh == SlonkFaunaMeshes::GetMesh(Plan, EFaunaKind::Herd));
 	if (Mesh)
 	{
-		TestEqual(TEXT("with three LODs"), Mesh->GetNumLODs(), SlonkFaunaMeshes::NumLods);
+		TestEqual(TEXT("close and three distance tiers"), Mesh->GetNumLODs(), SlonkFaunaMeshes::NumLods + 1);
 		const double LengthM = 2.0;
 		UPlanetInstancesComponent* Set = NewObject<UPlanetInstancesComponent>();
 		Set->SetStaticMesh(Mesh);
@@ -8931,10 +9014,10 @@ bool FSlonkFaunaAlienWalkersTest::RunTest(const FString& Parameters)
 				BoundsSeen += FString::Printf(TEXT("%s%.0f + %.0f against %.0f (circle %.2f m at %.2f m)"), BoundsSeen.IsEmpty() ? TEXT("") : TEXT(", "), Farthest, 100.0 * CircleLo / SizeLo, Lim, CircleLo, SizeLo);
 			}
 		}
-		// The static mesh: made once and kept, three LODs, a tangent basis everywhere; where its LODs come in for one 2.5 m
+		// The static mesh: made once and kept, a tangent basis everywhere; where its LODs come in for one 2.5 m
 		// long through a 90-degree view at 16:9, in pixels (960 a radian).
 		UStaticMesh* Mesh = SlonkFaunaMeshes::GetMesh(Plan, EFaunaKind::Herd);
-		if (!Mesh || Mesh != SlonkFaunaMeshes::GetMesh(Plan, EFaunaKind::Herd) || Mesh->GetNumLODs() != SlonkFaunaMeshes::NumLods) { ++BadLod; continue; }
+		if (!Mesh || Mesh != SlonkFaunaMeshes::GetMesh(Plan, EFaunaKind::Herd) || Mesh->GetNumLODs() != SlonkFaunaMeshes::NumLods + (S.Form == Wk::EForm::Hexapod ? 1 : 0)) { ++BadLod; continue; }
 		if (const FStaticMeshRenderData* RD = Mesh->GetRenderData())
 		{
 			for (const FStaticMeshLODResources& LR : RD->LODResources)

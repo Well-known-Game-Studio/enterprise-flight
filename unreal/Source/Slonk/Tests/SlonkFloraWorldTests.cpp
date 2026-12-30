@@ -292,6 +292,36 @@ bool FSlonkFloraPigmentTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkGrowthHabitTest, "Slonk.Flora.GrowthHabits", SLONK_TEST_FLAGS)
+bool FSlonkGrowthHabitTest::RunTest(const FString&)
+{
+	using namespace SlonkFloraTestHelpers;
+	for (const EFloraPlan Plan : AllStrangePlans)
+	{
+		for (const EFloraClass Class : { EFloraClass::Tree, EFloraClass::Giant })
+		{
+			TSet<uint32> Habits;
+			for (uint16 Variant = 40; Variant < 44; ++Variant)
+			{
+				const FFloraForm Seed = FormAt(Plan, Class, .5f, 3, Variant);
+				FFloraForm Growth = SlonkFlora::GrowthHabit(Seed);
+				TestTrue(TEXT("The same genome grows the same way"), Growth == SlonkFlora::GrowthHabit(Seed));
+				for (int32 L = 0; L < 3; ++L)
+				{
+					UE::Geometry::FDynamicMesh3 M;
+					TestTrue(TEXT("Grows within the geometry budget"), SlonkPlants::BuildLod(Growth, L, M)
+						&& M.TriangleCount() > 0 && M.TriangleCount() <= SlonkPlants::MaxTriangles(Class, L));
+				}
+				// Check structural differences even with random placement factored out.
+				Growth.Variant = 0;
+				Habits.Add(Growth.Hash());
+			}
+			TestEqual(TEXT("Four growth habits per plan and class"), Habits.Num(), 4);
+		}
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkFloraFormsTest, "Slonk.Flora.Forms", SLONK_TEST_FLAGS)
 bool FSlonkFloraFormsTest::RunTest(const FString& Parameters)
 {

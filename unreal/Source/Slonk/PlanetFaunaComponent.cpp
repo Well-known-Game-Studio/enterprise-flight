@@ -509,7 +509,7 @@ void UPlanetFaunaComponent::SpawnSet(const SlonkFauna::FFaunaField::FGroupRef& G
 	// Its species' mesh (made once a process for each plan, so a world makes one for each of its species), held by its
 	// world again if it was suspended.
 	HoldOwnPlans();
-	UStaticMesh* Mesh = SlonkFaunaMeshes::GetMesh(G->Plan, G->Kind);
+	UStaticMesh* Mesh = SlonkFaunaMeshes::GetMesh(G->Plan, G->Kind, G->Id);
 	if (!Mesh) { return; }
 	EnsureMaterial();
 	const bool bHerd = G->Kind == EFaunaKind::Herd;

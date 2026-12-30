@@ -1,4 +1,5 @@
 #include "FaunaMeshes.h"
+#include <initializer_list>
 
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
@@ -29,7 +30,11 @@ namespace
 		return Plan;
 	}
 
-	uint32 MeshKey(const FFaunaBodyPlan& Plan, EFaunaKind Kind) { return HashCombine(DrawPlan(Plan, Kind).Hash(), GetTypeHash((uint8)Kind)); }
+	uint32 MeshKey(const FFaunaBodyPlan& Plan, EFaunaKind Kind, uint8 Breed = 0)
+	{
+		const uint32 Key = HashCombine(DrawPlan(Plan, Kind).Hash(), GetTypeHash((uint8)Kind));
+		return Breed ? HashCombine(Key, Breed) : Key;
+	}
 
 	/** Every cached mesh of a plan no holder holds, but an Earth plan's, out of the cache and the root set. */
 	void LetGoUnheld()
@@ -37,6 +42,10 @@ namespace
 		TSet<uint32> Kept;
 		for (const TPair<const void*, TSet<uint32>>& H : GHeldPlans) { Kept.Append(H.Value); }
 		for (int32 K = 0; K < SlonkFauna::NumKinds; ++K) { Kept.Add(MeshKey(SlonkFauna::EarthPlan((EFaunaKind)K), (EFaunaKind)K)); }
+		for (uint8 Breed = 1; Breed < SlonkFaunaMeshes::GrazerBreeds; ++Breed)
+		{
+			Kept.Add(MeshKey(SlonkFauna::EarthPlan(EFaunaKind::Herd), EFaunaKind::Herd, Breed));
+		}
 		for (auto It = GFaunaMeshes.CreateIterator(); It; ++It)
 		{
 			if (Kept.Contains(It.Key())) { continue; }
@@ -1906,6 +1915,201 @@ SlonkFauna::GlowOrgan::FRow SlonkFaunaMeshes::GlowRowOf(const FFaunaBodyPlan& Pl
 	return Row;
 }
 
+namespace
+{
+	// A section in a stack of parallel ellipses. Bend the stack by moving the
+	// centers, keeping the order along the third axis strictly monotone.
+	struct FGrazerSection
+	{
+		FVector At;
+		double A, B;
+		float Flex = 0.f;
+	};
+
+	void GrazerLoft(FBuild &Mesh, const FVector &U, const FVector &V, int32 Sides, std::initializer_list<FGrazerSection> Profile, float Joint,
+	                float Part, float Phase = -1.f)
+	{
+		const FGrazerSection *P = Profile.begin();
+		const int32 Count = static_cast<int32>(Profile.size());
+		FVector Axis = FVector::CrossProduct(U, V);
+		if (Axis.Dot(P[Count - 1].At - P[0].At) < 0.) { Axis = -Axis; }
+		TArray<int32> Last;
+		for (int32 I = 0; I < Count; ++I)
+		{
+			const FGrazerSection &R = P[I];
+			const FGrazerSection &Prev = P[FMath::Max(0, I - 1)];
+			const FGrazerSection &Next = P[FMath::Min(Count - 1, I + 1)];
+			TArray<int32> Ring;
+			Ring.Reserve(Sides);
+			auto Color = [&](const FVector &Point) { return WalkerCol(Part, R.Flex, Phase >= 0.f ? Phase : SideOf(Point.Y), Joint); };
+			for (int32 J = 0; J < Sides; ++J)
+			{
+				const double Angle = UE_DOUBLE_TWO_PI * J / Sides;
+				const FVector X = U * FMath::Cos(Angle), Y = V * FMath::Sin(Angle);
+				const FVector Pos = R.At + X * R.A + Y * R.B;
+				const FVector Along = Next.At - Prev.At + X * (Next.A - Prev.A) + Y * (Next.B - Prev.B);
+				const FVector Radial = X / R.A + Y / R.B;
+				const FVector N = Radial - Axis * (Radial.Dot(Along) / Axis.Dot(Along));
+				Ring.Add(Mesh.Vert(Pos, N, WalkerUV(Pos), Color(Pos)));
+			}
+			if (I > 0) { WalkerBand(Mesh, Last, Ring, Prev.At, R.At); }
+			if (I == 0 || I == Count - 1) { WalkerCap(Mesh, Ring, R.At, I == 0 ? -Axis : Axis, Color(R.At)); }
+			Last = MoveTemp(Ring);
+		}
+	}
+} // namespace
+
+bool SlonkFaunaMeshes::BuildCloseGrazer(const FFaunaBodyPlan& Plan, uint8 Breed, FDynamicMesh3& Out)
+{
+	namespace W = SlonkFauna::Walker;
+	const W::FShape Shape = W::ShapeOf(Plan);
+	const bool Alien = Shape.Form == W::EForm::Hexapod;
+	if (!Alien && Shape.Form != W::EForm::Grazer) { return false; }
+	FBuild M;
+	const FVector X = FVector::XAxisVector, Y = FVector::YAxisVector, Z = FVector::ZAxisVector;
+	const FHexapodBody H = Alien ? HexapodBody(Plan) : FHexapodBody();
+	const int32 Style = Alien ? static_cast<int32>(Plan.Hash() % 4) : Breed % 4;
+	const bool Heavy = Style == 1, Slender = Style == 2;
+	const double Zc = Alien ? H.Zc : 45.;
+	const double Width = (Alien ? H.Ry : 13.) * (Heavy ? 1.10 : Slender ? .86 : 1.);
+	const double Depth = (Alien ? H.Rz : 13.) * (Heavy ? 1.1 : Slender ? .90 : 1.);
+	const double Front = Alien ? H.X1 : 21.;
+	const double Withers = Heavy ? 1.38 : 1.08;
+	const float Body = Vc::SurfaceBody, Dark = Vc::SurfaceBeak;
+	GrazerLoft(M, Y, Z, 12,
+	           {{{-47, 0, Zc}, 3, 5},
+	            {{-44, 0, Zc}, .72 * Width, .76 * Depth},
+	            {{-36, 0, Zc + 1}, Width, Depth},
+	            {{-26, 0, Zc}, .96 * Width, .97 * Depth},
+	            {{-16, 0, Zc - 1}, .88 * Width, .91 * Depth},
+	            {{-5, 0, Zc}, Width, Depth * 1.07},
+	            {{6, 0, Zc + 1}, Width, Depth * Withers},
+	            {{Front - 4, 0, Zc}, .80 * Width, Depth},
+	            {{Front + 1, 0, Zc - 1}, .48 * Width, .65 * Depth},
+	            {{Front + 3, 0, Zc}, .21 * Width, .33 * Depth}},
+	           Vc::JointRigid, Body);
+
+	// The leg shader shears by flex. Keep the hoof rigid and the top buried
+	// inside the shoulder even during a gallop. Each limb keeps its gait slot.
+	for (int32 I = 0; I < Shape.NumLegs; ++I)
+	{
+		const W::FLeg &L = Shape.Legs[I];
+		const double A = L.Hip.X, B = L.Hip.Y, T = L.Hip.Z;
+		const bool Hind = A < -20., Middle = Alien && !Hind && A < 0.;
+		const double K = Hind ? -4. : Middle ? -1.6 : 2.;
+		const double R = (Hind ? 7.6 : Middle ? 5. : 6.4) * (Slender ? .84 : Heavy ? 1.1 : 1.);
+		const double F = Alien ? 3.4 : Slender ? 2.1 : 2.65;
+		GrazerLoft(M, X, Y, 8,
+		           {{{A, B * .90, T + 10}, R * .46, R * .43},
+		            {{A, B, T + 5}, R, R * .75},
+		            {{A, B, T - 1}, R, R * .78, .03f},
+		            {{A - K * .55, B, T * .76}, R * .74, R * .55, .24f},
+		            {{A + K * .44, B, T * .56}, F * .88, F * .81, .44f},
+		            {{A + K, B, T * .44}, F, F * .93, .56f},
+		            {{A + K * .86, B, T * .37}, F * .75, F * .73, .63f},
+		            {{A - .65, B, 6}, F * .63, F * .62, .86f},
+		            {{A - .28, B, 2.6}, F * .81, F * .80, 1.f}},
+		           Vc::JointLeg, Body, L.Phase);
+		GrazerLoft(M, X, Y, 8,
+		           {{{A - .4, B, 3.45}, F * .72, F * .73, 1.f}, {{A + .2, B, 1.9}, F, F * .89, 1.f}, {{A + .55, B, 0}, F * 1.1, F * .96, 1.f}},
+		           Vc::JointLeg, Dark, L.Phase);
+	}
+
+	const double Root = Shape.Rig.NeckX, Pivot = Shape.Rig.NeckZ;
+	const double Brow = Alien ? H.Zc : Slender ? 58. : 55.;
+	const double Nose = Alien ? H.Zc - H.Rz * .45 : Brow - 9.;
+	const double Cheek = Alien ? 38. : 35.;
+	const double Face = Alien ? (6.8 + H.Heft) * FMath::Sqrt(H.Gm) : Heavy ? 6.8 : 5.5;
+	const float Neck = Vc::JointNeck;
+	GrazerLoft(M, Y, Z, 12,
+	           {{{Root - 4, 0, Pivot}, 9, 9},
+	            {{Root + 2, 0, Pivot + 3}, 9.2, 10, .10f},
+	            {{Root + .52 * (Cheek - Root), 0, (Pivot + Brow) * .5 + 2}, Face * 1.16, 8.5, .23f},
+	            {{Cheek - 5, 0, Brow - 1}, Face * .87, 6.4, .34f},
+	            {{Cheek, 0, Brow}, Face, 6.9, .45f},
+	            {{Cheek + 4, 0, Brow - 1}, Face * .95, 6.1, .59f},
+	            {{44, 0, Nose + 3}, 4.3, 4.3, .84f},
+	            {{48, 0, Nose + .4}, 3.55, 2.6, 1.f}},
+	           Neck, Body);
+	GrazerLoft(M, Y, Z, 10, {{{Cheek, 0, Brow - 4}, 3, 2, .5f}, {{43, 0, Nose - 1}, 3.6, 2.1, .85f}, {{47.8, 0, Nose - 2.2}, 3, 1.25, 1.f}},
+	           Neck, Body);
+	GrazerLoft(M, Y, Z, 10, {{{46.4, 0, Nose + 1.3}, 3.56, 2.8, 1.f}, {{48.5, 0, Nose + .6}, 3.85, 2.5, 1.f}, {{49.6, 0, Nose}, 2.6, 1.5, 1.f}},
+	           Neck, Dark);
+	for (const double Side : {-1., 1.})
+	{
+		const double Eye = Cheek + 2.5;
+		GrazerLoft(M, X, Z, 8,
+		           {{{Eye, Side * (Face - 1.4), Brow + .8}, 1.5, 1.35, .5f},
+		            {{Eye, Side * Face, Brow + .8}, 1.24, 1.06, .5f},
+		            {{Eye, Side * (Face + .38), Brow + .9}, .54, .42, .5f}},
+		           Neck, Dark);
+		if (Alien)
+		{
+			// The second eye sits behind the main one, above a flared cheek
+			// shield. Both stay on the rigid part of the grazing head.
+			GrazerLoft(M, X, Z, 6,
+			           {{{36.5, Side * (Face - 2.), Brow + .7}, 1.2, 1., .5f},
+			            {{36.5, Side * Face, Brow + .7}, .95, .78, .5f},
+			            {{36.5, Side * (Face + .25), Brow + .7}, .46, .36, .5f}},
+			           Neck, Dark);
+			const double Flare = Heavy ? 11. : Slender ? 4. : 7.;
+			GrazerLoft(M, X, Z, 8,
+			           {{{37., Side * (Face - 3.), Brow - 3.}, 6., 2.5, .5f},
+			            {{35., Side * (Face + 1.), Brow - 3.}, 5.7, 1.8, .5f},
+			            {{30., Side * (Face + Flare), Brow - 5.}, 1.4, .65, .5f}},
+			           Neck, Body);
+		}
+		// Ear blades and swept horns are closed volumes, carried by the head.
+		const double Reach = Face + (Alien ? 10. : 5.);
+		GrazerLoft(M, X, Z, 6,
+		           {{{Cheek - 2, Side * (Face - 2), Brow + 2}, 2, 1, .5f},
+		            {{Cheek - 4, Side * (Face + 2), Brow + 4}, 2.6, 1.5, .5f},
+		            {{Cheek - 7, Side * Reach, Brow + (Alien ? (Style == 3 ? 12. : 4.) : 7.)}, .3, .35, .5f}},
+		           Neck, Body);
+		if (Alien ? (Plan.Ornament & 1) != 0 : Style != 3)
+		{
+			const double Sweep = Alien ? 6. : Heavy ? 1. : -6.;
+			const double Rise = Slender ? 14. : Heavy ? 5. : 9.;
+			GrazerLoft(M, X, Z, 8,
+			           {{{Cheek - 1, Side * 2, Brow + 4}, 2.3, 2, .5f},
+			            {{Cheek - 1, Side * 6, Brow + 6}, 1.8, 1.66, .5f},
+			            {{Cheek + Sweep * .6, Side * (Heavy ? 12. : 8.), Brow + Rise * .78}, 1.05, 1.14, .5f},
+			            {{Cheek + Sweep, Side * (Heavy ? 15. : 10.), Brow + Rise + 2}, .18, .18, .5f}},
+			           Neck, Dark);
+		}
+	}
+	if (Alien)
+	{
+		// A fan, overlapping scutes, narrow spines or a twin ridge.
+		const int32 Count = Style == 0 ? 4 : Style == 1 ? 6 : Style == 2 ? 9 : 5;
+		for (int32 I = 0; I < Count; ++I)
+		{
+			const double T = double(I) / (Count - 1), A = 7. - 43. * T;
+			const double Base = Zc + Depth * (.74 - .18 * T);
+			const double Tall = Depth * (.53 + .13 * FMath::Cos(T * 6.)) + ((Plan.Ornament & 2) ? 10. : 3.);
+			const double R = Style == 2 ? 1.65 : 4.8;
+			for (int32 Row = 0; Row < (Style == 3 ? 2 : 1); ++Row)
+			{
+				const double B = Style == 3 ? (Row == 0 ? -4. : 4.) : 0.;
+				GrazerLoft(M, X, Y, 6,
+				           {{{A, B, Base - 3}, R, 3},
+				            {{A - 1, B, Base + Tall * .6}, R * .8, Style == 1 ? 4. : 1.6},
+				            {{A - 4, B * 1.45, Base + Tall}, R * .16, .45}},
+				           Vc::JointRigid, Style == 1 ? Body : Dark);
+			}
+		}
+	}
+	GrazerLoft(M, X, Y, 6,
+	           {{{-43, 0, Zc + 5}, 3, 3},
+	            {{-47, 0, Zc}, 2, 1.9, .20f},
+	            {{-49, 0, Zc - 11}, 1, 1, .55f},
+	            {{-48, 0, Zc - 18}, 1.7, 2, .82f},
+	            {{-48, 0, Zc - 22}, .5, .55, 1.f}},
+	           Vc::JointTail, Vc::SurfaceTail);
+	Out = MoveTemp(M.Mesh);
+	return true;
+}
+
 bool SlonkFaunaMeshes::BuildLod(const FFaunaBodyPlan& Plan, int32 Lod, FDynamicMesh3& Out)
 {
 	const SlonkFauna::Walker::EForm Form = SlonkFauna::Walker::ShapeOf(Plan).Form;
@@ -1951,17 +2155,20 @@ bool SlonkFaunaMeshes::IsMeshCached(const FFaunaBodyPlan& Plan, EFaunaKind Kind)
 	return GFaunaMeshes.Contains(MeshKey(Plan, Kind));
 }
 
-UStaticMesh* SlonkFaunaMeshes::GetMesh(const FFaunaBodyPlan& Plan, EFaunaKind Kind)
+UStaticMesh* SlonkFaunaMeshes::GetMesh(const FFaunaBodyPlan& Plan, EFaunaKind Kind, uint64 GroupId)
 {
-	const uint32 Key = MeshKey(Plan, Kind);
+	const uint8 Breed = Kind == EFaunaKind::Herd && SlonkFauna::IsEarthPlan(Kind, Plan)
+		? static_cast<uint8>((GroupId ^ (GroupId >> 32)) % GrazerBreeds) : 0;
+	const uint32 Key = MeshKey(Plan, Kind, Breed);
 	if (UStaticMesh* const* Found = GFaunaMeshes.Find(Key))
 	{
 		if (*Found && IsValid(*Found)) { return *Found; }
 	}
-	FDynamicMesh3 Lods[NumLods];
+	FDynamicMesh3 Lods[NumLods + 1];
+	const int32 Offset = Kind == EFaunaKind::Herd && BuildCloseGrazer(Plan, Breed, Lods[0]) ? 1 : 0;
 	for (int32 L = 0; L < NumLods; ++L)
 	{
-		if (!BuildLod(DrawPlan(Plan, Kind), L, Lods[L])) { return nullptr; }
+		if (!BuildLod(DrawPlan(Plan, Kind), L, Lods[L + Offset])) { return nullptr; }
 	}
 	// The material moves the vertices past the mesh's box by up to the kind's padding, which the instances' boxes take in
 	// (UPlanetInstancesComponent::SetCullPadding): the mesh's own bounds stay its own, and its LOD screen sizes are the
@@ -1971,8 +2178,11 @@ UStaticMesh* SlonkFaunaMeshes::GetMesh(const FFaunaBodyPlan& Plan, EFaunaKind Ki
 	// fliers have a basis, as every mesh made since has).
 	const SlonkFauna::FFaunaKindDesc& D = SlonkFauna::KindDesc(Kind);
 	const bool bTangents = Kind == EFaunaKind::Herd || Kind == EFaunaKind::Leaper || Kind == EFaunaKind::Floater || (Kind == EFaunaKind::Flier && !SlonkFauna::IsEarthPlan(Kind, Plan));
+	// Herd cull padding inflates the projected radius. 1.24 corresponds to
+	// roughly 85 pixels of actual body length at 1080p.
+	const float GrazerSizes[] = { 2.f, 1.24f, D.LodScreenSize[1], D.LodScreenSize[2] };
 	UStaticMesh* Mesh = SlonkProcMesh::MakeStaticMesh(*FString::Printf(TEXT("SlonkFauna_%s_%08x"), SlonkFauna::KindName(Kind), Key), TEXT("Fauna"),
-		TArrayView<const FDynamicMesh3>(Lods, NumLods), TArrayView<const float>(D.LodScreenSize, NumLods), FVector::ZeroVector, bTangents);
+		TArrayView<const FDynamicMesh3>(Lods, NumLods + Offset), TArrayView<const float>(Offset ? GrazerSizes : D.LodScreenSize, NumLods + Offset), FVector::ZeroVector, bTangents);
 	GFaunaMeshes.Add(Key, Mesh);
 	return Mesh;
 }
