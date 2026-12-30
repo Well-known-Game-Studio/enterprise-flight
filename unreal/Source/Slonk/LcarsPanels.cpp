@@ -623,7 +623,7 @@ void UTacticalPanel::BuildContent()
 		if (S->Systems) { S->Systems->Report(EStation::Tactical, S->Weapons->LockedTarget ? FString::Printf(TEXT("Target locked: %s."), *NameOf(S->Weapons->LockedTarget)) : TEXT("No targets in range.")); }
 	});
 	AddSidebarButton(TEXT("Lock Nearest"), Lcars::Periwinkle, [this]() { AStarshipPawn* S = GetShip(); if (S && S->Weapons) { S->Weapons->LockNearest(); } });
-	AddSidebarButton(TEXT("Call for Help"), Lcars::Gold, [this]() { AStarshipPawn* S = GetShip(); if (S && S->Company) { S->Company->Call(); } });
+	AddSidebarButton(TEXT("Call for Help"), Lcars::Gold, [this]() { if (UFleetCompanyComponent* C = UFleetCompanyComponent::Of(GetShip())) { C->Call(); } });
 	AddSidebarButton(TEXT("Sensor Sweep"), Lcars::Sky, [this]() { if (AStarshipPawn* S = GetShip()) { S->SensorSweep(); } });
 	AddSidebarButton(TEXT("Clear Target"), Lcars::Lilac, [this]() { AStarshipPawn* S = GetShip(); if (S && S->Weapons) { S->Weapons->ClearTarget(); } });
 	AddSidebarButton(TEXT("Fire Torpedo"), Lcars::Salmon, [this]()

@@ -22,6 +22,8 @@ bool FSlonkAidAnswers::RunTest(const FString&)
 	TestTrue(TEXT("unless she is a good friend"), With([](FAsked& A) { A.Task = EFleetTask::OnStation; A.Work = EMissionKind::Medical; A.bNeed = true; A.Relation = 0.6f; }).Answer == EAnswer::Coming);
 	TestTrue(TEXT("Nor from trouble of her own, for anybody"), With([](FAsked& A) { A.Task = EFleetTask::OnStation; A.Trouble = EFleetTrouble::Hostiles; A.bNeed = true; A.Relation = 1.f; }).Answer == EAnswer::Busy);
 	TestTrue(TEXT("A wreck is no help"), With([](FAsked& A) { A.Condition = 0.2f; A.bNeed = true; }).Answer == EAnswer::Hurt);
+	TestTrue(TEXT("nor one that would have to break off at the first hit"), With([](FAsked& A) { A.Condition = 0.4f; A.bNeed = true; }).Answer == EAnswer::Hurt);
+	TestTrue(TEXT("Nor does anybody come to us against a friend"), With([](FAsked& A) { A.bWrong = true; A.bNeed = true; A.Relation = 1.f; }).Answer == EAnswer::Wrong);
 	TestTrue(TEXT("One we have wronged has no time for us"), With([](FAsked& A) { A.Relation = -0.5f; }).Answer == EAnswer::Unwilling);
 	const FAidReply Cold = With([](FAsked& A) { A.Relation = -1.f; A.bNeed = true; }), Warm = With([](FAsked& A) { A.Relation = 1.f; A.bNeed = true; });
 	TestTrue(TEXT("but comes to a ship under fire, all the same"), Cold.Answer == EAnswer::Coming);
@@ -44,6 +46,7 @@ bool FSlonkAidWill::RunTest(const FString&)
 	TestTrue(TEXT("Whoever is at us"), WillFire(Raider, -1.f) == EWill::Will);
 	FMark Trader; TestTrue(TEXT("Not one that has done nothing"), WillFire(Trader, 1.f) == EWill::Harmless);
 	FMark Friend; Friend.bFriend = true; TestTrue(TEXT("nor a friend"), WillFire(Friend, 1.f) == EWill::Friend);
+	Friend.bHostile = Friend.bWeBegan = true; TestTrue(TEXT("whatever is between her and us"), WillFire(Friend, 1.f) == EWill::Friend);
 	FMark Struck = Raider; Struck.bBeaten = true; TestTrue(TEXT("nor one that has struck, whatever she did"), WillFire(Struck, 1.f) == EWill::Beaten);
 	FMark Wronged = Raider; Wronged.bWeBegan = true;
 	TestTrue(TEXT("Nor one that we began it with"), WillFire(Wronged, 0.f) == EWill::Ours);

@@ -48,10 +48,22 @@ void UFleetCompanyComponent::Speak(const AProceduralStarship& Ship, const FStrin
 // ---------------------------------------------------------------------------------------------------------------------
 // Who would come
 
+/** Longer than this at her cruise, and she is not to be thought of as at this star (which out between them is only the nearest). */
+static constexpr double FarSeconds = 300.0;
+
+double UFleetCompanyComponent::TripOf(const AProceduralStarship& Ship) const
+{
+	return FVector::Dist(Ship.GetActorLocation(), GetOwner()->GetActorLocation()) / FMath::Max(UWarpDriveComponent::SpeedForFactor(Ship.CruiseWarpFactor), 1.0);
+}
+
 bool UFleetCompanyComponent::InNeed() const
 {
-	const AStarshipPawn* S = Us(); if (!S) { return false; }
-	if (S->Systems && S->Systems->IsCrippled()) { return true; }
+	const AStarshipPawn* S = Us();
+	return S && ((S->Systems && S->Systems->IsCrippled()) || UnderAttack());
+}
+
+bool UFleetCompanyComponent::UnderAttack() const
+{
 	for (TActorIterator<ASpaceVessel> It(GetWorld()); It; ++It) { if (!It->IsDying() && It->GetPosture() != EVesselPosture::Passive) { return true; } }
 	return false;
 }
@@ -59,13 +71,14 @@ bool UFleetCompanyComponent::InNeed() const
 SlonkAid::FAsked UFleetCompanyComponent::Seen(const AProceduralStarship& Ship, bool bNeed) const
 {
 	SlonkAid::FAsked A; A.bNeed = bNeed;
-	A.bHere = !Ship.IsAway() && StarAt(GetWorld(), Ship.GetActorLocation()) == StarAt(GetWorld(), GetOwner()->GetActorLocation());
+	A.bHere = !Ship.IsAway() && TripOf(Ship) < FarSeconds && StarAt(GetWorld(), Ship.GetActorLocation()) == StarAt(GetWorld(), GetOwner()->GetActorLocation());
 	A.Condition = Ship.Health / FMath::Max(Ship.MaxHealth, 1.f);
 	const UFleetSubsystem* F = Fleet();
 	if (const FFleetShip* R = F ? F->Find(Ship.GetDisplayName()) : nullptr)
 	{
 		A.Task = R->Mission.Task; A.Trouble = R->Mission.Trouble; A.Work = R->Mission.Kind; A.Relation = R->Relation; A.Condition = FMath::Min(A.Condition, R->Condition);
 	}
+	for (TActorIterator<ASpaceVessel> It(GetWorld()); It && !A.bWrong; ++It) { A.bWrong = *It != &Ship && !It->IsDying() && It->bWeBegan && It->GetPosture() != EVesselPosture::Passive && SlonkPowers::AreTogether(Ship, **It); }
 	// (One that is fighting has trouble enough.)
 	if (Ship.Conduct && Ship.Conduct->IsEngaged()) { A.Trouble = EFleetTrouble::Hostiles; }
 	return A;
@@ -80,7 +93,7 @@ TArray<UFleetCompanyComponent::FOffer> UFleetCompanyComponent::Offers(bool bNeed
 		if (!S.Conduct || S.IsDying() || S.bStays || S.bPassing || Find(&S) || !SlonkDesign::IsFleetClass(S.GetBuiltClass()) || !S.GetDisplayName().StartsWith(TEXT("USS "))) { continue; }
 		const SlonkAid::FAsked A = Seen(S, bNeed); if (!A.bHere) { continue; }
 		FOffer O; O.Ship = &S; O.Reply = SlonkAid::Ask(A);
-		const double Trip = FVector::Dist(S.GetActorLocation(), GetOwner()->GetActorLocation()) / FMath::Max(UWarpDriveComponent::SpeedForFactor(S.CruiseWarpFactor), 1.0);
+		const double Trip = TripOf(S);
 		O.Seconds = O.Reply.ReadySeconds + Trip; O.Rank = SlonkAid::Rank(O.Reply, Trip, A.Condition);
 		// (Of those who would not come, the nearest speaks for the rest.)
 		if (O.Reply.Answer != SlonkAid::EAnswer::Coming) { O.Rank = 1.0e12 + Trip; }
@@ -104,14 +117,13 @@ bool UFleetCompanyComponent::Call()
 
 bool UFleetCompanyComponent::Ask(AProceduralStarship& Ship)
 {
-	AStarshipPawn* S = Us(); if (!S || !S->Systems || Find(&Ship)) { return false; }
+	AStarshipPawn* S = Us(); if (!S || !S->Systems || S->IsShuttle() || Find(&Ship)) { return false; }
 	const bool bNeed = InNeed(); const SlonkAid::FAsked A = Seen(Ship, bNeed); const SlonkAid::FAidReply R = SlonkAid::Ask(A);
 	if (R.Answer == SlonkAid::EAnswer::Coming && Members.Num() >= SlonkAid::Most) { S->Systems->Report(EStation::Operations, TEXT("Starfleet won't spare us another ship, Captain.")); return false; }
 	Speak(Ship, SlonkAid::Say(R.Answer, bNeed, Spoken++));
 	UE_LOG(LogTemp, Log, TEXT("Company: %s asked%s: answer %d, ready in %.0f s"), *Ship.GetDisplayName(), bNeed ? TEXT(" for help") : TEXT(""), (int32)R.Answer, R.ReadySeconds);
 	if (R.Answer != SlonkAid::EAnswer::Coming) { return false; }
-	FMember& M = Add(Ship, R, bNeed);
-	M.bLeftWork = A.Task == EFleetTask::OnStation || A.Task == EFleetTask::UnderWay;
+	Add(Ship, R, bNeed);
 	return true;
 }
 
@@ -121,8 +133,12 @@ UFleetCompanyComponent::FMember& UFleetCompanyComponent::Add(AProceduralStarship
 	M.Ship = &Ship; M.Name = Ship.GetDisplayName(); M.Ready = Reply.ReadySeconds; M.bNeed = bNeed; M.bCouldWarp = Ship.bCanWarp; M.Was = Ship.UniverseOf(Ship.GetActorLocation());
 	for (int32 p = 0; p < SlonkAid::Most; ++p) { if (!Members.ContainsByPredicate([&](const FMember& O) { return &O != &M && O.Place == p; })) { M.Place = p; break; } }
 	// (She does not take it into her head to go somewhere else.)
-	Ship.bCanWarp = false;
-	if (UFleetSubsystem* F = Fleet()) { F->Lend(M.Name, bNeed); }
+	Ship.bCanWarp = false; Ship.Conduct->GoWithUs(true);
+	if (UFleetSubsystem* F = Fleet())
+	{
+		if (const FFleetShip* R = F->Find(M.Name)) { M.bLeftWork = R->Mission.Task == EFleetTask::OnStation || R->Mission.Task == EFleetTask::UnderWay; }
+		F->Lend(M.Name, bNeed);
+	}
 	return M;
 }
 
@@ -139,6 +155,16 @@ FVector UFleetCompanyComponent::Arrival(int32 Place) const
 		if (Up.Size() < Clear) { At = It->GetActorLocation() + Up.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector) * Clear; }
 	}
 	return At;
+}
+
+void UFleetCompanyComponent::Bring(AProceduralStarship& Ship, int32 Place) const
+{
+	Ship.WarpToMeet([Company = TWeakObjectPtr<const UFleetCompanyComponent>(this), Place](FVector& Out)
+	{
+		const UFleetCompanyComponent* C = Company.Get(); const AStarshipPawn* S = C ? C->Us() : nullptr;
+		if (!S || (S->WarpDrive && S->WarpDrive->IsWarpEngaged())) { return false; }
+		Out = C->Arrival(Place); return true;
+	});
 }
 
 void UFleetCompanyComponent::Joined(FMember& M)
@@ -161,7 +187,9 @@ void UFleetCompanyComponent::Release(int32 Index, const FString& Words, bool bGo
 	{
 		Speak(*S, Words);
 		if (S->Conduct) { S->Conduct->Part(); }
-		S->bCanWarp = M.bCouldWarp;
+		S->bCanWarp = M.bCouldWarp; S->EndMeet();
+		// (Sent away, or too badly hurt to stay, she is not back the next moment because there is still a fight to be seen.)
+		Gone.Emplace(S, 180.f);
 	}
 	UFleetSubsystem* F = Fleet();
 	const bool bKnown = F && F->GiveBack(M.Name, M.bFought, S && !S->IsDying() ? S->Health / FMath::Max(S->MaxHealth, 1.f) : 0.f, bGo);
@@ -172,7 +200,7 @@ SlonkAid::FMark UFleetCompanyComponent::MarkOf(const AProceduralStarship& Friend
 {
 	SlonkAid::FMark K;
 	K.bFriend = SlonkPowers::AreTogether(Friend, At); K.bBeaten = At.HadStruck(); K.bWeBegan = At.bWeBegan;
-	K.bHostile = At.bHasHitUs || At.GetPosture() != EVesselPosture::Passive || At.IsSwornFoe();
+	K.bHostile = UShipConductComponent::IsAtUs(At);
 	return K;
 }
 
@@ -193,6 +221,7 @@ bool UFleetCompanyComponent::Give(AProceduralStarship& Ship, SlonkAid::EOrder Or
 	if (!At || At->IsDying() || At == &Ship) { S->Systems->Report(EStation::Tactical, TEXT("We've no target for them, Captain.")); return false; }
 	const UFleetSubsystem* F = Fleet(); const FFleetShip* R = F ? F->Find(Members[i].Name) : nullptr;
 	const SlonkAid::EWill Will = SlonkAid::WillFire(MarkOf(Ship, *At), R ? R->Relation : 0.f);
+	if (Will == SlonkAid::EWill::Will && !Ship.Conduct->IsFit(At)) { Speak(Ship, TEXT("We can't get at her from here, Enterprise.")); return false; }
 	Speak(Ship, SlonkAid::SayWill(Will, Spoken++));
 	if (Will != SlonkAid::EWill::Will) { return false; }
 	Ship.Conduct->Give(SlonkAid::EOrder::Attack, At);
@@ -210,6 +239,7 @@ void UFleetCompanyComponent::LookForFriends()
 	{
 		AProceduralStarship* V = O.Ship.Get();
 		if (!V || O.Reply.Answer != SlonkAid::EAnswer::Coming || V->IsInWarp() || FVector::DistSquared(V->GetActorLocation(), S->GetActorLocation()) > FMath::Square(UShipConductComponent::HelpCm)) { continue; }
+		if (Gone.ContainsByPredicate([V](const auto& G) { return G.Key.Get() == V; })) { continue; }
 		const FFleetShip* R = F ? F->Find(V->GetDisplayName()) : nullptr;
 		if (SlonkAid::WillFire(MarkOf(*V, *By), R ? R->Relation : 0.f) != SlonkAid::EWill::Will) { continue; }
 		// (She is near enough to be with us as soon as she says so.)
@@ -225,10 +255,11 @@ void UFleetCompanyComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 	AStarshipPawn* S = Us(); if (!S || S->IsShuttle() || !GetWorld()) { return; }
 	Repeat = FMath::Max(0.f, Repeat - DeltaTime);
 	for (FMember& M : Members) { M.Ready = FMath::Max(0.f, M.Ready - DeltaTime); }
+	for (int32 i = Gone.Num() - 1; i >= 0; --i) { Gone[i].Value -= DeltaTime; if (Gone[i].Value <= 0.f || !Gone[i].Key.IsValid()) { Gone.RemoveAt(i); } }
 	LookTimer += DeltaTime; if (LookTimer < 0.25f) { return; }
 	const float Dt = LookTimer; LookTimer = 0.f;
 	const bool bAtWarp = S->WarpDrive && S->WarpDrive->IsWarpEngaged(), bOut = bWarp && !bAtWarp; bWarp = bAtWarp;
-	const bool bNeed = InNeed();
+	const bool bAttacked = UnderAttack(), bCrippled = S->Systems && S->Systems->IsCrippled();
 	for (int32 i = Members.Num() - 1; i >= 0; --i)
 	{
 		FMember& M = Members[i]; AProceduralStarship* V = M.Ship.Get();
@@ -236,6 +267,7 @@ void UFleetCompanyComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 		{
 			S->Systems->Report(EStation::Tactical, FString::Printf(TEXT("We've lost the %s, Captain. %s"), *M.Name.RightChop(4), M.bNeed ? TEXT("She came because we needed her.") : TEXT("She was with us.")), FLinearColor(1.f, 0.5f, 0.4f));
 			if (UFleetSubsystem* F = Fleet()) { F->LostBesideUs(M.Name); }
+			if (V->Conduct) { V->Conduct->GoWithUs(false); }
 			UE_LOG(LogTemp, Log, TEXT("Company: %s is lost with us"), *M.Name);
 			Members.RemoveAt(i); continue;
 		}
@@ -244,25 +276,26 @@ void UFleetCompanyComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 		if (V->Conduct->IsAboutUs()) { Release(i, FString(), false); continue; }
 		const FVector Here = S->GetActorLocation(); const double Off = FVector::Dist(V->GetActorLocation(), Here);
 		// At another star: she has her orders, and they are not there. (What is said of it is said when we are out of warp.)
-		if (!bAtWarp && StarAt(GetWorld(), V->GetActorLocation()) != StarAt(GetWorld(), Here)) { Release(i, TEXT("You've left us behind, Enterprise. We'll get back to our own work. Safe journey.")); continue; }
+		const bool bComing = V->IsInWarp() || V->IsMeeting(), bBeside = V->Conduct->IsBeside();
+		if (!bAtWarp && !bComing && !bBeside && (TripOf(*V) > FarSeconds || StarAt(GetWorld(), V->GetActorLocation()) != StarAt(GetWorld(), Here))) { Release(i, TEXT("You've left us behind, Enterprise. We'll get back to our own work. Safe journey.")); continue; }
 		if (!M.bHere)
 		{
-			if (!M.bUnderWay) { if (M.Ready <= 0.f && !V->IsInWarp() && !bAtWarp) { M.bUnderWay = true; if (Off > 2.0e7) { V->WarpTo(Arrival(M.Place)); } } }
-			// (We may have moved in the meantime.)
-			else if (!V->IsInWarp()) { if (Off > 1.0e8) { if (!bAtWarp) { V->WarpTo(Arrival(M.Place)); } } else { Joined(M); } }
+			if (!M.bUnderWay) { if (M.Ready <= 0.f && !V->IsInWarp() && !bAtWarp) { M.bUnderWay = true; if (Off > 2.0e7) { Bring(*V, M.Place); } } }
+			// (We may have gone to warp in the meantime. How far off she is says nothing while she is being brought: we have moved, and she not yet.)
+			else if (!V->IsInWarp()) { if (Off > 1.0e8 && !bComing) { if (!bAtWarp) { Bring(*V, M.Place); } } else { Joined(M); } }
 			continue;
 		}
 		const SlonkMind::EMood Mood = V->Conduct->GetMind().GetMood(); const bool bEngaged = V->Conduct->IsEngaged();
 		if (bEngaged && Mood == SlonkMind::EMood::Leaving) { Release(i, TEXT("We're badly hurt, Enterprise. We have to break off."), false); continue; }
 		M.bFought = M.bFought || (bEngaged && V->Conduct->GetPostureOf() == EVesselPosture::Firing);
-		if (V->Conduct->GetOrder() == SlonkAid::EOrder::Hold || bEngaged) { M.Quiet = 0.f; continue; }
+		if (bEngaged) { M.Quiet = 0.f; continue; }
 		// We are out of warp somewhere else at this star: she comes after us.
-		if (Off > 1.0e8 && !V->Conduct->IsBeside() && !bAtWarp && !V->IsInWarp() && !bOut) { V->WarpTo(Arrival(M.Place)); continue; }
-		// It is over, and there is work that she left.
-		M.Quiet = bNeed ? 0.f : M.Quiet + Dt;
-		if (M.bNeed && M.bLeftWork && M.Quiet > 60.f) { Release(i, TEXT("If you can manage from here, Enterprise, we left something half done.")); }
+		if (V->Conduct->GetOrder() != SlonkAid::EOrder::Hold && Off > 1.0e8 && !bBeside && !bComing && !bAtWarp && !bOut) { Bring(*V, M.Place); continue; }
+		// It is over, and there is work that she left. (One that is crippled is not left alone so soon.)
+		M.Quiet = bAttacked ? 0.f : M.Quiet + Dt;
+		if (M.bNeed && M.bLeftWork && M.Quiet > (bCrippled ? 600.f : 60.f)) { Release(i, TEXT("If you can manage from here, Enterprise, we left something half done.")); }
 	}
-	if (bNeed && !bAtWarp) { LookForFriends(); }
+	if (bAttacked && !bAtWarp) { LookForFriends(); }
 }
 
 FString UFleetCompanyComponent::StateText(const FMember& M) const

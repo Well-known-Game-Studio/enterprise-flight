@@ -15,8 +15,8 @@ namespace SlonkAid
 	 *  and go back to her own work. */
 	enum class EOrder : uint8 { WithUs, Attack, Hold, Cover, Go, Count };
 
-	/** What comes of asking. Far: at another star, or on her way to one. */
-	enum class EAnswer : uint8 { Coming, Busy, Hurt, Unwilling, Far, Count };
+	/** What comes of asking. Wrong: it is one of their own that we are fighting. Far: at another star, or on her way to one. */
+	enum class EAnswer : uint8 { Coming, Busy, Hurt, Unwilling, Wrong, Far, Count };
 
 	/** A ship of the fleet's as she is when she is asked, and what she is asked for. */
 	struct FAsked
@@ -31,6 +31,8 @@ namespace SlonkAid
 		float Relation = 0.f;
 		/** We are fighting, or crippled: it is a call for help, and not for company. */
 		bool bNeed = false;
+		/** Whom we are fighting is a friend of theirs, and we began it. */
+		bool bWrong = false;
 	};
 
 	struct FAidReply

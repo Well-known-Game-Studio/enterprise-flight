@@ -34,6 +34,8 @@ public:
 	};
 	/** The best to ask first; those who would not come are at the end. */
 	TArray<FOffer> Offers(bool bNeed) const;
+	/** Somebody is at us. */
+	bool UnderAttack() const;
 	/** We are being fought, or cannot fight. */
 	bool InNeed() const;
 	/** Said to all who can hear, which is everybody at this star: whoever is best placed comes. Whether anybody does. */
@@ -75,6 +77,12 @@ private:
 	SlonkAid::FAsked Seen(const AProceduralStarship& Ship, bool bNeed) const;
 	SlonkAid::FMark MarkOf(const AProceduralStarship& Friend, const ASpaceVessel& At) const;
 	FMember& Add(AProceduralStarship& Ship, const SlonkAid::FAidReply& Reply, bool bNeed);
+	/** Seconds that it would take her to get here at her cruise. */
+	double TripOf(const AProceduralStarship& Ship) const;
+	/** She comes out of warp by us, wherever we are by then. */
+	void Bring(AProceduralStarship& Ship, int32 Place) const;
+	/** Those who have just left us, and for how long yet they do not come back of their own accord. */
+	TArray<TPair<TWeakObjectPtr<AProceduralStarship>, float>> Gone;
 	/** A place near us to come out of warp at, clear of a world. */
 	FVector Arrival(int32 Place) const;
 	/** She is here, and does what those who are with us do. */

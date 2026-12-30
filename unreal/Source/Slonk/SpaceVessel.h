@@ -398,6 +398,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Ship|Warp")
 	void WarpTo(const FVector& DestinationWorld);
 
+	/** To warp to somebody who may be a long way on by the time she is there: she comes out at the place that Where gives for it then, and
+	 *  is kept at it till her helm has her. Where says no when there is no meeting them, and she comes out where they were. */
+	void WarpToMeet(TFunction<bool(FVector&)> Where);
+	bool IsMeeting() const { return (bool)Meet; }
+	/** Where she is to be just now, if she is still being kept there. */
+	bool TakeMeet(FVector& Out) { if (Meet && !Meet(Out)) { Meet = nullptr; } return (bool)Meet; }
+	void EndMeet() { Meet = nullptr; }
+
 	/** Pick another station in the system and warp there. Returns false when there is nowhere to go. */
 	UFUNCTION(BlueprintCallable, Category = "Ship|Warp")
 	bool WarpToRandomStation();
@@ -529,6 +537,7 @@ private:
 	float PhaseTimer = 0.f;
 	FVector WarpStartUniverse = FVector::ZeroVector;
 	FVector WarpEndUniverse = FVector::ZeroVector;
+	TFunction<bool(FVector&)> Meet;
 	FVector WarpDirection = FVector::ForwardVector;
 	double WarpSpeed = 0.0;
 	double WarpDepartTime = 0.0;

@@ -67,7 +67,9 @@ remembered, and who comes by. `ship visitors now <who>` brings one out of warp, 
 
 `Slonk.Aid` holds the rules for a Starfleet ship that is asked for help: who comes, how soon, and whom she will not fire on.
 `Slonk.Company` does it with ships: one called from the far side of the star, her place beside us kept at 10,000 km/s, each
-order carried out or refused, a friend who joins in unasked, and that our own weapons pass her by. `ship company` calls one.
+order carried out or refused, a friend who joins in unasked, that our own weapons pass her by, that she meets us at a
+quarter of the speed of light, that a peace or a surrender holds for her too, and that hurt or sent away she stays away.
+`ship company` calls one.
 `Slonk.Torpedo` sends torpedoes after ships that lie still, come on fast, cross and run, at 24 and at 90 frames a second,
 and at us; each has to find its ship without ever turning its back on her, and one that could not is not to be fired.
 

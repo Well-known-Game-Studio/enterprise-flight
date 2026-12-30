@@ -1,9 +1,11 @@
 #include "ShipConduct.h"
+#include "Components/BoxComponent.h"
 #include "ContactWatch.h"
 #include "CrewRoster.h"
 #include "EngineUtils.h"
 #include "Engine/GameInstance.h"
 #include "Fleet.h"
+#include "FleetCompany.h"
 #include "FloatingOriginComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "PhaserBeam.h"
@@ -147,8 +149,10 @@ void UShipConductComponent::Struck(float Share, AActor* By)
 	if (!By || By == S || !S->AmbushPair.IsNone()) { return; }
 	// (A craft of ours is ours.)
 	if (const AStarshipPawn* P = Cast<AStarshipPawn>(By)) { if (P->IsShuttle()) { if (AStarshipPawn* Us = TheEnterprise(this)) { By = Us; } } }
-	// Somebody else has the first claim on her while the fight she is in goes on.
-	if (By != Foe.Get() && IsEngaged() && Mind.GetMood() == EMood::Fighting && Foe.IsValid()) { return; }
+	// Somebody else has the first claim on her while the fight she is in goes on (but not when it is for us that she is in it).
+	if (By != Foe.Get() && IsEngaged() && Mind.GetMood() == EMood::Fighting && Foe.IsValid() && !(bCompany && By->IsA<AStarshipPawn>())) { return; }
+	// (What one who is with us had on its way, when it was settled between us, is nobody's deed.)
+	if (By != Foe.Get() && Cast<AStarshipPawn>(Foe.Get()) && (S->HadStruck() || Mind.HasTruce()) && UFleetCompanyComponent::SideOf(By).Contains(Foe.Get())) { return; }
 	SetFoe(By);
 	// (Who is with her, and who with them, is the first thing that she weighs.)
 	if (!IsEngaged()) { LookAbout(); ThinkTimer = 0.f; }
@@ -256,6 +260,8 @@ void UShipConductComponent::Follow(EMood Was, bool bAgreed, bool bTalked)
 	{
 		APhotonTorpedo::StandDown(*S, *F);
 		const AStarshipPawn* Us = Cast<AStarshipPawn>(F);
+		// (And so for those who are in it for our sake.)
+		if (Us) { for (AActor* A : UFleetCompanyComponent::SideOf(Us)) { if (A != Us) { APhotonTorpedo::StandDown(*A, *S); APhotonTorpedo::StandDown(*S, *A); } } }
 		// (But that she has thought no more of a warning is no order of ours: a shot that is on its way to her is not called back for it.)
 		if (const int32 Ours = bAgreed || Was != EMood::Warning ? APhotonTorpedo::StandDown(*F, *S) : 0; Ours > 0 && Us && Us->Systems) { Us->Systems->Report(EStation::Tactical, Ours > 1 ? TEXT("Our torpedoes are stood down, Captain.") : TEXT("Our torpedo is stood down, Captain.")); }
 	}
@@ -474,18 +480,36 @@ void UShipConductComponent::Join(SlonkAid::EOrder InOrder, int32 InPlace)
 	bCompany = true; bOnOrders = bBeside = false; Place = InPlace;
 	// (Whatever was between us before is not the matter now.)
 	if (Cast<AStarshipPawn>(Foe.Get())) { SetFoe(nullptr); }
-	// She keeps her place by where we are, so we move first, or at speed she would shake by what we go in a frame.
-	if (AStarshipPawn* Us = TheEnterprise(this)) { Ship()->AddTickPrerequisiteActor(Us); if (Us->Movement) { Ship()->AddTickPrerequisiteComponent(Us->Movement); } }
+	GoWithUs(true);
 	Give(InOrder);
 }
 
 void UShipConductComponent::Give(SlonkAid::EOrder InOrder, AActor* InMark) { Order = InOrder; Mark = InMark; ThinkTimer = 0.f; }
 
+void UShipConductComponent::GoWithUs(bool bGo)
+{
+	AStarshipPawn* Us = TheEnterprise(this); if (!Us) { return; }
+	// She keeps her place by where we are, so we move first, or at speed she would shake by what we go in a frame; and we, going
+	// further in a frame than she is from us, do not run into where she was in the last one.
+	if (Us->CollisionBox) { Us->CollisionBox->IgnoreActorWhenMoving(Ship(), bGo); }
+	if (bGo) { Ship()->AddTickPrerequisiteActor(Us); if (Us->Movement) { Ship()->AddTickPrerequisiteComponent(Us->Movement); } }
+	else { Ship()->RemoveTickPrerequisiteActor(Us); if (Us->Movement) { Ship()->RemoveTickPrerequisiteComponent(Us->Movement); } }
+}
+
 void UShipConductComponent::Part()
 {
 	bCompany = bBeside = false; Mark = nullptr;
-	if (AStarshipPawn* Us = TheEnterprise(this)) { Ship()->RemoveTickPrerequisiteActor(Us); if (Us->Movement) { Ship()->RemoveTickPrerequisiteComponent(Us->Movement); } }
-	if (bOnOrders) { bOnOrders = false; Mind.Released(); SetFoe(nullptr); }
+	GoWithUs(false);
+	// (Hurt, and on her way out of it, she goes on with that; and whoever hurt her is still there.)
+	if (bOnOrders && Mind.GetMood() == EMood::Leaving) { bOnOrders = false; return; }
+	if (bOnOrders) { Drop(); }
+}
+
+void UShipConductComponent::Drop()
+{
+	bOnOrders = false; StopBeam();
+	if (const AActor* F = Foe.Get()) { APhotonTorpedo::StandDown(*Ship(), *F); }
+	Mind.Released(); SetFoe(nullptr);
 }
 
 bool UShipConductComponent::IsFit(const AActor* A) const
@@ -506,7 +530,8 @@ AActor* UShipConductComponent::Whom() const
 	AActor* Best = nullptr; double At = TNumericLimits<double>::Max();
 	for (TActorIterator<ASpaceVessel> It(GetWorld()); It; ++It)
 	{
-		if (It->GetPosture() == EVesselPosture::Passive || !IsFit(*It)) { continue; }
+		// (A friend that has turned on us is a friend still, and for us to settle with.)
+		if (It->GetPosture() == EVesselPosture::Passive || !IsFit(*It) || SlonkPowers::AreTogether(**It, *Ship())) { continue; }
 		const double D = FVector::Dist(It->GetActorLocation(), Us->GetActorLocation()) * ((*It == Ours) == bOther ? 1.0e3 : 1.0) * (*It == Foe.Get() ? 0.7 : 1.0);
 		if (D < At) { At = D; Best = *It; }
 	}
@@ -515,8 +540,13 @@ AActor* UShipConductComponent::Whom() const
 
 void UShipConductComponent::Obey()
 {
-	// (That one done with, she is with us as she was.)
-	if (Order == SlonkAid::EOrder::Attack && !IsFit(Mark.Get())) { Order = SlonkAid::EOrder::WithUs; Mark = nullptr; }
+	// (That one done with, or at peace with us, she is with us as she was.)
+	if (Order == SlonkAid::EOrder::Attack)
+	{
+		const ASpaceVessel* M = Cast<ASpaceVessel>(Mark.Get()); const AProceduralStarship* P = Cast<AProceduralStarship>(M);
+		const bool bAtHer = P && P->Conduct && P->Conduct->IsEngaged() && P->Conduct->GetFoe() == Ship();
+		if (!IsFit(M) || !(IsAtUs(*M) || bAtHer)) { Order = SlonkAid::EOrder::WithUs; Mark = nullptr; }
+	}
 	if (AActor* Want = Whom())
 	{
 		// (Somebody that is at her on her own account is seen to first.)
@@ -524,7 +554,7 @@ void UShipConductComponent::Obey()
 		if (Foe.Get() == Want) { bOnOrders = true; Mind.Ordered(); }
 		return;
 	}
-	if (bOnOrders) { bOnOrders = false; StopBeam(); Mind.Released(); SetFoe(nullptr); }
+	if (bOnOrders) { Drop(); }
 }
 
 FVector UShipConductComponent::PlaceOf(int32 Place)
@@ -548,6 +578,9 @@ bool UShipConductComponent::KeepPlace(float Dt)
 	const FVector Here = S->GetActorLocation(), Of = Us->GetActorLocation();
 	const FNature N = NatureOf(S->GetBuiltClass(), S->Seed);
 	const bool bWarp = Us->WarpDrive && Us->WarpDrive->IsWarpEngaged();
+	// Out of warp, and brought to us, she takes it from there.
+	if (FVector There; !bBeside && !bWarp && S->TakeMeet(There)) { bBeside = true; Beside = There - Of; Heading = Us->GetActorQuat(); }
+	S->EndMeet();
 	// Told to stay, or with us gone where she cannot follow, she lies where she is. (Beside us, how far off we are just now says nothing:
 	// it is what we have gone in this frame, which with the clock run fast is thousands of kilometres.)
 	if (Order == SlonkAid::EOrder::Hold || Order == SlonkAid::EOrder::Go || bWarp || (!bBeside && FVector::DistSquared(Here, Of) > FMath::Square(1.0e8)))
@@ -565,6 +598,13 @@ bool UShipConductComponent::KeepPlace(float Dt)
 	// (Not through us to the other side of us.)
 	const double Room = S->GetBoundingRadiusCm() + 6.0e4;
 	if (Beside.Size() < Room) { Beside = Beside.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector) * Room; }
+	// (Nor through whoever else is lying there: a station that we are alongside of is gone round.)
+	for (const TWeakObjectPtr<ASpaceVessel>& W : Near)
+	{
+		const ASpaceVessel* V = W.Get(); if (!V || V == S || V->IsDying() || Us->Company->Find(V)) { continue; }
+		const FVector Out = Of + Beside - V->GetActorLocation(); const double Least = (S->GetBoundingRadiusCm() + V->GetBoundingRadiusCm()) * 1.1 + 1.0e4;
+		if (Out.Size() < Least) { Beside = V->GetActorLocation() + Out.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector) * Least - Of; }
+	}
 	const FVector To = Above(Of + Beside);
 	S->SetVelocityOf(Go / Dt);
 	const FVector Face = Off.Size() > 2.0e5 ? Go.GetSafeNormal(UE_SMALL_NUMBER, Heading.GetForwardVector()) : Heading.GetForwardVector();

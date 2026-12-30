@@ -80,6 +80,12 @@ public:
 	void Give(SlonkAid::EOrder InOrder, AActor* InMark = nullptr);
 	/** She goes back to being nobody's. */
 	void Part();
+	/** Somebody that she can fight: there, in reach, and not beaten. */
+	bool IsFit(const AActor* A) const;
+	/** Somebody that has hit us and not made it up, or is at us now. */
+	static bool IsAtUs(const ASpaceVessel& V) { return V.bHasHitUs || V.GetPosture() != EVesselPosture::Passive || V.IsSwornFoe(); }
+	/** She moves after we have, and we go by each other; or as before. */
+	void GoWithUs(bool bGo);
 	/** She is keeping her place by us, and goes as we go. */
 	bool IsBeside() const { return bCompany && bBeside; }
 	bool IsCompany() const { return bCompany; }
@@ -106,8 +112,8 @@ private:
 	/** What she was asked to do, done: whom she fights for us, if anybody. */
 	void Obey();
 	AActor* Whom() const;
-	/** Somebody that can be fought: there, in reach, and not beaten. */
-	bool IsFit(const AActor* A) const;
+	/** She is done with whom she was sent at, and what she has in flight goes no further. */
+	void Drop();
 	/** Beside us, wherever we go. */
 	bool KeepPlace(float Dt);
 	/** Not down into the air of a world. */

@@ -10,7 +10,9 @@ FAidReply Ask(const FAsked& Of)
 	if (!Of.bHere) { return R; }
 	// (Whoever cannot help herself is no help to us; and nobody is asked to leave her own people in trouble.)
 	if (Of.Trouble != EFleetTrouble::None) { R.Answer = EAnswer::Busy; return R; }
-	if (Of.Condition < (Of.bNeed ? 0.3f : 0.5f)) { R.Answer = EAnswer::Hurt; return R; }
+	// (Nor one that would have to break off as soon as she was hit.)
+	if (Of.Condition < (Of.bNeed ? 0.45f : 0.5f)) { R.Answer = EAnswer::Hurt; return R; }
+	if (Of.bWrong) { R.Answer = EAnswer::Wrong; return R; }
 	const bool bAtWork = Of.Task == EFleetTask::OnStation || Of.Task == EFleetTask::UnderWay;
 	// Lives that hang on her being where she is.
 	const bool bLives = bAtWork && (Of.Work == EMissionKind::Medical || Of.Work == EMissionKind::Rescue);
@@ -53,6 +55,7 @@ FString Say(EAnswer Answer, bool bNeed, int32 Pick)
 	}
 	case EAnswer::Hurt: return TEXT("We'd be no use to you as we are, Enterprise. We're holding this ship together by hand.");
 	case EAnswer::Unwilling: return TEXT("I think we'll keep to our own business, Enterprise.");
+	case EAnswer::Wrong: return TEXT("That's one of our own you're fighting, Enterprise. Break it off, and then call us.");
 	default: return FString();
 	}
 }
@@ -60,8 +63,9 @@ FString Say(EAnswer Answer, bool bNeed, int32 Pick)
 EWill WillFire(const FMark& At, float Relation)
 {
 	if (At.bBeaten) { return EWill::Beaten; }
+	if (At.bFriend) { return EWill::Friend; }
 	if (At.bHostile) { return At.bWeBegan && Relation < 0.4f ? EWill::Ours : EWill::Will; }
-	return At.bFriend ? EWill::Friend : EWill::Harmless;
+	return EWill::Harmless;
 }
 
 FString SayWill(EWill Will, int32 Pick)

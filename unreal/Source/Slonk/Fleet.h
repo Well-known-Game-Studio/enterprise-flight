@@ -199,7 +199,7 @@ public:
 	void SetSupportMission(const FString& ShipName, int32 MissionId);
 	void SetAssistMission(const FString& ShipName, int32 MissionId);
 	/** A ship at work, no trouble, nothing of ours on it yet: a hand to lend when we are near. */
-	bool WantsAssist(const FFleetShip& S) const { return !S.bLost && S.Mission.Task == EFleetTask::OnStation && S.Mission.Trouble == EFleetTrouble::None && !S.Mission.bAssistOffered; }
+	bool WantsAssist(const FFleetShip& S) const { return !S.bLost && !S.bWithUs && S.Mission.Task == EFleetTask::OnStation && S.Mission.Trouble == EFleetTrouble::None && !S.Mission.bAssistOffered; }
 
 	// ---- people ----
 	/** One of ours goes to them (fit, not a head, the ship in range). */

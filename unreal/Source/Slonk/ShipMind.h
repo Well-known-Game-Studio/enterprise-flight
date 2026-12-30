@@ -101,6 +101,8 @@ namespace SlonkMind
 		/** That is over: she is about her own business again. */
 		void Released();
 		bool IsOrdered() const { return bOrdered; }
+		/** It has been agreed that there is to be no more of it, or was let be. */
+		bool HasTruce() const { return Truce > 0.f; }
 
 		const FNature& GetNature() const { return Nature; }
 		EMood GetMood() const { return Mood; }

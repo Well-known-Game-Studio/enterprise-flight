@@ -192,7 +192,7 @@ void UStarshipWeaponsComponent::UpdatePhasers(float DeltaTime)
 		ActiveBeams.Add(Beam);
 	}
 
-	bool bAnyFired = false;
+	bool bAnyFired = false; const TArray<AActor*> Side = UFleetCompanyComponent::SideOf(Owner);
 	for (int32 Slot = 0; Slot < ActiveBeams.Num(); ++Slot)
 	{
 		APhaserBeam* Beam = ActiveBeams[Slot];
@@ -211,7 +211,7 @@ void UStarshipWeaponsComponent::UpdatePhasers(float DeltaTime)
 		FHitResult Hit;
 		FCollisionQueryParams Params(SCENE_QUERY_STAT(PhaserBeam), false);
 		Params.AddIgnoredActor(Owner);
-		for (AActor* A : UFleetCompanyComponent::SideOf(GetOwner())) { if (A != LockedTarget) { Params.AddIgnoredActor(A); } }
+		for (AActor* A : Side) { if (A != LockedTarget) { Params.AddIgnoredActor(A); } }
 		const FVector TraceEnd = C.Start + C.Dir * PhaserRange;
 		const bool bHit = World->LineTraceSingleByChannel(Hit, C.Start, TraceEnd, ECC_Visibility, Params);
 		const FVector End = bHit ? Hit.ImpactPoint : TraceEnd;

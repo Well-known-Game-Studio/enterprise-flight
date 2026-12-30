@@ -3,6 +3,7 @@
 #include "Fleet.h"
 #include "Engine/GameInstance.h"
 #include "Misc/Crc.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/AutomationTest.h"
 #include "VesselDesign.h"
 #include "Kismet/GameplayStatics.h"
@@ -365,6 +366,9 @@ void UFleetSubsystem::AdvanceSeconds(float Seconds, const FMissionShipState& Shi
 void UFleetSubsystem::LiveHour(FFleetShip& S)
 {
 	if (S.bWithUs) { return; }
+	// (What a fight has done to her hull is on her books; and as the yard mends the one it mends the other.)
+	AProceduralStarship* Hull = S.Actor.Get(); if (Hull && Hull->MaxHealth > 0.f && !Hull->IsDying()) { S.Condition = FMath::Min(S.Condition, FMath::Max(Hull->Health / Hull->MaxHealth, 0.15f)); }
+	ON_SCOPE_EXIT { if (Hull && !Hull->IsDying()) { Hull->Health = FMath::Max(Hull->Health, Hull->MaxHealth * S.Condition); } };
 	FFleetMission& M = S.Mission;
 	switch (M.Task)
 	{
