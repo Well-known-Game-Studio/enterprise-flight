@@ -47,6 +47,7 @@ bool FSlonkAidWill::RunTest(const FString&)
 	FMark Trader; TestTrue(TEXT("Not one that has done nothing"), WillFire(Trader, 1.f) == EWill::Harmless);
 	FMark Friend; Friend.bFriend = true; TestTrue(TEXT("nor a friend"), WillFire(Friend, 1.f) == EWill::Friend);
 	Friend.bHostile = Friend.bWeBegan = true; TestTrue(TEXT("whatever is between her and us"), WillFire(Friend, 1.f) == EWill::Friend);
+	FMark Settled = Raider; Settled.bSettled = true; TestTrue(TEXT("nor one that we have made our peace with"), WillFire(Settled, 1.f) == EWill::Settled);
 	FMark Struck = Raider; Struck.bBeaten = true; TestTrue(TEXT("nor one that has struck, whatever she did"), WillFire(Struck, 1.f) == EWill::Beaten);
 	FMark Wronged = Raider; Wronged.bWeBegan = true;
 	TestTrue(TEXT("Nor one that we began it with"), WillFire(Wronged, 0.f) == EWill::Ours);

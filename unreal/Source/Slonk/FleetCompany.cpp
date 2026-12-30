@@ -191,6 +191,7 @@ void UFleetCompanyComponent::Release(int32 Index, const FString& Words, bool bGo
 		// (Sent away, or too badly hurt to stay, she is not back the next moment because there is still a fight to be seen.)
 		Gone.Emplace(S, 180.f);
 	}
+	else if (S && S->Conduct) { S->Conduct->GoWithUs(false); }
 	UFleetSubsystem* F = Fleet();
 	const bool bKnown = F && F->GiveBack(M.Name, M.bFought, S && !S->IsDying() ? S->Health / FMath::Max(S->MaxHealth, 1.f) : 0.f, bGo);
 	if (!bKnown && bGo && S && !S->IsDying()) { S->WarpTo(S->WorldOf(M.Was)); }
@@ -201,6 +202,7 @@ SlonkAid::FMark UFleetCompanyComponent::MarkOf(const AProceduralStarship& Friend
 	SlonkAid::FMark K;
 	K.bFriend = SlonkPowers::AreTogether(Friend, At); K.bBeaten = At.HadStruck(); K.bWeBegan = At.bWeBegan;
 	K.bHostile = UShipConductComponent::IsAtUs(At);
+	if (const AProceduralStarship* P = Cast<AProceduralStarship>(&At); P && P->Conduct) { K.bSettled = P->Conduct->IsSettled(); }
 	return K;
 }
 
@@ -231,9 +233,9 @@ bool UFleetCompanyComponent::Give(AProceduralStarship& Ship, SlonkAid::EOrder Or
 void UFleetCompanyComponent::LookForFriends()
 {
 	const AStarshipPawn* S = Us(); if (Members.Num() >= SlonkAid::Most || !S || S->IsShuttle()) { return; }
-	const ASpaceVessel* By = nullptr;
-	for (TActorIterator<ASpaceVessel> It(GetWorld()); It; ++It) { if (!It->IsDying() && It->bHasHitUs && It->GetPosture() != EVesselPosture::Passive) { By = *It; break; } }
-	if (!By) { return; }
+	TArray<const ASpaceVessel*, TInlineAllocator<4>> By;
+	for (TActorIterator<ASpaceVessel> It(GetWorld()); It; ++It) { if (!It->IsDying() && It->bHasHitUs && It->GetPosture() != EVesselPosture::Passive) { By.Add(*It); } }
+	if (By.Num() == 0) { return; }
 	const UFleetSubsystem* F = Fleet();
 	for (const FOffer& O : Offers(true))
 	{
@@ -241,7 +243,8 @@ void UFleetCompanyComponent::LookForFriends()
 		if (!V || O.Reply.Answer != SlonkAid::EAnswer::Coming || V->IsInWarp() || FVector::DistSquared(V->GetActorLocation(), S->GetActorLocation()) > FMath::Square(UShipConductComponent::HelpCm)) { continue; }
 		if (Gone.ContainsByPredicate([V](const auto& G) { return G.Key.Get() == V; })) { continue; }
 		const FFleetShip* R = F ? F->Find(V->GetDisplayName()) : nullptr;
-		if (SlonkAid::WillFire(MarkOf(*V, *By), R ? R->Relation : 0.f) != SlonkAid::EWill::Will) { continue; }
+		// (One of them that she would fire on is enough.)
+		if (!By.ContainsByPredicate([&](const ASpaceVessel* B) { return SlonkAid::WillFire(MarkOf(*V, *B), R ? R->Relation : 0.f) == SlonkAid::EWill::Will; })) { continue; }
 		// (She is near enough to be with us as soon as she says so.)
 		Speak(*V, TEXT("We see it, Enterprise. Coming in."));
 		Joined(Add(*V, O.Reply, true));

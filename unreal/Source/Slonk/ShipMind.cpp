@@ -150,6 +150,8 @@ void FMind::Enter(EMood To)
 	bCloak = bOrdered = false; ArmLeft = 0.f;
 	Move = To == EMood::Fighting ? EMove::Attack : To == EMood::Leaving ? EMove::Away : To == EMood::Calm ? EMove::Own : EMove::Stand;
 	if (To == EMood::Yielded) { bShields = false; } else if (To != EMood::Calm) { bShields = true; }
+	// (Whatever had been agreed is not worth much now.)
+	if (To == EMood::Fighting) { Truce = 0.f; }
 	// It is over, and what comes after is another matter.
 	if (To == EMood::Calm) { bWeBegan = bSpared = bBetrayed = false; Promises = 0; }
 }
@@ -286,7 +288,7 @@ void FMind::Think(float Dt, const FOther& Other, const FOwn& Own)
 		if (bHit && Own.Hull < Nature.YieldAt && !bSpared && !bBetrayed) { Yield(); return; }
 		// She does not need to be hidden to be gone, and cannot go to warp till she can be seen.
 		if (bCloak && InMood > 14.f && SinceStruck > 6.f && Other.RangeCm > 4.0e6) { bCloak = false; }
-		if (Other.bGone || Other.RangeCm > 3.0e8) { Enter(EMood::Calm); Truce = 120.f; }
+		if (Other.bGone || Other.RangeCm > 3.0e8) { Enter(EMood::Calm); Truce = FMath::Max(Truce, 120.f); }
 	}
 	else
 	{
@@ -368,6 +370,8 @@ bool FMind::Hear(EHail Hail, float Roll, float Skill, const FOther& Other, const
 	case EHail::Strike: Leave(ESay::Won); break;
 	default: break;
 	}
+	// (She goes because it was agreed that she should.)
+	if (Mood == EMood::Leaving) { Truce = FMath::Max(Truce, 120.f); }
 	return true;
 }
 

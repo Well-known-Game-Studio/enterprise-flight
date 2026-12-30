@@ -3,7 +3,6 @@
 #include "Fleet.h"
 #include "Engine/GameInstance.h"
 #include "Misc/Crc.h"
-#include "Misc/ScopeExit.h"
 #include "Misc/AutomationTest.h"
 #include "VesselDesign.h"
 #include "Kismet/GameplayStatics.h"
@@ -13,6 +12,7 @@
 #include "StarSystem.h"
 #include "PlanetBody.h"
 #include "ScienceScannerComponent.h"
+#include "ShipConduct.h"
 
 const TCHAR* UFleetSubsystem::SlotName = TEXT("Fleet");
 
@@ -366,14 +366,19 @@ void UFleetSubsystem::AdvanceSeconds(float Seconds, const FMissionShipState& Shi
 void UFleetSubsystem::LiveHour(FFleetShip& S)
 {
 	if (S.bWithUs) { return; }
-	// (What a fight has done to her hull is on her books; and as the yard mends the one it mends the other.)
-	AProceduralStarship* Hull = S.Actor.Get(); if (Hull && Hull->MaxHealth > 0.f && !Hull->IsDying()) { S.Condition = FMath::Min(S.Condition, FMath::Max(Hull->Health / Hull->MaxHealth, 0.15f)); }
-	ON_SCOPE_EXIT { if (Hull && !Hull->IsDying()) { Hull->Health = FMath::Max(Hull->Health, Hull->MaxHealth * S.Condition); } };
+	// (What a fight has done to her hull is on her books.)
+	AProceduralStarship* Hull = S.Actor.Get(); if (Hull && (Hull->MaxHealth <= 0.f || Hull->IsDying())) { Hull = nullptr; }
+	if (Hull) { S.Condition = FMath::Min(S.Condition, FMath::Max(Hull->Health / Hull->MaxHealth, 0.15f)); }
 	FFleetMission& M = S.Mission;
 	switch (M.Task)
 	{
 	case EFleetTask::Idle:
-		S.Condition = FMath::Min(1.f, S.Condition + 0.04f);   // alongside, the yard works on her
+		// Alongside, the yard works on her, and on her hull as much as on what is written of it. (Not on one that is in a fight.)
+		if (!(Hull && Hull->Conduct && Hull->Conduct->IsEngaged()))
+		{
+			S.Condition = FMath::Min(1.f, S.Condition + 0.04f);
+			if (Hull) { Hull->Health = FMath::Min(Hull->MaxHealth, Hull->Health + Hull->MaxHealth * 0.04f); }
+		}
 		S.Morale = FMath::Lerp(S.Morale, 0.6f, 0.05f);
 		if (Hours() >= S.NextMissionHours) { BeginMission(S); }
 		break;

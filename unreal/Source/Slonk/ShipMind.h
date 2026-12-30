@@ -102,7 +102,9 @@ namespace SlonkMind
 		void Released();
 		bool IsOrdered() const { return bOrdered; }
 		/** It has been agreed that there is to be no more of it, or was let be. */
-		bool HasTruce() const { return Truce > 0.f; }
+		bool HasTruce() const { return Truce > 0.f && (Mood == EMood::Calm || Mood == EMood::Leaving); }
+		/** She has been hit, and has not thought about it yet. */
+		bool HasBlow() const { return bStruck; }
 
 		const FNature& GetNature() const { return Nature; }
 		EMood GetMood() const { return Mood; }

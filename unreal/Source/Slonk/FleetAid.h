@@ -60,8 +60,10 @@ namespace SlonkAid
 		bool bHostile = false;
 		/** It was we who fired first. */
 		bool bWeBegan = false;
+		/** It has been made up between her and us. */
+		bool bSettled = false;
 	};
-	enum class EWill : uint8 { Will, Friend, Beaten, Harmless, Ours, Count };
+	enum class EWill : uint8 { Will, Friend, Beaten, Settled, Harmless, Ours, Count };
 	/** Whether a Starfleet captain fires on her because we say so: at whoever is fighting us, unless we began it and she is not sure of us. */
 	SLONK_API EWill WillFire(const FMark& At, float Relation);
 	SLONK_API FString SayWill(EWill Will, int32 Pick);

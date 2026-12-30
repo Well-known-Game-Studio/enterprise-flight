@@ -64,6 +64,7 @@ EWill WillFire(const FMark& At, float Relation)
 {
 	if (At.bBeaten) { return EWill::Beaten; }
 	if (At.bFriend) { return EWill::Friend; }
+	if (At.bSettled) { return EWill::Settled; }
 	if (At.bHostile) { return At.bWeBegan && Relation < 0.4f ? EWill::Ours : EWill::Will; }
 	return EWill::Harmless;
 }
@@ -75,6 +76,7 @@ FString SayWill(EWill Will, int32 Pick)
 	case EWill::Will: { static const TCHAR* const L[] = { TEXT("We have her. Going in."), TEXT("Understood. She's ours."), TEXT("With pleasure, Enterprise.") }; return One(L, Pick); }
 	case EWill::Friend: return TEXT("That's a friend you're pointing at, Enterprise. No.");
 	case EWill::Beaten: return TEXT("She's finished, Enterprise. We don't fire on a ship that can't fire back.");
+	case EWill::Settled: return TEXT("You've made your peace with her, Enterprise. We'll keep to it.");
 	case EWill::Harmless: return TEXT("She's done nothing to anybody, Enterprise. We'll not fire first.");
 	case EWill::Ours: return TEXT("You fired first, Enterprise. We'll keep her off you, but we won't hunt her down for you.");
 	default: return FString();

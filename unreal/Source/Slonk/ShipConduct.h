@@ -83,7 +83,9 @@ public:
 	/** Somebody that she can fight: there, in reach, and not beaten. */
 	bool IsFit(const AActor* A) const;
 	/** Somebody that has hit us and not made it up, or is at us now. */
-	static bool IsAtUs(const ASpaceVessel& V) { return V.bHasHitUs || V.GetPosture() != EVesselPosture::Passive || V.IsSwornFoe(); }
+	static bool IsAtUs(const ASpaceVessel& V);
+	/** She has made her peace with us, whether she stays or is on her way. */
+	bool IsSettled() const;
 	/** She moves after we have, and we go by each other; or as before. */
 	void GoWithUs(bool bGo);
 	/** She is keeping her place by us, and goes as we go. */
