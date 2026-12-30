@@ -606,6 +606,52 @@ namespace SlonkOrders
 
 		if (Has(TEXT("belay|as you were|cancel that|belay that"))) { return Take(TEXT("helm.belay")); }
 
+		// What another ship is to be told is for her, and never an order to ourselves: "stand down" is one thing, and "tell her to
+		// stand down" another.
+		{
+			AStarshipHUD* H = Us.PlayerHUD(); UShipConductComponent* Line = SlonkCorner::Channel(Us);
+			auto Put = [&](UShipConductComponent& Her, SlonkMind::EHail What) { return Take(TEXT("hail.say"), Her.GetOwner(), (int32)What); };
+			// (As it stands on the display, to whoever is on the channel.)
+			if (Line) { for (int32 h = 0; h < (int32)SlonkMind::EHail::Count; ++h) { if (S == Plain(SlonkMind::HailText((SlonkMind::EHail)h, Line->GetMind().GetMood()))) { return Put(*Line, (SlonkMind::EHail)h); } } }
+			auto Any = [](const FString& X, const TCHAR* Of) { TArray<FString> All; FString(Of).ParseIntoArray(All, TEXT("|")); return All.Contains(X); };
+			int32 To = INDEX_NONE;
+			for (int32 i = 0; i < W.Num() && To == INDEX_NONE; ++i) { if (Any(W[i], TEXT("tell|ask|order|signal|inform")) && W.IsValidIndex(i + 1) && (i == 0 ? W[1] != TEXT("for") : Any(W[i + 1], TEXT("her|him|them|that")))) { To = i + 1; } }
+			if (To != INDEX_NONE)
+			{
+				// Whom: the words up to what she is to be told.
+				FString Who; for (int32 i = To; i < W.Num() && !Any(W[i], TEXT("to|that|we|were|well|what|if")); ++i) { Who += W[i] + TEXT(" "); }
+				// (The helm is spoken to by leaving it out: "tell the helm to" has come down to "tell to".)
+				const bool bOurs = Any(W[To], TEXT("to|conn|navigation|engineering|engine|tactical|weapons|science|sickbay|security|operations|ops|crew|everyone|all|bridge|shuttle|shuttlebay|starfleet")) || (W[To - 1] == TEXT("order") && !Whom(Us, Who));
+				if (!bOurs)
+				{
+					const bool bPronoun = Any(W[To], TEXT("her|him|them")); AActor* Her = bPronoun && Line ? Line->GetOwner() : Whom(Us, Who); UShipConductComponent* C = Mind(Her);
+					// (A people named, "the Klingons": whoever is on the channel.)
+					if (!Her && W[To] != TEXT("me")) { C = Line; Her = Line ? Line->GetOwner() : nullptr; }
+					if (!C) { return false; }
+					const UFleetCompanyComponent* Company = UFleetCompanyComponent::Of(&Us);
+					if (Has(TEXT("join"))) { return Take(TEXT("company.ask"), Her); }
+					if (Company && Company->Find(Her))
+					{
+						auto Tell = [&](SlonkAid::EOrder O) { return Take(TEXT("company.order"), Her, (int32)O); };
+						if (Has(TEXT("cover|protect"))) { return Tell(SlonkAid::EOrder::Cover); }
+						if (Has(TEXT("attack|open fire|fire on|engage"))) { return Tell(SlonkAid::EOrder::Attack); }
+						if (Has(TEXT("go back|go home|return to|stand down|dismissed"))) { return Tell(SlonkAid::EOrder::Go); }
+						if (Has(TEXT("stay with|keep with|keep by|form up|follow|escort|come with"))) { return Tell(SlonkAid::EOrder::WithUs); }
+						if (Has(TEXT("hold|wait|stay"))) { return Tell(SlonkAid::EOrder::Hold); }
+						return false;
+					}
+					if (Has(TEXT("we know what this is|we know who|its trap|it is trap|come out"))) { return Take(TEXT("dark.accuse"), Her); }
+					if (Has(TEXT("only her would know|only her knows|only she would know|only she knows|prove it|prove who|prove herself"))) { return Take(TEXT("dark.prove"), Her); }
+					if (Has(TEXT("we surrender|we give up|we give in|we strike|we yield"))) { return Put(*C, SlonkMind::EHail::Strike); }
+					if (Has(TEXT("we are leaving|were leaving|we are going|were going|we shall go|we will go|well go|we shall leave|we will leave|well leave|we are withdrawing|were withdrawing|let go|let pass"))) { return Put(*C, SlonkMind::EHail::Withdraw); }
+					if (Has(TEXT("stand down|surrender|give up|give in|yield|strike|stand aside|heave to|drop her shields|lower her shields|drop their shields|lower their shields"))) { return Put(*C, SlonkMind::EHail::StandDown); }
+					if (Has(TEXT("cease fire|hold fire|hold her fire|hold their fire|stop firing|stop shooting|talk|no harm|peace|truce|friends|parley"))) { return Put(*C, SlonkMind::EHail::Peace); }
+					if (Has(TEXT("good day|good morning|good evening|hello|greetings|regards|welcome"))) { return Put(*C, SlonkMind::EHail::Greet); }
+					return false;
+				}
+			}
+		}
+
 		// The alert, the shields and the power.
 		if (Has(TEXT("condition green|green alert|stand down|cancel alert|cancel red alert|cancel yellow alert|secure from red alert|secure from yellow alert|secure from battle stations"))) { return Take(TEXT("alert.green")); }
 		if (Has(TEXT("red alert|battle stations|condition red"))) { return Take(TEXT("alert.red")); }

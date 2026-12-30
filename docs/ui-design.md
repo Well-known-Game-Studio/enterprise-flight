@@ -25,7 +25,9 @@ do, because a game told in text stands or falls by how it reads.
 | `LcarsPanel` | the frame every panel stands in, its column of buttons, the pieces panels are put together from |
 | `LcarsBrowser` | a panel that is a list and what is chosen from it: the missions, the crew, the science log |
 | `FlightDisplay` | what stands over the view in flight and on foot, what is said, the loading screen |
-| `StarshipHUD` | reads the figures for the display; draws what goes with things in the view: reticle, marks, map |
+| `StarshipHUD` | reads the figures for the display; draws what goes with things in the view: reticle, marks, map; knows what is under the pointer |
+| `PointerLayer` | the clear pane that takes the mouse in flight; the list of orders beside what was clicked |
+| `CornerDisplay`, `CornerRows` | the tabs at the bottom right, and what stands on each |
 | `SlonkUIRoot` | the layers: the display at the bottom, menus over it, dialogs over those; `Message` says a thing |
 
 ### Type
@@ -44,6 +46,9 @@ was done, how it came out on a ground of its colour, and what came of it.
 Tabs (the panel's views) at the top, actions under them. They are full height when they fit and are drawn in evenly when
 they do not, to the least that can be read. Past that the column scrolls, with a block at each end that says how many
 are out of sight ("25 more below") and goes there when pressed.
+
+A text that may be cut goes through `Lcars::Cut`. The engine cuts by what clips a text, and one that does not clip itself
+runs on under whatever stands beside it.
 
 ### Lists
 
@@ -83,7 +88,7 @@ pulsing. *No motion* puts everything where it goes at once.
 ## 3. The flight display
 
 The left column has blocks for the helm, the warp drive, the ship, the arms and the captain's duty (missions, the chart,
-the science log); the right has the view and the time; the map is under it at the bottom right, and what is being said
+the science log); the right has the view and the time; the corner display is under it at the bottom right, and what is being said
 goes up from the bottom left. The course stands at the head of the view. Away from the ship the column is the suit's;
 aboard, the deck's.
 
@@ -101,9 +106,36 @@ aboard, the deck's.
   goes round it. Everything keeps off the display's own parts; an enemy behind one of them is pointed at from its edge.
   Distances are to the surface, and over a world to the ground.
 
+### The pointer
+
+A pane under everything else takes the mouse in flight, so the display's own buttons come before it. What a press means is
+the controller's: the left button acts when it comes up, and not if it has gone more than eight pixels; held, the right
+steers and the middle looks. The click that brings the window back to the front is no order.
+
+What is under the pointer is looked for in the order that the eye would: the marks, the nearest first; their names; and
+then the things themselves, the first that lies that way. A ship before a world is the ship, and a world before a ship is
+the world. What it is on is ringed and named in white.
+
+The list opens beside the place, wholly in the window. Its rows stay where they are while it is up: what can no longer be
+done goes dull and nothing takes its place under the hand. Its heading goes by the name that we have for the ship, and
+changes when we learn it. A click on something else opens that thing's list; one on the empty view closes it, and does no
+more than that.
+
+### The corner display
+
+Eight rows and six tabs. Each row has one to four cells; a cell with a ground of its own can be clicked. A row is made
+anew only when what it does has changed, and never between a button going down and coming up. Contacts stand with those
+who mean us harm first and then in the order they were first seen in, not by how far off they are, so that nobody
+changes places while they are being pointed at. "..." opens the list of all that can be ordered of the thing in that row.
+
+It turns by itself for two things: somebody means us harm (tactical), somebody waits for an answer (comms). The newest
+comes up; when it is over the display waits six seconds and goes back to where it was. A tab that the captain picks is
+left alone, for half a minute in any case and for as long as that same thing lasts; the tab that wants to be seen pulses.
+
 ## 4. Trying it
 
 - `ship ui <panel>`, `ship ui click <label>`, `ship ui key Down Enter`, `ship ui close`; `ship help` opens the console's page of the controls.
+- `ship pointer click 0.5 0.4`, `ship pointer pick the station`, `ship say show tactical`: the mouse and the corner without a hand on them.
 - `slonk.UI.Crowd 40`: forty more of every button, row and choice than there are, in every panel opened after it.
 - `slonk.UI.Loading 0.4`: the loading screen as it is at that much done; below 0, only while the game loads.
 - The `Slonk.UI` tests lay the panels and the display out in windows that are nowhere, and look for what cannot be

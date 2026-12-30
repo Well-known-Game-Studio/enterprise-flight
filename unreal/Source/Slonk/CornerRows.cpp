@@ -124,6 +124,22 @@ namespace SlonkCorner
 
 	// ---- Comms
 
+	/** How it stands between us, in as many words as there is room for beside her name. */
+	static FString InShort(const UShipConductComponent& Her)
+	{
+		const SlonkMind::FMind& Mind = Her.GetMind();
+		if (Her.IsEngaged() && !Her.IsAboutUs()) { return TEXT("busy"); }
+		if (Mind.AwaitsAnswer()) { return Mind.PatienceLeft() > 0.f ? FString::Printf(TEXT("waiting, %.0f s"), FMath::CeilToFloat(Mind.PatienceLeft())) : FString(TEXT("waiting")); }
+		switch (Mind.GetMood())
+		{
+		case SlonkMind::EMood::Warning: return TEXT("wary");
+		case SlonkMind::EMood::Fighting: return Mind.IsArming() ? TEXT("arming") : TEXT("fighting");
+		case SlonkMind::EMood::Leaving: return TEXT("leaving");
+		case SlonkMind::EMood::Yielded: return TEXT("has struck");
+		default: return TEXT("at peace");
+		}
+	}
+
 	static void Comms(AStarshipPawn& Us, FCornerReadout& Out)
 	{
 		const UFleetCompanyComponent* Company = UFleetCompanyComponent::Of(&Us); const USnareComponent* Snares = USnareComponent::Of(&Us); const FOrder Help(TEXT("help.call"));
@@ -131,8 +147,8 @@ namespace SlonkCorner
 		if (const UShipConductComponent* With = Channel(Us))
 		{
 			AActor* Her = With->GetOwner(); const float Skill = UShipConductComponent::SkillOf(Us); const SlonkMind::EMood Mood = With->GetMind().GetMood();
-			FCornerRow& Head = Out.Row(); Head.Add(FCornerCell(First(UContactWatchComponent::Label(&Us, Her)), With->GetMind().AwaitsAnswer() ? FString(TEXT("waits for an answer")) : With->StateText(), With->GetMind().AwaitsAnswer() ? Gold : Sky)); Head.Add(Rest(Her));
-			const FString& Said = With->GetLastWords(); Out.Row(2).Add(Line(Said.IsEmpty() ? FString(TEXT("The channel is open.")) : TEXT("\u201c") + Said + TEXT("\u201d"), Said.IsEmpty() ? Dim : Ink));
+			FCornerRow& Head = Out.Row(); Head.Add(FCornerCell(First(UContactWatchComponent::Label(&Us, Her)), InShort(*With), With->GetMind().AwaitsAnswer() ? Gold : Mood == SlonkMind::EMood::Fighting ? Red : Sky)); Head.Add(Rest(Her));
+			const FString& Said = With->GetLastWords(); Out.Row(2).Add(Line(Said.IsEmpty() ? With->StateText() : TEXT("\u201c") + Said + TEXT("\u201d"), Said.IsEmpty() ? Dim : Ink));
 			auto Choice = [&](const FOrder& O, const FString& Text, const FString& Value, bool bLit = false) { if (Out.Height() < Rows - 1 - Suspects) { Out.Row().Add(FCornerCell(Text, Value, Gold).Does(O).Dull(!bLit && !SlonkOrders::Why(Us, O).IsEmpty()).Lit(bLit)); } };
 			const bool bCalls = Snares && Snares->IsCalling(Her);
 			if (bCalls)
@@ -236,7 +252,7 @@ namespace SlonkCorner
 		}
 		else { Out.Row().Add(Line(TEXT("No mission in hand"))); }
 		const int32 Offers = All ? All->Open().Num() - All->Active().Num() : 0, Unread = All ? All->Unread() : 0;
-		FCornerRow& Foot = Out.Row(); Foot.Add(FCornerCell(TEXT("Mission board"), Offers > 0 ? FString::Printf(TEXT("%d offered"), Offers) : FString(), Gold).Does(Board));
+		FCornerRow& Foot = Out.Row(); Foot.Add(FCornerCell(TEXT("Board"), Offers > 0 ? FString::Printf(TEXT("%d offered"), Offers) : FString(), Gold).Does(Board));
 		if (Unread > 0) { Foot.Add(FCornerCell(TEXT("Messages"), FString::Printf(TEXT("%d unread"), Unread), Gold).Does(Board)); }
 	}
 

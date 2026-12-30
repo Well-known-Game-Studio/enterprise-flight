@@ -136,7 +136,7 @@ bool UOrderList::Initialize()
 	{
 		UBorder* Head = MakeBlock(WidgetTree, Orange, FVector4(17.f, 17.f, 0.f, 0.f)); Head->SetPadding(FMargin(16.f, 3.f, 14.f, 4.f));
 		UHorizontalBox* Line = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
-		Title = MakeText(WidgetTree, FString(), 15.f, Black, true, true); Title->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
+		Title = MakeText(WidgetTree, FString(), 15.f, Black, true, true); Cut(Title);
 		Range = MakeText(WidgetTree, FString(), 12.5f, Black, false, true);
 		if (UHorizontalBoxSlot* S = Line->AddChildToHorizontalBox(Title)) { S->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); S->SetVerticalAlignment(VAlign_Center); }
 		if (UHorizontalBoxSlot* S = Line->AddChildToHorizontalBox(Range)) { S->SetPadding(FMargin(10.f, 0.f, 0.f, 0.f)); S->SetVerticalAlignment(VAlign_Center); }
@@ -171,7 +171,7 @@ void UOrderList::Open(AActor* InThing, const FString& InTitle, const TArray<Slon
 		UHorizontalBox* Line = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
 		if (UHorizontalBoxSlot* S = Line->AddChildToHorizontalBox(Sized(MakeBlock(WidgetTree, Mark, bLast ? FVector4(0.f, 0.f, 0.f, 12.f) : NoRadii), 14.f, 0.f))) { S->SetVerticalAlignment(VAlign_Fill); }
 		UBorder* Face = MakeBlock(WidgetTree, Well, bLast ? FVector4(0.f, 0.f, 12.f, 0.f) : NoRadii); Face->SetPadding(FMargin(12.f, 0.f, 12.f, 1.f)); Face->SetVerticalAlignment(VAlign_Center);
-		B->Label = MakeText(WidgetTree, Its, 15.f, Ink, false, false); B->Label->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis); Face->AddChild(B->Label);
+		B->Label = MakeText(WidgetTree, Its, 15.f, Ink, false, false); Cut(B->Label); Face->AddChild(B->Label);
 		if (UHorizontalBoxSlot* S = Line->AddChildToHorizontalBox(Face)) { S->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); S->SetVerticalAlignment(VAlign_Fill); S->SetPadding(FMargin(3.f, 0.f, 0.f, 0.f)); }
 		if (UButtonSlot* S = Cast<UButtonSlot>(B->AddChild(Line))) { S->SetPadding(FMargin(0.f)); S->SetHorizontalAlignment(HAlign_Fill); S->SetVerticalAlignment(VAlign_Fill); }
 		B->SetSkin(Face, FLinearColor(Well.R, Well.G, Well.B, 0.94f), WellOver);
@@ -192,12 +192,18 @@ void UOrderList::Open(AActor* InThing, const FString& InTitle, const TArray<Slon
 
 void UOrderList::Shut() { if (!bUp) { return; } bUp = false; Thing = nullptr; SetVisibility(ESlateVisibility::Collapsed); }
 
+FString UOrderList::Heading() const { return Title ? Title->GetText().ToString() : FString(); }
+
+FString UOrderList::NameOf(AStarshipPawn& Us, AActor* Of) { FString N = SlonkOrders::Named(Us, Of); N.RemoveFromStart(TEXT("the ")); return N; }
+
 void UOrderList::Refresh()
 {
 	AStarshipPawn* Us = Ship();
 	if (!Us || (bOfThing && !Thing.IsValid())) { Shut(); return; }
 	// The rows stay where they are: what can no longer be done goes dull, and nothing takes its place under the hand.
 	for (int32 i = 0; i < RowButtons.Num() && i < Orders.Num(); ++i) { const bool bCan = SlonkOrders::Why(*Us, Orders[i]).IsEmpty(); if (RowButtons[i]->GetIsEnabled() != bCan) { RowButtons[i]->SetIsEnabled(bCan); } }
+	// (A ship seen first as a contact is known by her name later.)
+	if (Thing.IsValid()) { const FString Name = NameOf(*Us, Thing.Get()).ToUpper(); if (Title->GetText().ToString() != Name) { Title->SetText(FText::FromString(Name)); } }
 	FString Far; if (const AActor* A = Thing.Get()) { const APlanetBody* P = Cast<APlanetBody>(A); Far = SlonkWatch::SayRange(P ? FMath::Max(FVector::Dist(P->GetActorLocation(), Us->GetActorLocation()) - P->GetRadiusCm(), 0.0) : UContactWatchComponent::RangeCm(Us, A)); }
 	if (Range->GetText().ToString() != Far) { Range->SetText(FText::FromString(Far)); }
 }

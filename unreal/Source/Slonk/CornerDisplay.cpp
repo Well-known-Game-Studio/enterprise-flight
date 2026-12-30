@@ -163,7 +163,7 @@ void UCornerDisplay::Build(const FCornerReadout& Now)
 			UOverlay* Over = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass());
 			UHorizontalBox* Said = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
 			W.Text = MakeText(WidgetTree, FString(), R.Lines > 1 ? TextSize + 0.5f : Type, Ink, false, R.Lines == 1);
-			if (R.Lines > 1) { W.Text->SetAutoWrapText(false); W.Text->SetWrapTextAt(W.Width - 20.f); W.Text->SetTextOverflowPolicy(ETextOverflowPolicy::MultilineEllipsis); } else { W.Text->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis); }
+			if (R.Lines > 1) { W.Text->SetAutoWrapText(false); W.Text->SetWrapTextAt(W.Width - 20.f); W.Text->SetTextOverflowPolicy(ETextOverflowPolicy::MultilineEllipsis); } else { Cut(W.Text); }
 			W.Value = MakeText(WidgetTree, FString(), Type, Ink, false, true);
 			if (UHorizontalBoxSlot* S = Said->AddChildToHorizontalBox(W.Text)) { S->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); S->SetVerticalAlignment(R.Lines > 1 ? VAlign_Top : VAlign_Center); }
 			if (UHorizontalBoxSlot* S = Said->AddChildToHorizontalBox(W.Value)) { S->SetPadding(FMargin(6.f, 0.f, 0.f, 0.f)); S->SetVerticalAlignment(VAlign_Center); }

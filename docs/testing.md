@@ -211,6 +211,11 @@ own seed its own flashes; a stroke's light at its peak within milliseconds, a ri
 first, the channel lit at its strokes and dark after, none for a flash within the cloud, whose flicker lasts a quarter
 of a second; a bolt's path joined end to end from the cloud's base to the ground where it strikes, kinked every few tens
 of metres, wandering some tenths of its height aside, branched, nothing below the ground, the same by its seed.
+`Slonk.Orders.*` (Tests/SlonkOrdersTests.cpp) cover the named orders: numbers and sentences as they are said, what can be
+ordered of a ship and of a world, and turns flown to a heading by the ship's own movement. `Slonk.Pointer.*`
+(Tests/SlonkPointerTests.cpp) cover what is under the pointer, clicks and drags, the list of orders, and the corner display's
+tabs at three window sizes and in three typefaces, with every button looked for where the mouse would be.
+
 `Slonk.UI.*` (Tests/SlonkUITests.cpp) cover the panels and the flight display. A panel is made in a window that is
 nowhere, with stand-ins for the subsystems that keep the player's saves, and laid out and painted as a real one is.
 `Panels` opens every one of them in two window sizes, with what it has and with forty more of everything

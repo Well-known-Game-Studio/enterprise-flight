@@ -639,7 +639,8 @@ FString AStarshipPlayerController::PointerCommand(const TArray<FString>& Args)
 	if (What != TEXT("click") && What != TEXT("pick") && What != TEXT("drag")) { return TEXT("pointer on|off | click <x> <y> [right|middle] | move <x> <y> | drag <x> <y> <dx> <dy> [button] | pick <name>   (x and y from 0 to 1)"); }
 	CameBackAt = -1.0;
 	App.ProcessMouseButtonDownEvent(Window->GetNativeWindow(), Event(At, At, { Key }, Key));
-	if (!By.IsNearlyZero()) { App.ProcessMouseMoveEvent(Event(At + By, At, { Key }, EKeys::Invalid), true); UE_LOG(LogTemp, Log, TEXT("Pointer: held %d, gone by %s"), IsPointerHeld() ? 1 : 0, *MouseDeltaThisFrame.ToString()); }
+	// (Not as one that Slate has made up for itself: those do not reach whoever holds the mouse.)
+	if (!By.IsNearlyZero()) { App.ProcessMouseMoveEvent(Event(At + By, At, { Key }, EKeys::Invalid), false); }
 	App.ProcessMouseButtonUpEvent(Event(At + By, At + By, {}, Key));
 	return FString();
 }
@@ -666,7 +667,7 @@ void AStarshipPlayerController::PickAt(const FVector2D& At)
 void AStarshipPlayerController::OpenListOf(AActor* Thing, const FVector2D* At)
 {
 	AStarshipPawn* Ship = GetStarship(); AStarshipHUD* H = Cast<AStarshipHUD>(GetHUD()); UOrderList* L = UIRoot ? UIRoot->GetOrders() : nullptr; if (!Ship || !H || !L || !Thing) { return; }
-	const TArray<SlonkOrders::FOrder> Can = SlonkOrders::About(*Ship, Thing); FString Name = SlonkOrders::Named(*Ship, Thing); Name.RemoveFromStart(TEXT("the "));
+	const TArray<SlonkOrders::FOrder> Can = SlonkOrders::About(*Ship, Thing); const FString Name = UOrderList::NameOf(*Ship, Thing);
 	if (Can.Num() == 0) { L->Shut(); return; }
 	const FVector2D Window = H->WindowUnits(), Corner(Window.X - UFlightDisplay::MapEdge - UFlightDisplay::MapIn(true) - UFlightDisplay::MapW, Window.Y - UFlightDisplay::MapEdge - UFlightDisplay::MapH - UFlightDisplay::MapHead);
 	L->Open(Thing, Name, Can, At ? *At / FMath::Max(H->UnitScale(), 0.01) : Corner, !At);

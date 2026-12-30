@@ -34,10 +34,23 @@ The grid rings are labelled in km, AU or light-years to suit. A tick marks what 
 
 ## Settings
 
-Settings, from the main computer, picks the typeface (Antonio for headings and figures with Roboto to read, or either throughout), how much the panels move (full, quick or not at all), how far out the ground is drawn in detail (near to the horizon), the warp view and the overlays. The typeface, the motion and the ground detail are kept between sessions.
+Settings, from the main computer, picks the typeface (Antonio for headings and figures with Roboto to read, or either throughout), how much the panels move (full, quick or not at all), how far out the ground is drawn in detail (near to the horizon), the warp view, the overlays, what the mouse does in flight and whether the corner display turns by itself. All but the warp view and the overlays are kept between sessions.
 
 ## The flight display
 
 In flight the figures stand in blocks at the left of the view, in the alert's colour at yellow and red alert, and what the bridge says goes up from the bottom left. The shields read DOWN at condition green; an enemy, or a ship that has not said who she is, has a line with the weapons, with her bearing and what she is doing. A ship that waits for an answer from us has a line of her own, with the seconds she will wait and the key that opens a channel. N hides the nav markers. Tab hides all of it but what the bridge says.
+
+At the bottom right is the corner display: the map, and a tab for each station.
+
+| Tab | What stands on it, and what a click does |
+|---|---|
+| Map | the nav objects about us; a dot opens the list of what can be ordered of it |
+| Tactical | the condition, the shields and each side of them (reinforce), phasers and torpedoes, and who is about (lock on) |
+| Systems | each system as it is (repair first) and its share of power (give it more) |
+| Comms | who is in hail; with the channel open, what was said and what can be said, and how likely it is to be taken well |
+| Science | the sweep, a probe, and what there is to scan |
+| Mission | what we are about and where (lay in a course), the board and the messages |
+
+"..." at the end of a row opens the list of everything that can be ordered of that ship or place. Tactical comes up by itself when somebody means us harm, and Comms when somebody waits for an answer; that, and whether the mouse is a pointer or flies the ship, is in the settings.
 
 How all this was designed is in [ui-design.md](ui-design.md).

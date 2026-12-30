@@ -37,7 +37,7 @@ This is a flyable piece of the Star Trek galaxy in Unreal Engine 5.8, at its rea
 
 ## Playing it
 
-Unpack a [release](https://github.com/Well-known-Game-Studio/enterprise-flight/releases) and run `Slonk.exe`. The mouse steers, W and S are the throttle, J is warp, P is the autopilot, and H shows every other key. [Flying](docs/flying.md) is the place to start. It needs Windows 10 or 11 and a graphics card with DirectX 12 and shader model 6, and was made on a fast one. The first visit to a world takes longest, while its land is worked out.
+Unpack a [release](https://github.com/Well-known-Game-Studio/enterprise-flight/releases) and run `Slonk.exe`. Click a ship or a world for what can be ordered of it, and the empty sky to turn there; hold the right mouse button to steer. W and S are the throttle, J is warp, P is the autopilot, and H shows every other key. [Flying](docs/flying.md) is the place to start. It needs Windows 10 or 11 and a graphics card with DirectX 12 and shader model 6, and was made on a fast one. The first visit to a world takes longest, while its land is worked out.
 
 To build it from source you need Unreal Engine 5.8: see [building it](docs/building.md).
 

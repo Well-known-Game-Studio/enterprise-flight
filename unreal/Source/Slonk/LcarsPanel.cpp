@@ -744,7 +744,7 @@ UWidget* ULcarsPanel::MakePill(const FString& Label, const FString& Small, const
 	B->Wear(Color, Radii);
 	UHorizontalBox* Face = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
 	B->Label = MakeText(WidgetTree, Label, Height >= 56.f ? 17.f : 15.f, Black, true, true);
-	B->Label->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
+	Cut(B->Label);
 	if (UHorizontalBoxSlot* S = Face->AddChildToHorizontalBox(B->Label)) { S->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); S->SetVerticalAlignment(VAlign_Bottom); }
 	if (!Small.IsEmpty()) { if (UHorizontalBoxSlot* S = Face->AddChildToHorizontalBox(MakeText(WidgetTree, Small, 13.f, Black, false, true))) { S->SetVerticalAlignment(VAlign_Bottom); S->SetPadding(FMargin(8.f, 0.f, 0.f, 1.f)); } }
 	if (UButtonSlot* S = Cast<UButtonSlot>(B->AddChild(Face))) { S->SetHorizontalAlignment(HAlign_Fill); S->SetVerticalAlignment(VAlign_Bottom); S->SetPadding(FMargin(Radii.X > 0.0 ? 27.f : 18.f, 0.f, Radii.Y > 0.0 ? 24.f : 16.f, Height >= 56.f ? 6.f : 4.f)); }
@@ -849,7 +849,7 @@ UWidget* ULcarsPanel::AddGauge(UVerticalBox* Into, const FString& Label, TFuncti
 	if (Text)
 	{
 		FLiveText L; L.Fn = MoveTemp(Text); L.Last = L.Fn();
-		L.Text = MakeText(WidgetTree, L.Last, 14.f, Ink, false, false); L.Text->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
+		L.Text = MakeText(WidgetTree, L.Last, 14.f, Ink, false, false); Cut(L.Text);
 		if (UHorizontalBoxSlot* S = Line->AddChildToHorizontalBox(TextW > 0.f ? (UWidget*)Sized(L.Text, TextW) : L.Text)) { S->SetVerticalAlignment(VAlign_Center); }
 		Live.Add(MoveTemp(L));
 	}

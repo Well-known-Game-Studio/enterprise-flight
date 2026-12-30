@@ -1,5 +1,6 @@
 // Slonk - tests of the mouse as a pointer, the list of orders that a click opens, and the corner display.
 #include "SlonkHelmStage.h"
+#include "../ContactWatch.h"
 #include "../CornerDisplay.h"
 #include "../FlightDisplay.h"
 #include "../LcarsTheme.h"
@@ -130,6 +131,24 @@ bool FSlonkPointerListTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+/** Every word on the display is all there, but for the names, which may be cut: and then by themselves, not by running under what is beside them. */
+static void Whole(FAutomationTestBase& T, const UCornerDisplay& D, const FCornerReadout& R, const FString& On)
+{
+	struct FIs { bool bName = false; int32 Lines = 1; }; TArray<FIs> Cells;
+	for (const FCornerRow& Row : R.Rows) { for (int32 c = 0; c < Row.Cells.Num(); ++c) { const FCornerCell& C = Row.Cells[c]; Cells.Add({ C.Order.Of.IsValid() && !C.Order.Is(TEXT("hail.say")) && !C.Order.Is(TEXT("company.ask")) && !C.Order.Is(TEXT("company.order")) ? true : Row.Cells.IsValidIndex(c + 1) && Row.Cells[c + 1].Thing.IsValid(), Row.Lines }); } }
+	int32 i = 0;
+	D.EachText([&](const UTextBlock& Text, const UTextBlock* Value, float Room)
+	{
+		if (!Cells.IsValidIndex(i)) { T.AddError(On + TEXT(": more texts than there are cells")); return; }
+		const FIs Is = Cells[i++]; if (Is.Lines > 1) { return; }
+		const FString Name = Text.GetText().ToString(), Figure = Value ? Value->GetText().ToString() : FString(); const float Its = Figure.IsEmpty() ? 0.f : (float)Value->GetDesiredSize().X + 6.f, Sides = Room < 60.f ? 10.f : Room < 90.f ? 14.f : 18.f, All = (float)Text.GetDesiredSize().X + Its + Sides;
+		if (!Is.bName) { T.TestTrue(*FString::Printf(TEXT("%s: all of \"%s %s\" is there (%.0f in %.0f)"), *On, *Name, *Figure, All, Room), All <= Room); return; }
+		T.TestTrue(*FString::Printf(TEXT("%s: \"%s\" has room for some of it beside \"%s\" (%.0f of %.0f)"), *On, *Name, *Figure, Room - Its - Sides, Room), Room - Its - Sides > 80.f || All <= Room);
+		T.TestTrue(*FString::Printf(TEXT("%s: \"%s\" is cut where its place ends"), *On, *Name), Text.GetClipping() == EWidgetClipping::ClipToBounds);
+	});
+	T.TestEqual(On + TEXT(": a text for each cell"), i, Cells.Num());
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkPointerCornerTest, "Slonk.Pointer.Corner", SLONK_TEST_FLAGS)
 bool FSlonkPointerCornerTest::RunTest(const FString& Parameters)
 {
@@ -149,9 +168,9 @@ bool FSlonkPointerCornerTest::RunTest(const FString& Parameters)
 			const FVector2D InFace(Rail.Left - UFlightDisplay::TabsGap - 40.f, Rail.Top + 14.f); if (Tab == ECornerTab::Map) { TestTrue(*(On + TEXT(": the mouse goes through to the map")), P.Clear(InFace)); continue; }
 			const FSlateRect F = FPart::RectOf(D->FaceWidget()); TestTrue(*FString::Printf(TEXT("%s: the rows stand beside the tabs, as high as they are (%.0f, %.0f)"), *On, F.GetSize().X, F.GetSize().Y), F.Right <= Rail.Left && FMath::IsNearlyEqual(F.GetSize().Y, UFlightDisplay::MapH, 1.f) && FMath::IsNearlyEqual(F.GetSize().X, UFlightDisplay::MapW, 1.f));
 			D->EachButton([&](ULcarsButton& B, const FString& Name) { if (B.GetIsEnabled()) { const FSlateRect Is = FPart::RectOf(&B); TestTrue(*FString::Printf(TEXT("%s: \"%s\" can be clicked (%.0f to %.0f, %.0f to %.0f)"), *On, *Name, Is.Left, Is.Right, Is.Top, Is.Bottom), P.Meets(B)); } });
-			// A figure is never cut; a name may be.
+			// A figure is never cut; a name may be, and then it stops short of what is beside it.
+			Whole(*this, *D, Now(), On);
 			D->EachText([&](const UTextBlock& T, const UTextBlock* Value, float Room) { const float Its = Value && !Value->GetText().IsEmpty() ? (float)Value->GetDesiredSize().X : 0.f; TestTrue(*FString::Printf(TEXT("%s: %s with \"%s\" (%.0f) beside it has room (%.0f)"), *On, *T.GetText().ToString(), Value ? *Value->GetText().ToString() : TEXT(""), Its, Room), Its <= 0.f || Its + 38.f < Room); });
-			if (Tab == ECornerTab::Tactical || Tab == ECornerTab::Systems) { D->EachText([&](const UTextBlock& T, const UTextBlock* Value, float Room) { if (Room < 130.f) { const float All = T.GetDesiredSize().X + (Value && !Value->GetText().IsEmpty() ? Value->GetDesiredSize().X + 6.f : 0.f) + (Room < 60.f ? 10.f : Room < 90.f ? 14.f : 18.f); TestTrue(*FString::Printf(TEXT("%s: all of \"%s\" is there (%.0f in %.0f)"), *On, *T.GetText().ToString(), All, Room), All <= Room + 0.5f); } }); }
 			// Figures change and nothing is made again.
 			const int32 Times = D->TimesBuilt(); Us.ShieldFacing[2] = 40.f + t; P.Frames(Run, 0.3f); TestEqual(*(On + TEXT(": the same rows")), D->TimesBuilt(), Times);
 		}
@@ -168,6 +187,27 @@ bool FSlonkPointerCornerTest::RunTest(const FString& Parameters)
 	H.PickTab(ECornerTab::Comms); P.Frames(Run); TestTrue(TEXT("Hailed"), D->PressNamed(TEXT("Hail the Long Haul")) && H.OnChannel == Haul && SlonkCorner::Channel(Us) == Haul->Conduct); P.Frames(Run); TestTrue(TEXT("Her name at the head"), Now().Rows[0].Cells[0].Text.StartsWith(TEXT("Long Haul")) && Now().Rows[0].Cells[1].Thing == Haul);
 	bool bSaid = false; for (const FCornerRow& R : Now().Rows) { for (const FCornerCell& C : R.Cells) { if (C.Order.Is(TEXT("hail.say")) && !bSaid) { bSaid = true; TestTrue(*FString::Printf(TEXT("\"%s\" said"), *C.Text), D->PressNamed(C.Text)); } } } TestTrue(TEXT("Something could be said"), bSaid); P.Frames(Run);
 	TestTrue(*FString::Printf(TEXT("She answers: %s"), *Haul->Conduct->GetLastWords()), !Haul->Conduct->GetLastWords().IsEmpty() && Now().Rows[1].Cells[0].Text.Contains(Haul->Conduct->GetLastWords()));
+	// However it stands between us and a Klingon, all that can be said to him is there, and how he is.
+	{
+		FHelmStage K(TEXT("SlonkCornerTalk"), 1.f); AProceduralStarship* D7 = K.Add(EStarshipClass::D7, TEXT("Kesh'dar of the House of Mogh"), FVector(25.0, 0.0, 0.0)); K.Hud->GetNavObjects(true); TSet<FString> Words;
+		auto Look = [&](const TCHAR* How, EMood Mood)
+		{
+			K.Hud->OnChannel = D7; if (!TestTrue(*FString::Printf(TEXT("%s (%d)"), How, (int32)K.Mood(D7)), K.Mood(D7) == Mood)) { return; }
+			for (ELcarsTypeface Face : { ELcarsTypeface::Lcars, ELcarsTypeface::Condensed, ELcarsTypeface::Standard })
+			{
+				FPart Q(K, UCornerDisplay::StaticClass(), FVector2D(1920.0, 1080.0), Face); UCornerDisplay* C = CastChecked<UCornerDisplay>(Q.Its); K.Hud->PickTab(ECornerTab::Comms); FCornerReadout R; Q.Frames([&](float Dt) { R = FCornerReadout(); K.Hud->ReadCorner(R); C->Show(R); C->Advance(Dt); });
+				Whole(*this, *C, R, FString::Printf(TEXT("%s, %s"), Lcars::TypefaceName(Face), How)); if (TestTrue(*FString::Printf(TEXT("%s: he is on the channel (%s)"), How, R.Rows.Num() ? *R.Rows[0].Cells[0].Text : TEXT("no rows")), R.Rows.Num() > 1 && R.Rows[0].Cells.Num() == 2 && R.Rows[0].Cells[1].Thing == D7)) { Words.Add(R.Rows[0].Cells[0].Value); }
+			}
+		};
+		auto Go = [&](float Seconds) { K.Run(Seconds, [&]() { K.Us->Watch->TickComponent(0.05f, LEVELTICK_All, nullptr); }); };
+		Go(1.f); Look(TEXT("At peace"), EMood::Calm); K.Us->Weapons->LockedTarget = D7; Go(6.f); Look(TEXT("He asks why"), EMood::Warning); K.Hit(D7, 40.f); Go(0.5f); Look(TEXT("He fights"), EMood::Fighting);
+		AddInfo(TEXT("How he is: ") + FString::Join(Words, TEXT(", "))); TestTrue(TEXT("Another word for each"), Words.Num() >= 3);
+	}
+	// A list that is open on a ship goes by her name when it is known.
+	{
+		FHelmStage K(TEXT("SlonkCornerName"), 1.f); AProceduralStarship* Haul_ = K.Add(EStarshipClass::Freighter, TEXT("Long Haul"), FVector(25.0, 0.0, 0.0)); K.Hud->GetNavObjects(true); FPart Q(K, UOrderList::StaticClass(), FVector2D(1920.0, 1080.0)); UOrderList* L = CastChecked<UOrderList>(Q.Its);
+		L->Open(Haul_, TEXT("Contact 1, freighter"), SlonkOrders::About(*K.Us, Haul_), FVector2D(500.0, 500.0)); Q.Frames([&](float Dt) { L->Advance(Dt); }); TestEqual(TEXT("By her name"), L->Heading(), FString(TEXT("LONG HAUL")));
+	}
 	// On foot, or with the display put away, there are no tabs.
 	H.bShowMinimap = false; P.Frames(Run); TestTrue(TEXT("Put away, but not itself: it would have no tick to come back by"), !D->IsShown() && D->GetVisibility() != ESlateVisibility::Collapsed); H.PickTab(ECornerTab::Science); P.Frames(Run); TestTrue(TEXT("Asked for, it is there again"), D->IsShown());
 	return true;

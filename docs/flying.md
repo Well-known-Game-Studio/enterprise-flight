@@ -38,14 +38,21 @@ The autopilot drives the clock on a warp leg: it picks a cruise (the drive's set
 
 ## Controls
 
-Mouse or the left stick steers, A and D roll, Q and E turn her flat; H opens the controls panel with the full key list.
+In flight the mouse is a pointer.
+
+- **Click a thing**, in the view or on the map: a ship, a world, a station, or its name. A short list opens beside it with what can be ordered of it now: hail her, scan her, lock weapons on, tractor beam, take us there, lay in a course, hold orbit, put our nose on it.
+- **Click the empty view** and the helm turns there. In a held orbit or under the autopilot it asks first.
+- **Hold the right button** and the mouse steers; the left button is then the trigger for the phasers. **Hold the middle button** to look round, with the wheel for zoom. Otherwise the wheel is the throttle.
+- **The corner display** at the bottom right has a tab for the map and one for each station: tactical, systems, comms, science and the mission. What stands on them can be clicked: a contact to lock on, a shield to reinforce, a system to repair or to give power to, an answer to a ship that hails us. It turns to tactical in a fight and to comms when somebody waits for an answer, and back after; a tab you have just picked stays.
+
+Whoever would rather fly with the mouse all the time can have that in the settings (The flight display, The mouse), and the corner display can be told to stay where it is put. The left stick steers as well, A and D roll, Q and E turn her flat; H opens the controls panel with the full key list. How an order is made and given is in [orders](orders-design.md).
 
 | | |
 |---|---|
 | W / S, mouse wheel | throttle; 1 to 4 set quarter to full impulse, X all stop, Z reverse |
 | J, [ and ] | warp on/off, warp factor down/up (past 9.9 is transwarp) |
 | 8, 9 | the clock slower, faster (×1 to ×3600; held at ×1 in a fight, near a body, in a warp transition) |
-| L, K | next nav target, clear it |
+| L, K | next nav target, clear it (or click what you want to steer for) |
 | I | nav filter: all, stars, worlds, moons, stations, ships, nebulae and belts (applies to the markers, the map and L; in the chart it is also a drop-down at the top right) |
 | P | autopilot to the nav target: a warp leg when it is far, an impulse approach when it is near; P again disengages |
 | O | orbit hold round the nav target or the nearest body |
@@ -61,12 +68,14 @@ Mouse or the left stick steers, A and D roll, Q and E turn her flat; H opens the
 | 5 6 7 | condition green (shields down), yellow alert (shields up), red alert |
 | Backspace | hail a ship within 3,000 km: what we may say to her, and how likely she is to take it |
 | H | controls panel |
-| T, Y | lock / clear a weapons target; left mouse phasers, Space or G torpedo, B tractor beam |
-| V, R, right mouse | cycle camera (chase, bridge, cinematic, front, port, starboard, top, bottom, stern), reset, free look |
+| T, Y | lock / clear a weapons target; left mouse phasers (with the right button held), Space or G torpedo, B tractor beam |
+| V, R, middle mouse | cycle camera (chase, bridge, cinematic, front, port, starboard, top, bottom, stern), reset, free look |
 | N, Tab, U | nav markers, the whole flight display but for what the bridge says, classic / relativistic warp view |
 | Page Up / Down, arrows | vertical and RCS thrusters; in a panel, read on, and go from button to button (Enter presses, Tab changes the view; [ui-design.md](ui-design.md)) |
 
 The nav target is the pulsing ring with four ticks (white to blue), the weapons lock the orange corner box.
+
+The helm takes orders in words as well, from the console for now: `ship say twenty degrees to port`, `ship say come to 213 mark 15`, `ship say ahead one quarter`, `ship say put our nose on the station`, `ship say belay that`.
 
 Everything else is a console command: press the backtick key (`` ` ``) to open the console and type `ship` followed by the command. `ship help` lists them; the ones used most are `ship nav target <name>`, `ship nav filter <kind>`, `ship autopilot warp|impulse|off`, `ship warpvis classic|real`, `ship camera <view>`, `ship systems`, `ship hover <m> [canyon]`, `ship terrain goto <feature> <altitude m>`, `ship cscale <0..1>` and `ship shipwarp` (sends the nearest patrol ship to warp).
 

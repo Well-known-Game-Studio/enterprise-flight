@@ -196,7 +196,7 @@ bool UFlightDisplay::Initialize()
 		Across(Gauge, Sized(LoadingShare, 96.f, 0.f), 0.f, false, VAlign_Center);
 		Down(Gauge, 30.f);
 		UHorizontalBox* Now = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
-		LoadingNow = MakeText(WidgetTree, FString(), 17.f, Sky, false, true); LoadingNow->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis); LoadingCount = MakeText(WidgetTree, FString(), 14.f, Dim, false, true);
+		LoadingNow = MakeText(WidgetTree, FString(), 17.f, Sky, false, true); Cut(LoadingNow); LoadingCount = MakeText(WidgetTree, FString(), 14.f, Dim, false, true);
 		Across(Now, LoadingNow, 0.f, true, VAlign_Center); Across(Now, LoadingCount, 12.f, false, VAlign_Center);
 		Down(Now, 22.f);
 		for (int32 i = 0; i < RecentLines; ++i)

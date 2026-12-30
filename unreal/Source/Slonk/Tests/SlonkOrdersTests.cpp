@@ -59,6 +59,8 @@ bool FSlonkOrdersWordsTest::RunTest(const FString& Parameters)
 		{ TEXT("Tractor beam on the Long Haul"), TEXT("tractor.on"), 0, 0, Haul }, { TEXT("Release the tractor beam"), TEXT("tractor.off"), 0, 0, nullptr }, { TEXT("Set a course for the Hood"), TEXT("course.lay"), 0, 0, Hood }, { TEXT("Lay in a course for the Long Haul"), TEXT("course.lay"), 0, 0, Haul },
 		{ TEXT("Take us to the Hood"), TEXT("course.go"), 0, 0, Hood }, { TEXT("Engage!"), TEXT("course.engage"), 0, 0, nullptr }, { TEXT("Make it so"), TEXT("course.engage"), 0, 0, nullptr }, { TEXT("Clear the course"), TEXT("course.clear"), 0, 0, nullptr }, { TEXT("Standard orbit"), TEXT("orbit.hold"), 0, 0, nullptr }, { TEXT("Break orbit"), TEXT("orbit.leave"), 0, 0, nullptr },
 		{ TEXT("Keep station on the Hood"), TEXT("orbit.hold"), 0, 0, Hood }, { TEXT("Put our nose on the Long Haul"), TEXT("helm.nose"), 0, 0, Haul }, { TEXT("Point us at the Hood"), TEXT("helm.nose"), 0, 0, Hood }, { TEXT("Call for help"), TEXT("help.call"), 0, 0, nullptr },
+		{ TEXT("Tell the Long Haul to stand down"), TEXT("hail.say"), (double)SlonkMind::EHail::StandDown, 0, Haul }, { TEXT("Ask the Hood to join us"), TEXT("company.ask"), 0, 0, Hood }, { TEXT("Tell the Hood we mean no harm"), TEXT("hail.say"), (double)SlonkMind::EHail::Peace, 0, Hood }, { TEXT("Tell the Long Haul we surrender"), TEXT("hail.say"), (double)SlonkMind::EHail::Strike, 0, Haul },
+		{ TEXT("Tell engineering to repair the warp drive first"), TEXT("repair.first"), (double)EShipSystem::Warp, 0, nullptr }, { TEXT("Order all stop"), TEXT("helm.stop"), 0, 0, nullptr }, { TEXT("Tell the helm to come to 213 mark 15"), TEXT("helm.to"), 213, 15, nullptr },
 		{ TEXT("Show me tactical"), TEXT("show"), (double)ECornerTab::Tactical, 0, nullptr }, { TEXT("Show the map"), TEXT("show"), (double)ECornerTab::Map, 0, nullptr }, { TEXT("Open the tactical board"), TEXT("board"), 1, 0, nullptr }, { TEXT("Open the star chart"), TEXT("board"), 0, 0, nullptr }, { TEXT("Time faster"), TEXT("clock.faster"), 0, 0, nullptr },
 	};
 	for (const FCase& C : Cases)
@@ -69,11 +71,16 @@ bool FSlonkOrdersWordsTest::RunTest(const FString& Parameters)
 		TestTrue(*FString::Printf(TEXT("\"%s\": of whom (%s)"), C.Said, O.Of.IsValid() ? *Named(Us, O.Of.Get()) : TEXT("nobody")), O.Of.Get() == C.Of);
 	}
 	// What no order is to be made of.
-	for (const TCHAR* Said : { TEXT(""), TEXT("the"), TEXT("Tea, Earl Grey, hot"), TEXT("What do you make of it?"), TEXT("shields"), TEXT("Good morning, Captain") }) { FOrder O; TestFalse(*FString::Printf(TEXT("\"%s\" is no order"), Said), Read(Us, Said, O)); }
+	for (const TCHAR* Said : { TEXT(""), TEXT("the"), TEXT("Tea, Earl Grey, hot"), TEXT("What do you make of it?"), TEXT("shields"), TEXT("Good morning, Captain"), TEXT("Tell the Klingons to stand down"), TEXT("Tell me about red alert") }) { FOrder O; TestFalse(*FString::Printf(TEXT("\"%s\" is no order"), Said), Read(Us, Said, O)); }
 	// "Her" is whoever we have been about: the one locked on before the one on the channel, and that before the course.
 	FOrder O; M.Hud->NavTarget = Haul; TestTrue(TEXT("The one we steer for"), Read(Us, TEXT("hail her"), O) && O.Of == Haul);
 	M.Hud->OnChannel = Hood; TestTrue(TEXT("The one we speak to"), Read(Us, TEXT("scan her"), O) && O.Of == Hood);
 	Us.Weapons->LockedTarget = Haul; TestTrue(TEXT("The one we are locked on"), Read(Us, TEXT("take us to her"), O) && O.Of == Haul);
+	// What is said to somebody is said to whoever is on the channel, whomever we are locked on; and "stand down" by itself is still for us.
+	auto Said = [&](const TCHAR* What, SlonkMind::EHail Is) { return Read(Us, What, O) && O.Is(TEXT("hail.say")) && O.Of == Hood && (int32)O.A == (int32)Is; };
+	TestTrue(TEXT("Told to stand down"), Said(TEXT("Tell her to stand down"), SlonkMind::EHail::StandDown)); TestTrue(TEXT("To hold her fire"), Said(TEXT("Hail them and tell them to hold their fire"), SlonkMind::EHail::Peace)); TestTrue(TEXT("That we are off"), Said(TEXT("Tell the Klingons we're leaving"), SlonkMind::EHail::Withdraw));
+	TestTrue(TEXT("A good day"), Said(TEXT("Give her a good day"), SlonkMind::EHail::Greet)); TestTrue(TEXT("We, not she"), Said(TEXT("Tell them we surrender"), SlonkMind::EHail::Strike)); TestTrue(TEXT("What only her captain would know"), Read(Us, TEXT("Ask her what only her captain would know"), O) && O.Is(TEXT("dark.prove")));
+	TestTrue(TEXT("Stand down is for us"), Read(Us, TEXT("Stand down"), O) && O.Is(TEXT("alert.green"))); TestFalse(TEXT("What we make nothing of is not done by us instead"), Read(Us, TEXT("Tell her to raise shields"), O));
 	// (A word in the middle of a name is not the name, nor is a name found within another word.)
 	TestTrue(TEXT("No ship is called haul"), Whom(Us, TEXT("overhauled")) == nullptr);
 	return true;
@@ -85,12 +92,13 @@ bool FSlonkOrdersAsWrittenTest::RunTest(const FString& Parameters)
 {
 	FHelmStage M(TEXT("SlonkOrdersWritten")); AStarshipPawn& Us = *M.Us; AProceduralStarship* Hood = M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(0.0, 20.0, 0.0));
 	Us.Weapons->LockedTarget = Hood;
-	TSet<FName> Own = { TEXT("hail.say"), TEXT("company.ask"), TEXT("company.order"), TEXT("dark.prove"), TEXT("dark.accuse"), TEXT("helm.dir"), TEXT("repair.auto") };   // (choices among several, that are pointed at; said in the captain's own words by whoever wants to)
+	M.Hud->OnChannel = Hood;
+	TSet<FName> Own = { TEXT("company.order"), TEXT("dark.accuse"), TEXT("helm.dir"), TEXT("repair.auto") };   // (choices among several, that are pointed at; said in the captain's own words by whoever wants to)
 	for (const FName Id : All())
 	{
 		FOrder O; O.Id = Id;
 		if (Id == TEXT("helm.turn")) { O.B = -20.0; } if (Id == TEXT("helm.to")) { O.A = 213.0; O.B = 15.0; } if (Id == TEXT("helm.impulse")) { O.A = 0.25; } if (Id == TEXT("helm.warp")) { O.A = 6.0; }
-		if (Id == TEXT("target.this") || Id == TEXT("hail.open") || Id == TEXT("scan.this") || Id == TEXT("tractor.on") || Id == TEXT("course.lay") || Id == TEXT("course.go") || Id == TEXT("helm.nose") || Id == TEXT("orbit.hold")) { O.Of = Hood; }
+		if (Id == TEXT("target.this") || Id == TEXT("hail.open") || Id == TEXT("scan.this") || Id == TEXT("tractor.on") || Id == TEXT("course.lay") || Id == TEXT("course.go") || Id == TEXT("helm.nose") || Id == TEXT("orbit.hold") || Id == TEXT("hail.say") || Id == TEXT("company.ask") || Id == TEXT("dark.prove")) { O.Of = Hood; }
 		const FString Said = Say(Us, O); TestFalse(*FString::Printf(TEXT("%s has words"), *Id.ToString()), Said.IsEmpty()); TestFalse(*FString::Printf(TEXT("%s has a short word"), *Id.ToString()), Short(Us, O).IsEmpty());
 		if (Own.Contains(Id)) { continue; }
 		FOrder Back; TestTrue(*FString::Printf(TEXT("%s: \"%s\" is made out"), *Id.ToString(), *Said), Read(Us, Said, Back)); TestEqual(*FString::Printf(TEXT("\"%s\" is what it was"), *Said), Back.Id.ToString(), Id.ToString());

@@ -89,6 +89,10 @@ public:
 	const TArray<SlonkOrders::FOrder>& Given() const { return Orders; }
 	void Advance(float Dt);
 	const UWidget* Whole() const { return Card; }
+	/** What stands at its head. */
+	FString Heading() const;
+	/** The name that a list goes by. */
+	static FString NameOf(AStarshipPawn& Us, AActor* Of);
 
 	static constexpr float Width = 296.f;
 	static constexpr float RowHeight = 33.f;
