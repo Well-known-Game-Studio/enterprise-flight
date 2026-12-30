@@ -23,13 +23,15 @@ Nearly everything you see is made by code or by a script in this repository. The
 
 ## Tests
 
-There are about three hundred headless automation tests in `unreal/Source/Slonk/Tests`, for the crew, the missions, the fleet, the land, the weather, the animals, the cities and the panels. On a Mac `tools/run_tests.sh` runs them with no window, or one system of them (`tools/run_tests.sh Slonk.Fleet`). On Windows, from PowerShell in the repository's folder:
+There are about three hundred and fifty headless automation tests in `unreal/Source/Slonk/Tests`, for the crew, the missions, the fleet, the land, the weather, the animals, the cities and the panels. Build the editor, then, from the repository's folder:
 
-```powershell
-& "C:\Program Files\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$PWD\unreal\Slonk.uproject" -unattended -nullrhi -nosplash -ExecCmds="Automation RunTests Slonk.Fleet; Quit" -TestExit="Automation Test Queue Empty" -log
+```
+python tools/run_tests.py --quick         # under a minute: the tests that take a second or so each
+python tools/run_tests.py Slonk.Fleet     # one system
+python tools/run_tests.py                 # everything: about 15 minutes on a 24-core PC
 ```
 
-One system takes a minute; all of them (`Slonk`) take about an hour, most of it spent making land.
+The script needs Python 3.8 or later and nothing else. It opens no window, and runs several editors side by side. Set `UE_ROOT` if the engine is not in its usual place. On a Mac, use `python3` or `tools/run_tests.sh`.
 
 What each covers, and how to look at a thing in the game, is in [testing.md](testing.md).
 

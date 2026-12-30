@@ -1,6 +1,7 @@
 // Slonk - tests for what lives on a world (FaunaProfile.h, FaunaHabitat.h, FaunaMeshes.h) and the habitat the scatter
 // reads for it (SlonkScatter::HabitatAt). Under "Slonk.Fauna."; tools/run_tests.sh runs them headless.
 
+#include "Async/ParallelFor.h"
 #include "Misc/AutomationTest.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
@@ -434,22 +435,66 @@ namespace
 		return FVector(Rr * FMath::Cos(A), Rr * FMath::Sin(A), Z);
 	}
 
-	/** The fliers' groups in the cells under N directions spread evenly over the globe. */
-	void GroupsOverGlobe(const SlonkFauna::FFaunaWorld& W, int32 N, TArray<SlonkFauna::FFaunaGroup>& Out, int32* OutCells = nullptr)
+	/** The groups of some cells, in the cells' order (read side by side, as the game reads them). */
+	void GroupsOfCells(const SlonkFauna::FFaunaWorld& W, const TArray<SlonkFauna::FFaunaCell>& Cells, TArray<SlonkFauna::FFaunaGroup>& Out)
 	{
+		TArray<TOptional<SlonkFauna::FFaunaGroup>> Of;
+		Of.SetNum(Cells.Num());
+		ParallelFor(Cells.Num(), [&](int32 i)
+		{
+			SlonkFauna::FFaunaGroup G;
+			if (SlonkFauna::GroupInCell(W, Cells[i], G)) { Of[i] = MoveTemp(G); }
+		}, EParallelForFlags::Unbalanced);
 		Out.Reset();
+		for (TOptional<SlonkFauna::FFaunaGroup>& G : Of) { if (G) { Out.Add(MoveTemp(*G)); } }
+	}
+	/** A kind's groups in the cells under N directions spread evenly over the globe. */
+	void KindOverGlobe(const SlonkFauna::FFaunaWorld& W, EFaunaKind Kind, int32 N, TArray<SlonkFauna::FFaunaGroup>& Out, int32* OutCells = nullptr)
+	{
 		TSet<uint64> Seen;
+		TArray<SlonkFauna::FFaunaCell> Cells;
 		for (int32 i = 0; i < N; ++i)
 		{
-			const SlonkFauna::FFaunaCell C = SlonkFauna::CellOf(W.P, EFaunaKind::Flier, Spread(i, N));
+			const SlonkFauna::FFaunaCell C = SlonkFauna::CellOf(W.P, Kind, Spread(i, N));
 			bool bAlready = false;
 			Seen.Add(C.Id(), &bAlready);
-			if (bAlready) { continue; }
-			SlonkFauna::FFaunaGroup G;
-			if (SlonkFauna::GroupInCell(W, C, G)) { Out.Add(MoveTemp(G)); }
+			if (!bAlready) { Cells.Add(C); }
 		}
-		if (OutCells) { *OutCells = Seen.Num(); }
+		GroupsOfCells(W, Cells, Out);
+		if (OutCells) { *OutCells = Cells.Num(); }
 	}
+	/** The fliers' groups in the cells under N directions spread evenly over the globe. */
+	void GroupsOverGlobe(const SlonkFauna::FFaunaWorld& W, int32 N, TArray<SlonkFauna::FFaunaGroup>& Out, int32* OutCells = nullptr) { KindOverGlobe(W, EFaunaKind::Flier, N, Out, OutCells); }
+
+	/** What a frame takes, ms, run over and over: the middle one of ten runs of them, as whatever else the machine is doing (the other
+	 *  editors that tools/run_tests.py runs tests in, for one) takes the processor from some of them, and a mean would be of that.
+	 *  The log has the mean and the slowest run as well: something dear done in a frame now and then shows in those. */
+	class FFrameTimer
+	{
+	public:
+		explicit FFrameTimer(int32 Frames) : Each(FMath::Max(Frames / 10, 1)), Last(FPlatformTime::Seconds()) {}
+		void Done()
+		{
+			if (++Num % Each != 0) { return; }
+			const double Now = FPlatformTime::Seconds();
+			Took.Add((Now - Last) * 1000.0 / Each);
+			Last = Now;
+		}
+		double Ms() const
+		{
+			TArray<double> T = Took;
+			T.Sort();
+			if (T.Num() == 0) { return 0.0; }
+			double Sum = 0.0;
+			for (const double V : T) { Sum += V; }
+			UE_LOG(LogTemp, Display, TEXT("a frame of those timed: %.4f ms, the middle of %d runs of %d; %.4f on the mean, %.4f in the slowest run"), T[T.Num() / 2], T.Num(), Each, Sum / T.Num(), T.Last());
+			return T[T.Num() / 2];
+		}
+	private:
+		TArray<double> Took;
+		int32 Each = 1, Num = 0;
+		double Last = 0.0;
+	};
 
 	/** A direction a ground distance from another along a bearing. */
 	FVector AlongGround(const FVector& From, double Cm, double RadiusCm, double Bearing)
@@ -1651,9 +1696,9 @@ bool FSlonkFaunaBudgetTest::RunTest(const FString& Parameters)
 	SlonkFauna::FFaunaThreat Craft, Walker;
 	Craft.AltitudeCm = 3000.0;
 	Walker.bCraft = false;
-	const double Start = FPlatformTime::Seconds();
 	constexpr int32 Frames = 600;
 	double Sink = 0.0;
+	FFrameTimer Timer(Frames);
 	for (int32 f = 0; f < Frames; ++f)
 	{
 		const double Now = 500.0 + f / 60.0;
@@ -1669,8 +1714,9 @@ bool FSlonkFaunaBudgetTest::RunTest(const FString& Parameters)
 			if (SlonkFauna::StartleGroup(Panic, D, Pos, Craft, Now) || SlonkFauna::StartleGroup(Panic, D, Pos, Walker, Now)) { Panics.Add(A.Key, Panic); }
 			Sink += Pos.X + P.Bank;
 		}
+		Timer.Done();
 	}
-	FrameMs = (FPlatformTime::Seconds() - Start) * 1000.0 / Frames;
+	FrameMs = Timer.Ms();
 	const int32 Triangles = MaxMembers * 60;
 	AddInfo(FString::Printf(TEXT("kind table: %d instances, %d group sets at most; about %d places on an Earth-like world, at most %d flocks and %d birds (%d triangles at LOD 0), %d over the caps"),
 		Instances, GroupSets, Places, MaxGroups, MaxMembers, Triangles, Over));
@@ -2457,21 +2503,7 @@ namespace
 	}
 
 	/** The herds in the cells under N directions spread evenly over the globe. */
-	void HerdsOverGlobe(const SlonkFauna::FFaunaWorld& W, int32 N, TArray<SlonkFauna::FFaunaGroup>& Out, int32* OutCells = nullptr)
-	{
-		Out.Reset();
-		TSet<uint64> Seen;
-		for (int32 i = 0; i < N; ++i)
-		{
-			const SlonkFauna::FFaunaCell C = SlonkFauna::CellOf(W.P, EFaunaKind::Herd, Spread(i, N));
-			bool bAlready = false;
-			Seen.Add(C.Id(), &bAlready);
-			if (bAlready) { continue; }
-			SlonkFauna::FFaunaGroup G;
-			if (SlonkFauna::GroupInCell(W, C, G)) { Out.Add(MoveTemp(G)); }
-		}
-		if (OutCells) { *OutCells = Seen.Num(); }
-	}
+	void HerdsOverGlobe(const SlonkFauna::FFaunaWorld& W, int32 N, TArray<SlonkFauna::FFaunaGroup>& Out, int32* OutCells = nullptr) { KindOverGlobe(W, EFaunaKind::Herd, N, Out, OutCells); }
 
 	/** A herd's loop at theta as its cell lays it (FFaunaGroup: in the plane tangent at its middle), a planet-local unit
 	 *  direction. */
@@ -2768,7 +2800,7 @@ bool FSlonkFaunaHerdHabitatTest::RunTest(const FString& Parameters)
 		int32 Wrong = 0, Hard = 0, Watery = 0, Wooded = 0, Crossing = 0, LongStretch = 0, Members = 0, BadMembers = 0, WaterNear = 0, NarrowRoom = 0, LongestRun = 0, Places = 0;
 		double MinFlat = 1.0, MaxForest = 0.0, MinWet = 1.0, MaxWet = 0.0, MinLoop = 1e12, MaxLoop = 0.0, MostCrossed = 0.0, MinDry = 1e12, SumWet = 0.0;
 	};
-	auto ReadHerds = [&D](const SlonkFauna::FFaunaWorld& Wd, const TArray<SlonkFauna::FFaunaGroup>& Found)
+	auto ReadHerd = [&D](const SlonkFauna::FFaunaWorld& Wd, const SlonkFauna::FFaunaGroup& G)
 	{
 		FHerdsRead Out;
 		const double Rad = Wd.P.RadiusCm;
@@ -2782,78 +2814,93 @@ bool FSlonkFaunaHerdHabitatTest::RunTest(const FString& Parameters)
 			Out.MaxForest = FMath::Max(Out.MaxForest, H.Forest);
 			if (!H.bWater) { Out.MinWet = FMath::Min(Out.MinWet, H.Wet); Out.MaxWet = FMath::Max(Out.MaxWet, H.Wet); }
 		};
-		for (const SlonkFauna::FFaunaGroup& G : Found)
+		Out.Members += G.Members;
+		Out.MinLoop = FMath::Min(Out.MinLoop, G.LengthCm);
+		Out.MaxLoop = FMath::Max(Out.MaxLoop, G.LengthCm);
+		bool bOk = true;
+		// Where its walkers stand about a place on its loop's line: across it a sixth, a half, five sixths and all of its radius
+		// either side.
+		auto Across = [&](TFunctionRef<FVector(double)> At)
 		{
-			Out.Members += G.Members;
-			Out.MinLoop = FMath::Min(Out.MinLoop, G.LengthCm);
-			Out.MaxLoop = FMath::Max(Out.MaxLoop, G.LengthCm);
-			bool bOk = true;
-			// Where its walkers stand about a place on its loop's line: across it a sixth, a half, five sixths and all of its radius
-			// either side.
-			auto Across = [&](TFunctionRef<FVector(double)> At)
+			// Between the habitat read's own offsets (a third, two thirds, all of the radius), out to the full radius, so it
+			// reads ground the cell never read.
+			for (const double Share : { 1.0 / 6.0, -1.0 / 6.0, 0.5, -0.5, 5.0 / 6.0, -5.0 / 6.0, 1.0, -1.0 })
 			{
-				// Between the habitat read's own offsets (a third, two thirds, all of the radius), out to the full radius, so it
-				// reads ground the cell never read.
-				for (const double Share : { 1.0 / 6.0, -1.0 / 6.0, 0.5, -0.5, 5.0 / 6.0, -5.0 / 6.0, 1.0, -1.0 })
-				{
-					const SlonkScatter::FHabitat H = SlonkScatter::HabitatAt(Wd.P, At(Share * G.HerdRadiusCm));
-					Note(H);
-					bOk &= Tolerant(H);
-				}
-			};
-			// Where it stands through its hour, across the way along its loop there.
-			for (int32 k = 0; k < 240; ++k)
-			{
-				const SlonkFauna::FFaunaPose Pose = SlonkFauna::PathAt(G, Rad, 3600.0 * k / 240.0);
-				const FVector Up = Pose.PosCm.GetSafeNormal();
-				const SlonkScatter::FHabitat H = SlonkScatter::HabitatAt(Wd.P, Up);
+				const SlonkScatter::FHabitat H = SlonkScatter::HabitatAt(Wd.P, At(Share * G.HerdRadiusCm));
 				Note(H);
 				bOk &= Tolerant(H);
-				const FVector Side = FVector::CrossProduct(Pose.Ahead, Up).GetSafeNormal();
-				Across([&](double Off) { return (Up * Rad + Side * Off).GetSafeNormal(); });
 			}
-			// Evenly round its loop: its grass, and its walkers either side.
-			bool bGrass[480];
-			int32 Off = 0;
-			for (int32 k = 0; k < 480; ++k)
-			{
-				// Midway between the habitat read's own 480 points, which it has already gated.
-				const double Th = UE_DOUBLE_TWO_PI * (k + 0.5) / 480.0;
-				const SlonkScatter::FHabitat H = SlonkScatter::HabitatAt(Wd.P, HerdLoopDir(G, Rad, Th));
-				Note(H);
-				bOk &= Tolerant(H);
-				Across([&](double Off2) { return HerdFootDir(G, Rad, Th, Off2); });
-				bGrass[k] = !H.bWater && H.Ice <= 0.2 && H.Alpine <= 0.7 && H.Flat > 0.62 && H.Wet >= 0.12 && H.Forest < 0.5;
-				Off += bGrass[k] ? 0 : 1;
-			}
-			int32 Longest = 0;
-			for (int32 k = 0, Run = 0; k < 2 * 480; ++k)
-			{
-				Run = bGrass[k % 480] ? 0 : Run + 1;
-				Longest = FMath::Max(Longest, FMath::Min(Run, 480));
-			}
-			Out.Hard += bOk ? 0 : 1;
-			Out.MostCrossed = FMath::Max(Out.MostCrossed, Off / 480.0);
-			Out.LongestRun = FMath::Max(Out.LongestRun, Longest);
-			Out.Crossing += Off > 480 / 7 ? 1 : 0;
-			Out.LongStretch += Longest > 480 / 12 ? 1 : 0;
-			const SlonkFauna::FHerdHabitatRead Read = SlonkFauna::HerdHabitatAt(Wd, G);
-			bOk &= Read.bSuits;
-			Out.SumWet += Read.MeanWet;
-			// Water within 90 m of its loop, either side, read 30 m apart across it at each of the 480 places.
-			for (int32 k = 0; k < 480; ++k)
-			{
-				for (const double Off2 : { -9000.0, -6000.0, -3000.0, 3000.0, 6000.0, 9000.0 })
-				{
-					Out.WaterNear += SlonkScatter::HabitatAt(Wd.P, HerdFootDir(G, Rad, UE_DOUBLE_TWO_PI * k / 480.0, Off2)).bWater ? 1 : 0;
-				}
-			}
-			Out.MinDry = FMath::Min(Out.MinDry, G.DryCm);
-			Out.NarrowRoom += G.DryCm == Read.DryCm && G.DryCm >= SlonkFauna::HerdWaterMarginCm && SlonkFauna::CrewRoomCm(G) <= 3.0e4 ? 0 : 1;
-			Out.Wrong += bOk ? 0 : 1;
-			Out.BadMembers += G.Members >= D.GroupMin && G.Members <= D.GroupMax && G.SpanM >= 1.6f && G.SpanM <= 2.3f ? 0 : 1;
+		};
+		// Where it stands through its hour, across the way along its loop there.
+		for (int32 k = 0; k < 240; ++k)
+		{
+			const SlonkFauna::FFaunaPose Pose = SlonkFauna::PathAt(G, Rad, 3600.0 * k / 240.0);
+			const FVector Up = Pose.PosCm.GetSafeNormal();
+			const SlonkScatter::FHabitat H = SlonkScatter::HabitatAt(Wd.P, Up);
+			Note(H);
+			bOk &= Tolerant(H);
+			const FVector Side = FVector::CrossProduct(Pose.Ahead, Up).GetSafeNormal();
+			Across([&](double Off) { return (Up * Rad + Side * Off).GetSafeNormal(); });
 		}
+		// Evenly round its loop: its grass, and its walkers either side.
+		bool bGrass[480];
+		int32 Off = 0;
+		for (int32 k = 0; k < 480; ++k)
+		{
+			// Midway between the habitat read's own 480 points, which it has already gated.
+			const double Th = UE_DOUBLE_TWO_PI * (k + 0.5) / 480.0;
+			const SlonkScatter::FHabitat H = SlonkScatter::HabitatAt(Wd.P, HerdLoopDir(G, Rad, Th));
+			Note(H);
+			bOk &= Tolerant(H);
+			Across([&](double Off2) { return HerdFootDir(G, Rad, Th, Off2); });
+			bGrass[k] = !H.bWater && H.Ice <= 0.2 && H.Alpine <= 0.7 && H.Flat > 0.62 && H.Wet >= 0.12 && H.Forest < 0.5;
+			Off += bGrass[k] ? 0 : 1;
+		}
+		int32 Longest = 0;
+		for (int32 k = 0, Run = 0; k < 2 * 480; ++k)
+		{
+			Run = bGrass[k % 480] ? 0 : Run + 1;
+			Longest = FMath::Max(Longest, FMath::Min(Run, 480));
+		}
+		Out.Hard += bOk ? 0 : 1;
+		Out.MostCrossed = FMath::Max(Out.MostCrossed, Off / 480.0);
+		Out.LongestRun = FMath::Max(Out.LongestRun, Longest);
+		Out.Crossing += Off > 480 / 7 ? 1 : 0;
+		Out.LongStretch += Longest > 480 / 12 ? 1 : 0;
+		const SlonkFauna::FHerdHabitatRead Read = SlonkFauna::HerdHabitatAt(Wd, G);
+		bOk &= Read.bSuits;
+		Out.SumWet += Read.MeanWet;
+		// Water within 90 m of its loop, either side, read 30 m apart across it at each of the 480 places.
+		for (int32 k = 0; k < 480; ++k)
+		{
+			for (const double Off2 : { -9000.0, -6000.0, -3000.0, 3000.0, 6000.0, 9000.0 })
+			{
+				Out.WaterNear += SlonkScatter::HabitatAt(Wd.P, HerdFootDir(G, Rad, UE_DOUBLE_TWO_PI * k / 480.0, Off2)).bWater ? 1 : 0;
+			}
+		}
+		Out.MinDry = FMath::Min(Out.MinDry, G.DryCm);
+		Out.NarrowRoom += G.DryCm == Read.DryCm && G.DryCm >= SlonkFauna::HerdWaterMarginCm && SlonkFauna::CrewRoomCm(G) <= 3.0e4 ? 0 : 1;
+		Out.Wrong += bOk ? 0 : 1;
+		Out.BadMembers += G.Members >= D.GroupMin && G.Members <= D.GroupMax && G.SpanM >= 1.6f && G.SpanM <= 2.3f ? 0 : 1;
 		return Out;
+	};
+	// (A herd a thread: each is read on its own.)
+	auto ReadHerds = [&ReadHerd](const SlonkFauna::FFaunaWorld& Wd, const TArray<SlonkFauna::FFaunaGroup>& Found)
+	{
+		TArray<FHerdsRead> Each;
+		Each.SetNum(Found.Num());
+		ParallelFor(Found.Num(), [&](int32 i) { Each[i] = ReadHerd(Wd, Found[i]); }, EParallelForFlags::Unbalanced);
+		FHerdsRead All;
+		for (const FHerdsRead& R : Each)
+		{
+			All.Wrong += R.Wrong; All.Hard += R.Hard; All.Watery += R.Watery; All.Wooded += R.Wooded; All.Crossing += R.Crossing; All.LongStretch += R.LongStretch;
+			All.Members += R.Members; All.BadMembers += R.BadMembers; All.WaterNear += R.WaterNear; All.NarrowRoom += R.NarrowRoom; All.Places += R.Places; All.SumWet += R.SumWet;
+			All.LongestRun = FMath::Max(All.LongestRun, R.LongestRun); All.MostCrossed = FMath::Max(All.MostCrossed, R.MostCrossed);
+			All.MinFlat = FMath::Min(All.MinFlat, R.MinFlat); All.MaxForest = FMath::Max(All.MaxForest, R.MaxForest);
+			All.MinWet = FMath::Min(All.MinWet, R.MinWet); All.MaxWet = FMath::Max(All.MaxWet, R.MaxWet);
+			All.MinLoop = FMath::Min(All.MinLoop, R.MinLoop); All.MaxLoop = FMath::Max(All.MaxLoop, R.MaxLoop); All.MinDry = FMath::Min(All.MinDry, R.MinDry);
+		}
+		return All;
 	};
 	// A world's herds against its grass, and what they stand on.
 	auto Report = [this](const TCHAR* World, int32 NumCells, int32 Middles, const TArray<SlonkFauna::FFaunaGroup>& Found, const FHerdsRead& Rd)
@@ -2907,12 +2954,11 @@ bool FSlonkFaunaHerdHabitatTest::RunTest(const FString& Parameters)
 		SlonkFauna::CellsNear(Lush.P, EFaunaKind::Herd, Green, 6.0e6, Near);
 		const double Wd = 2.0 / (double)SlonkFauna::CellsAcross(Lush.P, EFaunaKind::Herd);
 		TArray<SlonkFauna::FFaunaGroup> LushHerds;
+		GroupsOfCells(Lush, Near, LushHerds);
 		int32 Water = 0, Land = 0, Grass = 0, Strict = 0, NotFlat = 0, TooDry = 0, Wetter = 0, Wooded = 0, Iced = 0, Once = 0;
 		int32 FlatBins[5] = {}, WetBins[5] = {}, WoodBins[5] = {};
 		for (const SlonkFauna::FFaunaCell& C : Near)
 		{
-			SlonkFauna::FFaunaGroup G;
-			if (SlonkFauna::GroupInCell(Lush, C, G)) { LushHerds.Add(MoveTemp(G)); }
 			const FVector Mid = SlonkTerrain::CubeDir(C.Face, -1.0 + Wd * (C.X + 0.5), -1.0 + Wd * (C.Y + 0.5)).GetSafeNormal();
 			const SlonkScatter::FHabitat H = SlonkScatter::HabitatAt(Lush.P, Mid);
 			if (H.bWater) { ++Water; continue; }
@@ -2970,9 +3016,12 @@ bool FSlonkFaunaHerdHabitatTest::RunTest(const FString& Parameters)
 	double NearestTown = 1e12;
 	TSet<uint64> Before;
 	for (const SlonkFauna::FFaunaGroup& G : Herds) { Before.Add(G.Id); }
-	for (const SlonkFauna::FFaunaGroup& G : Settled)
+	FCriticalSection Lock;
+	ParallelFor(Settled.Num(), [&](int32 g)
 	{
-		NotBefore += Before.Contains(G.Id) ? 0 : 1;
+		const SlonkFauna::FFaunaGroup& G = Settled[g];
+		int32 Town = 0, Road = 0;
+		double Least = 1e12;
 		TArray<FTownSite> Sites;
 		SlonkCities::EnumerateTowns(Towns.P, Towns.People, G.Centre * R, G.ExtentCm() + 5.0e5, Sites, 128);
 		for (int32 k = 0; k < 480; ++k)
@@ -2982,12 +3031,15 @@ bool FSlonkFaunaHerdHabitatTest::RunTest(const FString& Parameters)
 			{
 				const double Ground = T.bCliff ? FMath::Sqrt(FMath::Square(T.RadiusCm) + FMath::Square(30000.0)) : T.RadiusCm;
 				const double Gap = FVector::Dist(T.LocalCm, Dir * R) - Ground - G.HerdRadiusCm;
-				NearestTown = FMath::Min(NearestTown, Gap);
-				InTown += Gap < 4.9e4 ? 1 : 0;
+				Least = FMath::Min(Least, Gap);
+				Town += Gap < 4.9e4 ? 1 : 0;
 			}
-			OnRoad += k % 2 == 0 && SlonkCities::PaintedWayCm(Towns.P, Towns.People, Dir) < G.HerdRadiusCm + 4900.0 ? 1 : 0;
+			Road += k % 2 == 0 && SlonkCities::PaintedWayCm(Towns.P, Towns.People, Dir) < G.HerdRadiusCm + 4900.0 ? 1 : 0;
 		}
-	}
+		FScopeLock Hold(&Lock);
+		NotBefore += Before.Contains(G.Id) ? 0 : 1;
+		InTown += Town; OnRoad += Road; NearestTown = FMath::Min(NearestTown, Least);
+	}, EParallelForFlags::Unbalanced);
 	AddInfo(FString::Printf(TEXT("with the colonists' towns: %d herds of the %d (one for every %.1f cells whose middle is its grass; %d not among them), %d places of their loops within their radius and 490 m of a town's ground (the nearest %.0f m past their edge), %d within their radius and 49 m of a road"),
 		Settled.Num(), Herds.Num(), (double)GrassMiddles / FMath::Max(Settled.Num(), 1), NotBefore, InTown, NearestTown / 100.0, OnRoad));
 	TestEqual(TEXT("no herd near a town's ground"), InTown, 0);
@@ -4491,10 +4543,10 @@ bool FSlonkFaunaHerdBudgetTest::RunTest(const FString& Parameters)
 	};
 	double Sink = 0.0;
 	for (int32 f = 0; f < 120; ++f) { Frame(f, Sink); }
-	const double Start = FPlatformTime::Seconds();
 	constexpr int32 Frames = 600;
-	for (int32 f = 120; f < 120 + Frames; ++f) { Frame(f, Sink); }
-	const double FrameMs = (FPlatformTime::Seconds() - Start) * 1000.0 / Frames;
+	FFrameTimer Timer(Frames);
+	for (int32 f = 120; f < 120 + Frames; ++f) { Frame(f, Sink); Timer.Done(); }
+	const double FrameMs = Timer.Ms();
 	const int32 Triangles = MaxMembers * 150;
 	AddInfo(FString::Printf(TEXT("about %d of the densest places on an Earth-like world: at most %d herds and %d walkers (%d triangles at LOD 0), %d over the caps; a frame's work on 16 herds %.4f ms (the drawn ground read %d chunks)"),
 		Places, MaxGroups, MaxMembers, Triangles, Over, FrameMs, Ground.Chunks.Num()));
@@ -6182,7 +6234,7 @@ bool FSlonkFaunaLeaperBudgetTest::RunTest(const FString& Parameters)
 	constexpr int32 Frames = 600;
 	double Sink = 0.0;
 	int32 Splashes = 0;
-	const double Start = FPlatformTime::Seconds();
+	FFrameTimer Timer(Frames);
 	for (int32 f = 0; f < Frames; ++f)
 	{
 		const double Now = 500.0 + f / 60.0, Was = Now - 1.0 / 60.0;
@@ -6210,8 +6262,9 @@ bool FSlonkFaunaLeaperBudgetTest::RunTest(const FString& Parameters)
 			}
 			Sink += Pose.PosCm.X + Gd[SlonkFauna::LeaperData::Surface0];
 		}
+		Timer.Done();
 	}
-	const double FrameMs = (FPlatformTime::Seconds() - Start) * 1000.0 / Frames;
+	const double FrameMs = Timer.Ms();
 	AddInfo(FString::Printf(TEXT("about %d cameras over the sea: at most %d groups and %d fish (%d triangles at LOD 0), the caps full at %d of them, %d over; a frame's math on %d groups %.4f ms (%d splashes over %d frames)"),
 		Places, MaxGroups, MaxFish, MaxFish * 55, Full, Over, About.Num(), FrameMs, Splashes, Frames));
 	TestTrue(TEXT("places over the sea to try"), Places >= 20 && MaxGroups > 0);
@@ -6286,22 +6339,6 @@ namespace
 			return true;
 		}
 		return false;
-	}
-	/** A kind's groups in the cells under N directions spread evenly over the globe. */
-	void KindOverGlobe(const SlonkFauna::FFaunaWorld& W, EFaunaKind Kind, int32 N, TArray<SlonkFauna::FFaunaGroup>& Out, int32* OutCells = nullptr)
-	{
-		Out.Reset();
-		TSet<uint64> Seen;
-		for (int32 i = 0; i < N; ++i)
-		{
-			const SlonkFauna::FFaunaCell C = SlonkFauna::CellOf(W.P, Kind, Spread(i, N));
-			bool bAlready = false;
-			Seen.Add(C.Id(), &bAlready);
-			if (bAlready) { continue; }
-			SlonkFauna::FFaunaGroup G;
-			if (SlonkFauna::GroupInCell(W, C, G)) { Out.Add(MoveTemp(G)); }
-		}
-		if (OutCells) { *OutCells = Seen.Num(); }
 	}
 	/** A jelly to test with: the nearest to a fixed direction. */
 	bool TestJelly(const SlonkFauna::FFaunaWorld& W, SlonkFauna::FFaunaGroup& Out)
@@ -7381,7 +7418,7 @@ bool FSlonkFaunaFloaterBudgetTest::RunTest(const FString& Parameters)
 	TMap<uint64, FPanic> Panics;
 	constexpr int32 Frames = 600;
 	double Sink = 0.0;
-	const double Start = FPlatformTime::Seconds();
+	FFrameTimer Timer(Frames);
 	for (int32 f = 0; f < Frames; ++f)
 	{
 		const double Now = 500.0 + f / 60.0;
@@ -7400,8 +7437,9 @@ bool FSlonkFaunaFloaterBudgetTest::RunTest(const FString& Parameters)
 			FloaterGroupData(*A.Value, D, P, R, Now, Pose.Rot, 0.0, Gd);
 			Sink += Pose.PosCm.X + Gd[FloaterData::TrailX];
 		}
+		Timer.Done();
 	}
-	const double FrameMs = (FPlatformTime::Seconds() - Start) * 1000.0 / Frames;
+	const double FrameMs = Timer.Ms();
 	AddInfo(FString::Printf(TEXT("about %d cameras on a world rolling jellies into %.0f%% of its cells: at most %d jellies (%d triangles at LOD 0), the caps full at %d of them, %d over; a frame's math on %d jellies %.4f ms; a first scan %.1f ms reading %d cells anew; one a sixth of a cell on %.1f ms, %d of its %d cells read anew"),
 		Places, 100.0 * W.Profile.FloaterShare, MaxGroups, MaxTris, Full, Over, Busiest.GetActive().Num(), FrameMs, FirstMs, FirstCells, MovedMs, MovedRead, MovedCells));
 	TestTrue(TEXT("places to try, jellies about"), Places >= 16 && MaxGroups > 0 && FMath::IsFinite(Sink));
@@ -9438,10 +9476,15 @@ bool FSlonkFaunaAlienHerdSpacingTest::RunTest(const FString& Parameters)
 				SlonkFauna::MembersOf(G, Xf, Cu);
 				const int32 N = Xf.Num();
 				Walkers += N;
-				TArray<FVector3f> At3;
-				At3.SetNum(N);
-				for (int32 s = 0; s < 3600; s += 2)
+				double Nearest[1800];
+				int32 Under[1800];
+				ParallelFor(1800, [&](int32 k)
 				{
+					const int32 s = 2 * k;
+					Nearest[k] = TNumericLimits<double>::Max();
+					Under[k] = 0;
+					TArray<FVector3f, TInlineAllocator<64>> At3;
+					At3.SetNum(N);
 					float Gd[SlonkFauna::HerdData::Num] = {};
 					Gd[SlonkFauna::HerdData::GrazeSec] = (float)s;
 					Gd[SlonkFauna::HerdData::GrazeRef] = (float)s - 900.f;
@@ -9458,11 +9501,12 @@ bool FSlonkFaunaAlienHerdSpacingTest::RunTest(const FString& Parameters)
 						{
 							const double Longer = 100.0 * Shape.Reach * FMath::Max(Cu[i * SlonkFauna::Custom::Num + SlonkFauna::Custom::SizeM], Cu[j * SlonkFauna::Custom::Num + SlonkFauna::Custom::SizeM]);
 							const double Ratio = FVector3f::Dist2D(At3[i], At3[j]) / Longer;
-							FormClosest = FMath::Min(FormClosest, Ratio);
-							Close += Ratio < 1.0 ? 1 : 0;
+							Nearest[k] = FMath::Min(Nearest[k], Ratio);
+							Under[k] += Ratio < 1.0 ? 1 : 0;
 						}
 					}
-				}
+				});
+				for (int32 k = 0; k < 1800; ++k) { FormClosest = FMath::Min(FormClosest, Nearest[k]); Close += Under[k]; }
 			}
 			Closest = FMath::Min(Closest, FormClosest);
 			Forms += FString::Printf(TEXT("%s%s (reach %.2f, %d herds, the tightest %d walkers of %.2f m): %.2f"), Forms.IsEmpty() ? TEXT("") : TEXT("; "), FormName(Shape.Form), Shape.Reach, Herds.Num(),
@@ -9543,9 +9587,9 @@ bool FSlonkFaunaAlienHerdSpacingTest::RunTest(const FString& Parameters)
 		};
 		double Sink = 0.0;
 		for (int32 f = 0; f < 120; ++f) { Frame(f, Sink); }
-		const double Start = FPlatformTime::Seconds();
-		for (int32 f = 120; f < 720; ++f) { Frame(f, Sink); }
-		FrameMs = (FPlatformTime::Seconds() - Start) * 1000.0 / 600.0;
+		FFrameTimer Timer(600);
+		for (int32 f = 120; f < 720; ++f) { Frame(f, Sink); Timer.Done(); }
+		FrameMs = Timer.Ms();
 		TestTrue(TEXT("the frames' places all found"), FMath::IsFinite(Sink));
 	}
 	// The worst the caps allow: every walker about of the plan of the most triangles at LOD 0.

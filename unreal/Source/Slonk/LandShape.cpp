@@ -7,11 +7,19 @@
 
 #include "LandShape.h"
 #include "Async/ParallelFor.h"
+#include "HAL/IConsoleManager.h"
 #include "LandDetail.h"
 #include "LandModel.h"
 
+// How much is kept of what the land's tiles are made from, its lattices, blocks and valleys' grounds: as much as a view wants. What
+// is let go is made again, the same, when it is wanted.
+static TAutoConsoleVariable<int32> CVarLandKeep(TEXT("slonk.Land.Keep"), 1,
+	TEXT("How many times over what the land's tiles are made from is kept (1: as much as one view wants; the tests, which look at many places at once, keep more)"));
+
 namespace
 {
+	int32 ShapeKeep() { return FMath::Clamp(CVarLandKeep.GetValueOnAnyThread(), 1, 64); }
+
 	constexpr int32 ShapeDI[8] = { 1, -1, 0, 0, 1, 1, -1, -1 };
 	constexpr int32 ShapeDJ[8] = { 0, 0, 1, -1, 1, -1, 1, -1 };
 	/** Which of four ways each of those lies, either end of it: along the grid, up it, and to its two corners; and those ways. */
@@ -397,13 +405,13 @@ FLandValleys::FCourse FLandGrounds::Course(int32 C) const
 TSharedPtr<const FLandGrounds::FCoarseBlock, ESPMode::ThreadSafe> FLandGrounds::CoarseBlock(int32 Face, int32 Bx, int32 By) const
 {
 	// (6 KB each.)
-	return Coarse->Get(ShapeKey(Face, Bx, By), 5000, [&]() { return MakeCoarseBlock(Face, Bx, By); });
+	return Coarse->Get(ShapeKey(Face, Bx, By), 5000 * ShapeKeep(), [&]() { return MakeCoarseBlock(Face, Bx, By); });
 }
 
 TSharedPtr<const FLandGrounds::FFineBlock, ESPMode::ThreadSafe> FLandGrounds::FineBlock(int32 Face, int32 Bx, int32 By) const
 {
 	// (14 KB each.)
-	return Fine->Get(ShapeKey(Face, Bx, By), 5000, [&]() { return MakeFineBlock(Face, Bx, By); });
+	return Fine->Get(ShapeKey(Face, Bx, By), 5000 * ShapeKeep(), [&]() { return MakeFineBlock(Face, Bx, By); });
 }
 
 TSharedPtr<const FLandGrounds::FCoarseBlock, ESPMode::ThreadSafe> FLandGrounds::MakeCoarseBlock(int32 Face, int32 Bx, int32 By) const
@@ -1203,7 +1211,7 @@ TSharedPtr<const FLandGrounds::FGround, ESPMode::ThreadSafe> FLandGrounds::MakeG
 TSharedPtr<const FLandGrounds::FGround, ESPMode::ThreadSafe> FLandGrounds::Ground(int32 Face, int32 Owner, const FLattice& L) const
 {
 	// (Some 100 KB each on cells of 100 m, by their area on coarser: as many as a view's tiles share.)
-	return Grounds->Get(((uint64)Face << 40) | (uint64)(uint32)Owner, CellCm > 1.0e5 ? 8192 : CellCm > 2.0e4 ? 2048 : 512, [&]() { return MakeGround(Face, Owner, L); });
+	return Grounds->Get(((uint64)Face << 40) | (uint64)(uint32)Owner, (CellCm > 1.0e5 ? 8192 : CellCm > 2.0e4 ? 2048 : 512) * ShapeKeep(), [&]() { return MakeGround(Face, Owner, L); });
 }
 
 void FLandGrounds::SetTune(const FLandShapeTune& In)
@@ -1244,7 +1252,7 @@ int32 FLandGrounds::Shape(int32 Face, int32 X0, int32 Y0, int32 S, TArray<float>
 		if (Xa >= Sx * Q - Pad && Ya >= Sy * Q - Pad && Xa + W <= (Sx + 1) * Q + Pad && Ya + W <= (Sy + 1) * Q + Pad)
 		{
 			// (Some 5 to 13 MB each.)
-			Shared = Lattices->Get(ShapeKey(Face, Sx, Sy), 8, [&]()
+			Shared = Lattices->Get(ShapeKey(Face, Sx, Sy), 8 * ShapeKeep(), [&]()
 			{
 				TSharedPtr<FLattice, ESPMode::ThreadSafe> Made1 = MakeShared<FLattice, ESPMode::ThreadSafe>();
 				MakeLattice(Face, Sx * Q - Pad - Wide, Sy * Q - Pad - Wide, (Sx + 1) * Q + Pad + Wide, (Sy + 1) * Q + Pad + Wide, *Made1);
