@@ -239,7 +239,6 @@ namespace SlonkDesign
 			int32 First[]={H->GetMeshRef().MaxVertexID(),G->GetMeshRef().MaxVertexID(),W->GetMeshRef().MaxVertexID()};
 			auto FitSection=[&](auto Shape)
 			{
-				if (Heavy) { return; }
 				for (int32 I=0; I<3; ++I)
 				{
 					auto& Mesh=Parts[I]->GetMeshRef();
@@ -250,8 +249,18 @@ namespace SlonkDesign
 					First[I]=Mesh.MaxVertexID();
 				}
 			};
-			auto Prow=[](FVector P)
+			auto Prow=[Heavy](FVector P)
 			{
+				if (Heavy)
+				{
+					// Broad, raked flag bridge with a central ram and swept cheeks.
+					const double Jaw=FMath::SmoothStep(.055,.155,-P.Z);
+					const double Cheek=FMath::Abs(P.Y);
+					P.X+=.043*Jaw-.53*Cheek-.36*FMath::Max(0.,P.Z+.041);
+					P.Y*=1.16-.48*Jaw;
+					P.Z*=1.-.21*Jaw;
+					return P;
+				}
 				// Roll the forehead back, pinch the cheeks and project the last
 				// three ventral rings into a descending point.
 				const double Tip=FMath::Clamp((-.067-P.Z)/.092,0.,1.);
@@ -265,8 +274,9 @@ namespace SlonkDesign
 				P.Z=.78*P.Z-.017;
 				return P;
 			};
-			auto Tail=[](FVector P)
+			auto Tail=[Heavy](FVector P)
 			{
+				if (Heavy) { return P; }
 				// Narrow the aft bridge at the waterline and flare into both wings.
 				const double Flare=FMath::SmoothStep(.03,.155,FMath::Abs(P.Z));
 				const double Waist=FMath::Max(0.,1.-FMath::Abs(P.Z)/.125);
@@ -274,7 +284,6 @@ namespace SlonkDesign
 			};
 			auto FitFlood=[&](auto Shape)
 			{
-				if (Heavy) { return; }
 				auto& Fixture=Floods.Last();
 				Fixture.LampPosition=Shape(Fixture.LampPosition/L)*L;
 				Fixture.TargetPosition=Shape(Fixture.TargetPosition/L)*L;
@@ -420,6 +429,59 @@ namespace SlonkDesign
 			}
 
 			FitSection(Prow);
+			if (Heavy)
+			{
+				// Raised operations gallery, paired communications arrays and
+				// inset gold command stripes on the protective brow.
+				Body(2,0,{{.042,.026,.009,.155},{.119,.072,.022,.172},
+					{.191,.068,.018,.185},{.252,.037,.009,.178}});
+				Body(1,0,{{.101,.047,.005,.19},{.168,.058,.009,.198},{.216,.035,.004,.191}});
+				// Nested octagonal bridge tiers on top of the dark observation band.
+				Loft(H,3,{},Vertical,{{.201,.061,.049,.159},{.208,.057,.047,.159},
+					{.218,.043,.033,.151}},8);
+				Loft(H,4,{},Vertical,{{.217,.041,.031,.151},{.22,.038,.029,.151}},8);
+				Loft(H,2,{},Vertical,{{.219,.033,.024,.151},{.226,.021,.015,.145}},8);
+				for (double S : {-1.,1.})
+				{
+					const FVector Side=Y*S;
+					// The upper bezel follows the narrowing tip of the cheek.
+					const int32 BrowStart=H->GetMeshRef().MaxVertexID();
+					Plate(2,Z*.061,X,Side,.039,{{.119,.022},{.246,.012},{.401,.035},
+						{.337,.115},{.208,.171},{.234,.122},{.166,.088}});
+					Plate(3,Z*.083,X,Side,.009,{{.167,.06},{.357,.054},{.322,.104},{.218,.154},{.244,.114}});
+					Plate(4,Z*.088,X,Side,.003,{{.339,.078},{.316,.105},{.234,.144},{.245,.134},{.309,.099}});
+					auto& Brow=H->GetMeshRef();
+					for (int32 V=BrowStart; V<Brow.MaxVertexID(); ++V)
+					{
+						FVector P=Brow.GetVertex(V);
+						P.Z+=L*(.027*FMath::SmoothStep(.08,.17,FMath::Abs(P.Y)/L)
+							-.041*FMath::SmoothStep(.30,.405,P.X/L));
+						Brow.SetVertex(V,P);
+					}
+					Body(2,S*.079,{{.056,.009,.006,.147},{.128,.022,.019,.166},
+						{.22,.017,.015,.151},{.279,.005,.005,.103}});
+					Plate(2,Side*.079,X,Z,.009,{{.07,.15},{.063,.214},{.084,.217},{.172,.172}});
+					Plate(4,Side*.079,X,Z,.011,{{.072,.194},{.073,.201},{.12,.18},{.115,.177}});
+					Light(W,{.078,S*.079,.216},{.008,.005,.003});
+					for (int J=0; J<10; ++J)
+					{
+						Light(W,{.114+.0048*J,S*(.052+.00065*J),.198},{.003,.002,.0018});
+					}
+					// Angled lower cheek guards leave the sensor throat exposed.
+					const int32 JawStart=H->GetMeshRef().MaxVertexID();
+					Plate(2,Side*.062,X,Z,.028,{{.236,-.069},{.375,-.041},{.454,-.078},
+						{.481,-.114},{.376,-.108},{.286,-.122}});
+					Plate(4,Side*.077,X,Z,.003,{{.348,-.069},{.414,-.071},{.46,-.102},{.397,-.079}});
+					for (int32 V=JawStart; V<Brow.MaxVertexID(); ++V)
+					{
+						FVector P=Brow.GetVertex(V);
+						P.Y*=1.-.59*FMath::SmoothStep(.377,.483,P.X/L);
+						Brow.SetVertex(V,P);
+					}
+				}
+				First[0]=H->GetMeshRef().MaxVertexID();
+				First[2]=W->GetMeshRef().MaxVertexID();
+			}
 			if (!Heavy)
 			{
 				// Fair the keel into the lower neck below the window courses.
@@ -612,7 +674,16 @@ namespace SlonkDesign
 						double Rear=-.475+.222*U+(Face<0?.023:0.)-(Heavy?.082*U:0.);
 						double Mid=Face*Rise*Crest;
 						double Ht=(Face>0?.026:.022)*(.48+.52*Crest);
-						if (!Heavy)
+						if (Heavy)
+						{
+							// A recessed shoulder steps forward to meet the paired drives.
+							const double Shoulder=FMath::SmoothStep(.24,.68,U);
+							Front-=.115*FMath::Sin(UE_DOUBLE_PI*U);
+							Front+=.073*Shoulder;
+							Rear+=.082*Shoulder;
+							Ht*=1.19;
+						}
+						else
 						{
 							// Narrow neck, concave leading edge and swept trailing edge.
 							// Hold the inner arch clear until the turn into the saddle.
@@ -655,14 +726,20 @@ namespace SlonkDesign
 				// Only the closed secondary sweeps can be dropped at distance.
 				// The structural foil above remains continuous across the span.
 				TArray<FVector2D> Shafts;
-				const int Feathers=Count+5;
+				const int Feathers=Heavy?Count:Count+5;
 				for (int J=0; J<Feathers; ++J)
 				{
 					const double Fraction=double(J)/(Feathers-1);
 					const double F=.112+.808*(Heavy?Fraction:Fraction+.038*FMath::Sin(2.*UE_DOUBLE_PI*Fraction));
 					const double Tip=R.FRandRange(.795f,.842f)+.145*FMath::Sin((J+1.)*UE_DOUBLE_PI/(Feathers+1))-.034*(J%3);
 					const double Width=R.FRandRange(.68f,.86f)/Feathers;
-					if (Heavy) { Ribbon(J%5==1?3:0,F,Width,Tip,.0029,.0002); }
+					if (Heavy)
+					{
+						// Overlapping broad courses with recessed joints at the tips.
+						const double Reach=Tip-(J%2?.095:.012);
+						Ribbon(J%3==1?2:0,F,Width,Reach,.005,.0003);
+						Shafts.Emplace(F,Reach);
+					}
 					else
 					{
 						const double Spacing=1.+.23*FMath::Cos(2.*UE_DOUBLE_PI*Fraction);
@@ -670,7 +747,6 @@ namespace SlonkDesign
 						Ribbon(J%5==1?3:J%5==3?2:0,F,Width*Spacing,Reach,.0021,.0002);
 						Shafts.Emplace(F,Reach);
 					}
-					if (Heavy) { Ribbon(2,F-.015,.0045,Tip*.89,.0014,.0026); }
 				}
 				Ribbon(2,.962,.029,.99,.0021,0.);
 				// Retain the broad feather color blocks at every distance.
@@ -686,7 +762,7 @@ namespace SlonkDesign
 				{
 					Ribbon(J%3==0?2:0,.135+J*.096,Heavy?.023:.054,.915,.002,.0003,-1.);
 				}
-				if (!Heavy && FineRanges)
+				if (FineRanges)
 				{
 					FineRanges->Emplace(StartTrim,H->GetMeshRef().MaxTriangleID());
 				}
@@ -718,6 +794,19 @@ namespace SlonkDesign
 				{
 					// Two load-bearing ridges cross the upper shell and end in split fins.
 					const double Rail=S*Span*.4;
+					// Layered shoulder plates follow the high point of the rail.
+					for (int J=0; J<6; ++J)
+					{
+						const double A=-.316+.061*J;
+						const double Arch=.193-.016*FMath::Square((A+.176)/.18);
+						Plate(J%3==0?3:0,Y*Rail+X*A+Z*Arch,X,Y*S,.012,
+							{{-.037,-.021},{.009,-.033},{.036,-.018},{.019,.027},{-.044,.042},{-.023,.012}});
+						if (J==1 || J==4)
+						{
+							Plate(4,Y*Rail+X*A+Z*(Arch+.006),X,Y*S,.003,
+								{{.015,-.022},{.021,-.017},{.003,.024},{-.006,.026}});
+						}
+					}
 					Body(2,Rail,{{-.448,.008,.011,.14},{-.357,.038,.035,.151},
 						{-.182,.056,.042,.145},{.042,.047,.034,.141},{.176,.009,.012,.121}});
 					Body(3,Rail,{{-.402,.005,.009,.172},{-.237,.027,.018,.177},{.112,.009,.006,.148}});
@@ -730,10 +819,50 @@ namespace SlonkDesign
 							FMath::Lerp(.056,.047,(At+.182)/.224);
 						Light(W,{At,Rail+S*Edge,.15},{.004,.002,.002});
 					}
-					Body(2,B,{{-.46,.005,.006,.028},{-.343,.022,.024,.024},
-						{-.259,.033,.039,.021},{-.112,.028,.017,.039}});
-					Body(3,B,{{-.409,.007,.008,.044},{-.303,.021,.019,.05},{-.163,.013,.006,.049}});
-					Light(G,{-.458,B,.028},{.005,.009,.006});
+					// The carrier ends in two separated drive housings at each
+					// wingtip. A swept saddle joins them to both structural foils.
+					const double Stagger=.038+.009*(Count-7);
+					// Two inclined roots carry the engines, with open space
+					// between them instead of one continuous center housing.
+					for (double Mount : {-.205,-.025})
+					{
+						Loft(H,2,Y*B,Vertical,{{-.061,.045,.019,Mount-Stagger},
+							{-.022,.022,.024,Mount-.014},{.022,.022,.024,Mount+.014},
+							{.061,.045,.019,Mount+Stagger}},8);
+					}
+					for (double D : {-1.,1.})
+					{
+						const double ZDrive=D*.062;
+						const double Offset=D*Stagger;
+						const FVector Hub(Offset,B,ZDrive);
+						Loft(H,0,Hub,FQuat::Identity,{{-.381,.013,.013,0},{-.353,.024,.024,0},
+							{-.224,.039,.032,0},{-.066,.043,.034,0},{.062,.032,.029,0},
+							{.112,.023,.019,0},{.123,.017,.014,0}},8);
+						Plate(2,Hub+Z*(D*.027),X,Y*S,.014,{{-.338,-.009},{-.158,-.028},
+							{.106,-.007},{.059,.022},{-.197,.029},{-.305,.012}});
+						Loft(H,1,Hub,FQuat::Identity,{{-.33,.009,.008,S*.023},
+							{-.224,.009,.016,S*.036},{-.064,.009,.019,S*.039},
+							{.058,.008,.014,S*.03},{.108,.004,.006,S*.023}},8);
+						// Match the outer edge of the octagonal channel at each grille.
+						for (int J=0; J<19; ++J)
+						{
+							const double A=-.294+.02*J;
+							const double Out=.009+(A<-.224?FMath::Lerp(.023,.036,(A+.33)/.106):
+								A<-.064?FMath::Lerp(.036,.039,(A+.224)/.16):
+								A<.058?FMath::Lerp(.039,.03,(A+.064)/.122):
+								FMath::Lerp(.03,.023,(A-.058)/.05));
+							Light(G,Hub+FVector(A,S*Out,0),{J%5==4?.007:.016,.004,.005});
+						}
+						for (double End : {-1.,1.})
+						{
+							const FVector Cap=Hub+X*(End>0?.123:-.381);
+							Panel(1,Cap,{.006,.034,.025});
+							Light(G,Cap+X*(End*.003),{.002,.025,.01});
+						}
+					}
+					Lamps.Emplace(FVector(-.205,B+S*.024,0)*L,URunningLightsComponent::FormationAmber(),
+						ERunningLightMode::Blink,2.7f,0.f,.001f*L);
+					continue;
 				}
 				// Narrow tail, a pinched forward intake and two curved outer rails.
 				Body(0,B,{{-.331,.004,.006,0},{-.303,.014,.014,0},{-.261,.022,.022,0},
@@ -761,8 +890,6 @@ namespace SlonkDesign
 					Loft(Mesh,Slot,Base,FQuat::Identity,Rows,12);
 				};
 				Channel(H,1,0,.018,.005,-.273,.029);
-				if (Heavy) { Channel(G,0,.0048,.005,.0016,-.25,.014); }
-				else
 				{
 					// Chined nacelle shoulders with a clipped intake and swept
 					// trailing corners. The center stays open for the louver bank.
@@ -808,7 +935,7 @@ namespace SlonkDesign
 					}
 				}
 				Body(1,B,{{.032,.016,.012,0},{.043,.012,.011,0},{.047,.007,.007,0}});
-				Light(G,{.047,B,0},Heavy?FVector(.002,.012,.006):FVector(.003,.024,.015));
+				Light(G,{.047,B,0},FVector(.003,.024,.015));
 				Lamps.Emplace(FVector(-.29,B+S*.016,.006)*L,URunningLightsComponent::FormationAmber(),
 					ERunningLightMode::Blink,2.7f,0.f,.001f*L);
 				auto Drive=[B](FVector P)
@@ -821,7 +948,7 @@ namespace SlonkDesign
 					return FVector(.159+.91*P.X+Rake,B+.84*(P.Y-B),.92*P.Z);
 				};
 				FitSection(Drive);
-				if (!Heavy) { Lamps.Last().LocalPosition=Drive(Lamps.Last().LocalPosition/L)*L; }
+				Lamps.Last().LocalPosition=Drive(Lamps.Last().LocalPosition/L)*L;
 			}
 			return;
 		}
@@ -954,7 +1081,7 @@ bool FRomulanHullTest::RunTest(const FString&)
 			TArray<FHullFloodlight> Floods;
 			TArray<FIntPoint> Trim;
 			SlonkDesign::BuildRomulan(Class,Seed,L,H,G,W,Lamps,Floods,&Trim);
-			TestEqual(TEXT("Detail sweeps only on standard warbird"),Trim.Num(),Large && !Heavy?2:0);
+			TestEqual(TEXT("Detail sweeps on both warbirds"),Trim.Num(),Large?2:0);
 			int32 Last=0;
 			for (const FIntPoint& Range : Trim)
 			{
@@ -1043,7 +1170,21 @@ bool FRomulanHullTest::RunTest(const FString&)
 			TestEqual(TEXT("Invalid triangles or blocked central opening"),Bad,0);
 			TestTrue(TEXT("Length"),FMath::Abs(Bounds.GetSize().X-L)<.003*L);
 			TestTrue(TEXT("Symmetric span"),FMath::Abs(Bounds.Min.Y+Bounds.Max.Y)<.2);
-			if (Heavy) { TestTrue(TEXT("Heavy fins and shoulders"),Bounds.Max.Z>.23*L && Bounds.Max.Y>.43*L); }
+			if (Heavy)
+			{
+				TestTrue(TEXT("Heavy fins and shoulders"),Bounds.Max.Z>.23*L && Bounds.Max.Y>.43*L);
+				uint32 Drives=0;
+				const auto& Engines=G->GetMeshRef();
+				for (int V : Engines.VertexIndicesItr())
+				{
+					const FVector P=Engines.GetVertex(V)/L;
+					if (FMath::Abs(P.Y)>.39 && FMath::Abs(P.Z)>.045 && P.X>.04)
+					{
+						Drives|=1u<<((P.Y>0?2:0)+(P.Z>0?1:0));
+					}
+				}
+				TestEqual(TEXT("Four separate heavy drive faces"),Drives,15u);
+			}
 			if (Small) { TestEqual(TEXT("Scout has wider wings"),Bounds.Max.Y>.5*L,Class==EStarshipClass::RomulanScout); }
 			TestEqual(TEXT("Engine lights"),Lamps.Num(),2);
 			if (Span>0.) { TestEqual(TEXT("Seed repeatability"),FMath::IsNearlyEqual(Span,Bounds.Max.Y,.01),Seed==17); }

@@ -2235,6 +2235,14 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 			GlowIntensity=44.f;
 			WarmGlowColor=FLinearColor(1.f,.88f,.59f);
 		}
+		else if (BuiltClass==EStarshipClass::RomulanHeavyWarbird)
+		{
+			HullAccentColors[1]=FLinearColor(.055f,.132f,.087f);
+			HullAccentColors[2]=FLinearColor(.22f,.36f,.15f);
+			HullAccentColors[3]=FLinearColor(.71f,.44f,.108f);
+			GlowColor=FLinearColor(.20f,1.f,.062f);
+			GlowIntensity=38.f;
+		}
 		SlonkDesign::BuildRomulan(BuiltClass,Seed,L,HM,GM,WarmMesh,PendingLights,PendingFloods,&WarbirdTrim);
 		return;
 	}

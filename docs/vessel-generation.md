@@ -779,7 +779,7 @@ Run `Slonk.Vessel.KlingonCruisers` to check the shoulder points, trailing edges 
 
 Spawn `Dderidex` at 135300 cm with seed 66. Compare the [plan and side elevations](https://www.ex-astris-scientia.org/scans/shipcollection/dderidex-views.jpg) with the [studio and episode views](https://www.ex-astris-scientia.org/scans/romulans1.htm). Use the second [filming miniature](https://www.ex-astris-scientia.org/articles/warbird.htm) for the illuminated forehead. Width and height are approximately 63% and 27% of length. In profile, look for the narrow throat, descending beak and a long opening behind each engine.
 
-The standard ship fits the shared command loft, stern and drives in separate vertex ranges. Keep the window meshes, hull fittings, flood targets and formation lights in the corresponding frames. The wing and its cover strips use the same span curve. The heavy warbird retains its original dimensions and arches.
+The standard ship fits the shared command loft, stern and drives in separate vertex ranges. Keep the window meshes, hull fittings, flood targets and formation lights in the corresponding frames. The wing and its cover strips use the same span curve. See R118 for the later heavy warbird arch and command deck changes.
 
 Run `Slonk.Vessel.RomulanHulls` for the envelope, prow, deck rows, fixture ranges and clearance through the central opening. Check both warbirds from the front, side and above using the same seed.
 
@@ -789,12 +789,18 @@ Use seed 66 under fixed lighting, then inspect the stern and engine ends in flig
 
 The standard warbird adds thickness towards the inner surface where the arch permits. The housing, cover strips and shafts share the curved cross section. Keep the flight clearance box in Slonk.Vessel.RomulanHulls clear of every mesh, including luminous trim. The inner aft gallery uses the stern loft for its window positions.
 
-The standard ship uses a brighter yellow-green emissive material on the engine ends and short side strips. Check the dark center louvers at close range. The heavy warbird keeps its continuous illuminated strip and wider span.
+The standard ship uses a brighter yellow-green emissive material on the engine ends and short side strips. Check the dark center louvers at close range. The R118 heavy warbird has segmented side grilles on four separate drives.
 
 ## R117 D’deridex angular detailing and distance rendering
 
 Inspect seed 66 at a low forward quarter to see the ridge, brow plates and swept jaw. In profile, the long nacelle rails terminate in slanted apertures. Four additive engine halos use the existing thruster flare material. They follow the engine spacing and share the main glow component’s visibility during cloak and warp.
 
-The standard warbird records the triangle ranges for its secondary feather sweeps. At a projected length below 20% of horizontal view width the hull renderer omits those ranges. Above 25% the full mesh returns. These thresholds use the first player's camera distance and field of view, so zoom can restore the detail. The underlying collision mesh, engine meshes and windows remain intact. The heavy warbird uses its original render path.
+The standard warbird records the triangle ranges for its secondary feather sweeps. At a projected length below 20% of horizontal view width the hull renderer omits those ranges. Above 25% the full mesh returns. These thresholds use the first player's camera distance and field of view, so zoom can restore the detail. The underlying collision mesh, engine meshes and windows remain intact. R118 extends this filter to the heavy warbird.
 
 Compare the hull component's GetRenderMesh triangle count with GetDynamicMesh while approaching and receding. The render count should drop in the far view and recover on approach. The source count should stay fixed. Run Slonk.Vessel.RomulanHulls to verify the range boundaries, central clearance, aft gallery and downturned tip.
+
+## R118 Heavy warbird
+
+Spawn `RomulanHeavyWarbird` with SizeCm 158000 and seed 66. This original command ship uses a wide, faceted flag bridge, gold-trimmed brow plates, paired communications arrays and two engine housings at each wingtip. Seed controls the wing span, armor courses and longitudinal stagger of the upper and lower drives. Inspect from the bow and side to see all four apertures and the clear passage between the wing roots.
+
+Both large warbirds use the R117 render filter. The heavy retains the structural foil and broad armor courses at distance, dropping raised shafts and inner ribs. Run `Slonk.Vessel.RomulanHulls` for engine placement, clearance, light positions, window coverage, symmetry and detail ranges. Compare with a `Dderidex` using the same seed at 135300 cm.
