@@ -211,7 +211,7 @@ bool FMind::WouldFire(const FOther& Other) const
 
 void FMind::Provoked(const FOther& Other, const FOwn& Own)
 {
-	bWeBegan = true;
+	bWeBegan = true; Truce = 0.f;
 	switch (Nature.Temper)
 	{
 	case ETemper::Proud: case ETemper::Sly: Fight(); break;

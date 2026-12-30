@@ -116,6 +116,8 @@ private:
 	AActor* Whom() const;
 	/** She is done with whom she was sent at, and what she has in flight goes no further. */
 	void Drop();
+	/** It has been settled with this one, and at once: a beam that is on her for one breath longer would begin it again. */
+	void CallOff(const AActor* At);
 	/** Beside us, wherever we go. */
 	bool KeepPlace(float Dt);
 	/** Not down into the air of a world. */

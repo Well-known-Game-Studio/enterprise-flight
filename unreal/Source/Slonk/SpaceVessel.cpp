@@ -445,8 +445,8 @@ FCrewExperience ASpaceVessel::LossExperience(bool bOurs) const
 	// that says who she is; and one that keeps to herself and did nothing is a stranger, whom it was no victory to destroy.
 	const AProceduralStarship* Ship = Cast<AProceduralStarship>(this);
 	const EStarshipClass Class = Ship ? Ship->GetBuiltClass() : EStarshipClass::Auto;
-	// (And one that only fired back at us, or had struck, is no enemy that we can be proud of.)
-	const bool bStruckTo = HadStruck(), bHostile = IsSwornFoe() || ((bHasHitUs || GetPosture() != EVesselPosture::Passive) && !bWeBegan && !bStruckTo), bFriend = !bHostile && Declares();
+	// (And one that only fired back at us, or had struck, or was let go on her word, is no enemy that we can be proud of.)
+	const bool bStruckTo = HadStruck(), bHostile = IsSwornFoe() || (UShipConductComponent::IsAtUs(*this) && !bWeBegan && !bStruckTo), bFriend = !bHostile && Declares();
 	const bool bNamed = UContactWatchComponent::KnownOf(this, this) == EContactKnown::Name;
 	FString Who = TEXT("The ") + GetDisplayName();
 	if (!bNamed && !IsSwornFoe()) { Who = SlonkWatch::WithArticle(SlonkWatch::KindOf(*this)); Who = Who.Left(1).ToUpper() + Who.Mid(1); }

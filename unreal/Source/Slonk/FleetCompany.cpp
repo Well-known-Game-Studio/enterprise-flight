@@ -34,8 +34,10 @@ const UFleetCompanyComponent::FMember* UFleetCompanyComponent::Find(const AActor
 TArray<AActor*> UFleetCompanyComponent::SideOf(const AActor* One)
 {
 	TArray<AActor*> Out; const UFleetCompanyComponent* C = Of(One);
-	if (!C || (One != C->GetOwner() && !C->Find(One))) { return Out; }
-	Out.Add(C->GetOwner());
+	// (A craft of ours is of our side.)
+	const AStarshipPawn* Pawn = Cast<AStarshipPawn>(One); const bool bCraft = Pawn && Pawn->IsShuttle();
+	if (!C || (One != C->GetOwner() && !bCraft && !C->Find(One))) { return Out; }
+	Out.Add(C->GetOwner()); if (bCraft) { Out.Add(const_cast<AActor*>(One)); }
 	for (const FMember& M : C->Members) { if (M.Ship.IsValid()) { Out.Add(M.Ship.Get()); } }
 	return Out;
 }
@@ -159,10 +161,11 @@ FVector UFleetCompanyComponent::Arrival(int32 Place) const
 
 void UFleetCompanyComponent::Bring(AProceduralStarship& Ship, int32 Place) const
 {
-	Ship.WarpToMeet([Company = TWeakObjectPtr<const UFleetCompanyComponent>(this), Place](FVector& Out)
+	// (To this star, and not to another that we have gone on to since.)
+	Ship.WarpToMeet([Company = TWeakObjectPtr<const UFleetCompanyComponent>(this), Place, Star = StarAt(GetWorld(), GetOwner()->GetActorLocation())](FVector& Out)
 	{
 		const UFleetCompanyComponent* C = Company.Get(); const AStarshipPawn* S = C ? C->Us() : nullptr;
-		if (!S || (S->WarpDrive && S->WarpDrive->IsWarpEngaged())) { return false; }
+		if (!S || (S->WarpDrive && S->WarpDrive->IsWarpEngaged()) || StarAt(S->GetWorld(), S->GetActorLocation()) != Star) { return false; }
 		Out = C->Arrival(Place); return true;
 	});
 }
