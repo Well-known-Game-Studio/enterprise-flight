@@ -1392,6 +1392,7 @@ void UCrewRosterSubsystem::Experience(const FCrewExperience& E)
 	struct FKind { const TCHAR* Tag; float Valence; float StressK; };
 	static const FKind Kinds[] = {
 		{ TEXT("Combat.EnemyDestroyed"), 0.08f, 0.05f }, { TEXT("Combat.ShipSpared"), 0.04f, 0.f }, { TEXT("Combat.FriendlyLost"), -0.3f, 0.2f }, { TEXT("Combat.StrangerLost"), -0.15f, 0.08f },
+		{ TEXT("Combat.Beaten"), -0.3f, 0.3f }, { TEXT("Combat.Struck"), -0.12f, 0.15f },
 		{ TEXT("Contact.First"), 0.15f, 0.05f }, { TEXT("Contact.Friendly"), 0.08f, 0.f }, { TEXT("Contact.Hostile"), -0.08f, 0.15f },
 		{ TEXT("Rescue"), 0.2f, 0.05f }, { TEXT("Loss.Civilians"), -0.25f, 0.15f }, { TEXT("Parley.Held"), 0.12f, 0.f }, { TEXT("Parley.Failed"), -0.1f, 0.05f },
 		{ TEXT("Away.Danger"), -0.05f, 0.25f }, { TEXT("Away.Routine"), 0.06f, 0.f }, { TEXT("Order.Refused"), -0.12f, 0.1f },
@@ -1462,7 +1463,7 @@ void UCrewRosterSubsystem::Experience(const FCrewExperience& E)
 		if (!E.Group.IsNone())
 		{
 			if (bFriendlyContact || bFirst || bRescue) { MoveBias(M, E.Group, 0.06f * I * Share, FString::Printf(TEXT("met them well: %s"), *E.Text)); }
-			if (bHostile || bFriendlyLost || bCivilians) { MoveBias(M, E.Group, -0.08f * I * Share, E.Text); }
+			if (bHostile || bFriendlyLost || bCivilians || TagS == TEXT("Combat.Beaten")) { MoveBias(M, E.Group, -0.08f * I * Share, E.Text); }
 			if (bKill && !M.HasTrait(TEXT("Pacifist"))) { MoveBias(M, E.Group, -0.02f * I * Share, FString()); }
 		}
 		// Now and then the event leaves a mark that stays.

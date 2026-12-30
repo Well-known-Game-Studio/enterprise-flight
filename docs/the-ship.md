@@ -8,7 +8,7 @@ You are the captain of the Enterprise-A: 305 metres of ship with five hundred an
 
 ## Combat
 
-Phasers, photon torpedoes, shields with a visible bubble, hull damage and a tractor beam. Torpedoes burst against the hull where they land (the engine's radial damage never reached a hull this long: it measured from the ship's centre, so the ships take a burst directly, at the nearest point of the hull). Lock the nearest target and fire; the HUD tracks shields and hull. The Borg are not met in ordinary flight: `ship meet borg 150` puts a cube 150 km off for a fight whenever one is wanted. On the Enterprise-A the phaser banks fire from the emitters painted on the hull, twin beams from each dual bank, and the RCS plumes leave its painted thruster ports; both come from one scan of the hull textures (`tools/rcs_ports/find_ports.py`).
+Phasers, photon torpedoes, shields with a visible bubble, hull damage and a tractor beam. Torpedoes burst against the hull where they land (the engine's radial damage never reached a hull this long: it measured from the ship's centre, so the ships take a burst directly, at the nearest point of the hull). Lock the nearest target and fire; the HUD tracks shields and hull. Phasers reach 30 km. A torpedo reaches a ship that lies still at 50, goes faster the further it has to, and aims ahead of one that moves; tactical does not send one after a ship that it could not catch, and fires from further off at what is coming towards us. A lock is lost when its target goes to warp. The Borg are not met in ordinary flight: `ship meet borg 150` puts a cube 150 km off for a fight whenever one is wanted. On the Enterprise-A the phaser banks fire from the emitters painted on the hull, twin beams from each dual bank, and the RCS plumes leave its painted thruster ports; both come from one scan of the hull textures (`tools/rcs_ports/find_ports.py`).
 
 https://github.com/user-attachments/assets/77b4a194-d3a0-4cb2-a4f4-148228e0b8bb
 
@@ -31,6 +31,26 @@ Somebody watches the board while the captain does other things. The officer at t
 What the watch raised it lowers again after forty quiet seconds. It leaves the captain's own orders alone: a red alert is kept till it is lifted, with a word when the board has been clear for a minute, and a captain who goes to green with an enemy lying there has it at green till she does something more, and one who does it with our own guns going has it till they have been silent for half a minute and begin again.
 
 ![Two strangers told of at condition green, one of them made out; the same two on the tactical board; the shields under a Borg cube's beam; and the board in the middle of it](media/contacts_watch.jpg)
+
+### Other captains
+
+Every other ship has a captain with a temper, a voice and a memory. A Klingon answers a blow with a blow, a Romulan strikes from hiding, an Orion counts what there is in it, a Vulcan stands on the law, a freighter runs and calls for help. They warn before they fight: a ship that wants us further off, or has our weapons locked on her, puts up her shields, says so and waits for an answer, and the flight display shows how long she will wait. What happens next depends on what we do and on how the two ships measure up, friends on both sides counted.
+
+In a fight they fly: runs in and past for the small ones, broadsides from a distance for the great ones, with shields, beams and torpedoes of their own. They break off when they are hurt, some strike, and those who never wanted it leave off as soon as we do. Once it is settled, by a surrender or by words, the torpedoes still in flight on either side are stood down. A ship of the same side within 500 km comes to help one that is fired on. A station has shields, protests, and brings her patrols.
+
+Backspace opens a channel to a ship within 3,000 km, the one that waits for an answer first. The channel shows her range, shields, hull, how she looks at us and what she last said, with what we may say to her: a greeting, that we mean no harm, that she is to stand down, that we are going, or that we strike. Beside each is how likely she is to take it, which goes by her temper, what she thinks of us, how the fight stands and who aboard is best at talking. The clock keeps to real time while there is anything to settle.
+
+![A Klingon that has our weapons on her, on the hail panel with what we may say; a fight with another, close by; the end of it, with the Enterprise crippled and let live; and the same captain, met again](media/captains.jpg)
+
+### Losing
+
+A lost fight does not end the ship. At the end of her hull she is crippled: people are hurt and some die, and the victor takes something and goes. A Klingon takes torpedoes, an Orion the spares and medicines, a Romulan what is in the computers. A crippled ship is let be, till she fires on somebody. The damage-control team can then mend her only so far (a quarter of the guns and shields, about warp three), and she needs a starbase, which takes three times as long over it as usual. Giving in before it comes to that costs only what they came for.
+
+### Who comes by, and who remembers
+
+Ships of other peoples turn up in the system the Enterprise is in, are about there for some minutes, and go on: friends and traders near home, a Klingon or a Romulan patrol in its own space, which will ask what we are doing there, and anybody at all in between. They stay away while the ship is on the ground or in a fight, and while a mission has something out there to be met.
+
+What we do to them is remembered, by the ship and by her people. Firing first, destroying a ship, or destroying one that has struck costs us their regard; letting one go, talking it out, or leaving when asked earns some. A people's mind goes back in time to what it was, but a ship does not forget, and one with something to say about the last time may come and find us to say it, with a grievance to be answered or a crate of spare parts. Firing on the Federation's own costs Starfleet's regard as well. The same courtesy twice in a day counts once, mercy is worth less from whoever made it needful, and taking our weapons off a ship again earns nothing. The Peoples page of the missions panel shows how we stand with the seven peoples we know, and every ship of theirs that remembers us and why.
 
 ### The crew under fire
 

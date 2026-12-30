@@ -16,6 +16,7 @@
 #include "SpaceVessel.h"
 #include "BorgCube.h"
 #include "ContactWatch.h"
+#include "Standing.h"
 #include "SlonkLoadSubsystem.h"
 #include "SlonkTiming.h"
 
@@ -63,6 +64,7 @@ ASpaceTraffic::ASpaceTraffic()
 void ASpaceTraffic::BeginPlay()
 {
 	Super::BeginPlay();
+	VisitRng.GenerateNewSeed();
 	Populate();
 	USlonkLoadSubsystem::Enqueue(this, TEXT("Spawning traffic"), [this]() { SpawnStartShips(); }, 0.5f);
 }
@@ -194,6 +196,7 @@ ASpaceVessel* ASpaceTraffic::SpawnNamedShip(const FString& Name, const FVector& 
 	Ship->PatrolRadiusCm = 0.0;
 	Ship->CruiseSpeed = 0.0;
 	Ship->bCanWarp = false;
+	Ship->bStays = true;
 	Ship->FinishSpawning(Xf);
 	Spawned.Add(Ship);
 	return Ship;
@@ -338,6 +341,7 @@ void ASpaceTraffic::SpawnDeepSpaceStations()
 void ASpaceTraffic::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	TickVisitors(DeltaTime);
 }
 
 void ASpaceTraffic::SpawnStartShips()
@@ -379,7 +383,7 @@ void ASpaceTraffic::SpawnStartShips()
 	}
 }
 
-AProceduralStarship* ASpaceTraffic::SpawnShip(EStarshipClass Class, const FVector& Loc, FRandomStream& Rng)
+AProceduralStarship* ASpaceTraffic::SpawnShip(EStarshipClass Class, const FVector& Loc, FRandomStream& Rng, const FShipMemory* As)
 {
 	UWorld* World = GetWorld();
 	const FTransform Xf(FRotator(0.f, Rng.FRandRange(0.f, 360.f), 0.f), Loc);
@@ -390,7 +394,18 @@ AProceduralStarship* ASpaceTraffic::SpawnShip(EStarshipClass Class, const FVecto
 	Ship->Seed = Rng.RandRange(1, 1 << 20);
 	Ship->SizeCm = SlonkDesign::WorkingLength(Class);
 	if (SlonkDesign::IsFleetClass(Class)) { Ship->VesselName = SpareShipName(); }
-	else { const FString Kind = SlonkWatch::KindOf(Class); Ship->VesselName = FString::Printf(TEXT("%s%s %d"), *Kind.Left(1).ToUpper(), *Kind.Mid(1), Rng.RandRange(10, 99)); }
+	else if (As) { Ship->Seed = As->Seed; Ship->VesselName = As->Name; }
+	else
+	{
+		// (Not the name of one that is about, nor of one that knows us: she would be taken for her.)
+		const UStandingSubsystem* Standing = UStandingSubsystem::Get(this);
+		auto Taken = [&](const FString& N) { return (Standing && Standing->Remembers(N)) || Spawned.ContainsByPredicate([&](const TObjectPtr<ASpaceVessel>& V) { return IsValid(V) && V->GetDisplayName() == N; }); };
+		Ship->VesselName = SlonkPowers::ShipName(Class, Ship->Seed);
+		for (int32 Try = 0; Try < 60 && !Ship->VesselName.IsEmpty() && Taken(Ship->VesselName); ++Try) { Ship->Seed = Rng.RandRange(1, 1 << 20); Ship->VesselName = SlonkPowers::ShipName(Class, Ship->Seed); }
+		// (All of them taken, she goes by a number.)
+		if (Taken(Ship->VesselName)) { Ship->VesselName.Reset(); }
+	}
+	if (Ship->VesselName.IsEmpty()) { const FString Kind = SlonkWatch::KindOf(Class); Ship->VesselName = FString::Printf(TEXT("%s%s %d"), *Kind.Left(1).ToUpper(), *Kind.Mid(1), Rng.RandRange(10, 99)); }
 	Ship->HomeLocation = Loc;
 	Ship->CruiseSpeed = 0.0;
 	Ship->bCanWarp = false;

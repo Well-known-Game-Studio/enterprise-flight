@@ -432,6 +432,7 @@ void ULcarsPanel::Tend(float Dt)
 }
 
 TArray<TWeakObjectPtr<UGameInstanceSubsystem>> ULcarsPanel::StandIns;
+TWeakObjectPtr<AStarshipPawn> ULcarsPanel::StandInShip;
 
 UGameInstanceSubsystem* ULcarsPanel::SystemOf(UClass* Class) const
 {
@@ -446,7 +447,7 @@ AStarshipPawn* ULcarsPanel::GetShip() const
 	if (AStarshipPawn* S = Cast<AStarshipPawn>(P)) { return S; }
 	// On foot the boards still answer for the ship we came from.
 	if (const APersonPawn* Person = Cast<APersonPawn>(P)) { return Person->Craft.Get(); }
-	return nullptr;
+	return StandInShip.Get();
 }
 AStarshipHUD* ULcarsPanel::GetHUD() const { APlayerController* PC = GetOwningPlayer(); return PC ? Cast<AStarshipHUD>(PC->GetHUD()) : nullptr; }
 USlonkUIRoot* ULcarsPanel::GetUIRoot() const { AStarshipPlayerController* PC = Cast<AStarshipPlayerController>(GetOwningPlayer()); return PC ? PC->GetUIRoot() : nullptr; }

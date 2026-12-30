@@ -1,4 +1,5 @@
 #include "SpaceVessel.h"
+#include "ShipConduct.h"
 #include "VesselDesign.h"
 #include "StarshipPawn.h"
 #include "ScienceScannerComponent.h"
@@ -117,7 +118,8 @@ bool AProceduralStarship::Declares() const
 EVesselPosture AProceduralStarship::GetPosture() const
 {
 	// Out of her cloak on an attack she has a moment before she fires. (Cloaked she is not seen to be about anything.)
-	if (!AmbushTarget.IsValid() || IsCloakActive()) { return EVesselPosture::Passive; }
+	if (IsCloakActive()) { return EVesselPosture::Passive; }
+	if (!AmbushTarget.IsValid()) { return Conduct ? Conduct->GetPosture() : EVesselPosture::Passive; }
 	return VolleyBeam.IsValid() ? EVesselPosture::Firing : EVesselPosture::Charging;
 }
 

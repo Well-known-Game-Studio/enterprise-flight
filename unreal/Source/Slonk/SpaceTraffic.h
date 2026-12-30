@@ -46,7 +46,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Traffic") float BorgDistanceCm = 0.f;
 	class ABorgCube* SpawnBorg(const FVector& Loc, FRandomStream& Rng);
 	/** One ship of a class at a place, lying there under a name of her own. */
-	class AProceduralStarship* SpawnShip(EStarshipClass Class, const FVector& Loc, FRandomStream& Rng);
+	class AProceduralStarship* SpawnShip(EStarshipClass Class, const FVector& Loc, FRandomStream& Rng, const struct FShipMemory* As = nullptr);
+	/** A ship of another people comes out of warp somewhere about us, for a while (Visitors.h): one that has met us before, one of a
+	 *  class asked for, or whoever would come by here. */
+	class AProceduralStarship* CallVisitor(const class AStarshipPawn& Us, FRandomStream& Rng, const FShipMemory* Back = nullptr, TOptional<EStarshipClass> Class = {});
+	/** Whether they come of themselves. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Traffic") bool bVisitors = true;
+	int32 NumVisitors() const { return Visits.Num(); }
+	void TickVisitors(float Dt);
 
 	UPROPERTY(BlueprintReadOnly, Category = "Traffic") TArray<TObjectPtr<ASpaceVessel>> Spawned;
 
@@ -67,6 +74,12 @@ private:
 	int32 StationIndex = 0;
 	/** Ships and the Borg cube near the player's start; re-queues itself until the player pawn exists. */
 	void SpawnStartShips();
+	struct FVisit { TWeakObjectPtr<AProceduralStarship> Ship; float StaysFor = 0.f; bool bBusy = false, bGoing = false; };
+	TArray<FVisit> Visits;
+	float VisitTimer = 150.f;
+	FString VisitSystem;
+	/** (No two sessions alike, and apart from the stream that lays out the stations and the patrols.) */
+	FRandomStream VisitRng;
 	bool bPopulated = false;
 	bool bStartShips = false;
 	float StartTimer = 0.5f;

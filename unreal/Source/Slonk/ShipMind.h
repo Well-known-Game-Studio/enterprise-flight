@@ -1,0 +1,175 @@
+// Slonk - a ship's mind: what another captain makes of us, when they warn, fight, run or give in, what they say, and how they
+// fly while they are about it. Nothing of the engine in it, so a whole fight can be played out in a test.
+#pragma once
+
+#include "CoreMinimal.h"
+#include "SpaceVessel.h"
+
+namespace SlonkMind
+{
+	/** How a captain takes trouble: runs and cries for help; keeps clear; stands on the law; answers a blow with a blow; strikes
+	 *  from hiding and is gone; or counts what there is in it. */
+	enum class ETemper : uint8 { Meek, Wary, Steady, Proud, Sly, Greedy };
+	/** Whose words they are. */
+	enum class EVoice : uint8 { Starfleet, Klingon, Romulan, Orion, Andorian, Vulcan, Tellarite, Trader, Stranger, Count };
+	enum class EMood : uint8 { Calm, Warning, Fighting, Leaving, Yielded };
+	/** What the helm is to do: her own business; lie with her bow to them; attack; get away. */
+	enum class EMove : uint8 { Own, Stand, Attack, Away };
+	enum class ESay : uint8 { KeepOff, Locked, Protest, Fight, Help, Leave, Yield, Truce, Refuse, Satisfied, Won, Greet, Betrayed, Count };
+	/** What we can say to her: a greeting; that we mean no harm, or will hold our fire; that she is to stand down; that we are going;
+	 *  and that we strike to her. */
+	enum class EHail : uint8 { Greet, Peace, StandDown, Withdraw, Strike, Count };
+
+	/** What a ship of a class is in a fight, and what her captain is. */
+	struct SLONK_API FNature
+	{
+		ETemper Temper = ETemper::Wary;
+		EVoice Voice = EVoice::Stranger;
+		float Hull = 400.f, Shields = 300.f;
+		/** Damage a second while the beam is on, how long it is on, and how long between. */
+		float BeamDps = 12.f, BeamSeconds = 1.6f, BeamPause = 3.f;
+		double BeamCm = 1.6e6;
+		/** None with no damage in it. */
+		float TorpedoDamage = 0.f, TorpedoSeconds = 9.f;
+		/** A great ship lies off and fires all round; the others make runs, and fire ahead. */
+		bool bGreat = false;
+		bool bCloaks = false;
+		double SpeedCmS = 4.5e4, AccelCmS2 = 2.0e4;
+		float TurnRate = 1.1f;
+		/** Seconds between telling somebody to go and making them; and from the order to fire to the first shot. */
+		float Patience = 25.f, ArmSeconds = 3.f;
+		/** How near she will have a ship she has no love for. */
+		double SpaceCm = 3.0e7;
+		/** What is left of the hull when she breaks off, and when she gives in (0: she never does). */
+		float BreakAt = 0.35f, YieldAt = 0.f;
+		FLinearColor Weapon = FLinearColor(1.f, 0.55f, 0.15f);
+		bool IsArmed() const { return BeamDps > 0.f || TorpedoDamage > 0.f; }
+		/** What she is worth in a fight, by what she deals and what she can take. */
+		float Might() const;
+		static float MightOf(float DamagePerSecond, float Stands) { return FMath::Sqrt(FMath::Max(DamagePerSecond, 0.f) * FMath::Max(Stands, 0.f)); }
+	};
+	SLONK_API FNature NatureOf(EStarshipClass Class, int32 Seed);
+	/** How much more than her size a ship takes, to stand up to our guns for a while; and so how much more others' weapons do to one
+	 *  another than to us, or two of them would be at it all day. */
+	constexpr float Stout = 2.6f;
+
+	/** The other ship, as this one sees her. */
+	struct FOther
+	{
+		double RangeCm = 1.0e12;
+		/** Her weapons are locked on us. */
+		bool bLocked = false;
+		/** At warp, or no longer to be seen. */
+		bool bGone = false;
+		/** She can fight no more. */
+		bool bBeaten = false;
+		/** Her worth in a fight against ours, friends on both sides counted: 1 is even. */
+		float Might = 1.f;
+	};
+
+	/** This ship herself. */
+	struct FOwn
+	{
+		float Shields = 1.f, Hull = 1.f;
+		/** What her people, and she, think of the other: -1 a sworn enemy, 1 a friend. */
+		float Regard = 0.f;
+		/** In space her people call their own. */
+		bool bHome = false;
+	};
+
+	class SLONK_API FMind
+	{
+	public:
+		void Begin(const FNature& InNature, int32 Seed);
+		/** She was hit by the other: Share is what it took of all she can take. */
+		void Struck(float Share);
+		void Think(float Dt, const FOther& Other, const FOwn& Own);
+		/** What the odds are that she will take it, 0 to 1, with somebody of this skill (0 to 1) speaking for us. */
+		float Odds(EHail Hail, float Skill, const FOther& Other, const FOwn& Own) const;
+		/** We have said it. Roll is 0 to 1; whether she took it. */
+		bool Hear(EHail Hail, float Roll, float Skill, const FOther& Other, const FOwn& Own);
+		/** Whether there is any sense in saying it, as things stand; and whether she will listen to it now. */
+		static bool HasSense(EHail Hail, EMood With);
+		bool CanHear(EHail Hail) const { return Deaf <= 0.f && HasSense(Hail, Mood); }
+		/** She has said what she came to say, and waits for our answer to it, if we are nobody she would have so near. */
+		void Meet(const FOther& Other, const FOwn& Own);
+		/** A ship of her own people's has been fired on within her sight. */
+		void Alarmed();
+
+		const FNature& GetNature() const { return Nature; }
+		EMood GetMood() const { return Mood; }
+		EMove GetMove() const { return Move; }
+		bool ShieldsUp() const { return bShields; }
+		/** Her weapons are up and she means to use them. */
+		bool WeaponsFree() const { return Mood == EMood::Fighting && ArmLeft <= 0.f; }
+		bool IsArming() const { return Mood == EMood::Fighting && ArmLeft > 0.f; }
+		/** Out of sight is where she wants to be, just now. */
+		bool WantsCloak() const { return bCloak; }
+		/** It was we who fired first. */
+		bool WeBegan() const { return bWeBegan; }
+		/** She gave in, and was let live. */
+		bool WasSpared() const { return bSpared; }
+		/** She gave in, and was fired on all the same. */
+		bool WasBetrayed() const { return bBetrayed; }
+		/** Seconds since she was last hit. */
+		float SinceHit() const { return SinceStruck; }
+		/** Seconds left before she does something about us (0 with nothing of the kind). */
+		float PatienceLeft() const { return Mood == EMood::Warning && bWillAct ? FMath::Max(Patience, 0.f) : 0.f; }
+		/** She has said something and waits for what we say to it. */
+		bool AwaitsAnswer() const { return bAwaits; }
+		/** Seconds till she will listen again, after saying no. */
+		float DeafLeft() const { return Deaf; }
+
+		/** What she has said since this was last emptied. */
+		TArray<ESay> Says;
+
+	private:
+		FNature Nature;
+		EMood Mood = EMood::Calm;
+		EMove Move = EMove::Own;
+		bool bShields = false, bCloak = false, bWeBegan = false, bSpared = false, bBetrayed = false, bAwaits = false;
+		/** Her patience running out will come to something: she is not only telling us. */
+		bool bWillAct = false;
+		bool bStruck = false, bToldLocked = false, bAlarmed = false;
+		float Taken = 0.f, SinceFirst = 1000.f, SinceStruck = 1000.f, InMood = 0.f, Patience = 0.f, ArmLeft = 0.f;
+		float LockedFor = 0.f, Content = 0.f, Truce = 0.f, Deaf = 0.f, CloakLeft = 0.f;
+		int32 Refusals = 0;
+		/** How often we have said that we are going, and are still here. */
+		int32 Promises = 0;
+
+		void Enter(EMood To);
+		void Say(ESay What) { Says.Add(What); }
+		void Warn(ESay What, bool bAct);
+		void Fight();
+		void Leave(ESay What);
+		void Yield();
+		void Peace(ESay What, float Seconds);
+		/** What she does about a first blow. */
+		void Provoked(const FOther& Other, const FOwn& Own);
+		/** The other is nearer than she will have it. */
+		bool Unwelcome(const FOther& Other, const FOwn& Own, double Margin = 1.0) const;
+		bool WouldFire(const FOther& Other) const;
+	};
+
+	/** The helm in a fight. All of it is as seen from the other ship: where she is from it, and how she moves past it. */
+	class SLONK_API FHelm
+	{
+	public:
+		void Begin(int32 Seed) { Rng.Initialize(Seed); bBegun = false; }
+		/** Rel and Vel are moved on by Dt; OutFace is where her bow should be. Keep is as near as she may come to the other's middle. */
+		void Fly(float Dt, const FNature& Nature, EMove Move, double Keep, FVector& Rel, FVector& Vel, FVector& OutFace);
+		bool IsRunIn() const { return bIn; }
+	private:
+		FRandomStream Rng;
+		FVector Goal = FVector::ZeroVector, From = FVector::ForwardVector, Around = FVector::UpVector;
+		EMove Last = EMove::Own;
+		bool bBegun = false, bIn = true;
+		float Leg = 0.f;
+		void NextLeg(const FNature& Nature, double Keep, const FVector& Rel, const FVector& Vel);
+	};
+
+	/** What she says, in her own people's way of saying it. Pick chooses among the ways there are. */
+	SLONK_API FString Speech(EVoice Voice, ESay What, int32 Pick);
+	/** What we say, for the list and for the log. */
+	SLONK_API FString HailText(EHail Hail, EMood Mood);
+}

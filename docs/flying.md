@@ -59,6 +59,7 @@ Mouse or the left stick steers, A and D roll, Q and E turn her flat; H opens the
 | , . ; ' | engineering board (power, repairs, stores), tactical board (alert, weapons, facings, contacts), sickbay (crew, air, supplies, triage), master systems display (the cutaway) |
 | = - | the crew panel (the roster, a personnel file, the captain's hand); the mission board (offers, the inbox, the log, the options) |
 | 5 6 7 | condition green (shields down), yellow alert (shields up), red alert |
+| Backspace | hail a ship within 3,000 km: what we may say to her, and how likely she is to take it |
 | H | controls panel |
 | T, Y | lock / clear a weapons target; left mouse phasers, Space or G torpedo, B tractor beam |
 | V, R, right mouse | cycle camera (chase, bridge, cinematic, front, port, starboard, top, bottom, stern), reset, free look |

@@ -10,7 +10,9 @@
 #include "Kismet/GameplayStatics.h"
 #include "PhaserBeam.h"
 #include "PhotonTorpedo.h"
+#include "ShipSystemsComponent.h"
 #include "SlonkMaterials.h"
+#include "StarshipPawn.h"
 #include "UDynamicMesh.h"
 
 ABorgCube::ABorgCube()
@@ -408,9 +410,11 @@ void ABorgCube::Tick(float DeltaTime)
 		return;
 	}
 	const FVector Dir = ToPlayer / Dist;
-	// Hysteresis: aggro inside the range, give up at twice it.
-	if (!bHostile && Dist < AggroRangeCm) { bHostile = true; }
-	if (bHostile && Dist > AggroRangeCm * 2.0) { bHostile = false; }
+	// Hysteresis: aggro inside the range, give up at twice it. (A ship that can do nothing more to them they no longer see.)
+	const AStarshipPawn* Ship = Cast<AStarshipPawn>(Player);
+	const bool bNoThreat = Ship && Ship->Systems && Ship->Systems->IsCrippled();
+	if (!bHostile && !bNoThreat && Dist < AggroRangeCm) { bHostile = true; }
+	if (bHostile && (bNoThreat || Dist > AggroRangeCm * 2.0)) { bHostile = false; }
 	if (!bHostile || bTractored)
 	{
 		StopBeam();

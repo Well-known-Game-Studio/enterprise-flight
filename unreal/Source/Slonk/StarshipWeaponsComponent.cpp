@@ -1,5 +1,10 @@
 #include "StarshipWeaponsComponent.h"
 #include "CloakContact.h"
+#include "GameClock.h"
+#include "ContactWatch.h"
+#include "ShipSystemsComponent.h"
+#include "SpaceVessel.h"
+#include "StarshipPawn.h"
 
 #include "CollisionQueryParams.h"
 #include "Components/PrimitiveComponent.h"
@@ -243,6 +248,8 @@ float UStarshipWeaponsComponent::GetTubeReadiness(int32 Tube) const
 	return FMath::Clamp(1.f - TubeTimers[Tube] / TorpedoCooldown, 0.f, 1.f);
 }
 
+static double SurfaceDistance(const AActor& A, double ToCentre);
+
 bool UStarshipWeaponsComponent::FireTorpedo()
 {
 	AActor* Owner = GetOwner();
@@ -270,6 +277,19 @@ bool UStarshipWeaponsComponent::FireTorpedo()
 	if (TubeIndex == INDEX_NONE || (!bUnlimitedTorpedoes && TorpedoesCarried <= 0))
 	{
 		return false;
+	}
+	// (One sent after somebody it cannot come up with is one thrown away.)
+	if (IsValid(LockedTarget))
+	{
+		const APhotonTorpedo* Kind = GetDefault<APhotonTorpedo>(TorpedoClass ? *TorpedoClass : APhotonTorpedo::StaticClass());
+		const FVector To = LockedTarget->GetActorLocation() - Owner->GetActorLocation(); const double Off = SurfaceDistance(*LockedTarget, To.Size());
+		if (Kind->SecondsTo(To, To.Size() - Off, LockVelocity, Kind->Speed + FMath::Max(0.0, FVector::DotProduct(OwnVelocity(), Owner->GetActorForwardVector()))) < 0.0)
+		{
+			const AStarshipPawn* Us = Cast<AStarshipPawn>(Owner);
+			const bool bFar = Off > APhotonTorpedo::ReachCm;
+			if (Us && Us->Systems) { Us->Systems->Report(EStation::Tactical, FString::Printf(TEXT("The target is %s off%s"), *SlonkWatch::SayRange(Off), bFar ? *FString::Printf(TEXT(", Captain. The torpedoes reach %s."), *SlonkWatch::SayRange(APhotonTorpedo::ReachCm)) : TEXT(" and going, Captain. A torpedo would not come up with her."))); }
+			return false;
+		}
 	}
 	NextTube = (TubeIndex + 1) % TorpedoTubeOffsets.Num();
 
@@ -414,6 +434,14 @@ void UStarshipWeaponsComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 	{
 		LockedTarget = nullptr;
 	}
+	// Nor is there any holding a ship that has gone to warp.
+	if (const AProceduralStarship* Craft = Cast<AProceduralStarship>(LockedTarget); Craft && Craft->IsInWarp())
+	{
+		if (bPhasersFiring) { StopPhasers(); }
+		const AStarshipPawn* Us = Cast<AStarshipPawn>(GetOwner());
+		if (Us && Us->Systems) { Us->Systems->Report(EStation::Tactical, FString::Printf(TEXT("%s has gone to warp. We've lost the lock."), *UContactWatchComponent::Label(Us, Craft))); }
+		LockedTarget = nullptr;
+	}
 	if (TubeTimers.Num() != TorpedoTubeOffsets.Num())
 	{
 		TubeTimers.Init(0.f, TorpedoTubeOffsets.Num());
@@ -422,5 +450,28 @@ void UStarshipWeaponsComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 	{
 		Timer = FMath::Max(0.f, Timer - DeltaTime);
 	}
+	FollowLock(DeltaTime);
 	UpdatePhasers(DeltaTime);
+}
+
+FVector UStarshipWeaponsComponent::OwnVelocity() const
+{
+	const UStarshipMovementComponent* Movement = GetOwner() ? GetOwner()->FindComponentByClass<UStarshipMovementComponent>() : nullptr;
+	return Movement ? FVector(Movement->Velocity) : FVector::ZeroVector;
+}
+
+void UStarshipWeaponsComponent::FollowLock(float DeltaTime)
+{
+	AActor* T = LockedTarget;
+	if (!IsValid(T) || !GetOwner()) { LockWas = nullptr; LockVelocity = FVector::ZeroVector; return; }
+	const FVector Rel = T->GetActorLocation() - GetOwner()->GetActorLocation();
+	const bool bNew = LockWas.Get() != T;
+	if (bNew) { LockWas = T; LockVelocity = FVector::ZeroVector; }
+	else if (const float Went = UGameClockSubsystem::Sim(this, DeltaTime); Went > 0.f)
+	{
+		// (By the clock that ships move by, which may be running fast. And a leap is not a course.)
+		const FVector V = (Rel - LockLast) / Went;
+		if (V.Size() < 1.0e7) { LockVelocity += (V + OwnVelocity() - LockVelocity) * FMath::Min(1.f, DeltaTime * 4.f); }
+	}
+	LockLast = Rel;
 }

@@ -56,7 +56,11 @@
 #include "LcarsPanels.h"
 #include "CrewPanel.h"
 #include "ContactWatch.h"
+#include "ShipConduct.h"
+#include "HailPanel.h"
 #include "SpaceTraffic.h"
+#include "Standing.h"
+#include "Visitors.h"
 #include "BorgCube.h"
 #include "CrewRoster.h"
 #include "StarChartPanel.h"
@@ -1509,6 +1513,8 @@ void AStarshipPawn::TakeHit(float Applied, const FDamageEvent& DamageEvent, AAct
 			Systems->OnHitAt(Applied, Applied - Absorbed, LocalPoint, T.InverseTransformVectorNoScale(Dir));
 		}
 		else { Systems->OnHit(Applied, Applied - Absorbed); }
+		// She is not to be shot to pieces: at the end of her hull she is beaten, by whoever it was.
+		if (HullIntegrity <= 1.01f && !IsShuttle()) { if (const ASpaceVessel* Victor = Cast<ASpaceVessel>(From)) { Systems->Beaten(*Victor, false); } }
 	}
 	ShieldRechargeTimer = ShieldRechargeDelay;
 	AddCameraShake(FMath::Clamp(Applied / 40.f, 0.05f, 0.6f));
@@ -4893,6 +4899,45 @@ void AStarshipPawn::ProcessDebugCommand()
 		if (Met) { UE_LOG(LogTemp, Log, TEXT("meet: %s at %.0f km, %.0f degrees off the bow"), *Met->GetDisplayName(), Km, FMath::RadiansToDegrees(Off)); }
 		else { ScreenMessage(FString::Printf(TEXT("meet: nobody called \"%s\" (try borg, stranger, klingon, romulan, orion, andorian, vulcan, tellarite, freighter, or a class)"), *Who), FColor::Orange); }
 	}
+	else if (Op == TEXT("visitors"))
+	{
+		// visitors <on|off|now [class or people]|back>: the ships that come by of themselves; one at once; one that has met us before.
+		ASpaceTraffic* Traffic = nullptr; for (TActorIterator<ASpaceTraffic> It(GetWorld()); It; ++It) { Traffic = *It; break; }
+		if (Traffic && (ArgStr(1) == TEXT("on") || ArgStr(1) == TEXT("off"))) { Traffic->bVisitors = ArgStr(1) == TEXT("on"); }
+		else if (Traffic)
+		{
+			FRandomStream Rng(FMath::Rand()); TOptional<EStarshipClass> Class; const FString Who = ArgStr(2);
+			for (int32 i = 1; !Class.IsSet() && !Who.IsEmpty() && i <= (int32)EStarshipClass::TellariteTug; ++i) { if (SlonkWatch::KindOf((EStarshipClass)i).Contains(Who)) { Class = (EStarshipClass)i; } }
+			const UStandingSubsystem* Standing = UStandingSubsystem::Get(this);
+			const FShipMemory* Met = ArgStr(1) == TEXT("back") && Standing ? SlonkVisits::WhoComesBack(Standing->GetShips(), 1.0e9, FString(), false, Rng) : nullptr;
+			const TOptional<FShipMemory> Kept = Met ? TOptional<FShipMemory>(*Met) : TOptional<FShipMemory>();
+			if (ArgStr(1) == TEXT("back") && !Met) { ScreenMessage(TEXT("visitors: nobody has anything to say to us"), FColor::Orange); } else if (!Who.IsEmpty() && !Class.IsSet()) { ScreenMessage(FString::Printf(TEXT("visitors: no ship or people is called \"%s\""), *Who), FColor::Orange); } else { Traffic->CallVisitor(*this, Rng, Kept.GetPtrOrNull(), Class); }
+		}
+	}
+	else if (Op == TEXT("standing"))
+	{
+		// standing [reset]: what the peoples think of us, and the ships that remember us.
+		if (UStandingSubsystem* Standing = UStandingSubsystem::Get(this))
+		{
+			if (ArgStr(1) == TEXT("reset")) { Standing->Reset(); ScreenMessage(TEXT("Nobody remembers anything of us"), FColor::Orange); }
+			for (int32 i = 1; i < (int32)SlonkPowers::EPower::Count; ++i) { const FName Key = SlonkPowers::KeyOf((SlonkPowers::EPower)i); UE_LOG(LogTemp, Log, TEXT("standing: %-10s %+.2f (at first %+.2f)"), *Key.ToString(), Standing->With(Key), SlonkPowers::FirstRegard(Key)); }
+			for (const FShipMemory& M : Standing->GetShips()) { UE_LOG(LogTemp, Log, TEXT("standing: the %s, %s: %s, at %s, stardate %.1f; %+.2f%s"), *M.Name, *M.Power.ToString(), *M.Last, *M.System, M.Stardate, M.Regard, M.bLost ? TEXT(", lost") : TEXT("")); }
+		}
+	}
+	else if (Op == TEXT("hail"))
+	{
+		// hail <greet|peace|standdown|withdraw|surrender>: said to whoever is first within hail.
+		static const TCHAR* Words[] = { TEXT("greet"), TEXT("peace"), TEXT("standdown"), TEXT("withdraw"), TEXT("surrender") };
+		const TArray<UShipConductComponent*> All = UShipConductComponent::InHail(*this); int32 Say = INDEX_NONE;
+		for (int32 i = 0; i < (int32)UE_ARRAY_COUNT(Words); ++i) { if (ArgStr(1) == Words[i]) { Say = i; } }
+		if (All.Num() == 0 || Say == INDEX_NONE) { ScreenMessage(All.Num() == 0 ? TEXT("hail: nobody can hear us") : TEXT("hail: greet, peace, standdown, withdraw or surrender"), FColor::Orange); }
+		else
+		{
+			const float Odds = All[0]->OddsOf((SlonkMind::EHail)Say, UShipConductComponent::SkillOf(*this));
+			const bool bTaken = UShipConductComponent::HailFrom(*this, *All[0], (SlonkMind::EHail)Say);
+			UE_LOG(LogTemp, Log, TEXT("hail: %s to %s, odds %.2f: %s"), Words[Say], *All[0]->GetOwner()->GetActorNameOrLabel(), Odds, bTaken ? TEXT("taken") : TEXT("not taken"));
+		}
+	}
 	else if (Op == TEXT("scan"))
 	{
 		// scan [stop]: the locked target, else the nav target; a landed craft surveys the ground.
@@ -4975,6 +5020,7 @@ void AStarshipPawn::ProcessDebugCommand()
 		else if (What == TEXT("settings")) { UI->TogglePanel(USettingsPanel::StaticClass()); }
 		else if (What == TEXT("engineering") || What == TEXT("eng")) { UI->TogglePanel(UEngineeringPanel::StaticClass()); }
 		else if (What == TEXT("tactical") || What == TEXT("tac")) { UI->TogglePanel(UTacticalPanel::StaticClass()); }
+		else if (What == TEXT("hail")) { UI->TogglePanel(UHailPanel::StaticClass()); }
 		else if (What == TEXT("medical") || What == TEXT("sickbay")) { UI->TogglePanel(UMedicalPanel::StaticClass()); }
 		else if (What == TEXT("crew") || What == TEXT("roster"))
 		{
@@ -6743,6 +6789,7 @@ void AStarshipPawn::TickClock(float DeltaTime)
 	if (Systems && Systems->GetAlert() == EAlertState::Red) { Low(1.f, TEXT("red alert")); }
 	if (Systems && Systems->IsUnderFire()) { Low(1.f, TEXT("under fire")); }
 	if (Watch && Watch->IsThreatened()) { Low(1.f, TEXT("an enemy at hand")); }
+	if (UShipConductComponent::AboutUs(this)) { Low(1.f, TEXT("something to settle with another ship")); }
 	// Held in a fold in time, the watch's hours are spent by what the captain has done in them, not by the reading
 	// of the board: the clock runs as the console's does.
 	// (A leviathan alongside is the same: what is done under it is what brings it on, never the waiting.)

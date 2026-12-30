@@ -1,5 +1,5 @@
 // Slonk - the missions panel: the board (offers and what is under way), the inbox from Starfleet, the log of what was
-// done and the fleet, each a list that draws in when one of its items is opened; the open mission's page, with the
+// done, the fleet and the other peoples, each a list that draws in when one of its items is opened; the open mission's page, with the
 // captain's choices in the column beside it, who would go and how likely they are to carry it; and the court's own page.
 
 #pragma once
@@ -20,7 +20,7 @@ class SLONK_API UMissionPanel : public ULcarsBrowser
 
 public:
 	/** The pages, in the order of their tabs. */
-	enum EShow : int32 { Board = 0, Inbox, Log, FleetList };
+	enum EShow : int32 { Board = 0, Inbox, Log, FleetList, Others };
 	void Select(int32 Id) { SelectedId = Id; }
 	void ShowPage(int32 Page);
 	int32 GetPage() const { return Show; }
@@ -69,17 +69,22 @@ private:
 	FString DueText(const FMission& M) const;
 	/** What an option costs, in a word or two, and the colour that goes with it. */
 	FString Price(const FMission& M, const FMissionOption& O, FLinearColor& Color) const;
+public:
 	static const TCHAR* OddsWord(float Odds);
+private:
 	void GatherNames(const FMission* M);
 
 	void FillMission(const FMission& M);
 	void FillMessage(const FStarfleetMessage& Msg);
 	void FillShip(const FFleetShip& S);
+	/** What a people thinks of us, and what has passed between us and the ships of theirs that remember it. */
+	void FillPeople(int32 Power);
 	void FillCourt(const FMission& M, const FMissionStage& St);
 	void FillChoices(const FMission& M);
 	void FillCourtAside(const FMission& M);
 	void FillOutcome(const FMission& M);
 	void FillShipAside(const FFleetShip& S);
+	void FillPeopleAside(int32 Power);
 	/** Under the choices: what the chosen one takes, who goes, and the button that carries it out. */
 	void FillFoot(const FMission& M, int32 Index);
 	/** Act on an option of the open mission and show what came of it. */
@@ -92,12 +97,13 @@ private:
 	/** The starbase nearest the ship, or empty. */
 	FString NearestStarbase() const;
 
-	/** What the list shows: mission ids, places in the inbox, or places in ShipNames. */
+	/** What the list shows: mission ids, places in the inbox, places in ShipNames, or peoples (SlonkPowers::EPower). */
 	TArray<int32> Rows;
 	TArray<FString> ShipNames;
 	int32 Show = Board;
 	int32 SelectedId = -1, SelectedMessage = -1;
 	FString SelectedShip;
+	int32 SelectedPeople = -1;
 	/** The option chosen, and the mission and stage it is of. */
 	int32 Option = -1, OptionMission = -1, OptionStage = -1;
 	/** What came of the last act, over the page until another is done or another mission looked at. */

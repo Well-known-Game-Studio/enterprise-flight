@@ -163,6 +163,11 @@ private:
 	float PhaserEnergy = 1.f;
 	/** Seconds of reload left per tube. */
 	TArray<float> TubeTimers;
+	/** How what we have locked moves (cm/s), from where it was as seen from here; and who that was. */
+	FVector LockVelocity = FVector::ZeroVector, LockLast = FVector::ZeroVector;
+	TWeakObjectPtr<AActor> LockWas;
+	void FollowLock(float DeltaTime);
+	FVector OwnVelocity() const;
 	int32 NextTube = 0;
 	int32 TorpedoesFired = 0;
 };

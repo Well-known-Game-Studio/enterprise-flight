@@ -470,7 +470,7 @@ FString UMissionSubsystem::RememberedText(const FMission& M)
 void UMissionSubsystem::AddStanding(int32 Delta, const FString& Why)
 {
 	Standing += Delta;
-	Report(FString::Printf(TEXT("%s. Starfleet's regard: %+d."), *Why, Delta), FLinearColor(0.6f, 1.f, 0.6f), ECrewDepartment::Operations);
+	Report(FString::Printf(TEXT("%s. Starfleet's regard: %+d."), *Why, Delta), Delta < 0 ? FLinearColor(1.f, 0.6f, 0.4f) : FLinearColor(0.6f, 1.f, 0.6f), ECrewDepartment::Operations);
 	Dirty();
 }
 

@@ -47,6 +47,12 @@ bool AStarSystem::FindNamedLocation(UWorld* World, const FString& Name, FVector&
 	return false;
 }
 
+FVector AStarSystem::LyFromHome(const UWorld* World, const FVector& Location)
+{
+	for (TActorIterator<AStarSystem> It(World); It; ++It) { if (It->SystemName == TEXT("Sol")) { return (Location - It->GetActorLocation()) / LightYearCm; } }
+	return FVector::ZeroVector;
+}
+
 AStarSystem* AStarSystem::Nearest(UWorld* World, const FVector& Location)
 {
 	AStarSystem* Best = nullptr;
