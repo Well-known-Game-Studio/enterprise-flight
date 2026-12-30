@@ -1977,6 +1977,48 @@ namespace
 			Last = MoveTemp(Ring);
 		}
 	}
+
+	// Walker red selects the eye, pale facial markings or the lip and nostril recesses.
+	// Each eye keeps its own planar iris coordinates through the feeding pose.
+	constexpr float EyeSurface = 1.f, PaleSurface = .625f, LipSurface = .85f;
+
+	void WalkerEye(FBuild& Mesh, FVector Center, double Side, double Radius, float Flex, float Joint = Vc::JointNeck)
+	{
+		const FVector Out = Side * FVector::YAxisVector;
+		const FVector4f Color = WalkerCol(EyeSurface, Flex, SideOf(Side), Joint);
+		const int32 Sides = 10;
+		const FVector Rear = Center - Out * (.65 * Radius);
+		const FVector Front = Center + Out * (.49 * Radius);
+		const int32 Back = Mesh.Vert(Rear, -Out, FVector2f(.5f, .5f), Color);
+		const int32 Tip = Mesh.Vert(Front, Out, FVector2f(.5f, .5f), Color);
+		TArray<int32> Rim, Iris;
+		for (int32 I = 0; I < Sides; ++I)
+		{
+			const double A = I * UE_DOUBLE_TWO_PI / Sides;
+			const double X = FMath::Cos(A), Z = FMath::Sin(A);
+			const FVector D(X, 0., .81 * Z);
+			const FVector2f UV(float(.5 * X), float(.5 * Z));
+			Rim.Add(Mesh.Vert(Center + D * Radius, D.GetSafeNormal(), FVector2f(.5f, .5f) + UV, Color));
+			Iris.Add(Mesh.Vert(Center + (Out * .35 + D * .66) * Radius, (Out + D * .5).GetSafeNormal(),
+			                   FVector2f(.5f, .5f) + UV * .66f, Color));
+		}
+		WalkerBand(Mesh, Rim, Iris, Center, Front);
+		for (int32 I = 0; I < Sides; ++I)
+		{
+			const int32 J = (I + 1) % Sides;
+			TriFacing(Mesh, Back, Rim[I], Rim[J], -Out);
+			TriFacing(Mesh, Tip, Iris[I], Iris[J], Out);
+		}
+	}
+
+	void GrazerBrow(FBuild& Mesh, const FVector& Eye, double Side, float Flex)
+	{
+		const FVector A = Eye + FVector(-3.3, -.92 * Side, .95);
+		const FVector B = Eye + FVector(-.3, -.33 * Side, 1.68);
+		const FVector C = Eye + FVector(2.15, -.82 * Side, 1.05);
+		GrazerLoft(Mesh, FVector::YAxisVector, FVector::ZAxisVector, 6,
+		           {{A, .38, .23, Flex}, {B, .86, .55, Flex}, {C, .33, .18, Flex}}, Vc::JointNeck, PaleSurface);
+	}
 } // namespace
 
 bool SlonkFaunaMeshes::BuildCloseGrazer(const FFaunaBodyPlan& Plan, uint8 Breed, FDynamicMesh3& Out)
@@ -2054,24 +2096,22 @@ bool SlonkFaunaMeshes::BuildCloseGrazer(const FFaunaBodyPlan& Plan, uint8 Breed,
 	GrazerLoft(M, Y, Z, 10, {{{Cheek, 0, Brow - 4}, 3, 2, .5f}, {{43, 0, Nose - 1}, 3.6, 2.1, .85f}, {{47.8, 0, Nose - 2.2}, 3, 1.25, 1.f}},
 	           Neck, Body);
 	GrazerLoft(M, Y, Z, 10, {{{46.4, 0, Nose + 1.3}, 3.56, 2.8, 1.f}, {{48.5, 0, Nose + .6}, 3.85, 2.5, 1.f}, {{49.6, 0, Nose}, 2.6, 1.5, 1.f}},
-	           Neck, Dark);
+	           Neck, PaleSurface);
 	for (const double Side : {-1., 1.})
 	{
-		const double Eye = Cheek + 2.5;
-		GrazerLoft(M, X, Z, 8,
-		           {{{Eye, Side * (Face - 1.4), Brow + .8}, 1.5, 1.35, .5f},
-		            {{Eye, Side * Face, Brow + .8}, 1.24, 1.06, .5f},
-		            {{Eye, Side * (Face + .38), Brow + .9}, .54, .42, .5f}},
-		           Neck, Dark);
+		const FVector Eye(Cheek + 2.5, Side * (Face + .05), Brow + .8);
+		WalkerEye(M, Eye, Side, 1.61, .5f);
+		GrazerBrow(M, Eye, Side, .5f);
+		// Small nostril on the front pad, clear of the lower jaw.
+		GrazerLoft(M, X, Z, 6,
+		           {{{47.6, Side * 2.9, Nose + .86}, .79, .54, 1.f},
+		            {{47.6, Side * 3.68, Nose + .86}, .59, .39, 1.f}},
+		           Neck, LipSurface);
 		if (Alien)
 		{
 			// The second eye sits behind the main one, above a flared cheek
 			// shield. Both stay on the rigid part of the grazing head.
-			GrazerLoft(M, X, Z, 6,
-			           {{{36.5, Side * (Face - 2.), Brow + .7}, 1.2, 1., .5f},
-			            {{36.5, Side * Face, Brow + .7}, .95, .78, .5f},
-			            {{36.5, Side * (Face + .25), Brow + .7}, .46, .36, .5f}},
-			           Neck, Dark);
+			WalkerEye(M, FVector(36.5, Side * Face, Brow + .7), Side, 1.06, .5f);
 			const double Flare = Heavy ? 11. : Slender ? 4. : 7.;
 			GrazerLoft(M, X, Z, 8,
 			           {{{37., Side * (Face - 3.), Brow - 3.}, 6., 2.5, .5f},
@@ -2355,6 +2395,7 @@ namespace
 					const FVector Tip = D * 18. + Z * 44.;
 					Bone(D * 12. + Z * 31., Tip, 2.25, 1.5, Coat, Rigid);
 					Oval(Tip, 2.8, 2.8, 2.8, Dark, Rigid);
+					WalkerEye(M, Tip + Y * (S * 2.24), S, 1.87, 0.f, Rigid);
 				}
 			}
 			if (Radial)
@@ -2369,7 +2410,7 @@ namespace
 			Oval({35, 0, FaceZ}, 11, High ? 9. : 15., 8., Coat, Head, Flex);
 			for (double Sign : {-1., 1.})
 			{
-				if (Fine) { Oval({41, Sign * (High ? 7. : 11.), FaceZ + 3}, 3, 2.5, 3, Dark, Head, Flex); }
+				if (Fine) { WalkerEye(M, {41., Sign * (High ? 7. : 11.6), FaceZ + 3.}, Sign, 3.55, Flex); }
 				if (High) { Bone({34, Sign * 5, FaceZ + 4}, {19, Sign * 17, FaceZ + 27}, 1.55, .34, Dark, Head, Flex, Flex); }
 				else
 				{
@@ -2500,10 +2541,52 @@ namespace
 			            {{37, 0, Brow}, Face, 6, Flex},
 			            {{43, 0, Chin}, Face * .62, 4, Flex}},
 			           Head, Coat);
-			Bone({41, 0, Chin}, {49, 0, Chin - (Bird ? 2. : 1.)}, Bird ? 3.6 : 4.5, Bird ? .26 : 3.1, Dark, Head, Flex, Flex);
+			if (Fine)
+			{
+				// Separate the hooked upper beak from the lower bill. A mammal's
+				// bridge narrows into a rounded pad above the mouth.
+				if (Bird)
+				{
+					GrazerLoft(M, Y, Z, 10,
+					           {{{40., 0., Chin}, 3.55, 3.1, Flex}, {{43., 0., Chin + .1}, 3.1, 2.45, Flex},
+					            {{46., 0., Chin - .3}, 2.15, 1.71, Flex}, {{48.6, 0., Chin - 1.1}, .93, .84, Flex},
+					            {{49.6, 0., Chin - 2.06}, .22, .31, Flex}}, Head, Dark);
+				}
+				else
+				{
+					GrazerLoft(M, Y, Z, 10,
+					           {{{39., 0., Chin + 1.}, Face * .74, 3.3, Flex}, {{42., 0., Chin + .4}, 4.2, 3.95, Flex},
+					            {{45.3, 0., Chin - .45}, 3.66, 3.25, Flex}, {{47.4, 0., Chin - .94}, 3., 2.38, Flex}},
+					           Head, Coat);
+					GrazerLoft(M, Y, Z, 10,
+					           {{{45., 0., Chin + .46}, 3.27, 1.81, Flex}, {{46.8, 0., Chin + .22}, 3.57, 2.17, Flex},
+					            {{48.5, 0., Chin - .13}, 2.89, 2.04, Flex}, {{49.38, 0., Chin - .52}, 1.46, 1.19, Flex},
+					            {{49.58, 0., Chin - .66}, .68, .62, Flex}}, Head, Dark);
+				}
+				const double Lip = Chin - (Bird ? 2.03 : 2.76);
+				GrazerLoft(M, Y, Z, 8,
+				           {{{39., 0., Lip + .43}, 3.15, .46, Flex}, {{43.3, 0., Lip}, Bird ? 3.1 : 3.95, .32, Flex},
+				            {{47.7, 0., Lip + .16}, Bird ? 1.21 : 2.56, .19, Flex}}, Head, LipSurface);
+				GrazerLoft(M, Y, Z, 8,
+				           {{{37., 0., Lip + .2}, 2.7, 1.42, Flex}, {{41., 0., Lip - .52}, Bird ? 3.13 : 3.94, 1.13, Flex},
+				            {{44.6, 0., Lip - .85}, Bird ? 2.21 : 3.31, .81, Flex}, {{47.47, 0., Lip - .27}, 1.74, .42, Flex}},
+				           Head, Bird ? Dark : PaleSurface);
+			}
+			else { Bone({41, 0, Chin}, {49, 0, Chin - (Bird ? 2. : 1.)}, Bird ? 3.6 : 4.5, Bird ? .26 : 3.1, Dark, Head, Flex, Flex); }
 			for (double Sign : {-1., 1.})
 			{
-				if (Fine) { Oval({38, Sign * (Face - .45), Brow + 1.1}, 1.48, 1.36, 1.39, Dark, Head, Flex); }
+				if (Fine)
+				{
+					const FVector Eye(37.6, Sign * (Face * .94), Brow + .84);
+					WalkerEye(M, Eye, Sign, Bird ? 1.77 : 1.64, Flex);
+					GrazerBrow(M, Eye, Sign, Flex);
+					const double Nose = Chin + (Bird ? .66 : .36);
+					const double Pad = Bird ? 2.83 : 3.54;
+					const double NoseX = Bird ? 43.5 : 47.;
+					GrazerLoft(M, X, Z, 6,
+					           {{{NoseX, Sign * (Pad - .58), Nose}, .95, .65, Flex},
+					            {{NoseX + .12, Sign * (Pad + .13), Nose + .08}, .68, .39, Flex}}, Head, LipSurface);
+				}
 				if (Bull && Fine)
 				{
 					Bone({32, Sign * 7, Brow + 2}, {26, Sign * 15, Brow + 1}, 2.7, .85, Coat, Head, Flex, Flex);
@@ -2515,7 +2598,10 @@ namespace
 					if (Bull) { Bone(Horn, Horn + FVector(3, Sign * 2, 7), 1.5, .17, Dark, Head, Flex, Flex); }
 					if (Tall) { Bone({33, Sign * 3, Brow + 2}, {28, Sign * 11, Brow + 5}, 2., .6, Coat, Head, Flex, Flex); }
 				}
-				if (Flat || Sail) { Bone({36, Sign * 3, Brow}, {31, Sign * (Flat ? 24. : 14.), Brow + 5}, 4., 1.3, Coat, Head, Flex, Flex); }
+				if (Flat || Sail)
+				{
+					Bone({31., Sign * 3., Brow + 1.}, {26., Sign * (Flat ? 24. : 14.), Brow + 5.}, 3.3, 1.3, Coat, Head, Flex, Flex);
+				}
 			}
 			if (Bird) { Bone({35, 0, Brow + 3}, {24, 0, Brow + 12}, 3., .45, Dark, Head, Flex, Flex); }
 		}

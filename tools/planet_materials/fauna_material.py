@@ -282,37 +282,107 @@ float glit = 0.0;
 }
 [branch] if (Walkers > 0.5)
 {
-    // A herd's walker (SlonkFauna::Walker): its coat from its pigment, countershaded, its legs darkening to the hooves, a
-    // share of the coats pied with white patches of their own, the tail, horns, hooves and muzzle dark.
+    // X and Z in the animal's rest pose. Neither its gait nor the planet's
+    // rotation can pull the markings across the skin.
     float wleg = (VCA > 0.65 && VCA < 0.85) ? 1.0 : 0.0;
     float wtail = (VCA > 0.15 && VCA < 0.35) ? 1.0 : 0.0;
+    float wface = (VCA > 0.3 && VCA < 0.45) ? 1.0 : 0.0;
     float wdark = saturate(1.0 - abs(VC.r - 0.25) * 8.0);
-    float3 coat = Pigment * (0.85 + 0.3 * frac(Seed * 11.3));
-    float3 wcol = coat * lerp(1.15, 0.9, saturate(UV.y));
-    wcol *= lerp(1.0, 0.6, wleg * VC.g);
-    float pied = frac(Seed * 17.7) < 0.2 ? 1.0 : 0.0;
-    float patch = sin(UV.x * 21.0 + Seed * 37.0) * sin(UV.y * 11.0 + Seed * 23.0) + 0.3 * sin(UV.x * 47.0 + UV.y * 13.0 + Seed * 7.0);
-    wcol = lerp(wcol, float3(0.72, 0.7, 0.66), pied * step(0.35, patch) * (1.0 - wleg) * (1.0 - wtail));
-    wcol = lerp(wcol, coat * 0.45, wtail);
-    wcol = lerp(wcol, float3(0.045, 0.04, 0.035), wdark);
+    float wlight = saturate(1.0 - abs(VC.r - 0.625) * 8.0);
+    float3 coat = Pigment * (0.82 + 0.36 * frac(Seed * 11.3));
+    float3 cream = lerp(coat, float3(.89,.79,.60), .52);
+    float2 q = UV * float2(1.0,.60);
+    float idCoat = frac(Seed * 17.7);
+    float2 wpatt = q + float2(.20,.16) * Seed;
+    float pixels = 100.0 * max(Size, .1) * PxPerRad / max(length(WP - ViewPos), 1.0);
+    float detail = smoothstep(35.,145.,pixels);
+    float wgrain = 0.0;
+    float3 wcol = coat;
+    Rough = 0.82;
+    [branch] if (Carapace > 0.5)
+    {
+        // The trailing edge of a scute is darker than its raised lip.
+        float arch = (q.y - .28) * (q.y - .28);
+        float segment = frac(9.0 * (q.x + 1.9 * arch) + .35);
+        float seam = smoothstep(.33,.5,abs(segment-.5));
+        float lip = smoothstep(.65,.87,segment) * (1.0-smoothstep(.87,.98,segment));
+        float facets = .5 + .5 * sin(45.0*wpatt.y+4.0*sin(22.*wpatt.x));
+        float3 jade = lerp(coat.gbr, float3(.16,.52,.46), .32);
+        float3 shell = lerp(coat, jade, .15 + .4 * facets);
+        shell = lerp(shell, cream, .64 * lip * detail);
+        shell *= 1.0 - .67 * seam * detail;
+        wcol = lerp(shell, coat * (.75-.46*VC.g), wleg);
+        wcol *= lerp(.53,1.23,smoothstep(.08,.37,q.y));
+        Rough = lerp(.28+.26*seam*detail,.53,wleg);
+    }
+    else
+    {
+        float bend = sin(wpatt.x*16.+Seed*31.) + .46*sin(wpatt.y*42.+wpatt.x*27.);
+        float edge = q.y - .019*bend;
+        float back = smoothstep(.37,.59,edge);
+        float bib = (1.-smoothstep(.24,.37,edge))*(1.-wleg);
+        float stripe = sin(57.*wpatt.x + 3.6*bend + 7.*wpatt.y);
+        float flank = smoothstep(.18,.34,edge)*(1.-smoothstep(.53,.65,edge));
+        float2 spotUV = float2(wpatt.x*10.,wpatt.y*13.) + float2(.13*bend,.055*stripe);
+        float spotRadius = .16 + .07*frac(dot(floor(spotUV),float2(.67,.31))+Seed*14.);
+        spotUV.x += floor(spotUV.y)*.5;
+        float spots = 1.-smoothstep(spotRadius*.50,spotRadius,length(frac(spotUV)-.5));
+        float pie = sin(UV.x*21.+Seed*37.)*sin(UV.y*11.+Seed*23.)+.27*sin(UV.x*47.+UV.y*13.+Seed*7.);
+        float patch = idCoat < .21 ? smoothstep(.21,.43,pie) : (idCoat < .56 ? spots*flank*detail : 0.);
+        float bars = idCoat > .56 ? smoothstep(.10,.82,stripe) * smoothstep(.25,.50,edge) : 0.;
+        float mantle = (1.-wface)*(1.-wleg)*(1.-wtail);
+        wcol = lerp(coat*1.12,coat*.51,back);
+        wcol = lerp(wcol,cream,.69*bib);
+        wcol *= 1.-.65*bars*mantle*detail;
+        wcol = lerp(wcol,cream*1.25,patch*mantle);
+        wcol *= lerp(1.,.34,wleg*smoothstep(.46,.98,VC.g));
+        wcol = lerp(wcol, coat*.43, wtail);
+        // A pale blaze above the dark muzzle, fading under the jaw.
+        wcol = lerp(wcol, cream, wface*.73*smoothstep(.88,.975,q.x));
+        // Fine directional tufts. Fade both the grain and its specular
+        // variation before individual strands become subpixel.
+        [branch] if (pixels > 110.)
+        {
+            float2 flow = float2(q.x, q.y-.20*q.x+.014*bend);
+            flow = lerp(flow, float2(q.y,q.x+.04*bend), wleg);
+            float2 hair = flow*float2(42.,196.) + Seed*71.;
+            float2 cell = floor(hair);
+            float4 h = dot(cell,float2(1.,137.)) + float4(0.,1.,137.,138.);
+            h = frac(h*.1031);
+            h *= h+33.33;
+            h = frac(h*(h+h));
+            float2 u = smoothstep(0.,1.,frac(hair));
+            float2 pairH = lerp(h.xz,h.yw,u.x);
+            wgrain = (lerp(pairH.x,pairH.y,u.y)-.5)*smoothstep(110.,440.,pixels);
+            wcol *= 1.+.52*wgrain;
+            Rough = .79+.16*wgrain;
+        }
+    }
+    wcol = lerp(wcol, float3(.031,.020,.018) + .065*coat, wdark);
+    Rough = lerp(Rough, .41, wdark);
+    wcol = lerp(wcol,cream,wlight);
+    // The nostril and the narrow seam between the lips stay matte.
+    if (VC.r > .79 && VC.r < .91)
+    {
+        wcol = float3(.011,.006,.005);
+        Rough = .83;
+    }
+    // The eye dome has its own radial UVs, independent of body size.
+    [branch] if (VC.r > .94)
+    {
+        float2 eye = UV*2.-1.;
+        float radius = length(eye);
+        float pupil = 1.-smoothstep(.40,.51,length(eye*float2(.83,1.32)));
+        float ring = (1.-smoothstep(.66,.84,radius))*(1.-pupil);
+        float3 iris = lerp(float3(.49,.213,.042),float3(.14,.64,.56),saturate(Carapace));
+        float glint = 1.-smoothstep(.06,.19,length(eye-float2(.25,.31)));
+        wcol = float3(.009,.006,.006)+iris*ring*(.80-.45*eye.y)+glint*.88;
+        Rough = .14;
+    }
     // Fading out over the last fifth of its fade, a walker at a time by a number of its own that holds from frame to
     // frame (a speck far off is drawn whole or not at all, as the temporal upscaler needs a speck to be).
     float wfade = FadeFar > 0.0 ? saturate((FadeFar - length(WP - ViewPos)) / (0.2 * FadeFar)) : 1.0;
     Mask = wfade > frac(Seed * 91.37 + 0.13) ? 1.0 : 0.0;
-    Rough = 0.85;
-    [branch] if (Carapace > 0.5)
-    {
-        // An insectoid's carapace (its plan's, WalkerCarapace): banded across its plates, dark seams between them, darker
-        // underneath and catching the light on its back, its legs darkening to its feet; no pied coat; glossier than a coat.
-        // Fixed on its body, so nothing in it moves from frame to frame.
-        float wband = frac(UV.x * 11.0 + 0.5);
-        float wseam = 1.0 - smoothstep(0.0, 0.12, wband) * (1.0 - smoothstep(0.82, 1.0, wband));
-        float3 wcar = coat * lerp(0.7, 1.1, saturate(UV.y * 2.0));
-        wcar *= lerp(1.0, 0.45, wseam * (1.0 - wleg));
-        wcar *= lerp(1.0, 0.55, wleg * VC.g);
-        wcol = lerp(wcar, float3(0.03, 0.028, 0.025), wdark);
-        Rough = lerp(0.32, 0.6, wleg);
-    }
     Sub = float3(0.0, 0.0, 0.0);
     // Its glow organs, pale by day and lit at night (none on an Earth grazer, whose glow is 0), the fainter by the square
     // of the speck floor's growth of it (as the vertex shader grows it: SlonkFauna::GlowSpeckDim), so all the light it

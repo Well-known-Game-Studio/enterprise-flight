@@ -383,11 +383,11 @@ bool FSlonkFloraFormsTest::RunTest(const FString& Parameters)
 						{
 							if (!bTall && Variant == 3)
 							{
-								// Four triangles per folded blade, with ten more for a flower stalk.
+								// Four triangles per folded blade, four more for a shaped tip and ten for a flower stalk.
 								const bool Bush = Class == EFloraClass::Shrub;
-								const int32 Expected = Plan == EFloraPlan::StalkCap ? (Bush ? 118 : 70)
+								const int32 Expected = Plan == EFloraPlan::StalkCap ? (Bush ? 190 : 94)
 									: Plan == EFloraPlan::Fan ? (Bush ? 252 : 84)
-									: Plan == EFloraPlan::Tubes ? (Bush ? 104 : 44) : (Bush ? 208 : 88);
+									: Plan == EFloraPlan::Tubes ? (Bush ? 208 : 88) : (Bush ? 256 : 96);
 								TestEqual(TEXT("Both halves of each leaf are present"), M.TriangleCount(), Expected);
 							}
 							Box0 = Box;

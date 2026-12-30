@@ -4361,6 +4361,55 @@ bool FSlonkIndividualGaitTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWalkerEyesTest, "Slonk.Fauna.WalkerEyes", SLONK_TEST_FLAGS)
+bool FSlonkWalkerEyesTest::RunTest(const FString&)
+{
+	// Walker red 1 selects a radial iris. Those coordinates must stay on
+	// their own triangles and must move with the head, never with a leg.
+	namespace Vc = SlonkFauna::Vc;
+	FRandomStream Random(126);
+	int32 Invalid = 0, Eyes = 0;
+	for (int32 Case = 0; Case < 72; ++Case)
+	{
+		float Factors[SlonkFauna::SpeciesShapeDraws], Size = 1.f;
+		for (float& Factor : Factors) { Factor = Random.FRand(); }
+		const FFaunaBodyPlan Plan = Case < 8 ? SlonkFauna::EarthPlan(EFaunaKind::Herd)
+			: SlonkFauna::AlienPlan(EFaunaKind::Herd, Case % 2, Factors, Size);
+		UE::Geometry::FDynamicMesh3 M;
+		if (!SlonkFaunaMeshes::BuildHerdLod(Plan, static_cast<uint8>(Case % 8), 0, M)) { return false; }
+		const auto* UV = M.Attributes()->PrimaryUV();
+		const auto* Colors = M.Attributes()->PrimaryColors();
+		int32 Left = 0, Right = 0, Rims = 0;
+		for (int32 V : M.VertexIndicesItr())
+		{
+			const FVector4f C = Colors->GetElement(V);
+			if (C.X != 1.f) { continue; }
+			const FVector2f Coord = UV->GetElement(V);
+			const float R = (Coord - FVector2f(.5f, .5f)).Size();
+			if (!FMath::IsFinite(R) || R > .5001f || (C.W != Vc::JointNeck && C.W != Vc::JointRigid)) { ++Invalid; }
+			if (R > .49f) { ++Rims; }
+			if (R < .001f)
+			{
+				if (M.GetVertex(V).Y < 0.) { ++Left; }
+				else { ++Right; }
+			}
+		}
+		for (int32 T : M.TriangleIndicesItr())
+		{
+			const auto I = Colors->GetTriangle(T);
+			const int32 Tagged = int32(Colors->GetElement(I.A).X == 1.f) + int32(Colors->GetElement(I.B).X == 1.f)
+				+ int32(Colors->GetElement(I.C).X == 1.f);
+			if (Tagged != 0 && Tagged != 3) { ++Invalid; }
+		}
+		// Each dome has front and rear poles and a complete outer rim.
+		if (Left < 2 || Right < 2 || Rims < (Left + Right) * 3) { ++Invalid; }
+		Eyes += (Left + Right) / 2;
+	}
+	AddInfo(FString::Printf(TEXT("72 walkers, %d eye domes, %d invalid"), Eyes, Invalid));
+	TestEqual(TEXT("Each walker has isolated, attached eyes with usable iris coordinates"), Invalid, 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkFieldFormsTest, "Slonk.Fauna.FieldForms", SLONK_TEST_FLAGS)
 bool FSlonkFieldFormsTest::RunTest(const FString&)
 {
