@@ -441,7 +441,7 @@ FCrewExperience ASpaceVessel::LossExperience(bool bOurs) const
 	const AProceduralStarship* Ship = Cast<AProceduralStarship>(this);
 	const EStarshipClass Class = Ship ? Ship->GetBuiltClass() : EStarshipClass::Auto;
 	// (And one that only fired back at us, or had struck, is no enemy that we can be proud of.)
-	const bool bStruckTo = HasYielded(), bHostile = IsSwornFoe() || ((bHasHitUs || GetPosture() != EVesselPosture::Passive) && !bWeBegan && !bStruckTo), bFriend = !bHostile && Declares();
+	const bool bStruckTo = HadStruck(), bHostile = IsSwornFoe() || ((bHasHitUs || GetPosture() != EVesselPosture::Passive) && !bWeBegan && !bStruckTo), bFriend = !bHostile && Declares();
 	const bool bNamed = UContactWatchComponent::KnownOf(this, this) == EContactKnown::Name;
 	FString Who = TEXT("The ") + GetDisplayName();
 	if (!bNamed && !IsSwornFoe()) { Who = SlonkWatch::WithArticle(SlonkWatch::KindOf(*this)); Who = Who.Left(1).ToUpper() + Who.Mid(1); }
@@ -486,7 +486,7 @@ void ASpaceVessel::BeginDying()
 			if (bOurs && !IsSwornFoe())
 			{
 				const AStarSystem* In = AStarSystem::Nearest(W, GetActorLocation());
-				if (UStandingSubsystem* Standing = UStandingSubsystem::Get(this)) { Standing->Note(HasYielded() ? EShipDeed::Murdered : EShipDeed::Destroyed, *this, In ? In->SystemName : FString()); }
+				if (UStandingSubsystem* Standing = UStandingSubsystem::Get(this)) { Standing->Note(HadStruck() ? EShipDeed::Murdered : EShipDeed::Destroyed, *this, In ? In->SystemName : FString()); }
 				UShipConductComponent::RaiseAlarm(*this, Ship);
 			}
 		}
@@ -2208,7 +2208,8 @@ void AProceduralStarship::FitOut()
 
 void AProceduralStarship::OnStruck(float Applied, AActor* By) { if (Conduct) { Conduct->Struck(Applied / FMath::Max(MaxHealth + MaxShields, 1.f), By); } }
 
-bool AProceduralStarship::HasYielded() const { return Conduct && Conduct->IsEngaged() && (Conduct->GetMind().GetMood() == SlonkMind::EMood::Yielded || Conduct->GetMind().WasBetrayed()); }
+bool AProceduralStarship::HasYielded() const { return Conduct && Conduct->IsEngaged() && Conduct->GetMind().GetMood() == SlonkMind::EMood::Yielded; }
+bool AProceduralStarship::HadStruck() const { return HasYielded() || (Conduct && Conduct->IsEngaged() && (Conduct->GetMind().WasBetrayed() || Conduct->GetMind().WasSpared())); }
 
 void AProceduralStarship::SetVelocityOf(const FVector& V)
 {

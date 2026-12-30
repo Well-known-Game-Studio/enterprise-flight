@@ -50,11 +50,19 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Torpedo")
 	double TopSpeed = 200000.0;
 
-	/** How far off a target may be when one is sent after it (cm): as far as it runs in its time, with something to spare. */
+	/** How far off a target that lies still may be when one is sent after it (cm), with something to spare. */
 	static constexpr double ReachCm = 5.0e6;
 
+	/** Seconds till one that is launched at LaunchSpeed comes up with a target, which is To from here, Skin from its middle to its
+	 *  surface, and keeps on at Velocity (cm, cm/s); -1 if it would burn out first. */
+	double SecondsTo(const FVector& To, double Skin, const FVector& Velocity, double AtLaunch) const;
+	/** Where to steer, at this speed, to meet what is To from here and goes at Velocity; straight at it, if there is no meeting it. */
+	static FVector Lead(const FVector& To, const FVector& Velocity, double AtSpeed);
+	/** It is over between them: whatever By has in flight after Target goes dead. How many there were. */
+	static int32 StandDown(const AActor& By, const AActor& Target);
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Torpedo")
-	float LifeSeconds = 35.f;
+	float LifeSeconds = 40.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Torpedo")
 	float Damage = 60.f;
@@ -112,6 +120,8 @@ private:
 	FVector SeekDirection = FVector::ZeroVector;
 	bool bSeeking = false;
 	double LaunchSpeed = 0.0;
+	/** The speed it wants with so far to go, after something that makes TargetSpeed. */
+	double PaceFor(double AtLaunch, double DistanceCm, double TargetSpeed) const;
 	/** The target as seen from here, a frame ago; and the way she is going. */
 	FVector LastRel = FVector::ZeroVector;
 	bool bHaveRel = false;

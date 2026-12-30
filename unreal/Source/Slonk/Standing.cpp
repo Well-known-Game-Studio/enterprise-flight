@@ -138,11 +138,13 @@ void UStandingSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Load();
 }
 
+TWeakObjectPtr<UStandingSubsystem> UStandingSubsystem::StandIn;
+
 UStandingSubsystem* UStandingSubsystem::Get(const UObject* Context)
 {
 	const UWorld* W = Context ? Context->GetWorld() : nullptr;
 	const UGameInstance* GI = W ? W->GetGameInstance() : nullptr;
-	return GI ? GI->GetSubsystem<UStandingSubsystem>() : nullptr;
+	return GI ? GI->GetSubsystem<UStandingSubsystem>() : StandIn.Get();
 }
 
 double UStandingSubsystem::Stardate() const
@@ -208,8 +210,15 @@ void UStandingSubsystem::Note(EShipDeed Deed, const ASpaceVessel& Ship, const FS
 	const AProceduralStarship* Craft = Cast<AProceduralStarship>(&Ship);
 	const EStarshipClass Class = Craft ? Craft->GetBuiltClass() : EStarshipClass::Auto;
 	SlonkPowers::FWorth W = SlonkPowers::WorthOf(Deed, SlonkPowers::Of(Class));
-	// The same courtesy twice in a day is no better than once; and mercy is worth less from whoever made it needful.
-	if (W.Ship > 0.f && M && M->LastDeed == (uint8)Deed && FMath::Abs(Stardate() - M->Stardate) < 1.0) { W.People = W.Ship = 0.f; }
+	if (!M) { M = &Ships.AddDefaulted_GetRef(); M->Name = Name; M->Power = Key; M->Class = (uint8)Class; M->Seed = Ship.Seed; }
+	// The same courtesy twice in a day is no better than once, whatever came between; and mercy is worth less from whoever made it needful.
+	if (W.Ship > 0.f)
+	{
+		if (FMath::Abs(Stardate() - M->KindDay) >= 1.0) { M->KindDay = Stardate(); M->Kinds = 0; }
+		const int32 Bit = 1 << (int32)Deed;
+		if (M->Kinds & Bit) { W.People = W.Ship = 0.f; }
+		M->Kinds |= Bit;
+	}
 	if (Deed == EShipDeed::Spared && Ship.bWeBegan) { W.People *= 0.4f; W.Ship *= 0.4f; }
 	if (!Key.IsNone() && W.People != 0.f)
 	{
@@ -217,7 +226,6 @@ void UStandingSubsystem::Note(EShipDeed Deed, const ASpaceVessel& Ship, const FS
 		const float Share = Deed == EShipDeed::Destroyed && !Ship.bWeBegan ? 0.3f : 1.f;
 		FPowerRegard& P = Power(Key); P.Regard = FMath::Clamp(P.Regard + W.People * Share, -1.f, 1.f);
 	}
-	if (!M) { M = &Ships.AddDefaulted_GetRef(); M->Name = Name; M->Power = Key; M->Class = (uint8)Class; M->Seed = Ship.Seed; }
 	M->Regard = FMath::Clamp(M->Regard + W.Ship, -1.f, 1.f);
 	M->Stardate = Stardate(); M->System = Where; M->Last = W.Told; M->LastDeed = (uint8)Deed; M->bSpokenOf = false; ++M->Times;
 	M->bLost = M->bLost || Deed == EShipDeed::Destroyed || Deed == EShipDeed::Murdered;

@@ -62,6 +62,8 @@ public:
 	bool bHasHitUs = false, bWeBegan = false;
 	/** She has struck her colours, and is at whoever's mercy it is. */
 	virtual bool HasYielded() const { return false; }
+	/** She has struck to somebody since the trouble began, whatever has come of it: she is there still, was let go, or was fired on all the same. */
+	virtual bool HadStruck() const { return HasYielded(); }
 	/** What the end of her is to our crew: an enemy destroyed, a friend lost, or a stranger; and by our hand or not. */
 	struct FCrewExperience LossExperience(bool bOurs) const;
 
@@ -301,6 +303,7 @@ public:
 	virtual bool Declares() const override;
 	virtual EVesselPosture GetPosture() const override;
 	virtual bool HasYielded() const override;
+	virtual bool HadStruck() const override;
 
 	/** Her captain. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components") TObjectPtr<class UShipConductComponent> Conduct;

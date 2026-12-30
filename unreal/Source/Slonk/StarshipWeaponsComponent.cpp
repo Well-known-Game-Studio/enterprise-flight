@@ -278,11 +278,17 @@ bool UStarshipWeaponsComponent::FireTorpedo()
 		return false;
 	}
 	// (One sent after somebody it cannot come up with is one thrown away.)
-	if (const double Off = IsValid(LockedTarget) ? SurfaceDistance(*LockedTarget, FVector::Dist(LockedTarget->GetActorLocation(), Owner->GetActorLocation())) : 0.0; Off > APhotonTorpedo::ReachCm)
+	if (IsValid(LockedTarget))
 	{
-		const AStarshipPawn* Us = Cast<AStarshipPawn>(Owner);
-		if (Us && Us->Systems) { Us->Systems->Report(EStation::Tactical, FString::Printf(TEXT("The target is %s off, Captain. The torpedoes reach %s."), *SlonkWatch::SayRange(Off), *SlonkWatch::SayRange(APhotonTorpedo::ReachCm))); }
-		return false;
+		const APhotonTorpedo* Kind = GetDefault<APhotonTorpedo>(TorpedoClass ? *TorpedoClass : APhotonTorpedo::StaticClass());
+		const FVector To = LockedTarget->GetActorLocation() - Owner->GetActorLocation(); const double Off = SurfaceDistance(*LockedTarget, To.Size());
+		if (Kind->SecondsTo(To, To.Size() - Off, LockVelocity, Kind->Speed + FMath::Max(0.0, FVector::DotProduct(OwnVelocity(), Owner->GetActorForwardVector()))) < 0.0)
+		{
+			const AStarshipPawn* Us = Cast<AStarshipPawn>(Owner);
+			const bool bFar = Off > APhotonTorpedo::ReachCm;
+			if (Us && Us->Systems) { Us->Systems->Report(EStation::Tactical, FString::Printf(TEXT("The target is %s off%s"), *SlonkWatch::SayRange(Off), bFar ? *FString::Printf(TEXT(", Captain. The torpedoes reach %s."), *SlonkWatch::SayRange(APhotonTorpedo::ReachCm)) : TEXT(" and going, Captain. A torpedo would not come up with her."))); }
+			return false;
+		}
 	}
 	NextTube = (TubeIndex + 1) % TorpedoTubeOffsets.Num();
 
@@ -443,5 +449,24 @@ void UStarshipWeaponsComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 	{
 		Timer = FMath::Max(0.f, Timer - DeltaTime);
 	}
+	FollowLock(DeltaTime);
 	UpdatePhasers(DeltaTime);
+}
+
+FVector UStarshipWeaponsComponent::OwnVelocity() const
+{
+	const UStarshipMovementComponent* Movement = GetOwner() ? GetOwner()->FindComponentByClass<UStarshipMovementComponent>() : nullptr;
+	return Movement ? FVector(Movement->Velocity) : FVector::ZeroVector;
+}
+
+void UStarshipWeaponsComponent::FollowLock(float DeltaTime)
+{
+	AActor* T = LockedTarget;
+	if (!IsValid(T) || !GetOwner()) { LockWas = nullptr; LockVelocity = FVector::ZeroVector; return; }
+	const FVector Rel = T->GetActorLocation() - GetOwner()->GetActorLocation();
+	const bool bNew = LockWas.Get() != T;
+	if (bNew) { LockWas = T; LockVelocity = FVector::ZeroVector; }
+	// (A leap is not a course.)
+	else if (const FVector V = DeltaTime > 0.f ? (Rel - LockLast) / DeltaTime : FVector::ZeroVector; DeltaTime > 0.f && V.Size() < 1.0e7) { LockVelocity += (V + OwnVelocity() - LockVelocity) * FMath::Min(1.f, DeltaTime * 4.f); }
+	LockLast = Rel;
 }

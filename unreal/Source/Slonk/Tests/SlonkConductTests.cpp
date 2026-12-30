@@ -5,6 +5,7 @@
 #include "../SpaceVessel.h"
 #include "../CrewRoster.h"
 #include "../GameClock.h"
+#include "../PhotonTorpedo.h"
 #include "../ShipConduct.h"
 #include "../ShipSystemsComponent.h"
 #include "../SpaceTraffic.h"
@@ -16,6 +17,7 @@
 #include "Engine/DamageEvents.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 
 #ifndef SLONK_TEST_FLAGS
 #define SLONK_TEST_FLAGS (EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -150,6 +152,17 @@ bool FSlonkStanding::RunTest(const FString&)
 	TestTrue(TEXT("She is remembered"), R && R->System == TEXT("Sol") && R->Times == 1 && !R->bLost && R->Class == (uint8)EStarshipClass::D7);
 	St->Note(EShipDeed::Spared, *Raider, TEXT("Sirius"));
 	TestTrue(TEXT("One let go is a friend of sorts"), St->WithShip(*Raider) > 0.4f);
+	// A kindness counts once in a day, whatever comes between; and for less from whoever made it needful.
+	{
+		const float Once = St->WithShip(*Raider); St->Note(EShipDeed::Talked, *Raider, TEXT("Sirius")); const float Twice = St->WithShip(*Raider);
+		TestTrue(TEXT("Another kindness is another"), Twice > Once + 0.1f || Twice >= 1.f);
+		const float People = St->With(TEXT("Orion")); St->Note(EShipDeed::Spared, *Raider, TEXT("Sirius")); St->Note(EShipDeed::Talked, *Raider, TEXT("Sirius"));
+		TestTrue(TEXT("Both of them again are neither"), St->With(TEXT("Orion")) == People && St->WithShip(*Raider) == Twice);
+		St->SetStardateForTest(8001.5); St->Note(EShipDeed::Spared, *Raider, TEXT("Sirius")); TestTrue(TEXT("till another day"), St->With(TEXT("Orion")) > People); St->SetStardateForTest(8000.0);
+		AProceduralStarship* A = M.Add(EStarshipClass::VulcanCruiser, TEXT("T'Lar"), FVector(400.0, 0.0, 0.0)), *B = M.Add(EStarshipClass::VulcanCruiser, TEXT("Suurok"), FVector(500.0, 0.0, 0.0)); B->bWeBegan = true;
+		St->Note(EShipDeed::Spared, *A, TEXT("Sol")); St->Note(EShipDeed::Spared, *B, TEXT("Sol")); const float Full = St->Remembers(TEXT("T'Lar"))->Regard, Less = St->Remembers(TEXT("Suurok"))->Regard;
+		TestTrue(*FString::Printf(TEXT("Mercy from whoever began it: %.2f, and else %.2f"), Less, Full), FMath::IsNearlyEqual(Less, Full * 0.4f, 0.001f) && Full > 0.f);
+	}
 	const float Low = St->With(TEXT("Klingon")); St->SetStardateForTest(8000.0 + HalfBack);
 	TestEqual(TEXT("Half of it forgotten in time"), St->With(TEXT("Klingon")), (Low + First) * 0.5f, 0.01f);
 	St->Note(EShipDeed::Murdered, *Other, TEXT("Sol"));
@@ -162,6 +175,56 @@ bool FSlonkStanding::RunTest(const FString&)
 	TSet<FString> Names; for (int32 i = 0; i < 200; ++i) { Names.Add(ShipName(EStarshipClass::D7, i)); }
 	TestTrue(TEXT("Names of their own, the same each time"), Names.Num() >= 15 && ShipName(EStarshipClass::D7, 5) == ShipName(EStarshipClass::D7, 5) && ShipName(EStarshipClass::Miranda, 5).IsEmpty());
 	TestTrue(TEXT("Sides"), AreTogether(*D7, *Other) && !AreTogether(*D7, *Raider));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkConductDeeds, "Slonk.Conduct.Deeds", SLONK_TEST_FLAGS)
+bool FSlonkConductDeeds::RunTest(const FString&)
+{
+	// What is written down of a meeting, and that nothing is which did not happen.
+	UStandingSubsystem* St = NewObject<UStandingSubsystem>(NewObject<UGameInstance>()); St->InitForTest(8000.0); UStandingSubsystem::StandIn = St;
+	auto Last = [St](const TCHAR* Name) { const FShipMemory* R = St->Remembers(Name); return R ? (int32)R->LastDeed : -1; };
+	auto Torpedoes = [](const FMeeting& M) { int32 N = 0; for (TActorIterator<APhotonTorpedo> It(M.World); It; ++It) { N += IsValid(*It) ? 1 : 0; } return N; };
+	{
+		// A threat taken back is no kindness.
+		FMeeting M(TEXT("SlonkDeedsThreat")); AProceduralStarship* S = M.Add(EStarshipClass::Constitution, TEXT("USS Potemkin"), FVector(60.0, 0.0, 0.0));
+		M.Run(1.f); M.Us->Weapons->LockedTarget = S; M.Run(6.f); TestTrue(TEXT("She asks why"), M.Mood(S) == EMood::Warning); M.Us->Weapons->LockedTarget = nullptr;
+		TestTrue(TEXT("We say we mean no harm"), S->Conduct->Hail(EHail::Peace, 0.f, 0.8f) && M.Mood(S) == EMood::Calm); TestEqual(TEXT("and nothing is made of it"), Last(TEXT("USS Potemkin")), -1);
+	}
+	{
+		// Fired on, and talked round, with one of ours still in flight and one of hers.
+		FMeeting M(TEXT("SlonkDeedsPeace")); AProceduralStarship* S = M.Add(EStarshipClass::D7, TEXT("Qor'vath"), FVector(30.0, 0.0, 0.0));
+		M.Us->Weapons->LockedTarget = S; M.Us->Weapons->TickComponent(0.05f, LEVELTICK_All, nullptr); TestTrue(TEXT("One of ours is on its way"), M.Us->Weapons->FireTorpedo());
+		M.Hit(S, 30.f); M.Run(1.f); TestTrue(TEXT("She fights"), M.Mood(S) == EMood::Fighting); TestEqual(TEXT("fired on"), Last(TEXT("Qor'vath")), (int32)EShipDeed::FiredOn);
+		FActorSpawnParameters P; P.Owner = S; APhotonTorpedo* Hers = M.World->SpawnActor<APhotonTorpedo>(S->GetActorLocation() - FVector(3.0e4, 0.0, 0.0), FRotator::ZeroRotator, P); Hers->Launch(-FVector::ForwardVector, 0.0, M.Us, -FVector::ForwardVector);
+		TestTrue(TEXT("Two in flight"), Torpedoes(M) == 2);
+		TestTrue(TEXT("She takes our word"), S->Conduct->Hail(EHail::Peace, 0.f, 0.8f)); TestEqual(TEXT("and it is written down"), Last(TEXT("Qor'vath")), (int32)EShipDeed::Talked);
+		TestEqual(TEXT("Neither goes any further"), Torpedoes(M), 0);
+		M.Run(20.f); TestTrue(TEXT("and it holds"), M.Mood(S) == EMood::Calm && St->Remembers(TEXT("Qor'vath"))->Times == 2);
+	}
+	{
+		// One that strikes with a torpedo of ours on its way to her is not struck by it; let go, she is still one that struck.
+		FMeeting M(TEXT("SlonkDeedsSpared")); AProceduralStarship* S = M.Add(EStarshipClass::OrionPirate, TEXT("Fair Share"), FVector(30.0, 0.0, 0.0));
+		M.Hit(S, 10.f); M.Run(0.5f); M.Us->Weapons->LockedTarget = S; M.Us->Weapons->TickComponent(0.05f, LEVELTICK_All, nullptr); TestTrue(TEXT("Fired"), M.Us->Weapons->FireTorpedo() && Torpedoes(M) == 1);
+		S->Shields = 0.f; S->Health = S->MaxHealth * 0.12f; for (int32 k = 0; k < 20 && M.Mood(S) != EMood::Yielded; ++k) { M.Hit(S, 0.5f); M.Run(0.3f); }
+		TestTrue(TEXT("She strikes"), M.Mood(S) == EMood::Yielded && S->HasYielded() && S->HadStruck()); TestEqual(TEXT("and it is called off"), Torpedoes(M), 0);
+		M.Us->Weapons->LockedTarget = nullptr; M.Run(63.f);
+		TestTrue(TEXT("Let go"), M.Mood(S) == EMood::Leaving); TestEqual(TEXT("which is written down"), Last(TEXT("Fair Share")), (int32)EShipDeed::Spared);
+		TestTrue(TEXT("She is nobody's prisoner now, and to shoot her would be murder"), !S->HasYielded() && S->HadStruck() && S->LossExperience(true).Tag != TEXT("Combat.EnemyDestroyed"));
+	}
+	{
+		// Fired on after she has struck, she runs, and is not at our mercy any more; but she struck.
+		FMeeting M(TEXT("SlonkDeedsBetrayed")); AProceduralStarship* S = M.Add(EStarshipClass::OrionPirate, TEXT("Even Odds"), FVector(30.0, 0.0, 0.0));
+		S->Shields = 0.f; S->Health = S->MaxHealth * 0.12f; for (int32 k = 0; k < 20 && M.Mood(S) != EMood::Yielded; ++k) { M.Hit(S, 0.5f); M.Run(0.3f); }
+		M.Run(3.f); M.Hit(S, 0.5f); M.Run(0.5f); TestTrue(TEXT("She runs, with her shields up"), M.Mood(S) == EMood::Leaving && !S->HasYielded() && S->HadStruck());
+	}
+	{
+		// Asked to go, by one with a grudge, and gone.
+		FMeeting M(TEXT("SlonkDeedsWent")); AProceduralStarship* S = M.Add(EStarshipClass::Ktinga, TEXT("Jaghar"), FVector(150.0, 0.0, 0.0)); St->Note(EShipDeed::FiredOn, *S, TEXT("Sol"));
+		M.Run(3.f); TestTrue(TEXT("She wants us further off"), M.Mood(S) == EMood::Warning); M.Us->SetActorLocation(FVector(-900.0e5, 0.0, 0.0)); M.Run(8.f);
+		TestTrue(TEXT("and has what she wanted"), M.Mood(S) == EMood::Calm); TestEqual(TEXT("which is to our credit"), Last(TEXT("Jaghar")), (int32)EShipDeed::Withdrew);
+	}
+	UStandingSubsystem::StandIn = nullptr;
 	return true;
 }
 

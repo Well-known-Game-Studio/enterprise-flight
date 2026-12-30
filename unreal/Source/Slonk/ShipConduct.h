@@ -76,7 +76,8 @@ private:
 	AProceduralStarship* Ship() const;
 	void Think(float Dt);
 	/** What has come of the last of it: the words said, and what it is to be remembered as. */
-	void Follow(SlonkMind::EMood Was, bool bTalked = false);
+	/** bAgreed: she took what we said; bTalked: and it was that which ended it. */
+	void Follow(SlonkMind::EMood Was, bool bAgreed = false, bool bTalked = false);
 	void SayAll();
 	void Utter(AStarshipPawn& Us, const FString& Words, bool bHard);
 	void SpeakFirst(const SlonkMind::FOther& Other);

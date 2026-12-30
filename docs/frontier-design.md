@@ -100,9 +100,9 @@ And the ship can do it herself: the tractor beam on the rock gives it a sideways
 three metres per second a second across its track, the beam's hold on the clock making it real seconds), so a rock
 caught a day out needs a minute of the beam and one caught an hour out needs more than the beam has; phasers and
 torpedoes break it (its health by its size, two or three kilometres of rock being ten seconds of phasers or a
-spread of torpedoes). A torpedo flies at six hundred metres a second over the ship's own speed, and the rock at
-twenty-five kilometres a second: fired from ahead of it, or at a rock held in the beam, they meet; fired after a
-rock already past, they never catch it. The mission sees the rock miss or die and closes complete. If the rock lands: the world's lights dim by the blow (a scar the frontier keeps across sessions), a colony loses most
+spread of torpedoes). A torpedo makes up to two kilometres a second, and the rock
+twenty-five: fired from ahead of it, from as far off as a lock can be had, or at a rock held in the beam, they
+meet; a rock already past is never caught, and tactical does not send one after it. The mission sees the rock miss or die and closes complete. If the rock lands: the world's lights dim by the blow (a scar the frontier keeps across sessions), a colony loses most
 of its people (all of them, if small), Starfleet's regard falls by forty, and the crew carry it (`Loss.Civilians`,
 with the evacuation halving the dead).
 

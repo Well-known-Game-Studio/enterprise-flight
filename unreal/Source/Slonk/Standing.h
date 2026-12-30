@@ -66,6 +66,9 @@ struct FShipMemory
 	UPROPERTY(BlueprintReadOnly) bool bLost = false;
 	/** Times we have met with something in it to remember. */
 	UPROPERTY(BlueprintReadOnly) int32 Times = 0;
+	/** The day of the last kindnesses done to her (a bit for each deed), and which they were. */
+	UPROPERTY() double KindDay = -1000.0;
+	UPROPERTY() int32 Kinds = 0;
 	/** She has had her say about the last of it. */
 	UPROPERTY() bool bSpokenOf = false;
 };
@@ -94,6 +97,8 @@ class SLONK_API UStandingSubsystem : public UGameInstanceSubsystem
 public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	static UStandingSubsystem* Get(const UObject* Context);
+	/** Tests: what Get gives in a world with no game about it. */
+	static TWeakObjectPtr<UStandingSubsystem> StandIn;
 
 	/** What this people thinks of us now: moved by what we did, and drifting back with time to what it was at first. */
 	float With(FName Power) const;

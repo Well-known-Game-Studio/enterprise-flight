@@ -88,7 +88,7 @@ FOther UShipConductComponent::Look() const
 	{
 		O.bLocked = V->Conduct && V->Conduct->Foe.Get() == S && V->Conduct->Mind.GetMood() == EMood::Fighting;
 		O.bGone = V->IsDying() || V->IsAway() || V->IsInWarp() || V->GetCloakPhase() >= 1.f;
-		O.bBeaten = V->HasYielded();
+		O.bBeaten = V->HadStruck();
 		Theirs = NatureOf(V->GetBuiltClass(), V->Seed).Might() * FMath::Max(V->Health / FMath::Max(V->MaxHealth, 1.f), 0.1f);
 	}
 	else if (const ASpaceVessel* W = Cast<ASpaceVessel>(F)) { O.bGone = W->IsDying(); Theirs = FMath::Sqrt(FMath::Max(W->Health, 0.f) * 30.f); }
@@ -221,7 +221,7 @@ void UShipConductComponent::Think(float Dt)
 	if (Mind.GetMood() == EMood::Calm && !Cast<AStarshipPawn>(Foe.Get())) { SetFoe(nullptr); }
 }
 
-void UShipConductComponent::Follow(EMood Was, bool bTalked)
+void UShipConductComponent::Follow(EMood Was, bool bAgreed, bool bTalked)
 {
 	AProceduralStarship* S = Ship();
 	const EMood Now = Mind.GetMood();
@@ -230,6 +230,14 @@ void UShipConductComponent::Follow(EMood Was, bool bTalked)
 	const bool bLet = Mind.WasSpared() && !bToldSpared;
 	if (Was != Now && Now == EMood::Warning) { bAsked = !Mind.Says.Contains(ESay::Locked) && !Mind.Says.Contains(ESay::Protest); }
 	SayAll();
+	// Whatever either has in flight after the other goes no further, once it is settled: a torpedo takes half a minute, and one that
+	// was fired before she struck is no blow struck after it.
+	if (const AActor* F = Foe.Get(); F && (bAgreed || bWon || (Was != Now && (Now == EMood::Yielded || Now == EMood::Calm))))
+	{
+		APhotonTorpedo::StandDown(*S, *F);
+		const AStarshipPawn* Us = Cast<AStarshipPawn>(F);
+		if (const int32 Ours = APhotonTorpedo::StandDown(*F, *S); Ours > 0 && Us && Us->Systems) { Us->Systems->Report(EStation::Tactical, Ours > 1 ? TEXT("Our torpedoes are stood down, Captain.") : TEXT("Our torpedo is stood down, Captain.")); }
+	}
 	if (Cast<AStarshipPawn>(Foe.Get()))
 	{
 		UStandingSubsystem* Standing = UStandingSubsystem::Get(this);
@@ -249,7 +257,8 @@ void UShipConductComponent::Follow(EMood Was, bool bTalked)
 			}
 		}
 		else if (bWon) { Note(EShipDeed::BeatUs); }
-		else if (bTalked && Now != EMood::Fighting && Was != EMood::Calm && Now != Was) { Note(EShipDeed::Talked); }
+		// (To take our weapons off her again is no more than we owed her.)
+		else if (bTalked && (bAsked || bFought || bToldBegan) && Now != EMood::Fighting && Was != EMood::Calm && Now != Was) { Note(EShipDeed::Talked); }
 		else if (bSatisfied && bAsked && !bFought && !bToldBegan) { Note(EShipDeed::Withdrew); }
 		else if (Was == EMood::Fighting && Now == EMood::Leaving) { Note(EShipDeed::DroveThem); }
 		// It is over: what was done in it is in the record, and she is nobody's enemy till it begins again.
@@ -317,7 +326,7 @@ bool UShipConductComponent::Hail(EHail Hail, float Roll, float Skill)
 	if (!CanHail(Hail)) { return false; }
 	const EMood Was = Mind.GetMood();
 	const bool bTaken = Mind.Hear(Hail, Roll, Skill, Look(), Self());
-	Follow(Was, bTaken && (Hail == EHail::Peace || Hail == EHail::Withdraw));
+	Follow(Was, bTaken && Hail != EHail::Greet, bTaken && (Hail == EHail::Peace || Hail == EHail::Withdraw));
 	return bTaken;
 }
 

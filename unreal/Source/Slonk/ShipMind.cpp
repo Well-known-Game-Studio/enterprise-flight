@@ -219,7 +219,8 @@ void FMind::Think(float Dt, const FOther& Other, const FOwn& Own)
 	if (Mood == EMood::Calm)
 	{
 		if (InMood > 20.f) { bShields = false; }
-		if (bHit) { Provoked(Other, Own); return; }
+		// (What was on its way when it was made up is not a new blow.)
+		if (bHit && (Truce <= 0.f || InMood > 1.5f)) { Provoked(Other, Own); return; }
 		if (bAlarm) { Warn(ESay::Protest, false); return; }
 		if (Truce > 0.f || Other.bGone) { return; }
 		if (bLocked && LockedFor > 3.f && !bToldLocked) { bToldLocked = true; Warn(ESay::Locked, WouldFire(Other)); return; }
@@ -318,7 +319,7 @@ float FMind::Odds(EHail Hail, float Skill, const FOther& Other, const FOwn& Own)
 	{
 		// (Told to go, going is all that was asked. In a fight it is asking for a favour.)
 		static const float Base[6] = { 1.f, 0.95f, 1.f, 0.45f, 0.6f, 0.4f };
-		P = bFight ? Base[T] + Skill * 0.2f + Own.Regard * 0.2f - (bWeBegan ? 0.15f : 0.f) + (1.f - Own.Hull) * 0.3f : 1.f - 0.4f * Promises;
+		P = bFight ? Base[T] + Skill * 0.2f + Own.Regard * 0.2f - (bWeBegan ? 0.15f : 0.f) + (1.f - Own.Hull) * 0.3f - 0.25f * Promises : 1.f - 0.4f * Promises;
 		break;
 	}
 	default: return 1.f;

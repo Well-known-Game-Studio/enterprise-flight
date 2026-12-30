@@ -145,6 +145,10 @@ bool FSlonkMindHails::RunTest(const FString&)
 	{
 		FHead H(C::D7); H.Hit(20.f); H.Run(10.f); TestTrue(TEXT("We began it"), H.Mind.WeBegan()); H.Say(EHail::Peace, 0.f); H.Run(5.f); TestFalse(TEXT("and have made it up"), H.Mind.WeBegan() || H.Mind.WasSpared() || H.Mind.WasBetrayed());
 	}
+	// What was on its way when peace was made is not a new blow, and what comes after it is.
+	{ FHead H(C::D7); H.Hit(20.f); H.Run(10.f); H.Say(EHail::Peace, 0.f); H.Hit(5.f); H.Run(1.f); Mood(TEXT("A beam not yet off when we made it up is let pass"), H, EMood::Calm); H.Run(3.f); H.Hit(5.f); H.Run(0.4f); Mood(TEXT("and one after that is not"), H, EMood::Fighting); }
+	// Nor can a fight be put off for ever by saying that we are going.
+	{ FHead H(C::D7); H.Hit(20.f); H.Run(10.f); const float First = H.Mind.Odds(EHail::Withdraw, 0.5f, H.Other, H.Own); H.Say(EHail::Withdraw, 0.f); H.Run(3.f); H.Hit(5.f); H.Run(10.f); Mood(TEXT("Said and not done, and a shot with it"), H, EMood::Fighting); TestTrue(TEXT("She is slower to believe it"), H.Mind.Odds(EHail::Withdraw, 0.5f, H.Other, H.Own) < First - 0.15f); }
 	// A shot in the first moments of a warning is a shot, even to one that waits to see what it was.
 	{ FHead H(C::VulcanCruiser); H.Other.bLocked = true; H.Run(5.f); Mood(TEXT("A Vulcan with our weapons on her asks why"), H, EMood::Warning); H.Hit(5.f); H.Run(0.4f); TestTrue(TEXT("and one shot is our beginning it"), H.Mind.WeBegan()); }
 	// Going is believed the first time.

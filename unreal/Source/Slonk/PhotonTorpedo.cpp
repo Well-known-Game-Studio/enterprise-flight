@@ -19,6 +19,9 @@
 #include "SlonkMaterials.h"
 #include "UObject/ConstructorHelpers.h"
 
+/** How fast it gathers speed (cm/s2). */
+static constexpr double SlonkTorpedoPull = 4.0e4;
+
 APhotonTorpedo::APhotonTorpedo()
 {
 	PrimaryActorTick.bCanEverTick = true;
@@ -133,6 +136,51 @@ void APhotonTorpedo::Launch(const FVector& Direction, double InheritedSpeed, AAc
 	}
 }
 
+double APhotonTorpedo::PaceFor(double AtLaunch, double DistanceCm, double TargetSpeed) const { return FMath::Max(AtLaunch, FMath::Min(FMath::Max(DistanceCm / 6.0, TargetSpeed + 4.0e4), TopSpeed)); }
+
+FVector APhotonTorpedo::Lead(const FVector& To, const FVector& Velocity, double AtSpeed)
+{
+	// The first time t at which |To + Velocity t| = AtSpeed t. (That first meeting is never on the far side of us from the target.)
+	const double A = Velocity.SizeSquared() - AtSpeed * AtSpeed, B = 2.0 * FVector::DotProduct(To, Velocity), C = To.SizeSquared();
+	double T = -1.0;
+	if (FMath::Abs(A) < 1.0e-6 * FMath::Max(AtSpeed * AtSpeed, 1.0)) { if (B < 0.0) { T = -C / B; } }
+	else if (const double D = B * B - 4.0 * A * C; D >= 0.0)
+	{
+		const double R = FMath::Sqrt(D), T1 = (-B - R) / (2.0 * A), T2 = (-B + R) / (2.0 * A), Lo = FMath::Min(T1, T2), Hi = FMath::Max(T1, T2);
+		T = Lo > 0.0 ? Lo : Hi;
+	}
+	return (T > 0.0 ? To + Velocity * T : To).GetSafeNormal();
+}
+
+double APhotonTorpedo::SecondsTo(const FVector& To, double Skin, const FVector& Velocity, double AtLaunch) const
+{
+	// (The last few seconds are left out of it: they go on the turn from the tube.)
+	constexpr double Step = 0.1;
+	double Pace = AtLaunch, Run = 0.0;
+	for (double T = 0.0; T < LifeSeconds - 4.0; T += Step)
+	{
+		const double Off = FMath::Max((To + Velocity * T).Size() - Skin, 0.0);
+		if (Run >= Off) { return T; }
+		Pace = FMath::FInterpConstantTo(Pace, PaceFor(AtLaunch, Off - Run, Velocity.Size()), Step, SlonkTorpedoPull);
+		Run += Pace * Step;
+	}
+	return -1.0;
+}
+
+int32 APhotonTorpedo::StandDown(const AActor& By, const AActor& Target)
+{
+	int32 Dead = 0;
+	for (TActorIterator<APhotonTorpedo> It(By.GetWorld()); It; ++It)
+	{
+		APhotonTorpedo* T = *It; const AActor* From = T->GetOwner();
+		// (What a craft of ours fired, we fired. And one that is after nobody was meant for her as likely as not.)
+		const bool bHis = From == &By || (From && From->IsA<AStarshipPawn>() && By.IsA<AStarshipPawn>());
+		if (!bHis || T->bDetonated || (T->SeekTarget.IsValid() && T->SeekTarget.Get() != &Target)) { continue; }
+		T->bDetonated = true; T->Destroy(); ++Dead;
+	}
+	return Dead;
+}
+
 bool APhotonTorpedo::Met(AActor& Target, float DeltaTime)
 {
 	const FVector There = Target.GetActorLocation(), Rel = There - GetActorLocation(), Was = LastRel, Step = Rel - LastRel;
@@ -166,10 +214,7 @@ void APhotonTorpedo::Tick(float DeltaTime)
 		if (SeekTarget.IsValid())
 		{
 			// Where she will be, not where she is: one that comes on or crosses faster than it can turn is by it before it has turned.
-			const FVector To = SeekTarget->GetActorLocation() - GetActorLocation(); const double Fast = FMath::Max(Movement->Velocity.Size(), 1.0);
-			double Ahead = To.Size() / Fast;
-			for (int32 i = 0; i < 3; ++i) { Ahead = FMath::Min((To + TargetVelocity * Ahead).Size() / Fast, 20.0); }
-			Want = (To + TargetVelocity * Ahead).GetSafeNormal();
+			Want = Lead(SeekTarget->GetActorLocation() - GetActorLocation(), TargetVelocity, Movement->Velocity.Size());
 		}
 		const double CurSpeed = Movement->Velocity.Size();
 		if (!Want.IsNearlyZero() && CurSpeed > 1.0)
@@ -187,8 +232,7 @@ void APhotonTorpedo::Tick(float DeltaTime)
 			double Pace = CurSpeed;
 			if (SeekTarget.IsValid())
 			{
-				const double Far = FVector::Dist(SeekTarget->GetActorLocation(), GetActorLocation()) / 6.0;
-				Pace = FMath::FInterpConstantTo(CurSpeed, FMath::Max(LaunchSpeed, FMath::Min(FMath::Max(Far, TargetVelocity.Size() + 4.0e4), TopSpeed)), (double)DeltaTime, 4.0e4);
+				Pace = FMath::FInterpConstantTo(CurSpeed, PaceFor(LaunchSpeed, FVector::Dist(SeekTarget->GetActorLocation(), GetActorLocation()), TargetVelocity.Size()), (double)DeltaTime, SlonkTorpedoPull);
 			}
 			Movement->Velocity = NewDir * Pace;
 			SetActorRotation(NewDir.Rotation());
