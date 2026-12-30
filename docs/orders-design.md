@@ -31,8 +31,8 @@ already locked on, and in its own colour.
 ## 3. In words
 
 `Read` (OrderWords.cpp) makes orders of a sentence. The rule is that **a sentence is an order only when a phrase that we
-know fits it from its first word to its last.** "Fire", "open fire" and "fire at the Hood" are phrases; "don't fire", "her
-shields are down" and "why did we fire" have words left over, and nothing is ever done for the sake of one word in the
+know fits it from its first word to its last.** "Fire", "open fire" and "fire at the Hood" are phrases; "don't raise the
+shields", "her shields are down" and "why did we fire" have words left over, and nothing is ever done for the sake of one word in the
 middle of something else. What cannot be made out is asked for again, and never guessed at. A name that we do not know is
 said back: "Fire on the Potemkin" is answered with "I know of no Potemkin", and never with shots at somebody else.
 
@@ -43,10 +43,13 @@ said back: "Fire on the Potemkin" is answered with "I know of no Potemkin", and 
 - **Several at once.** "Red alert, raise shields", "Set a course for the Hood, warp six. Engage." Each part has to be
   understood, or none of it is done. Then each is judged by itself, and what one of them hangs on is settled before any is
   carried out: "Target the Hood and fire" with the Hood too far off fires at nobody.
-- **To hold fire does not wait.** "Cease fire", whoever is named with it and whether we know them or not. If the rest
-  is not understood fire is held all the same, and only the rest is asked for again.
+- **To hold fire does not wait.** "Cease fire", "don't fire", wherever in it that is said, whoever is named with it and
+  whether we know them or not. If the rest is not understood fire is held all the same, and only the rest is asked for
+  again. A stop in the middle changes nothing: "Stop! Fire!" is somebody short of breath.
 - **Nobody fires in the breath that held it.** "Hold your fire until they shoot. Then fire at will" holds fire and asks
   for the rest again: what is to be done *then* is not done now.
+- **"Belay that"** takes back all that was said before it in the same breath, whatever it was. Said by itself it is for the
+  helm.
 - **Manners** are passed over: "please", "Mister Sulu", "now", "would you". Any other question is no order. A name that we
   do not know is somebody of ours if commas set it off ("Worf, raise the shields"); a word that something is ordered with
   never is, so "lower shields and surrender" is asked for again.
@@ -59,8 +62,18 @@ nothing of in a message to somebody else is never carried out by us instead. Tha
 too: "Defiant, lower shields" is answered with "I know of no Defiant". When somebody else is called in the middle of
 several sentences, nothing of it is done, for nobody can say which of them was for whom.
 
-"Klingons! Red alert!" only cries out about them, and is an order to us. But the shields are not lowered, nor the alert
-called off, in a sentence with anybody else's name in it.
+"Klingons! Red alert!" only cries out about them, and is an order to us.
+
+**No shot is fired and no guard is let down on a sentence that may have been meant for somebody else.** The guard is the
+shields and the alert. That is one rule for all of these, and any other order in them is carried out:
+
+- somebody is called whom we do not know ("Kang, lower the shields"), or a people is ("Klingons! Stand down!"). Our own are
+  the crew by their names, the stations ("Tactical, ..."), "Captain", "Commander", and the best known of Starfleet's
+  officers;
+- a ship is on the channel, and "you", "Captain" or "Commander" is said, which may be she;
+- it comes after a word to another ship: "Tell the Hood to stand down and lower shields". With "our" in it it is ours:
+  "Hail the Hood and lower our shields";
+- it is asked: nobody is fired on for "can you fire?".
 
 `ship say <words>` in the console gives one.
 

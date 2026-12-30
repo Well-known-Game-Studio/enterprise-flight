@@ -111,9 +111,15 @@ FString ShipName(EStarshipClass Class, int32 Seed)
 	return Names.Num() > 0 ? FString(Names[(uint32)FCrc::MemCrc32(&Seed, sizeof(Seed)) % Names.Num()]) : FString();
 }
 
+bool IsSameName(const FString& A, const FString& B)
+{
+	auto Bare = [](const FString& S) { FString Out; for (const TCHAR C : S) { if (FChar::IsAlnum(C)) { Out += FChar::ToLower(C); } } return Out; };
+	return Bare(A) == Bare(B);
+}
+
 bool IsShipName(const FString& Name)
 {
-	for (int32 p = 0; p < (int32)EPower::Count; ++p) { for (const TCHAR* N : NamesOf((EPower)p)) { if (Name.Equals(N, ESearchCase::IgnoreCase)) { return true; } } }
+	for (int32 p = 0; p < (int32)EPower::Count; ++p) { for (const TCHAR* N : NamesOf((EPower)p)) { if (IsSameName(Name, N)) { return true; } } }
 	return false;
 }
 

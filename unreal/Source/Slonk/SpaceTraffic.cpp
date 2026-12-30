@@ -103,7 +103,7 @@ void ASpaceTraffic::PopulatePlanets(const TArray<TObjectPtr<APlanetBody>>& Plane
 	PopulateWith(List, Rng, true);
 }
 
-bool ASpaceTraffic::IsShipName(const FString& Name) { for (const TCHAR* N : ShipNames) { if (Name.Equals(N, ESearchCase::IgnoreCase)) { return true; } } return false; }
+bool ASpaceTraffic::IsShipName(const FString& Name) { for (const TCHAR* N : ShipNames) { if (SlonkPowers::IsSameName(Name, N)) { return true; } } return false; }
 
 FString ASpaceTraffic::SpareShipName() const
 {
