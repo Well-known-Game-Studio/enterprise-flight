@@ -80,6 +80,8 @@ public:
 	void Give(SlonkAid::EOrder InOrder, AActor* InMark = nullptr);
 	/** She goes back to being nobody's. */
 	void Part();
+	/** She is keeping her place by us, and goes as we go. */
+	bool IsBeside() const { return bCompany && bBeside; }
 	bool IsCompany() const { return bCompany; }
 	SlonkAid::EOrder GetOrder() const { return Order; }
 	/** The place she keeps, as seen from the Enterprise (cm). */

@@ -48,7 +48,9 @@ The last line on the hail panel is always a call to any Starfleet ship, and it s
 
 She comes out of warp near us, takes a place off the bow and keeps it at any speed, and follows when we go to warp inside the system. On the channel she can be told to stay with us, attack our target, hold where she is, cover us or go back to her work. Up to three can be with us at once. Our own lock passes her over when it looks for the nearest target, and our beams and torpedoes go by her unless they are meant for her.
 
-She is not ours to do as we like with. She does not fire on a friend, on a ship that has struck or on one that has done nothing. If we began it she keeps the other off us, but will not hunt her down unless she thinks well of us. She breaks off when she is badly hurt, and when it has been quiet for a minute one that left work for us goes back to it. Fighting side by side raises her regard for us. Her own mission waits while she is here, and what a fight did to her she takes home with her.
+She is not ours to do as we like with. She does not fire on a friend, on a ship that has struck or on one that has done nothing. If we began it she keeps the other off us, but will not hunt her down unless she thinks well of us. She breaks off when she is badly hurt, and when it has been quiet for a minute one that left work for us goes back to it. Fighting side by side raises her regard for us. Her own mission waits while she is here, and what a fight did to her she takes home with her. If she is lost at our side the other captains hear of it, and think a little less of us.
+
+![The USS Crockett off the bow over a planet; what she can be told on the hail panel; both ships firing on a Klingon; and the tactical board with the two of them and the call for help](media/company.jpg)
 
 ### Losing
 

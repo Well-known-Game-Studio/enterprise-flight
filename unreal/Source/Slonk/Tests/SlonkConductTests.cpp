@@ -491,8 +491,12 @@ bool FSlonkCompanyCalled::RunTest(const FString&)
 	// (We move first, as in the game she is made to wait for us.)
 	for (int32 i = 0; i < 400; ++i) { Speed = FMath::Min(Speed * 1.05 + 1.0e3, 1.0e9); M.Us->SetActorLocation(M.Us->GetActorLocation() + FVector(Speed * 0.05, 0.0, 0.0)); M.Go(0.05f); Worst = FMath::Max(Worst, M.OffPlace(Hood)); }
 	TestTrue(TEXT("She waits for us to move"), Hood->PrimaryActorTick.GetPrerequisites().ContainsByPredicate([&M](const FTickPrerequisite& P) { const UObject* O = P.PrerequisiteObject.Get(); return O == (const UObject*)M.Us || O == (const UObject*)M.Us->Movement.Get(); }));
-	 AddInfo(FString::Printf(TEXT("%.2f km from it at %.0f km/s"), Worst, Speed / 1.0e5));
+	AddInfo(FString::Printf(TEXT("%.2f km from it at %.0f km/s"), Worst, Speed / 1.0e5));
 	TestTrue(TEXT("She stays there whatever we do"), Worst < 0.5 && Speed > 1.0e8);
+	// With the clock run fast we go tens of thousands of kilometres in a frame, and whoever looks in the middle of it finds her that far off.
+	bool bWarped = false; Worst = 0.0;
+	for (int32 i = 0; i < 60; ++i) { M.Us->SetActorLocation(M.Us->GetActorLocation() + FVector(3.0e9, 0.0, 0.0)); M.Us->Company->TickComponent(0.25f, LEVELTICK_All, nullptr); M.Go(0.05f); Worst = FMath::Max(Worst, M.OffPlace(Hood)); bWarped |= Hood->IsInWarp(); }
+	TestTrue(TEXT("nor does she lose us with the clock run fast"), Worst < 0.5 && !bWarped && Hood->Conduct->IsBeside());
 	double Nearest = 1.0e9;
 	M.Go(20.f, [&]() { M.Us->SetActorRotation((M.Us->GetActorQuat() * FQuat(FVector::UpVector, 0.02)).GetNormalized()); Nearest = FMath::Min(Nearest, M.Km(Hood)); });
 	TestTrue(TEXT("and does not run us down when we turn"), Nearest > 0.6);

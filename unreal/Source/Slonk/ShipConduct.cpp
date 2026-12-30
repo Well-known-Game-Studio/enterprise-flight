@@ -548,8 +548,9 @@ bool UShipConductComponent::KeepPlace(float Dt)
 	const FVector Here = S->GetActorLocation(), Of = Us->GetActorLocation();
 	const FNature N = NatureOf(S->GetBuiltClass(), S->Seed);
 	const bool bWarp = Us->WarpDrive && Us->WarpDrive->IsWarpEngaged();
-	// Told to stay, or with us gone where she cannot follow, she lies where she is.
-	if (Order == SlonkAid::EOrder::Hold || Order == SlonkAid::EOrder::Go || bWarp || FVector::DistSquared(Here, Of) > FMath::Square(1.0e8))
+	// Told to stay, or with us gone where she cannot follow, she lies where she is. (Beside us, how far off we are just now says nothing:
+	// it is what we have gone in this frame, which with the clock run fast is thousands of kilometres.)
+	if (Order == SlonkAid::EOrder::Hold || Order == SlonkAid::EOrder::Go || bWarp || (!bBeside && FVector::DistSquared(Here, Of) > FMath::Square(1.0e8)))
 	{
 		bBeside = false; S->SetVelocityOf(S->Velocity * FMath::Max(0.f, 1.f - Dt * 0.5f)); S->SetActorLocation(Above(Here + S->Velocity * Dt));
 		return true;

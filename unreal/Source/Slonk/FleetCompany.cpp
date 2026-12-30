@@ -257,7 +257,7 @@ void UFleetCompanyComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 		M.bFought = M.bFought || (bEngaged && V->Conduct->GetPostureOf() == EVesselPosture::Firing);
 		if (V->Conduct->GetOrder() == SlonkAid::EOrder::Hold || bEngaged) { M.Quiet = 0.f; continue; }
 		// We are out of warp somewhere else at this star: she comes after us.
-		if (Off > 1.0e8 && !bAtWarp && !V->IsInWarp() && !bOut) { V->WarpTo(Arrival(M.Place)); continue; }
+		if (Off > 1.0e8 && !V->Conduct->IsBeside() && !bAtWarp && !V->IsInWarp() && !bOut) { V->WarpTo(Arrival(M.Place)); continue; }
 		// It is over, and there is work that she left.
 		M.Quiet = bNeed ? 0.f : M.Quiet + Dt;
 		if (M.bNeed && M.bLeftWork && M.Quiet > 60.f) { Release(i, TEXT("If you can manage from here, Enterprise, we left something half done.")); }
@@ -269,5 +269,5 @@ FString UFleetCompanyComponent::StateText(const FMember& M) const
 {
 	const AProceduralStarship* V = M.Ship.Get(); if (!V || !V->Conduct) { return FString(); }
 	if (!M.bHere) { return M.bUnderWay ? FString(TEXT("on her way")) : FString::Printf(TEXT("getting under way, %.0f s"), FMath::CeilToFloat(M.Ready)); }
-	return V->Conduct->IsEngaged() ? FString(TEXT("fighting")) : V->IsInWarp() ? FString(TEXT("coming after us")) : SlonkAid::Doing(V->Conduct->GetOrder());
+	return V->Conduct->IsEngaged() ? FString(TEXT("fighting")) : V->IsInWarp() || (!V->Conduct->IsBeside() && V->Conduct->GetOrder() != SlonkAid::EOrder::Hold && FVector::DistSquared(V->GetActorLocation(), GetOwner()->GetActorLocation()) > FMath::Square(1.0e8)) ? FString(TEXT("coming after us")) : SlonkAid::Doing(V->Conduct->GetOrder());
 }
