@@ -185,8 +185,11 @@ void UShipConductComponent::RaiseAlarm(const ASpaceVessel& Victim, AActor* By)
 	if (!Victim.GetWorld()) { return; }
 	// (A craft of ours is ours, to them as well.)
 	if (const AStarshipPawn* P = Cast<AStarshipPawn>(By); P && P->IsShuttle()) { if (AStarshipPawn* Us = TheEnterprise(&Victim)) { By = Us; } }
+	// (Who is with us has seen who began it, and does not hold it against us that we fire back.)
+	const bool bOnlyBack = By && By->IsA<AStarshipPawn>() && Victim.bHasHitUs && !Victim.bWeBegan;
 	for (TActorIterator<AProceduralStarship> It(Victim.GetWorld()); It; ++It)
 	{
+		if (bOnlyBack && It->Conduct && It->Conduct->bCompany) { continue; }
 		if (*It == &Victim || *It == By || !It->Conduct || It->IsDying() || It->IsAway() || FVector::DistSquared(It->GetActorLocation(), Victim.GetActorLocation()) > FMath::Square(HelpCm)) { continue; }
 		if (SlonkPowers::AreTogether(**It, Victim)) { It->Conduct->Alarm(By); }
 	}

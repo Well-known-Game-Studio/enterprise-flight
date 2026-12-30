@@ -796,6 +796,8 @@ bool FSlonkCompanyOrders::RunTest(const FString&)
 		FCompanyStage M(TEXT("SlonkCompanyBoth")); AProceduralStarship* Hers = M.Add(EStarshipClass::AndorianCruiser, TEXT("Kumari"), FVector(20.0, 5.0, 0.0)); M.Hit(Hers, 40.f); M.Go(3.f); Hers->bHasHitUs = true; Hers->bWeBegan = false;
 		AProceduralStarship* Near = M.Add(EStarshipClass::Constitution, TEXT("USS Potemkin"), FVector(0.0, 200.0, 0.0)); M.Go(2.f); TestTrue(TEXT("The Andorian is at us"), Hers->GetPosture() != EVesselPosture::Passive && Hers->bHasHitUs); TestFalse(TEXT("Not for the friend"), Near->Conduct->IsCompany());
 		M.Raider(TEXT("IKS Test"), FVector(12.0, 0.0, 0.0)); Hers->bWeBegan = false; M.Go(2.f); TestTrue(TEXT("for the Klingon she comes"), Near->Conduct->IsCompany());
+		// (The Andorian began it.)
+		M.Hit(Hers, 40.f); M.Go(1.f); TestTrue(TEXT("and does not hold it against us that we fire back at the Andorian"), Near->Conduct->IsCompany() && Near->Conduct->GetFoe() != M.Us && Near->Conduct->GetFoe() != Hers);
 	}
 	{
 		// One that strikes to us has struck to her too.
