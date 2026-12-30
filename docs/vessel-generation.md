@@ -774,3 +774,11 @@ The D7 uses a light satin shell with minimal wear. The standard K’t’inga use
 Glow slot 0 carries impulse lighting and the standard K’t’inga emitter. Slot 1 carries the nacelle strips and end faces. The flagship uses cyan in slot 1 while the two impulse banks remain red. The D7 and flagship use a dark, fixed torpedo aperture. This pass does not animate a firing state.
 
 Run `Slonk.Vessel.KlingonCruisers` to check the shoulder points, trailing edges and material assignments on the generated meshes. Verify the drive and impulse colors in a lit Unreal capture.
+
+## R115 D’deridex proportions
+
+Spawn `Dderidex` at 135300 cm with seed 66. Compare the [plan and side elevations](https://www.ex-astris-scientia.org/scans/shipcollection/dderidex-views.jpg) with the [studio and episode views](https://www.ex-astris-scientia.org/scans/romulans1.htm). Use the second [filming miniature](https://www.ex-astris-scientia.org/articles/warbird.htm) for the illuminated forehead. Width and height are approximately 63% and 27% of length. In profile, look for the narrow throat, descending beak and a long opening behind each engine.
+
+The standard ship fits the shared command loft, stern and drives in separate vertex ranges. Keep the window meshes, hull fittings, flood targets and formation lights in the corresponding frames. The wing and its cover strips use the same span curve. The heavy warbird retains its original dimensions and arches.
+
+Run `Slonk.Vessel.RomulanHulls` for the envelope, prow, deck rows, fixture ranges and clearance through the central opening. Check both warbirds from the front, side and above using the same seed.
