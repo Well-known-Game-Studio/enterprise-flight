@@ -378,6 +378,13 @@ float glit = 0.0;
         float glint = 1.-smoothstep(.06,.19,length(eye-float2(.25,.31)));
         wcol = float3(.009,.006,.006)+iris*ring*(.80-.45*eye.y)+glint*.88;
         Rough = .14;
+        // Both eyes share a clock. The lids cover the glint and leave a dark seam.
+        float rate = (611. + floor(Seed * 519.)) / 3600.;
+        float dt = abs(frac(T * rate + Seed * 19.21) - .5) / rate;
+        float opening = smoothstep(.022,.128,dt);
+        float lid = smoothstep(opening * 1.13 - .09, opening * 1.13, abs(eye.y));
+        wcol = lerp(wcol,coat*(.15+.71*smoothstep(.015,.15,abs(eye.y))),lid);
+        Rough = lerp(Rough,.81,lid);
     }
     // Fading out over the last fifth of its fade, a walker at a time by a number of its own that holds from frame to
     // frame (a speck far off is drawn whole or not at all, as the temporal upscaler needs a speck to be).
@@ -966,6 +973,24 @@ WPO_CODE = r"""
     {
         // The neck and head, turned about the neck's root (its plan's, NeckX and NeckZ: the Earth grazer's 14 and 40), the
         // root itself held to the body, by its plan's share of the Earth grazer's swing (PitchK).
+        // Separate closed jaw and ear surfaces. Apply local motion before turning the head.
+        if (abs(VC.r - 0.59) < 0.01)
+        {
+            float wchew = 6.2831853 * frac(T * ((4011.0 + floor(Seed * 1823.0)) / 3600.0) + Seed * 7.0);
+            float wfeedK = (1.0 - wtr) * (1.0 - walarm) * (1.0 - wrest) * (1.0 - wlook) * smoothstep(34.0, 47.0, LP.x);
+            p.z -= wfeedK * (0.64 - 0.64 * cos(wchew));
+            p.y += wfeedK * 0.46 * sin(wchew);
+        }
+        else if (abs(VC.r - 0.72) < 0.01)
+        {
+            float wside = LP.y < 0.0 ? -1.0 : 1.0;
+            float wfreq = (853.0 + floor(frac(Seed * 31.11 + wside * 0.24) * 984.0)) / 3600.0;
+            float wtick = frac(T * wfreq + Seed * 3.9 + wside * 0.18) / wfreq;
+            float wflick = smoothstep(0.0, 0.09, wtick) * (1.0 - smoothstep(0.09, 0.39, wtick)) * smoothstep(0.0, 8.0, 33.0 - LP.x);
+            p.x -= 3.1 * wflick;
+            p.y += 2.2 * wside * wflick;
+            p.z -= 2.0 * wflick;
+        }
         float wa = wpitch * PitchK * smoothstep(0.0, 0.3, VC.g);
         float wrx = p.x - NeckX;
         float wrz = p.z - NeckZ;

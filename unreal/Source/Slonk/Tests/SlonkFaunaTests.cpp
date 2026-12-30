@@ -1479,7 +1479,7 @@ namespace
 	constexpr uint32 MaterialMoteBlockCrc = 0xa89449edu;
 	/** The material and WalkerMotion both apply the member's phase at each pivot,
 	 *  vary swing height and sample the path at touchdown. */
-	constexpr uint32 MaterialWalkerBlockCrc = 0xcb689a11u;
+	constexpr uint32 MaterialWalkerBlockCrc = 0x8d6bd17au;
 	/** The leaper branch's CRCs, in WPO_CODE and in CODE, when SlonkFauna::LeaperMotion, LeaperShown and LeaperTurn were
 	 *  last brought in line with them (the alien fish's forms and the glow organs taken in, their light dimmed by the speck
 	 *  floor's growth as SlonkFauna::GlowSpeckDim has it; an Earth fish's FishForm 0 the motion and the reading of its leap
@@ -4361,6 +4361,64 @@ bool FSlonkIndividualGaitTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWalkerWildlifeTest, "Slonk.Fauna.WalkerWildlife", SLONK_TEST_FLAGS)
+bool FSlonkWalkerWildlifeTest::RunTest(const FString&)
+{
+	using namespace SlonkFauna;
+	FFaunaWorld W = EarthHerds();
+	W.bMixedWildlife = true;
+	TArray<FFaunaGroup> Groups;
+	HerdsOverGlobe(W, 30000, Groups);
+	int32 Packs = 0, Colonies = 0, Invalid = 0;
+	for (const FFaunaGroup& G : Groups)
+	{
+		if (G.Role == Walker::ERole::Grazer) { continue; }
+		const bool Small = G.Role == Walker::ERole::LongEar;
+		Small ? ++Colonies : ++Packs;
+		if (G.Members < (Small ? 6 : 2) || G.Members > (Small ? 12 : 4)) { ++Invalid; }
+		TArray<FTransform> Instances;
+		TArray<float> Data;
+		MembersOf(G, Instances, Data);
+		if (Instances.Num() != G.Members || Data.Num() != G.Members * Custom::Num) { ++Invalid; continue; }
+		for (int32 J = 0; J < G.Members; ++J)
+		{
+			const float Size = Data[J * Custom::Num + Custom::SizeM];
+			const double Steps = .01 * G.LengthCm / Data[J * Custom::Num + Custom::RateHz];
+			if (Size < (Small ? .57f : 1.48f) || Size > (Small ? .93f : 2.14f) ||
+				!FMath::IsNearlyEqual(Size, float(Instances[J].GetScale3D().X)) || FMath::Abs(Steps - FMath::RoundToDouble(Steps)) > .002) { ++Invalid; }
+		}
+	}
+	AddInfo(FString::Printf(TEXT("%d groups including %d packs and %d colonies, %d invalid"), Groups.Num(), Packs, Colonies, Invalid));
+	TestTrue(TEXT("Mixed population and whole strides"), Packs && Colonies && Groups.Num() > Packs + Colonies && !Invalid);
+
+	float C[Custom::Num] = {}, Group[HerdData::Num] = {};
+	C[Custom::PerKind] = 1.6f;
+	C[Custom::RateHz] = 1.24f;
+	C[Custom::SizeM] = 1.f;
+	C[Custom::Seed] = .17f;
+	Group[HerdData::GroundHalfCm] = 3000.f;
+	auto Difference = [&](float T, float Surface, FVector3f P)
+	{
+		Group[HerdData::ClockT0] = T;
+		const FLinearColor Tagged(Surface, .18f, 0.f, Vc::JointNeck);
+		const FLinearColor Skull(Vc::SurfaceBody, .18f, 0.f, Vc::JointNeck);
+		return (WalkerMotion(P, P, Tagged, T, C, Group, 300.f, 960.f) - WalkerMotion(P, P, Skull, T, C, Group, 300.f, 960.f)).Size();
+	};
+	bool Left = false, Right = false, Chewed = false;
+	for (int32 I = 0; I < 400; ++I)
+	{
+		const float T = I * .02f;
+		const float A = Difference(T, .72f, {22, -12, 75}), B = Difference(T, .72f, {22, 12, 75});
+		Left |= A > 2.f && B < .01f;
+		Right |= B > 2.f && A < .01f;
+		Chewed |= Difference(T, .59f, {47, 0, 38}) > .9f;
+	}
+	TestTrue(TEXT("Both ears flick independently and the resting jaw moves"), Left && Right && Chewed);
+	Group[HerdData::Travel] = 1.f;
+	TestTrue(TEXT("No chewing while travelling"), Difference(.25f, .59f, {47, 0, 38}) < .001f);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWalkerEyesTest, "Slonk.Fauna.WalkerEyes", SLONK_TEST_FLAGS)
 bool FSlonkWalkerEyesTest::RunTest(const FString&)
 {
@@ -4369,14 +4427,14 @@ bool FSlonkWalkerEyesTest::RunTest(const FString&)
 	namespace Vc = SlonkFauna::Vc;
 	FRandomStream Random(126);
 	int32 Invalid = 0, Eyes = 0;
-	for (int32 Case = 0; Case < 72; ++Case)
+	for (int32 Case = 0; Case < 74; ++Case)
 	{
 		float Factors[SlonkFauna::SpeciesShapeDraws], Size = 1.f;
 		for (float& Factor : Factors) { Factor = Random.FRand(); }
-		const FFaunaBodyPlan Plan = Case < 8 ? SlonkFauna::EarthPlan(EFaunaKind::Herd)
+		const FFaunaBodyPlan Plan = Case < 10 ? SlonkFauna::EarthPlan(EFaunaKind::Herd)
 			: SlonkFauna::AlienPlan(EFaunaKind::Herd, Case % 2, Factors, Size);
 		UE::Geometry::FDynamicMesh3 M;
-		if (!SlonkFaunaMeshes::BuildHerdLod(Plan, static_cast<uint8>(Case % 8), 0, M)) { return false; }
+		if (!SlonkFaunaMeshes::BuildHerdLod(Plan, static_cast<uint8>(Case % 10), 0, M)) { return false; }
 		const auto* UV = M.Attributes()->PrimaryUV();
 		const auto* Colors = M.Attributes()->PrimaryColors();
 		int32 Left = 0, Right = 0, Rims = 0;
@@ -4405,7 +4463,7 @@ bool FSlonkWalkerEyesTest::RunTest(const FString&)
 		if (Left < 2 || Right < 2 || Rims < (Left + Right) * 3) { ++Invalid; }
 		Eyes += (Left + Right) / 2;
 	}
-	AddInfo(FString::Printf(TEXT("72 walkers, %d eye domes, %d invalid"), Eyes, Invalid));
+	AddInfo(FString::Printf(TEXT("74 walkers, %d eye domes, %d invalid"), Eyes, Invalid));
 	TestEqual(TEXT("Each walker has isolated, attached eyes with usable iris coordinates"), Invalid, 0);
 	return true;
 }
@@ -4419,23 +4477,25 @@ bool FSlonkFieldFormsTest::RunTest(const FString&)
 	TSet<uint32> Shapes;
 	double Clearance = 100.;
 	int32 Faces = 0, Legs = 0, Below = 0, Most = 0, Medium = 0, Distant = 0;
-	for (int32 Sample = 0; Sample < 132; ++Sample)
+	for (int32 Sample = 0; Sample < 134; ++Sample)
 	{
 		float Factors[SlonkFauna::SpeciesShapeDraws], Size = 1.f;
 		for (float& Factor : Factors) { Factor = Random.FRand(); }
-		const bool Earth = Sample < 4;
+		const bool Earth = Sample < 6;
 		const FFaunaBodyPlan Plan = Earth ? SlonkFauna::EarthPlan(EFaunaKind::Herd)
 			: SlonkFauna::AlienPlan(EFaunaKind::Herd, Sample % 2, Factors, Size);
 		const uint8 Breed = Earth ? static_cast<uint8>(4 + Sample) : 0;
 		const auto S = SlonkFauna::Walker::ShapeOf(Plan);
 		if (Earth)
 		{
-			UStaticMesh* Asset = SlonkFaunaMeshes::GetMesh(Plan, EFaunaKind::Herd, Breed);
+			using ERole = SlonkFauna::Walker::ERole;
+			const ERole Role = Sample == 4 ? ERole::Stalker : Sample == 5 ? ERole::LongEar : ERole::Grazer;
+			UStaticMesh* Asset = SlonkFaunaMeshes::GetMesh(Plan, EFaunaKind::Herd, Breed, Role);
 			if (!Asset || Asset->GetNumLODs() != 4) { return false; }
 			Herds.Add(Asset);
-			TestTrue(TEXT("Repeated herd identifiers reuse the asset"), Asset == SlonkFaunaMeshes::GetMesh(Plan, EFaunaKind::Herd, Breed + 8));
+			TestTrue(TEXT("Repeated herd identifiers reuse the asset"), Asset == SlonkFaunaMeshes::GetMesh(Plan, EFaunaKind::Herd, Breed + 8, Role));
 		}
-		else if (S.Form == SlonkFauna::Walker::EForm::Insectoid) { Shapes.Add(6 + (Plan.Hash() >> 4) % 3); }
+		else if (S.Form == SlonkFauna::Walker::EForm::Insectoid) { Shapes.Add(((Plan.Hash() >> 8) & 3u) == 3u ? 9 : 6 + (Plan.Hash() >> 4) % 3); }
 		else { Shapes.Add((Plan.Hash() >> 4) % 4); }
 		for (int32 Lod = 0; Lod < 3; ++Lod)
 		{
@@ -4468,9 +4528,9 @@ bool FSlonkFieldFormsTest::RunTest(const FString&)
 			if (Feet.Num() != (Breed == 6 ? 2 : S.NumLegs)) { ++Legs; }
 		}
 	}
-	AddInfo(FString::Printf(TEXT("132 samples, peak %d / %d / %d tris, clearance %.2f, bad faces %d, below %d, bad feet %d"), Most, Medium, Distant, Clearance, Faces, Below, Legs));
-	TestEqual(TEXT("Distinct herd caches"), Herds.Num(), 4);
-	TestEqual(TEXT("All alien branches represented"), Shapes.Num(), 7);
+	AddInfo(FString::Printf(TEXT("134 samples, peak %d / %d / %d tris, clearance %.2f, bad faces %d, below %d, bad feet %d"), Most, Medium, Distant, Clearance, Faces, Below, Legs));
+	TestEqual(TEXT("Distinct herd caches"), Herds.Num(), 6);
+	TestEqual(TEXT("All alien branches represented"), Shapes.Num(), 8);
 	TestTrue(TEXT("Detail tiers within budget"), Most <= 3200 && Medium <= 600 && Distant <= 38);
 	TestEqual(TEXT("Nondegenerate, consistently wound"), Faces, 0);
 	TestEqual(TEXT("All feet touch down"), Legs, 0);

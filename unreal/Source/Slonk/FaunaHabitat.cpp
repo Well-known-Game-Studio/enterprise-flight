@@ -291,12 +291,12 @@ bool SlonkFauna::FFaunaWorld::operator==(const FFaunaWorld& O) const
 	};
 	return P == O.P && SameProfile(Profile, O.Profile) && Palette.Mountain == O.Palette.Mountain && Palette.Land == O.Palette.Land && Palette.Land2 == O.Palette.Land2
 		&& Palette.Ice == O.Palette.Ice && Life == O.Life && Density == O.Density && KindMask == O.KindMask && bTowns == O.bTowns && (!bTowns || SamePeople(People, O.People))
-		&& Sea == O.Sea;
+		&& Sea == O.Sea && bMixedWildlife == O.bMixedWildlife;
 }
 
 bool SlonkFauna::FFaunaGroup::operator==(const FFaunaGroup& O) const
 {
-	return Id == O.Id && Kind == O.Kind && Habitat == O.Habitat && Seed == O.Seed && Species == O.Species && Plan == O.Plan && Centre == O.Centre && East == O.East && North == O.North
+	return Id == O.Id && Role == O.Role && Kind == O.Kind && Habitat == O.Habitat && Seed == O.Seed && Species == O.Species && Plan == O.Plan && Centre == O.Centre && East == O.East && North == O.North
 		&& RadiusCm == O.RadiusCm && Lobe == O.Lobe && LobePhase == O.LobePhase && MeanderCm == O.MeanderCm && Lobes == O.Lobes && MeanderK == O.MeanderK
 		&& BobK == O.BobK && PeriodSec == O.PeriodSec && Phase0 == O.Phase0 && Turn == O.Turn && CruiseCm == O.CruiseCm && BobCm == O.BobCm
 		&& LengthCm == O.LengthCm && SpeedCmS == O.SpeedCmS && Ground == O.Ground && Members == O.Members && SpanM == O.SpanM && SpacingM == O.SpacingM
@@ -565,7 +565,7 @@ namespace
 	double HerdShortStrideM(const FFaunaGroup& G)
 	{
 		const SlonkFauna::Walker::FShape S = SlonkFauna::Walker::ShapeOf(G.Plan);
-		return S.StrideShare * FMath::Clamp(0.9 * (double)G.SpanM, S.MinSizeM, S.MaxSizeM);
+		return S.StrideShare * FMath::Clamp(0.9 * (double)G.SpanM, G.Role == SlonkFauna::Walker::ERole::LongEar ? .5 : S.MinSizeM, S.MaxSizeM);
 	}
 	/** How far apart a herd's walkers' grazing circles' middles are kept, cm: its spacing, but never less than the longest
 	 *  of them and the two smallest circles they amble round (three of the longest one's strides round) between them. */
@@ -747,6 +747,19 @@ namespace
 		G.CycleSec = HerdCycles[FMath::Min((int32)(Dr.Next() * UE_ARRAY_COUNT(HerdCycles)), (int32)UE_ARRAY_COUNT(HerdCycles) - 1)];
 		G.WalkCmS = 100.0 * FMath::Lerp(1.0, 1.4, Dr.Next());
 		G.TrotCmS = 100.0 * FMath::Lerp(2.4, 3.4, Dr.Next());
+		// Use the existing cell seed without consuming a habitat draw. Pick the
+		// pace before integrating the loop so that the foot cycles still close.
+		if (W.bMixedWildlife && IsEarthPlan(G.Kind, G.Plan))
+		{
+			const uint32 Roll = G.Seed % 16u;
+			if (Roll < 2u) { G.Role = Walker::ERole::Stalker; }
+			else if (Roll < 5u)
+			{
+				G.Role = Walker::ERole::LongEar;
+				G.WalkCmS *= .54;
+				G.TrotCmS *= .64;
+			}
+		}
 		G.RampSec = 4.0;
 		const double WalkLen = G.CycleSec * FMath::Lerp(0.28, 0.36, Dr.Next());
 		const double TrotLen = FMath::Max(G.CycleSec * FMath::Lerp(0.07, 0.11, Dr.Next()), 2.0 * G.RampSec + 4.0);
@@ -790,6 +803,18 @@ namespace
 		{
 			G.SpanM = FMath::Clamp(G.SpanM * Sp.SizeScale, (float)Shape.MinSizeM, (float)(Shape.MaxSizeM / 1.1));
 			G.SpacingM *= Sp.SizeScale;
+		}
+		if (G.Role == Walker::ERole::Stalker)
+		{
+			G.Members = 2 + int32(Un * 3.);
+			G.SpanM = 1.65f + .29f * float(Un);
+			G.SpacingM = 4.1f;
+		}
+		else if (G.Role == Walker::ERole::LongEar)
+		{
+			G.Members = 6 + int32(Un * 7.);
+			G.SpanM = .64f + .20f * float(Un);
+			G.SpacingM = 2.45f;
 		}
 		// Its formation wide enough for its circles' middles to lie that far apart (they fill under half of it).
 		G.FormationCm = FMath::Sqrt((double)G.Members) * FMath::Max(100.0 * G.SpacingM * 0.55, 0.75 * HerdKeepCm(G));
@@ -1405,14 +1430,15 @@ namespace
 		for (int32 i = 0; i < N; ++i)
 		{
 			const FVector At = P[i];
-			const double Size = FMath::Clamp((double)G.SpanM * Rng.FRandRange(0.9f, 1.1f), Shape.MinSizeM, Shape.MaxSizeM);
+			const bool Small = G.Role == SlonkFauna::Walker::ERole::LongEar;
+			const double Size = FMath::Clamp((double)G.SpanM * Rng.FRandRange(0.9f, 1.1f), Small ? .5 : Shape.MinSizeM, Shape.MaxSizeM);
 			// A stride of about its form's share of its length, its herd's loop a whole number of them.
 			const double Laps = FMath::Max(FMath::RoundToDouble(LoopM / (Shape.StrideShare * Size)), 1.0);
 			const double Stride = LoopM / Laps;
 			// Its grazing circle, a whole number of strides round (at least three), no wider than the box allows, and
 			// keeping to its half of the room its nearest neighbour leaves it past the longest walker's length: any two
 			// circles then leave that length between the walkers going round them.
-			int32 K = FMath::Max(FMath::RoundToInt32(UE_DOUBLE_TWO_PI * Rng.FRandRange(1.2f, (float)SlonkFauna::Walker::MaxCircleM) / Stride), 3);
+			int32 K = FMath::Max(FMath::RoundToInt32(UE_DOUBLE_TWO_PI * Rng.FRandRange(Small ? .46f : 1.2f, Small ? 1.f : (float)SlonkFauna::Walker::MaxCircleM) / Stride), 3);
 			while (K > 3 && K * Stride / UE_DOUBLE_TWO_PI > SlonkFauna::Walker::MaxCircleM) { --K; }
 			// No wider than its form lets the speck floor's growth and its circle stay in its instance's box together (an
 			// insectoid's: Walker::FShape::CircleShare; no bound on the Earth's grazer).
@@ -3134,6 +3160,24 @@ FVector3f SlonkFauna::WalkerMotion(const FVector3f& LP, const FVector3f& LPP, co
 	{
 		// The neck and head, turned about the neck's root (its plan's), the root itself held to the body, by its plan's share
 		// of the Earth grazer's swing.
+		// Separate closed jaw and ear surfaces. Apply local motion before turning the head.
+		if (FMath::Abs(VC.R - 0.59f) < 0.01f)
+		{
+			const float wchew = 6.2831853f * FracF(T * ((4011.0f + FMath::FloorToFloat(Seed * 1823.0f)) / 3600.0f) + Seed * 7.0f);
+			const float wfeedK = (1.0f - W.Travel) * (1.0f - Alarm) * (1.0f - Rest) * (1.0f - Look) * SmoothStepF(34.0f, 47.0f, LP.X);
+			P.Z -= wfeedK * (0.64f - 0.64f * FMath::Cos(wchew));
+			P.Y += wfeedK * 0.46f * FMath::Sin(wchew);
+		}
+		else if (FMath::Abs(VC.R - 0.72f) < 0.01f)
+		{
+			const float wside = LP.Y < 0.0f ? -1.0f : 1.0f;
+			const float wfreq = (853.0f + FMath::FloorToFloat(FracF(Seed * 31.11f + wside * 0.24f) * 984.0f)) / 3600.0f;
+			const float wtick = FracF(T * wfreq + Seed * 3.9f + wside * 0.18f) / wfreq;
+			const float wflick = SmoothStepF(0.0f, 0.09f, wtick) * (1.0f - SmoothStepF(0.09f, 0.39f, wtick)) * SmoothStepF(0.0f, 8.0f, 33.0f - LP.X);
+			P.X -= 3.1f * wflick;
+			P.Y += 2.2f * wside * wflick;
+			P.Z -= 2.0f * wflick;
+		}
 		const float A = Pitch * Rig.PitchScale * SmoothStepF(0.f, 0.3f, VC.G);
 		const float Rx = P.X - Rig.NeckX, Rz = P.Z - Rig.NeckZ;
 		const float Ca = FMath::Cos(A), Sa = FMath::Sin(A);

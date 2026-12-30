@@ -1978,8 +1978,10 @@ namespace
 		}
 	}
 
-	// Walker red selects the eye, pale facial markings or the lip and nostril recesses.
+	// Walker red selects facial surfaces. The jaw and ear values also drive
+	// motion in WalkerMotion and the matching fauna material vertex shader.
 	// Each eye keeps its own planar iris coordinates through the feeding pose.
+	constexpr float JawSurface = .59f, EarSurface = .72f;
 	constexpr float EyeSurface = 1.f, PaleSurface = .625f, LipSurface = .85f;
 
 	void WalkerEye(FBuild& Mesh, FVector Center, double Side, double Radius, float Flex, float Joint = Vc::JointNeck)
@@ -2094,7 +2096,7 @@ bool SlonkFaunaMeshes::BuildCloseGrazer(const FFaunaBodyPlan& Plan, uint8 Breed,
 	            {{48, 0, Nose + .4}, 3.55, 2.6, 1.f}},
 	           Neck, Body);
 	GrazerLoft(M, Y, Z, 10, {{{Cheek, 0, Brow - 4}, 3, 2, .5f}, {{43, 0, Nose - 1}, 3.6, 2.1, .85f}, {{47.8, 0, Nose - 2.2}, 3, 1.25, 1.f}},
-	           Neck, Body);
+	           Neck, JawSurface);
 	GrazerLoft(M, Y, Z, 10, {{{46.4, 0, Nose + 1.3}, 3.56, 2.8, 1.f}, {{48.5, 0, Nose + .6}, 3.85, 2.5, 1.f}, {{49.6, 0, Nose}, 2.6, 1.5, 1.f}},
 	           Neck, PaleSurface);
 	for (const double Side : {-1., 1.})
@@ -2125,7 +2127,7 @@ bool SlonkFaunaMeshes::BuildCloseGrazer(const FFaunaBodyPlan& Plan, uint8 Breed,
 		           {{{Cheek - 2, Side * (Face - 2), Brow + 2}, 2, 1, .5f},
 		            {{Cheek - 4, Side * (Face + 2), Brow + 4}, 2.6, 1.5, .5f},
 		            {{Cheek - 7, Side * Reach, Brow + (Alien ? (Style == 3 ? 12. : 4.) : 7.)}, .3, .35, .5f}},
-		           Neck, Body);
+		           Neck, EarSurface);
 		if (Alien ? (Plan.Ornament & 1) != 0 : Style != 3)
 		{
 			const double Sweep = Alien ? 6. : Heavy ? 1. : -6.;
@@ -2177,6 +2179,10 @@ namespace
 	enum class EFieldForm : uint8
 	{
 		Standard,
+		Stalker,
+		LongEar,
+		Crown,
+		Reaper,
 		Bison,
 		Browser,
 		Runner,
@@ -2196,6 +2202,10 @@ namespace
 		case EForm::Grazer:
 			switch (Breed)
 			{
+			case SlonkFaunaMeshes::StalkerBuild:
+				return EFieldForm::Stalker;
+			case SlonkFaunaMeshes::LongEarBuild:
+				return EFieldForm::LongEar;
 			case 4:
 				return EFieldForm::Bison;
 			case 5:
@@ -2214,10 +2224,13 @@ namespace
 				return EFieldForm::Sail;
 			case 2:
 				return EFieldForm::Wedge;
+			case 3:
+				return EFieldForm::Crown;
 			default:
 				return EFieldForm::Standard;
 			}
 		case EForm::Insectoid:
+			if (((Plan.Hash() >> 8) & 3u) == 3u) { return EFieldForm::Reaper; }
 			switch ((Plan.Hash() >> 4) % 3)
 			{
 			case 0:
@@ -2336,6 +2349,22 @@ namespace
 				const FVector Foot = Bird ? FVector(-4., L.Hip.Y < 0.f ? -6. : 6., 0.) : FVector(L.Foot);
 				DistantLeg(Foot + Z * H, Foot, L.Phase, 4.);
 			}
+			if (Form == EFieldForm::LongEar || Form == EFieldForm::Crown)
+			{
+				const bool Ears = Form == EFieldForm::LongEar;
+				for (double Side : {-1., 1.})
+				{
+					const FVector Out = Y * Side;
+					auto Tip = [&](FVector P)
+					{
+						return M.Vert(P, Out, WalkerUV(P), WalkerCol(Coat, Ears ? Flex : 0.f, Vc::SideMiddle, Ears ? Head : Rigid));
+					};
+					const FVector Root = Ears ? FVector(34, Side * 4, Brow) : FVector(-10, Side * 5, H);
+					const double Width = Ears ? 6. : 22.;
+					const FVector End = Ears ? FVector(21, Side * 12, Brow + 39) : FVector(-23, Side * 38, 72);
+					TriFacing(M, Tip(Root - X * Width), Tip(Root + X * Width), Tip(End), Out);
+				}
+			}
 			if (Bird || Sail)
 			{
 				auto V = [&](FVector P) { return M.Vert(P, Y, WalkerUV(P), WalkerCol(Coat, 0.f, Vc::SideMiddle, Rigid)); };
@@ -2344,10 +2373,10 @@ namespace
 			}
 		}
 
-		void DistantBug(const SlonkFauna::Walker::FShape& Rig, bool Radial, bool High, double H, double W)
+		void DistantBug(const SlonkFauna::Walker::FShape& Rig, bool Radial, bool High, bool Reaper, double H, double W)
 		{
 			const double End = Radial ? 28. : 45.;
-			GrazerLoft(M, Y, Z, 3, {{{-End, 0, H}, W * .68, 8.}, {{0, 0, H + 2}, W * 1.23, 14.}, {{End, 0, H}, W * .69, 8.}}, Rigid, Coat);
+			GrazerLoft(M, Y, Z, 3, {{{-End, 0, Reaper ? 77. : H}, W * .68, 8.}, {{0, 0, H + 2}, W * 1.23, 14.}, {{End, 0, H}, W * .69, 8.}}, Rigid, Coat);
 			for (int32 I = 0; I < Rig.NumLegs; ++I)
 			{
 				const auto& L = Rig.Legs[I];
@@ -2365,11 +2394,33 @@ namespace
 
 		void Arthropod(const SlonkFauna::Walker::FShape& Rig, EFieldForm Form, double Scale)
 		{
-			const bool Radial = Form == EFieldForm::Compass, High = Form == EFieldForm::Stilt;
+			const bool Reaper = Form == EFieldForm::Reaper;
+			const bool Radial = Form == EFieldForm::Compass, High = Form == EFieldForm::Stilt || Reaper;
 			const double H = Radial ? 26. : High ? 39. : 14.;
 			const double W = (Radial ? 25. : High ? 10. : 19.) * Scale;
-			if (Distant) { DistantBug(Rig, Radial, High, H, W); return; }
-			Oval({Radial ? 0. : -17., 0, H}, Radial ? 28. : 32., W, High ? 9. : 11., Coat, Rigid);
+			if (Distant) { DistantBug(Rig, Radial, High, Reaper, H, W); return; }
+			if (Reaper)
+			{
+				// A rising, striped abdomen and two folded sickles clear of the tripod gait.
+				GrazerLoft(M, X, Y, Fine ? 11 : 5,
+				           {{{-2, 0, 36}, 10, 7}, {{-14, 0, 45}, 14, 9}, {{-22, 0, 58}, 17, 14},
+				            {{-30, 0, 71}, 12, 10}, {{-43, 0, 83}, 1, 1}}, Rigid, Coat);
+				for (int32 I = 0; I < (Fine ? 3 : 1); ++I)
+				{
+					const double Hinge = 52. + I * 7.;
+					GrazerLoft(M, X, Y, Fine ? 9 : 4,
+					           {{{18 - Hinge * .7, 0, Hinge}, 17, 14}, {{16 - Hinge * .7, 0, Hinge + 3}, 16, 13}}, Rigid, Dark);
+				}
+				for (double Side : {-1., 1.})
+				{
+					const FVector Elbow(28, Side * 20., 28), Hook(47, Side * 23., 56);
+					Bone({14, Side * 4, 40}, Elbow, 4, 2.6, Coat, Rigid);
+					Bone(Elbow, Hook, 3, 5, Coat, Rigid);
+					GrazerLoft(M, X, Y, Fine ? 7 : 3,
+					           {{Hook, 4, 3}, {{41, Side * 21, 62}, 5, 2}, {{25, Side * 15, 67}, .25, .2}}, Rigid, Dark);
+				}
+			}
+			else { Oval({Radial ? 0. : -17., 0, H}, Radial ? 28. : 32., W, High ? 9. : 11., Coat, Rigid); }
 			if (!Radial) { Oval({17, 0, H + 1}, 17, W * .84, 10., Coat, Rigid); }
 			// Six independently hinged legs on alternating tripods. The
 			// compass form places each knee along a spoke over its foot.
@@ -2429,6 +2480,85 @@ namespace
 			}
 		}
 
+		// Keep the feet on the same per-leg phase channels as the other
+		// quadrupeds. The haunch, hock and shoulder proportions differ.
+		void Quadruped(const SlonkFauna::Walker::FShape& Rig, EFieldForm Form)
+		{
+			const bool Hare = Form == EFieldForm::LongEar;
+			const double H = Hare ? 32. : 29., Brow = Hare ? 46. : 31.;
+			const float Flex = Hare ? .185f : .055f;
+			if (Distant) { DistantBack(Rig, Form, H, Hare ? 16. : 11., 13., Brow, Flex); return; }
+			GrazerLoft(M, Y, Z, Fine ? 15 : 6,
+			           {{{-38, 0, H}, 4., 6.}, {{-31, 0, H + 2}, 12., 12.},
+			            {{-20, 0, H + 3}, Hare ? 18. : 12., Hare ? 19. : 13.},
+			            {{-4, 0, H + 1}, Hare ? 16. : 9., Hare ? 17. : 10.},
+			            {{13, 0, H}, 12., 14.}, {{21, 0, H + 2}, 11., 14.}, {{28, 0, H + 2}, 5., 8.}}, Rigid, Coat);
+			for (int32 I = 0; I < Rig.NumLegs; ++I)
+			{
+				const auto& L = Rig.Legs[I];
+				const bool Rear = L.Hip.X < 0.f;
+				const double A = Rear ? -22. : 19.;
+				const double B = (L.Hip.Y < 0.f ? -1. : 1.) * (Rear && Hare ? 12. : 8.);
+				const double Bend = Rear ? (Hare ? 9. : 7.) : -4.;
+				Limb({A, B * .84, H + 6}, {A + Bend, B, H * .61}, {A - Bend * .68, B, H * .29}, {A, B, 0.},
+				     Rear && Hare ? 10.8 : Hare ? 5.4 : 7.2, L.Phase);
+				if (Fine)
+				{
+					GrazerLoft(M, Y, Z, 7, {{{A - 1, B, 2}, 3., 1.9, 1}, {{A + 3, B, 2.2}, 4., 2.1, 1},
+					                         {{A + (Rear && Hare ? 11. : 6.), B, 1.4}, 2.4, 1., 1}}, Vc::JointLeg, Coat, L.Phase);
+				}
+			}
+			if (Hare) { Oval({-39, 0, 37}, 10, 8, 8, PaleSurface, Vc::JointTail, .32f); }
+			else
+			{
+				GrazerLoft(M, X, Y, Fine ? 8 : 4,
+				           {{{-31, 0, 33}, 4., 4.}, {{-40, 0, 29}, 3., 3., .18f}, {{-44, 0, 21}, 2.7, 2.7, .38f},
+				            {{-46, 2, 14}, 2.6, 2.6, .74f}, {{-47, 10, 10}, 2., 2., 1}}, Vc::JointTail, Dark);
+			}
+			GrazerLoft(M, Y, Z, Fine ? 12 : 5,
+			           {{{12, 0, H}, 9, 10}, {{23, 0, (H + Brow) * .5 + 3}, 10, 10, Flex * .5f},
+			            {{32, 0, Brow}, 11, 11, Flex}, {{38, 0, Brow - 1}, 10, 10, Flex},
+			            {{43, 0, Brow - 3}, 7, 6, Flex}, {{48, 0, Brow - 4}, 5, 3, Flex}}, Head, Coat);
+			Oval({48, 0, Brow - 3}, 2, 4., 2.2, Dark, Head, Flex);
+			GrazerLoft(M, Y, Z, Fine ? 8 : 4, {{{33, 0, Brow - 6}, 7, 4, Flex}, {{42, 0, Brow - 7.4}, 6, 3, Flex},
+			           {{46, 0, Brow - 7.6}, 4.4, 1.8, Flex}, {{47.6, 0, Brow - 7.3}, 2.6, 1.1, Flex}}, Head, Hare ? JawSurface : PaleSurface);
+			for (double Side : {-1., 1.})
+			{
+				GrazerLoft(M, X, Y, Fine ? 8 : 4,
+				           {{{33, Side * 5, Brow + 5}, 4, 3, Flex}, {{29, Side * 7, Brow + 11}, 5, 3.1, Flex},
+				            {{25, Side * 10, Brow + (Hare ? 26. : 14.)}, Hare ? 6. : 2., 2., Flex},
+				            {{21, Side * 12, Brow + (Hare ? 39. : 17.)}, .6, .5, Flex}}, Head, EarSurface);
+				if (!Hare)
+				{
+					Bone({44, Side * 5, Brow - 5}, {45, Side * 4, Brow - 16}, 1.8, .16, PaleSurface, Head, Flex, Flex);
+					GrazerLoft(M, Y, Z, Fine ? 8 : 4,
+					           {{{21, Side * 14, Brow - 7}, .32, .42, Flex}, {{27, Side * 11.3, Brow - 3}, 3.4, 4.2, Flex},
+					            {{32, Side * 8., Brow}, 3.8, 5.2, Flex}, {{36, Side * 7., Brow}, 2., 2.4, Flex}}, Head, Coat);
+				}
+				if (!Fine) { continue; }
+				const FVector Eye(39, Side * 9.4, Brow + .3);
+				WalkerEye(M, Eye, Side, Hare ? 2.75 : 1.95, Flex);
+				GrazerBrow(M, Eye, Side, Flex);
+				// Tuck the orbital ridge into the skull. The small animal has a
+				// rounded arc, the hunter a descending inner brow.
+				GrazerLoft(M, Y, Z, 7,
+				           {{{31., Side * 8, Brow + 3.4}, .3, .3, Flex},
+				            {{35., Side * 9.6, Brow + 3.7}, 1.35, 1.13, Flex},
+				            {{39., Side * 9.2, Brow + (Hare ? 3.5 : 2.8)}, 1.22, .75, Flex},
+				            {{42., Side * 7.6, Brow + (Hare ? 2.1 : 1.3)}, .26, .19, Flex}}, Head, Hare ? Coat : Dark);
+				Oval({44., Side * 3.35, Brow - 4.85}, 4.7, 3.28, 2.67, PaleSurface, Head, Flex);
+				GrazerLoft(M, Y, Z, 6,
+				           {{{43, Side * 5.1, Brow - 6.85}, .17, .12, Flex},
+				            {{46, Side * 4.3, Brow - 7.14}, .52, .27, Flex},
+				            {{48, Side * 2.6, Brow - 6.6}, .14, .12, Flex}}, Head, LipSurface);
+				// The ear fold carries the same motion weights as the blade.
+				GrazerLoft(M, X, Y, 6,
+				           {{{31, Side * 9., Brow + 9}, .76, .61, Flex},
+				            {{28, Side * 10.35, Brow + (Hare ? 22. : 13.)}, 1.45, .78, Flex},
+				            {{22.5, Side * 12.1, Brow + (Hare ? 36. : 16.)}, .26, .24, Flex}}, Head, EarSurface);
+			}
+		}
+
 		void Mammal(const SlonkFauna::Walker::FShape& Rig, EFieldForm Form)
 		{
 			const bool Bull = Form == EFieldForm::Bison, Tall = Form == EFieldForm::Browser, Bird = Form == EFieldForm::Runner;
@@ -2452,6 +2582,25 @@ namespace
 			            {{18, 0, H + Rise * .37}, W * .86, R * .87},
 			            {{23, 0, H}, W * .39, R * .5}},
 			           Rigid, Coat);
+			if (Form == EFieldForm::Crown)
+			{
+				// Three pairs of lateral breathing fans and widely spaced sensory bulbs.
+				for (double Side : {-1., 1.})
+				{
+					for (int32 I = 0; I < 3; ++I)
+					{
+						const double A = 13. - I * 17., Reach = 32. + I * 3.;
+						GrazerLoft(M, X, Y, Fine ? 7 : 4,
+						           {{{A, Side * 6, 39}, 7, 5}, {{A - 2, Side * 17, 50}, 9, 5},
+						            {{A - 7, Side * Reach, 58. + I * 5.}, 5, 3}, {{A - 13, Side * (Reach + 3), 64. + I * 6.}, .4, .3}},
+						           Rigid, I == 1 ? Dark : Coat);
+					}
+					const FVector Tip(32, Side * 22, Brow + 6);
+					Bone({33, Side * 3, Brow}, Tip, 5., 3., Coat, Head, Flex, Flex);
+					Oval(Tip, 5., 4., 5., Dark, Head, Flex);
+					if (Fine) { WalkerEye(M, Tip + Y * (Side * 3.8), Side, 2.65, Flex); }
+				}
+			}
 			if (Bull)
 			{
 				Oval({11, 0, 54}, 16, 17, 17, Coat, Rigid);
@@ -2570,7 +2719,7 @@ namespace
 				GrazerLoft(M, Y, Z, 8,
 				           {{{37., 0., Lip + .2}, 2.7, 1.42, Flex}, {{41., 0., Lip - .52}, Bird ? 3.13 : 3.94, 1.13, Flex},
 				            {{44.6, 0., Lip - .85}, Bird ? 2.21 : 3.31, .81, Flex}, {{47.47, 0., Lip - .27}, 1.74, .42, Flex}},
-				           Head, Bird ? Dark : PaleSurface);
+				           Head, Bird ? Dark : JawSurface);
 			}
 			else { Bone({41, 0, Chin}, {49, 0, Chin - (Bird ? 2. : 1.)}, Bird ? 3.6 : 4.5, Bird ? .26 : 3.1, Dark, Head, Flex, Flex); }
 			for (double Sign : {-1., 1.})
@@ -2589,18 +2738,18 @@ namespace
 				}
 				if (Bull && Fine)
 				{
-					Bone({32, Sign * 7, Brow + 2}, {26, Sign * 15, Brow + 1}, 2.7, .85, Coat, Head, Flex, Flex);
+					Bone({32, Sign * 7, Brow + 2}, {26, Sign * 15, Brow + 1}, 2.7, .85, EarSurface, Head, Flex, Flex);
 				}
 				if (Bull || Tall)
 				{
 					const FVector Horn(34, Sign * (Bull ? 15. : 4.), Brow + (Bull ? 5. : 10.));
 					Bone({34, Sign * 3, Brow + 3}, Horn, 2.6, 1.4, Dark, Head, Flex, Flex);
 					if (Bull) { Bone(Horn, Horn + FVector(3, Sign * 2, 7), 1.5, .17, Dark, Head, Flex, Flex); }
-					if (Tall) { Bone({33, Sign * 3, Brow + 2}, {28, Sign * 11, Brow + 5}, 2., .6, Coat, Head, Flex, Flex); }
+					if (Tall) { Bone({33, Sign * 3, Brow + 2}, {28, Sign * 11, Brow + 5}, 2., .6, EarSurface, Head, Flex, Flex); }
 				}
 				if (Flat || Sail)
 				{
-					Bone({31., Sign * 3., Brow + 1.}, {26., Sign * (Flat ? 24. : 14.), Brow + 5.}, 3.3, 1.3, Coat, Head, Flex, Flex);
+					Bone({31., Sign * 3., Brow + 1.}, {26., Sign * (Flat ? 24. : 14.), Brow + 5.}, 3.3, 1.3, EarSurface, Head, Flex, Flex);
 				}
 			}
 			if (Bird) { Bone({35, 0, Brow + 3}, {24, 0, Brow + 12}, 3., .45, Dark, Head, Flex, Flex); }
@@ -2612,7 +2761,11 @@ namespace
 		FBuild M;
 		FFieldBuilder Builder{M, Lod == 0, Lod == 2};
 		const auto Shape = SlonkFauna::Walker::ShapeOf(Plan);
-		if (Shape.Form == SlonkFauna::Walker::EForm::Insectoid)
+		if (Form == EFieldForm::LongEar || Form == EFieldForm::Stalker)
+		{
+			Builder.Quadruped(Shape, Form);
+		}
+		else if (Shape.Form == SlonkFauna::Walker::EForm::Insectoid)
 		{
 			Builder.Arthropod(Shape, Form, FMath::Clamp(double(Plan.Girth) / .27, .8, 1.2));
 		}
@@ -2685,10 +2838,15 @@ bool SlonkFaunaMeshes::BuildHerdLod(const FFaunaBodyPlan& Plan, uint8 Breed, int
 	return BuildLod(DrawPlan(Plan, EFaunaKind::Herd), Lod - 1, Out);
 }
 
-UStaticMesh* SlonkFaunaMeshes::GetMesh(const FFaunaBodyPlan& Plan, EFaunaKind Kind, uint64 GroupId)
+UStaticMesh* SlonkFaunaMeshes::GetMesh(const FFaunaBodyPlan& Plan, EFaunaKind Kind, uint64 GroupId, SlonkFauna::Walker::ERole Role)
 {
-	const uint8 Breed = Kind == EFaunaKind::Herd && SlonkFauna::IsEarthPlan(Kind, Plan)
-		? static_cast<uint8>((GroupId ^ (GroupId >> 32)) % NumEarthBuilds) : 0;
+	uint8 Breed = 0;
+	if (Kind == EFaunaKind::Herd && SlonkFauna::IsEarthPlan(Kind, Plan))
+	{
+		if (Role == SlonkFauna::Walker::ERole::Stalker) { Breed = StalkerBuild; }
+		else if (Role == SlonkFauna::Walker::ERole::LongEar) { Breed = LongEarBuild; }
+		else { Breed = static_cast<uint8>((GroupId ^ (GroupId >> 32)) % NumGrazerBuilds); }
+	}
 	const uint32 Key = MeshKey(Plan, Kind, Breed);
 	if (UStaticMesh* const* Found = GFaunaMeshes.Find(Key))
 	{

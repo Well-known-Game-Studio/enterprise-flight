@@ -351,6 +351,7 @@ namespace SlonkFauna
 	 */
 	namespace Walker
 	{
+		enum class ERole : uint8 { Grazer, Stalker, LongEar };
 		constexpr float Duty = 0.6f;
 		constexpr float LiftCm = 6.f;
 		constexpr float NeckRootX = 14.f, NeckRootZ = 40.f;

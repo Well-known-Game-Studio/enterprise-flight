@@ -112,6 +112,8 @@ namespace SlonkFauna
 		/** slonk.Fauna.Density: scales the share of the habitat's cells that hold a group. */
 		float Density = 1.f;
 		uint32 KindMask = AllKinds;
+		/** Allow packs and small colonies in addition to the reference grazing populations. */
+		bool bMixedWildlife = false;
 		/** Whether the world has towns (APlanetBody::HasCities), and whose: the herds keep their loops out of them. */
 		bool bTowns = false;
 		FCivilization People;
@@ -203,6 +205,7 @@ namespace SlonkFauna
 		 *  glow. */
 		int32 Members = 0;
 		float SpanM = 0.4f;
+		Walker::ERole Role = Walker::ERole::Grazer;
 		float SpacingM = 1.f;
 		float FlapHz = 4.f;
 		FLinearColor Pigment = FLinearColor::Gray;

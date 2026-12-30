@@ -21,7 +21,10 @@ namespace SlonkFaunaMeshes
 	// Shared distance tiers. Herd animals prepend one close tier at runtime.
 	constexpr int32 NumLods = 3;
 	constexpr int32 GrazerBreeds = 4;
-	constexpr uint8 NumEarthBuilds = GrazerBreeds + 4;
+	constexpr uint8 NumGrazerBuilds = GrazerBreeds + 4;
+	constexpr uint8 StalkerBuild = NumGrazerBuilds;
+	constexpr uint8 LongEarBuild = StalkerBuild + 1;
+	constexpr uint8 NumEarthBuilds = LongEarBuild + 1;
 	/** Build a rendered herd tier, including the close view at zero. Breed selects the Earth herd silhouette.
 	 *  Alien silhouettes follow the species genome. BuildLod alone builds the original shared distance shapes. */
 	SLONK_API bool BuildHerdLod(const FFaunaBodyPlan& Plan, uint8 Breed, int32 Lod, UE::Geometry::FDynamicMesh3& Out);
@@ -37,7 +40,8 @@ namespace SlonkFaunaMeshes
 	 *  56 to 68 and 16: JellyTriangles). Cached by plan and, for Earth grazers, herd build. Transient and
 	 *  rooted, so it survives PIE sessions; never reference it from anything saved. A strange world's are let go once no
 	 *  world holds its plan (HoldPlans); the Earth's are kept for good. */
-	SLONK_API UStaticMesh* GetMesh(const FFaunaBodyPlan& Plan, EFaunaKind Kind, uint64 GroupId = 0);
+	SLONK_API UStaticMesh* GetMesh(const FFaunaBodyPlan& Plan, EFaunaKind Kind, uint64 GroupId = 0,
+	                               SlonkFauna::Walker::ERole Role = SlonkFauna::Walker::ERole::Grazer);
 	/**
 	 * The plans a holder (a world's fauna: UPlanetFaunaComponent, its profile's species) draws now, in place of those it
 	 * held before. Every cached mesh of a plan no holder holds, but an Earth plan's, is let go: out of the cache and the
