@@ -466,7 +466,7 @@ void ABorgCube::Tick(float DeltaTime)
 			// The player's box ignores visibility traces, so aim at the near side of the hull directly.
 			const double PlayerR = Player->GetComponentsBoundingBox().GetExtent().GetMax();
 			const FVector Impact = Player->GetActorLocation() - Dir * PlayerR * 0.6;
-			CuttingBeam->SetBeam(Start, SlonkImpact::BeamEnd(Player, Impact, Dir), true);
+			CuttingBeam->SetBeam(Start, SlonkImpact::BeamFrom(Start, Player, Impact, Dir), true);
 			FHitResult Hit;
 			Hit.ImpactPoint = Impact;
 			Hit.Location = Impact;

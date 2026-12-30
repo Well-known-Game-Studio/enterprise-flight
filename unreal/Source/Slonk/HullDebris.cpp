@@ -155,6 +155,7 @@ bool AHullDebris::Shed(AProceduralStarship* Ship, int32 Drive)
 // Preserve the generated material IDs, overlays and normals on nearby ships.
 void AHullDebris::BreakApart(AProceduralStarship* Ship, const FVector& Drift)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(Slonk_BreakApart);
 	using namespace UE::Geometry;
 	if (!Ship || !Ship->Hull || Ship->GetNetMode()==NM_DedicatedServer || !Ship->Hull->WasRecentlyRendered(.4f)) { return; }
 	const double L = Ship->SizeCm;

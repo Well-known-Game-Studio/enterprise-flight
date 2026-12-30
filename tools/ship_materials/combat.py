@@ -357,7 +357,7 @@ def build(name, code, inputs, decal=False):
     if decal:
         mat.set_editor_property("material_domain", ue.MaterialDomain.MD_DEFERRED_DECAL)
     mat.set_editor_property("shading_model", ue.MaterialShadingModel.MSM_DEFAULT_LIT if decal else ue.MaterialShadingModel.MSM_UNLIT)
-    mat.set_editor_property("two_sided", name in ("M_Shockwave","M_SubspaceFront","M_BreachArc","M_BreachWell"))
+    mat.set_editor_property("two_sided", name in ("M_Shield","M_Shockwave","M_SubspaceFront","M_BreachArc","M_BreachWell"))
 
     def node(cls, x, y):
         return graph.create_material_expression(mat, getattr(ue, "MaterialExpression"+cls), x, y)
@@ -550,10 +550,7 @@ def sustained_damage():
         circuit_mask(name)
 
 
-def main():
-    sustained_damage()
-    breaches()
-    plating()
+def shield():
     params = dict(P="LocalPosition",Clock=0.,Normal="PixelNormalWS",View="CameraVectorWS",
                   ImpactRadius=27.5,ImpactDuration=1.4,
                   ShieldColor=[.35,.65,1.],Intensity=45.)
@@ -562,6 +559,13 @@ def main():
         params["Time"+letter] = ("ImpactTime"+letter,-1000.)
         params["Power"+letter] = ("ImpactStrength"+letter,0.)
     build("M_Shield", SHIELD, params)
+
+
+def main():
+    sustained_damage()
+    breaches()
+    plating()
+    shield()
     build("M_Explosion", FIRE, dict(P="LocalPosition",Normal="PixelNormalWS",View="CameraVectorWS",
                                    Seed=1.,Age=0.,Intensity=30.,Color=[1.,.45,.1]))
     build("M_Shockwave", RING, dict(UV="TextureCoordinate",Age=0.,Seed=1.,Color=[1.,.45,.1]))

@@ -834,7 +834,7 @@ void UShipConductComponent::Fire(float Dt)
 			B->BeamColor = N.Weapon; B->BeamThickness = FMath::Clamp(S->SizeCm * 0.015f, 180.f, 700.f);
 			B->FinishSpawning(FTransform(Bow)); Beam = B;
 		}
-		B->SetBeam(Bow, SlonkImpact::BeamEnd(F, Hit.ImpactPoint, Dir), true);
+		B->SetBeam(Bow, SlonkImpact::BeamFrom(Bow, F, Hit.ImpactPoint, Dir), true);
 		FiredAgo = 0.f;
 		B->ApplyHit(F, N.BeamDps * Hard * Dt, Dir, Hit, nullptr, S);
 	}

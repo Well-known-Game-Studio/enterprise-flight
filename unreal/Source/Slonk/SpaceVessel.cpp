@@ -461,6 +461,10 @@ void ASpaceVessel::TakeHit(float Applied, const FDamageEvent& DamageEvent, AActo
 	if (Applied > Stopped && (bPoint || bBlast))
 	{
 		LastHullHit = GetActorTransform().InverseTransformPosition(Point);
+		LastPenetration.LocalPoint = LastHullHit;
+		LastPenetration.Penetration = Applied - Stopped;
+		LastPenetration.Source = DamageCauser && DamageCauser->IsA<APhotonTorpedo>() ? DamageCauser->GetOwner() : DamageCauser;
+		LastPenetration.Drive = UHullScarComponent::DriveAt(this, LastPenetration.LocalPoint);
 		bHasHullHit = true;
 		// A direct, lethal path through the engineering compartment can
 		// rupture containment. Proximity blasts and unlocated kills cannot.

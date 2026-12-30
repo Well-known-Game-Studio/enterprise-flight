@@ -674,6 +674,16 @@ FString UShipSystemsComponent::Plunder(const ASpaceVessel& By)
 	}
 }
 
+void UShipSystemsComponent::RestoreDamage(bool bDisabled, TConstArrayView<float> Values)
+{
+	bCrippled = bDisabled;
+	for (int32 Index = 0; Index < Systems.Num(); ++Index)
+	{
+		const float Value = Values.IsValidIndex(Index) && FMath::IsFinite(Values[Index]) ? Values[Index] : 1.f;
+		Systems[Index].Integrity = FMath::Clamp(Value, 0.f, MendsTo(static_cast<EShipSystem>(Index)));
+	}
+}
+
 void UShipSystemsComponent::Beaten(const ASpaceVessel& By, bool bStruck)
 {
 	AStarshipPawn* S = Ship();

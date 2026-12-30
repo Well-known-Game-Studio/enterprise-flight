@@ -2,6 +2,7 @@
 
 #include "Fleet.h"
 #include "StarshipPawn.h"
+#include "ShipSystemsComponent.h"
 #include "Engine/GameInstance.h"
 #include "Misc/Crc.h"
 #include "Misc/AutomationTest.h"
@@ -150,9 +151,12 @@ void UFleetSubsystem::SampleDamage()
 	// Compare the actual hull fraction so cooling alone never schedules disk writes.
 	auto Sample = [this](AActor* Ship, float Fraction, FHullDamage& Record)
 	{
-		if (Fraction <= 0.f || (Fraction == 1.f && Record.Integrity == 1.f)) { return; }
-		if (Fraction != 1.f && FMath::IsNearlyEqual(Fraction, Record.Integrity, 1.e-6f)) { return; }
-		UHullScarComponent::Capture(Ship, Record);
+		if (Fraction <= 0.f || (Fraction == 1.f && Record.Integrity == 1.f && Ship != Flagship.Get())) { return; }
+		// Plating and subsystem work can continue at fixed hull integrity.
+		FHullDamage Current;
+		UHullScarComponent::Capture(Ship, Current);
+		if (FHullDamage::StaticStruct()->CompareScriptStruct(&Current, &Record, 0)) { return; }
+		Record = MoveTemp(Current);
 		if (!bSaveWanted) { bSaveWanted = true; SaveDelaySeconds = 3.f; }
 	};
 	if (auto* Player = Flagship.Get()) { Sample(Player, Player->HullIntegrity / 100.f, FlagshipDamage); }
@@ -200,6 +204,14 @@ void UFleetSubsystem::Reset()
 	for (FFleetShip& S : Ships) { DropBoardEntries(S); if (S.Actor.IsValid()) { SendActor(S, false); } }
 	Ships.Reset();
 	ReservedHulls.Reset();
+	FlagshipDamage = FHullDamage();
+	if (auto* Player = Flagship.Get())
+	{
+		Player->HullIntegrity = 100.f;
+		if (Player->Systems) { Player->Systems->RestoreDamage(false, {}); }
+		TInlineComponentArray<UHullScarComponent*> Marks(Player);
+		for (auto* Mark : Marks) { Mark->DestroyComponent(); }
+	}
 	Dirty(); Save();
 }
 
@@ -434,13 +446,16 @@ void UFleetSubsystem::LiveHour(FFleetShip& S)
 		if (!Hull)
 		{
 			S.Condition = FMath::Min(1.f, S.Condition + 0.04f);
+			if (!S.Actor.IsValid() && !S.bLost) { S.Damage.RepairInYard(.04f); }
 		}
-		else if (!Hull->IsAway() && !(Hull->Conduct && Hull->Conduct->IsEngaged())
+		else if (!Hull->IsAway() && !Hull->IsInWarp() && !(Hull->Conduct && Hull->Conduct->IsEngaged())
 			&& (S.Condition < 1.f || Hull->Health < Hull->MaxHealth))
 		{
 			for (TActorIterator<ASpaceStation> Yard(Hull->GetWorld()); Yard; ++Yard)
 			{
-				if (!Yard->IsDying() && Yard->GetDisplayName() == S.HomeStation && Yard->InHarbour(Hull->GetActorLocation()))
+				if (!Yard->IsDying() && Yard->GetDisplayName() == S.HomeStation &&
+					(Yard->InHarbour(Hull->GetActorLocation()) ||
+					FVector::DistSquared(Yard->GetActorLocation(), Hull->GetActorLocation()) <= FMath::Square(2.e7)))
 				{
 					S.Condition = FMath::Min(1.f, S.Condition + 0.04f);
 					Hull->Health = FMath::Min(Hull->MaxHealth, Hull->Health + .04f * Hull->MaxHealth);
