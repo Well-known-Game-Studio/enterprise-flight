@@ -898,7 +898,7 @@ bool UMissionSubsystem::IsHandAt(const FString& Star) const
 {
 	for (const FMission& M : Missions)
 	{
-		if (M.State != EMissionState::Active || M.Kind != EMissionKind::Hand || M.Stage != 0) { continue; }
+		if (M.State != EMissionState::Active || M.Kind != EMissionKind::Hand || M.Stage > 1) { continue; }
 		const FHandCase C = SlonkHand::Taken(M.Gauges);
 		if (M.Places.IsValidIndex(C.Who) && StarBy(M.Places[C.Who]) == Star) { return true; }
 	}
@@ -3309,7 +3309,7 @@ void UMissionSubsystem::HandComes(int32 Index)
 	if (Last.bAtWarp || Last.bUnderFire || LookUpSeconds > 0.f) { return; }
 	if (LookUpOne(World, &bMissed)) { LookUpSeconds = LookUpEvery; return; }
 	const int32 Got = RaiseHand(World);
-	if (Got == -1) { return; }   // (asked again)
+	if (Got == -1) { LookUpSeconds = 1.f; return; }   // (asked again, but not at every frame)
 	// (Those she is over will not be under her for ever; and a star that is not there to be looked at will be.)
 	if (Got == -3 || (Got == -2 && bMissed)) { Missions[Index].FollowAtHours = Hours() + 1.0; return; }
 	FMission& Was = Missions[Index]; Was.Marks.Remove(TEXT("Drawer")); Was.Marks.AddUnique(TEXT("Handed")); Was.FollowAtHours = Was.HoursLeft = 0.0; Dirty();

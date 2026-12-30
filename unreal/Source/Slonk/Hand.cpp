@@ -204,7 +204,12 @@ int32 SlonkHand::HurtBy(EHandKept Kept) { return Kept == EHandKept::Proud ? 3 : 
 
 FString SlonkHand::AskedText(const FHandCase& C)
 {
-	if (IsHarmed(C)) { return HarmText(C.Kept, C.Way); }
+	if (IsHarmed(C))
+	{
+		// (Those who have only kings, or steam, and have met nobody, have nothing to be called on.)
+		const bool bNoCalls = C.Way == EHandWay::Ask && C.Kept != EHandKept::Forgotten && !C.bMet && C.Rows.IsValidIndex(C.Who) && C.Rows[C.Who].Age < (int32)ETechAge::Modern;
+		return (bNoCalls ? TEXT("There is nothing down there to answer a call with. It is asked from low over the largest square, and it carries. ") : TEXT("")) + HarmText(C.Kept, C.Way);
+	}
 	switch (C.Kept)
 	{
 	case EHandKept::Forgotten: return TEXT("They sit among the children, and hear the song through. There is a very old woman who has the rest of it, that is not sung any more, and she is glad that somebody has asked.");

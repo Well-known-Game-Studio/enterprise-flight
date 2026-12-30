@@ -366,8 +366,8 @@ public:
 	bool IsAtArk() const;
 	/** One of them is by this star, and has not been found yet. */
 	bool IsArkBy(const FString& Star) const;
-	/** Those who burned a world live by this star, and have not been come to yet (whether or not anybody has read what they wrote: whom
-	 *  they have met by then is in what they know). */
+	/** Those who burned a world live by this star, and have not been asked about it yet (whether or not anybody has read what they wrote:
+	 *  whom they have met by then is in what they know). */
 	bool IsHandAt(const FString& Star) const;
 	/** Something has just come alongside: the helm's rote is to be let go, the once (an autopilot leg that went to
 	 *  warp of itself would leave it astern unasked). Or it stands where it is, and she must stop to be by it. */

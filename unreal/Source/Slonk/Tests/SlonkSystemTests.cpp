@@ -4095,6 +4095,11 @@ bool FSlonkHandRulesTest::RunTest(const FString& Parameters)
 			C.Way = (W)w; const bool bWell = C.Way == SlonkHand::SafeWay(C.Kept);
 			TestTrue(TEXT("one way in four"), SlonkHand::HasBook(C) == bWell && SlonkHand::IsHarmed(C) != bWell && SlonkHand::WhyText(C).Contains(TEXT("nobody can tell us")) != bWell && (SlonkHand::AskedText(C) == SlonkHand::HarmText(C.Kept, C.Way)) != bWell && Said.Contains(SlonkHand::AskedText(C)) == !bMet);
 			Said.Add(SlonkHand::AskedText(C));   // (of its own, whichever it is)
+			for (const ETechAge Age : { ETechAge::Iron, ETechAge::Industrial, ETechAge::Modern })
+			{
+				FHandCase Row = C; Row.Rows.SetNum(1); Row.Rows[0].Age = (int32)Age; Row.Who = 0; const bool bNone = !bMet && !bWell && C.Way == W::Ask && C.Kept != K::Forgotten && Age < ETechAge::Modern;
+				if (!SlonkHand::AskedText(Row).EndsWith(SlonkHand::AskedText(C)) || SlonkHand::AskedText(Row).Contains(TEXT("answer a call with")) != bNone) { AddError(TEXT("nobody answers who has nothing to do it with")); }
+			}
 			for (int32 y = 0; y < (int32)EHandWhy::Count; ++y) for (int32 d = 1; d < (int32)D::Count; ++d) for (int32 f = 1; f < (int32)F::Count; ++f) for (int32 p = 1; p < (int32)EAshesFate::Count; ++p)
 			{
 				C.Why = (EHandWhy)y; C.Word = (D)d; C.Fate = (F)f; C.Place = (EAshesFate)p; C.Kin = (EArkFate)(p % (int32)EArkFate::Count);
