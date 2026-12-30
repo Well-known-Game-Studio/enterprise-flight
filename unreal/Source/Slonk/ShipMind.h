@@ -176,7 +176,7 @@ namespace SlonkMind
 	public:
 		void Begin(int32 Seed) { Rng.Initialize(Seed); bBegun = false; }
 		/** Rel and Vel are moved on by Dt; OutFace is where her bow should be. Keep is as near as she may come to the other's middle. */
-		void Fly(float Dt, const FNature& Nature, EMove Move, double Keep, FVector& Rel, FVector& Vel, FVector& OutFace);
+		void Fly(float Dt, const FNature& Nature, EMove Move, double Keep, FVector& Rel, FVector& Vel, FVector& OutFace, float Thrust = 1.f);
 		bool IsRunIn() const { return bIn; }
 	private:
 		FRandomStream Rng;

@@ -7,7 +7,8 @@ namespace SlonkDesign
 	using namespace SlonkMesh;
 
 	void BuildKlingon(EStarshipClass Class, int32 Seed, float L, UDynamicMesh* H,
-		UDynamicMesh* G, UDynamicMesh* W, TArray<FRunningLight>& Lamps, TArray<FHullFloodlight>& Floods)
+		UDynamicMesh* G, UDynamicMesh* W, TArray<FRunningLight>& Lamps, TArray<FHullFloodlight>& Floods,
+		AProceduralStarship* Vessel)
 	{
 		TGuardValue<int32> Restore(CurrentMaterialID(),0);
 		const int HullBegin=H->GetMeshRef().MaxVertexID();
@@ -581,6 +582,11 @@ namespace SlonkDesign
 					Mesh.SetVertex(Vtx,DrivePoint(Mesh.GetVertex(Vtx)));
 				}
 			};
+			if (Vessel)
+			{
+				Vessel->DriveZones.Add({DrivePoint((P+FVector(-.499,0,0))*L),
+					DrivePoint((P+FVector(-.148,0,0))*L),.047*L});
+			}
 			FitDrive(H,EngineBegin);
 			FitDrive(G,StripBegin);
 			// Assign only this engine's light strips and end faces to the drive

@@ -1,9 +1,12 @@
 #include "FaunaMeshes.h"
+#include <initializer_list>
 
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "Engine/StaticMesh.h"
 #include "FaunaProfile.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "ProcMeshBuild.h"
 #include "UObject/Package.h"
 
@@ -18,7 +21,20 @@ namespace
 	/** Each holder's plans, by their meshes' keys (SlonkFaunaMeshes::HoldPlans). */
 	TMap<const void*, TSet<uint32>> GHeldPlans;
 
-	uint32 MeshKey(const FFaunaBodyPlan& Plan, EFaunaKind Kind) { return HashCombine(Plan.Hash(), GetTypeHash((uint8)Kind)); }
+	// A launch-time preview only. Keep the population, habitat and gait simulation
+	// on the world plan. Cache and hold the same plan that we actually draw.
+	FFaunaBodyPlan DrawPlan(FFaunaBodyPlan Plan, EFaunaKind Kind)
+	{
+		static const bool bStudy = FParse::Param(FCommandLine::Get(), TEXT("SlonkGrazerStudy"));
+		if (bStudy && Kind == EFaunaKind::Herd && SlonkFauna::IsEarthPlan(Kind, Plan)) { Plan.Ornament |= SlonkFaunaMeshes::GrazerStudy; }
+		return Plan;
+	}
+
+	uint32 MeshKey(const FFaunaBodyPlan& Plan, EFaunaKind Kind, uint8 Breed = 0)
+	{
+		const uint32 Key = HashCombine(DrawPlan(Plan, Kind).Hash(), GetTypeHash((uint8)Kind));
+		return Breed ? HashCombine(Key, Breed) : Key;
+	}
 
 	/** Every cached mesh of a plan no holder holds, but an Earth plan's, out of the cache and the root set. */
 	void LetGoUnheld()
@@ -26,6 +42,10 @@ namespace
 		TSet<uint32> Kept;
 		for (const TPair<const void*, TSet<uint32>>& H : GHeldPlans) { Kept.Append(H.Value); }
 		for (int32 K = 0; K < SlonkFauna::NumKinds; ++K) { Kept.Add(MeshKey(SlonkFauna::EarthPlan((EFaunaKind)K), (EFaunaKind)K)); }
+		for (uint8 Breed = 1; Breed < SlonkFaunaMeshes::NumEarthBuilds; ++Breed)
+		{
+			Kept.Add(MeshKey(SlonkFauna::EarthPlan(EFaunaKind::Herd), EFaunaKind::Herd, Breed));
+		}
 		for (auto It = GFaunaMeshes.CreateIterator(); It; ++It)
 		{
 			if (Kept.Contains(It.Key())) { continue; }
@@ -251,13 +271,19 @@ namespace
 		for (int32 k = 0; k < Cap.Num(); ++k) { TriFacing(B, Cap[k], Cap[(k + 1) % Cap.Num()], C, Out); }
 	}
 
+	// Keep each hoof under its hip. The rear hock points back, the front knee forward.
+	double GrazerKneeX(const FFaunaBodyPlan& Plan, double HipX)
+	{
+		return Plan.Ornament & SlonkFaunaMeshes::GrazerStudy ? HipX + (HipX < 0.0 ? -3.75 : 2.0) : HipX;
+	}
+
 	/**
 	 * A walker of the plan (an Earth grazer, four legs), at a LOD: 150, 30 or 2 triangles, a metre from its tail's tip to
 	 * its muzzle, its feet on z 0. LOD 0: a six-sided torso of five rings capped at the rump and the chest, the neck and
-	 * head a four-sided tube of five rings from inside the chest to the muzzle, two horns, four three-sided legs from inside
+	 * head a four-sided tube of five rings from inside the chest to the muzzle, two horns (also eyes in the study), four three-sided legs from inside
 	 * the torso to the hoof, a tail; LOD 1: a four-sided torso, a three-sided neck and head, a triangle a leg, the tail; LOD
 	 * 2: one triangle standing along it and one lying over its back. The neck and head's flex runs from 0 at their root to 1
-	 * at the muzzle, a leg's from 0 at its hip to 1 at its hoof (straight down it, so the material shears it straight).
+	 * at the muzzle, a leg's from 0 at its hip to 1 at its hoof (height controls the gait weight).
 	 */
 	void BuildWalker(FBuild& B, const FFaunaBodyPlan& Plan, int32 Lod)
 	{
@@ -277,27 +303,50 @@ namespace
 			return;
 		}
 		const bool bFine = Lod == 0;
+		const bool bStudy = bFine && (Plan.Ornament & SlonkFaunaMeshes::GrazerStudy);
 		// The torso.
 		{
 			const int32 Sides = bFine ? 6 : 4;
-			const TArray<double> X = bFine ? TArray<double>{ -46.0, -32.0, -12.0, 6.0, 20.0 } : TArray<double>{ -44.0, 18.0 };
-			const TArray<double> Zc = bFine ? TArray<double>{ 46.0, 47.0, 45.0, 46.0, 46.0 } : TArray<double>{ 46.0, 46.0 };
-			const TArray<double> Rz = bFine ? TArray<double>{ 11.0, 13.0, 14.0, 13.5, 12.0 } : TArray<double>{ 12.5, 12.5 };
-			const TArray<double> Ry = bFine ? TArray<double>{ 10.0, 13.0, 14.0, 13.0, 11.0 } : TArray<double>{ 12.0, 12.0 };
+			const TArray<double> X = bStudy ? TArray<double>{ -46.0, -34.0, -14.0, 9.0, 22.0 }
+				: bFine ? TArray<double>{ -46.0, -32.0, -12.0, 6.0, 20.0 } : TArray<double>{ -44.0, 18.0 };
+			const TArray<double> Zc = bStudy ? TArray<double>{ 46.0, 45.5, 44.5, 45.5, 44.0 }
+				: bFine ? TArray<double>{ 46.0, 47.0, 45.0, 46.0, 46.0 } : TArray<double>{ 46.0, 46.0 };
+			const TArray<double> Rz = bStudy ? TArray<double>{ 8.0, 14.0, 14.5, 15.0, 8.5 }
+				: bFine ? TArray<double>{ 11.0, 13.0, 14.0, 13.5, 12.0 } : TArray<double>{ 12.5, 12.5 };
+			const TArray<double> Ry = bStudy ? TArray<double>{ 7.0, 13.5, 12.5, 13.5, 8.0 }
+				: bFine ? TArray<double>{ 10.0, 13.0, 14.0, 13.0, 11.0 } : TArray<double>{ 12.0, 12.0 };
 			const double StartA = bFine ? UE_DOUBLE_HALF_PI : UE_DOUBLE_HALF_PI * 0.5;
 			TArray<TArray<int32>> Rings;
 			for (int32 r = 0; r < X.Num(); ++r) { Rings.Add(WalkerRing(B, FVector(X[r], 0.0, Zc[r]), YAx, ZAx, Ry[r] * Girth, Rz[r] * Girth, Sides, StartA, BodyCol)); }
 			for (int32 r = 0; r + 1 < Rings.Num(); ++r) { WalkerBand(B, Rings[r], Rings[r + 1], FVector(X[r], 0.0, Zc[r]), FVector(X[r + 1], 0.0, Zc[r + 1])); }
-			const FVector4f Mid = WalkerCol(Vc::SurfaceBody, 0.f, Vc::SideMiddle, Joint);
-			WalkerCap(B, Rings[0], FVector(X[0] - 3.0, 0.0, Zc[0]), -FVector::XAxisVector, Mid);
-			WalkerCap(B, Rings.Last(), FVector(X.Last() + 4.0, 0.0, Zc.Last() - 1.0), FVector::XAxisVector, Mid);
+			if (bStudy)
+			{
+				// These flat end rings need no center vertices. The four saved
+				// triangles pay for the eyes without adding to the herd budget.
+				auto CloseEnd = [&](const TArray<int32>& Ring, const FVector& Out)
+				{
+					TArray<int32, TInlineAllocator<6>> Rim;
+					for (const int32 V : Ring) { Rim.Add(B.Vert(B.Mesh.GetVertex(V), Out, B.UV->GetElement(V), B.C->GetElement(V))); }
+					for (int32 k = 2; k < Rim.Num(); ++k) { TriFacing(B, Rim[0], Rim[k - 1], Rim[k], Out); }
+				};
+				CloseEnd(Rings[0], -FVector::XAxisVector);
+				CloseEnd(Rings.Last(), FVector::XAxisVector);
+			}
+			else
+			{
+				const FVector4f Mid = WalkerCol(Vc::SurfaceBody, 0.f, Vc::SideMiddle, Joint);
+				WalkerCap(B, Rings[0], FVector(X[0] - 3.0, 0.0, Zc[0]), -FVector::XAxisVector, Mid);
+				WalkerCap(B, Rings.Last(), FVector(X.Last() + 4.0, 0.0, Zc.Last() - 1.0), FVector::XAxisVector, Mid);
+			}
 		}
 		// The neck and head: a tube from inside the chest up to the poll and down to the muzzle, each ring square to it.
 		{
 			const int32 Sides = bFine ? 4 : 3;
-			const TArray<FVector> C = bFine ? TArray<FVector>{ FVector(14.0, 0.0, 40.0), FVector(24.0, 0.0, 47.0), FVector(34.0, 0.0, 53.0), FVector(43.0, 0.0, 47.0), FVector(48.5, 0.0, 42.0) }
+			const TArray<FVector> C = bStudy ? TArray<FVector>{ FVector(14.0, 0.0, 40.0), FVector(22.5, 0.0, 48.0), FVector(32.0, 0.0, 57.0), FVector(40.0, 0.0, 54.0), FVector(48.0, 0.0, 47.0) }
+				: bFine ? TArray<FVector>{ FVector(14.0, 0.0, 40.0), FVector(24.0, 0.0, 47.0), FVector(34.0, 0.0, 53.0), FVector(43.0, 0.0, 47.0), FVector(48.5, 0.0, 42.0) }
 				: TArray<FVector>{ FVector(14.0, 0.0, 40.0), FVector(34.0, 0.0, 53.0), FVector(48.5, 0.0, 42.0) };
-			const TArray<double> R = bFine ? TArray<double>{ 8.0, 7.5, 6.5, 5.5, 4.0 } : TArray<double>{ 7.0, 6.0, 3.5 };
+			const TArray<double> R = bStudy ? TArray<double>{ 10.0, 8.5, 6.7, 7.3, 4.1 }
+				: bFine ? TArray<double>{ 8.0, 7.5, 6.5, 5.5, 4.0 } : TArray<double>{ 7.0, 6.0, 3.5 };
 			TArray<TArray<int32>> Rings;
 			for (int32 r = 0; r < C.Num(); ++r)
 			{
@@ -316,10 +365,26 @@ namespace
 				// Two horns from the poll, out and up.
 				for (const double S : { -1.0, 1.0 })
 				{
-					const FVector H0(33.0, S * 4.0, 57.5), H1(36.0, S * 3.5, 57.0), H2(32.0, S * 11.0, 61.0);
+					const FVector H0 = bStudy ? FVector(31.0, S * 3.0, 60.0) : FVector(33.0, S * 4.0, 57.5);
+					const FVector H1 = bStudy ? FVector(36.0, S * 3.0, 60.0) : FVector(36.0, S * 3.5, 57.0);
+					const FVector H2 = bStudy ? FVector(29.0, S * 11.0, 66.0) : FVector(32.0, S * 11.0, 61.0);
 					const FVector4f Hc = WalkerCol(Vc::SurfaceBeak, 0.5f, S > 0.0 ? Vc::SideRight : Vc::SideLeft, Vc::JointNeck);
 					const int32 A = B.Vert(H0, ZAx, WalkerUV(H0), Hc), Bv = B.Vert(H1, ZAx, WalkerUV(H1), Hc), Cv = B.Vert(H2, ZAx, WalkerUV(H2), Hc);
 					TriFacing(B, A, Bv, Cv, ZAx);
+
+					if (!bStudy) { continue; }
+					// Place the eyes directly on the cheek between rings 2 and 3.
+					// These rings turn as one in the walker material.
+					const FVector Out = S * YAx;
+					auto Eye = [&](double T, double Height)
+					{
+						const double Half = FMath::Lerp(R[2], R[3], T) * Girth * FMath::Cos(UE_DOUBLE_PI * 0.25);
+						const FVector P = FMath::Lerp(C[2], C[3], T) + Out * (Half + 0.22) + ZAx * Height;
+						return B.Vert(P, Out, WalkerUV(P), Hc);
+					};
+					const int32 Rear = Eye(0.46, 1.4), Brow = Eye(0.65, 2.65), Front = Eye(0.86, 1.7), Base = Eye(0.66, 0.65);
+					TriFacing(B, Rear, Brow, Front, Out);
+					TriFacing(B, Front, Base, Rear, Out);
 				}
 			}
 		}
@@ -340,10 +405,12 @@ namespace
 				if (bFine)
 				{
 					const TArray<double> Z = { Top, 17.0, 0.0 };
-					const TArray<double> R = { 3.8, 2.6, 2.4 };
+					const double KneeX = GrazerKneeX(Plan, L.X);
+					const double JointX[] = { L.X, KneeX, L.X };
+					const double R[] = { bStudy ? (L.X < 0.0 ? 7.5 : 6.3) : 3.8, bStudy ? 2.25 : 2.6, bStudy ? 2.7 : 2.4 };
 					TArray<TArray<int32>> Rings;
-					for (int32 r = 0; r < 3; ++r) { Rings.Add(WalkerRing(B, FVector(L.X, Y, Z[r]), FVector::XAxisVector, YAx, R[r], R[r], 3, 0.0, LegCol)); }
-					for (int32 r = 0; r < 2; ++r) { WalkerBand(B, Rings[r], Rings[r + 1], FVector(L.X, Y, Z[r]), FVector(L.X, Y, Z[r + 1])); }
+					for (int32 r = 0; r < 3; ++r) { Rings.Add(WalkerRing(B, FVector(JointX[r], Y, Z[r]), FVector::XAxisVector, YAx, R[r], R[r], 3, 0.0, LegCol)); }
+					for (int32 r = 0; r < 2; ++r) { WalkerBand(B, Rings[r], Rings[r + 1], FVector(JointX[r], Y, Z[r]), FVector(JointX[r + 1], Y, Z[r + 1])); }
 					WalkerCap(B, Rings.Last(), FVector(L.X, Y, 0.0), -ZAx, LegCol(FVector(L.X, Y, 0.0)));
 				}
 				else
@@ -383,7 +450,7 @@ namespace
 		{
 			const float X = (float)Legs[i].X, Y = (float)(Legs[i].Y * Girth);
 			S.Legs[i].Hip = FVector3f(X, Y, 38.f);
-			S.Legs[i].Knee = FVector3f(X, Y, 17.f);
+			S.Legs[i].Knee = FVector3f(static_cast<float>(GrazerKneeX(Plan, X)), Y, 17.f);
 			S.Legs[i].Foot = FVector3f(X, Y, 0.f);
 			S.Legs[i].Phase = Legs[i].Phase;
 		}
@@ -1848,6 +1915,868 @@ SlonkFauna::GlowOrgan::FRow SlonkFaunaMeshes::GlowRowOf(const FFaunaBodyPlan& Pl
 	return Row;
 }
 
+namespace
+{
+	// A section in a stack of parallel ellipses. Bend the stack by moving the
+	// centers, keeping the order along the third axis strictly monotone.
+	struct FGrazerSection
+	{
+		FVector At;
+		double A, B;
+		float Flex = 0.f;
+	};
+
+	void GrazerLoft(FBuild &Mesh, const FVector &U, const FVector &V, int32 Sides, std::initializer_list<FGrazerSection> Profile, float Joint,
+	                float Part, float Phase = -1.f)
+	{
+		const FGrazerSection *P = Profile.begin();
+		int32 Count = static_cast<int32>(Profile.size());
+		// Round the large near-field trunk and neck contours. Both ends stay
+		// anchored and the bend weights follow the new cross sections.
+		TArray<FGrazerSection, TInlineAllocator<24>> Rounded;
+		if (Sides >= 12 && Count >= 5 && P[Count - 1].At.X - P[0].At.X >= 26.)
+		{
+			Rounded.Add(P[0]);
+			for (int32 I = 1; I < Count - 1; ++I)
+			{
+				const FGrazerSection& A = P[I];
+				for (int32 J : {I - 1, I + 1})
+				{
+					const FGrazerSection& B = P[J];
+					Rounded.Add(FGrazerSection{FMath::Lerp(A.At, B.At, .24), FMath::Lerp(A.A, B.A, .24),
+					                           FMath::Lerp(A.B, B.B, .24), FMath::Lerp(A.Flex, B.Flex, .24f)});
+				}
+			}
+			Rounded.Add(P[Count - 1]);
+			P = Rounded.GetData();
+			Count = Rounded.Num();
+		}
+		FVector Axis = FVector::CrossProduct(U, V);
+		if (Axis.Dot(P[Count - 1].At - P[0].At) < 0.) { Axis = -Axis; }
+		TArray<int32> Last;
+		for (int32 I = 0; I < Count; ++I)
+		{
+			const FGrazerSection &R = P[I];
+			const FGrazerSection &Prev = P[FMath::Max(0, I - 1)];
+			const FGrazerSection &Next = P[FMath::Min(Count - 1, I + 1)];
+			TArray<int32> Ring;
+			Ring.Reserve(Sides);
+			auto Color = [&](const FVector &Point) { return WalkerCol(Part, R.Flex, Phase >= 0.f ? Phase : SideOf(Point.Y), Joint); };
+			for (int32 J = 0; J < Sides; ++J)
+			{
+				const double Angle = UE_DOUBLE_TWO_PI * J / Sides;
+				const FVector X = U * FMath::Cos(Angle), Y = V * FMath::Sin(Angle);
+				const FVector Pos = R.At + X * R.A + Y * R.B;
+				const FVector Along = Next.At - Prev.At + X * (Next.A - Prev.A) + Y * (Next.B - Prev.B);
+				const FVector Radial = X / R.A + Y / R.B;
+				const FVector N = Radial - Axis * (Radial.Dot(Along) / Axis.Dot(Along));
+				Ring.Add(Mesh.Vert(Pos, N, WalkerUV(Pos), Color(Pos)));
+			}
+			if (I > 0) { WalkerBand(Mesh, Last, Ring, Prev.At, R.At); }
+			if (I == 0 || I == Count - 1) { WalkerCap(Mesh, Ring, R.At, I == 0 ? -Axis : Axis, Color(R.At)); }
+			Last = MoveTemp(Ring);
+		}
+	}
+
+	// Walker red selects facial surfaces. The jaw and ear values also drive
+	// motion in WalkerMotion and the matching fauna material vertex shader.
+	// Each eye keeps its own planar iris coordinates through the feeding pose.
+	constexpr float JawSurface = .59f, EarSurface = .72f;
+	constexpr float EyeSurface = 1.f, PaleSurface = .625f, LipSurface = .85f;
+
+	void WalkerEye(FBuild& Mesh, FVector Center, double Side, double Radius, float Flex, float Joint = Vc::JointNeck)
+	{
+		const FVector Out = Side * FVector::YAxisVector;
+		const FVector4f Color = WalkerCol(EyeSurface, Flex, SideOf(Side), Joint);
+		const int32 Sides = 10;
+		const FVector Rear = Center - Out * (.65 * Radius);
+		const FVector Front = Center + Out * (.49 * Radius);
+		const int32 Back = Mesh.Vert(Rear, -Out, FVector2f(.5f, .5f), Color);
+		const int32 Tip = Mesh.Vert(Front, Out, FVector2f(.5f, .5f), Color);
+		TArray<int32> Rim, Iris;
+		for (int32 I = 0; I < Sides; ++I)
+		{
+			const double A = I * UE_DOUBLE_TWO_PI / Sides;
+			const double X = FMath::Cos(A), Z = FMath::Sin(A);
+			const FVector D(X, 0., .81 * Z);
+			const FVector2f UV(float(.5 * X), float(.5 * Z));
+			Rim.Add(Mesh.Vert(Center + D * Radius, D.GetSafeNormal(), FVector2f(.5f, .5f) + UV, Color));
+			Iris.Add(Mesh.Vert(Center + (Out * .35 + D * .66) * Radius, (Out + D * .5).GetSafeNormal(),
+			                   FVector2f(.5f, .5f) + UV * .66f, Color));
+		}
+		WalkerBand(Mesh, Rim, Iris, Center, Front);
+		for (int32 I = 0; I < Sides; ++I)
+		{
+			const int32 J = (I + 1) % Sides;
+			TriFacing(Mesh, Back, Rim[I], Rim[J], -Out);
+			TriFacing(Mesh, Tip, Iris[I], Iris[J], Out);
+		}
+	}
+
+	void GrazerBrow(FBuild& Mesh, const FVector& Eye, double Side, float Flex)
+	{
+		const FVector A = Eye + FVector(-3.3, -.92 * Side, .95);
+		const FVector B = Eye + FVector(-.3, -.33 * Side, 1.68);
+		const FVector C = Eye + FVector(2.15, -.82 * Side, 1.05);
+		GrazerLoft(Mesh, FVector::YAxisVector, FVector::ZAxisVector, 6,
+		           {{A, .38, .23, Flex}, {B, .86, .55, Flex}, {C, .33, .18, Flex}}, Vc::JointNeck, PaleSurface);
+	}
+} // namespace
+
+bool SlonkFaunaMeshes::BuildCloseGrazer(const FFaunaBodyPlan& Plan, uint8 Breed, FDynamicMesh3& Out)
+{
+	namespace W = SlonkFauna::Walker;
+	const W::FShape Shape = W::ShapeOf(Plan);
+	const bool Alien = Shape.Form == W::EForm::Hexapod;
+	if (!Alien && Shape.Form != W::EForm::Grazer) { return false; }
+	FBuild M;
+	const FVector X = FVector::XAxisVector, Y = FVector::YAxisVector, Z = FVector::ZAxisVector;
+	const FHexapodBody H = Alien ? HexapodBody(Plan) : FHexapodBody();
+	const int32 Style = Alien ? static_cast<int32>(Plan.Hash() % 4) : Breed % 4;
+	const bool Heavy = Style == 1, Slender = Style == 2;
+	const double Zc = Alien ? H.Zc : 45.;
+	const double Width = (Alien ? H.Ry : 13.) * (Heavy ? 1.10 : Slender ? .86 : 1.);
+	const double Depth = (Alien ? H.Rz : 13.) * (Heavy ? 1.1 : Slender ? .90 : 1.);
+	const double Front = Alien ? H.X1 : 21.;
+	const double Withers = Heavy ? 1.38 : 1.08;
+	const float Body = Vc::SurfaceBody, Dark = Vc::SurfaceBeak;
+	GrazerLoft(M, Y, Z, 12,
+	           {{{-47, 0, Zc}, 3, 5},
+	            {{-44, 0, Zc}, .72 * Width, .76 * Depth},
+	            {{-36, 0, Zc + 1}, Width, Depth},
+	            {{-26, 0, Zc}, .96 * Width, .97 * Depth},
+	            {{-16, 0, Zc - 1}, .88 * Width, .91 * Depth},
+	            {{-5, 0, Zc}, Width, Depth * 1.07},
+	            {{6, 0, Zc + 1}, Width, Depth * Withers},
+	            {{Front - 4, 0, Zc}, .80 * Width, Depth},
+	            {{Front + 1, 0, Zc - 1}, .48 * Width, .65 * Depth},
+	            {{Front + 3, 0, Zc}, .21 * Width, .33 * Depth}},
+	           Vc::JointRigid, Body);
+
+	// The leg shader shears by flex. Keep the hoof rigid and the top buried
+	// inside the shoulder even during a gallop. Each limb keeps its gait slot.
+	for (int32 I = 0; I < Shape.NumLegs; ++I)
+	{
+		const W::FLeg &L = Shape.Legs[I];
+		const double A = L.Hip.X, B = L.Hip.Y, T = L.Hip.Z;
+		const bool Hind = A < -20., Middle = Alien && !Hind && A < 0.;
+		const double K = Hind ? -4. : Middle ? -1.6 : 2.;
+		const double R = (Hind ? 7.6 : Middle ? 5. : 6.4) * (Slender ? .84 : Heavy ? 1.1 : 1.);
+		const double F = Alien ? 3.4 : Slender ? 2.1 : 2.65;
+		GrazerLoft(M, X, Y, 8,
+		           {{{A, B * .90, T + 10}, R * .46, R * .43},
+		            {{A, B, T + 5}, R, R * .75},
+		            {{A, B, T - 1}, R, R * .78, .03f},
+		            {{A - K * .55, B, T * .76}, R * .74, R * .55, .24f},
+		            {{A + K * .44, B, T * .56}, F * .88, F * .81, .44f},
+		            {{A + K, B, T * .44}, F, F * .93, .56f},
+		            {{A + K * .86, B, T * .37}, F * .75, F * .73, .63f},
+		            {{A - .65, B, 6}, F * .63, F * .62, .86f},
+		            {{A - .28, B, 2.6}, F * .81, F * .80, 1.f}},
+		           Vc::JointLeg, Body, L.Phase);
+		GrazerLoft(M, X, Y, 8,
+		           {{{A - .4, B, 3.45}, F * .72, F * .73, 1.f}, {{A + .2, B, 1.9}, F, F * .89, 1.f}, {{A + .55, B, 0}, F * 1.1, F * .96, 1.f}},
+		           Vc::JointLeg, Dark, L.Phase);
+	}
+
+	const double Root = Shape.Rig.NeckX, Pivot = Shape.Rig.NeckZ;
+	const double Brow = Alien ? H.Zc : Slender ? 58. : 55.;
+	const double Nose = Alien ? H.Zc - H.Rz * .45 : Brow - 9.;
+	const double Cheek = Alien ? 38. : 35.;
+	const double Face = Alien ? (6.8 + H.Heft) * FMath::Sqrt(H.Gm) : Heavy ? 6.8 : 5.5;
+	const float Neck = Vc::JointNeck;
+	GrazerLoft(M, Y, Z, 12,
+	           {{{Root - 4, 0, Pivot}, 9, 9},
+	            {{Root + 2, 0, Pivot + 3}, 9.2, 10, .10f},
+	            {{Root + .52 * (Cheek - Root), 0, (Pivot + Brow) * .5 + 2}, Face * 1.16, 8.5, .23f},
+	            {{Cheek - 5, 0, Brow - 1}, Face * .87, 6.4, .34f},
+	            {{Cheek, 0, Brow}, Face, 6.9, .45f},
+	            {{Cheek + 4, 0, Brow - 1}, Face * .95, 6.1, .59f},
+	            {{44, 0, Nose + 3}, 4.3, 4.3, .84f},
+	            {{48, 0, Nose + .4}, 3.55, 2.6, 1.f}},
+	           Neck, Body);
+	GrazerLoft(M, Y, Z, 10, {{{Cheek, 0, Brow - 4}, 3, 2, .5f}, {{43, 0, Nose - 1}, 3.6, 2.1, .85f}, {{47.8, 0, Nose - 2.2}, 3, 1.25, 1.f}},
+	           Neck, JawSurface);
+	GrazerLoft(M, Y, Z, 10, {{{46.4, 0, Nose + 1.3}, 3.56, 2.8, 1.f}, {{48.5, 0, Nose + .6}, 3.85, 2.5, 1.f}, {{49.6, 0, Nose}, 2.6, 1.5, 1.f}},
+	           Neck, PaleSurface);
+	for (const double Side : {-1., 1.})
+	{
+		const FVector Eye(Cheek + 2.5, Side * (Face + .05), Brow + .8);
+		WalkerEye(M, Eye, Side, 1.61, .5f);
+		GrazerBrow(M, Eye, Side, .5f);
+		// Small nostril on the front pad, clear of the lower jaw.
+		GrazerLoft(M, X, Z, 6,
+		           {{{47.6, Side * 2.9, Nose + .86}, .79, .54, 1.f},
+		            {{47.6, Side * 3.68, Nose + .86}, .59, .39, 1.f}},
+		           Neck, LipSurface);
+		if (Alien)
+		{
+			// The second eye sits behind the main one, above a flared cheek
+			// shield. Both stay on the rigid part of the grazing head.
+			WalkerEye(M, FVector(36.5, Side * Face, Brow + .7), Side, 1.06, .5f);
+			const double Flare = Heavy ? 11. : Slender ? 4. : 7.;
+			GrazerLoft(M, X, Z, 8,
+			           {{{37., Side * (Face - 3.), Brow - 3.}, 6., 2.5, .5f},
+			            {{35., Side * (Face + 1.), Brow - 3.}, 5.7, 1.8, .5f},
+			            {{30., Side * (Face + Flare), Brow - 5.}, 1.4, .65, .5f}},
+			           Neck, Body);
+		}
+		// Ear blades and swept horns are closed volumes, carried by the head.
+		const double Reach = Face + (Alien ? 10. : 5.);
+		GrazerLoft(M, X, Z, 6,
+		           {{{Cheek - 2, Side * (Face - 2), Brow + 2}, 2, 1, .5f},
+		            {{Cheek - 4, Side * (Face + 2), Brow + 4}, 2.6, 1.5, .5f},
+		            {{Cheek - 7, Side * Reach, Brow + (Alien ? (Style == 3 ? 12. : 4.) : 7.)}, .3, .35, .5f}},
+		           Neck, EarSurface);
+		if (Alien ? (Plan.Ornament & 1) != 0 : Style != 3)
+		{
+			const double Sweep = Alien ? 6. : Heavy ? 1. : -6.;
+			const double Rise = Slender ? 14. : Heavy ? 5. : 9.;
+			GrazerLoft(M, X, Z, 8,
+			           {{{Cheek - 1, Side * 2, Brow + 4}, 2.3, 2, .5f},
+			            {{Cheek - 1, Side * 6, Brow + 6}, 1.8, 1.66, .5f},
+			            {{Cheek + Sweep * .6, Side * (Heavy ? 12. : 8.), Brow + Rise * .78}, 1.05, 1.14, .5f},
+			            {{Cheek + Sweep, Side * (Heavy ? 15. : 10.), Brow + Rise + 2}, .18, .18, .5f}},
+			           Neck, Dark);
+		}
+	}
+	if (Alien)
+	{
+		// A fan, overlapping scutes, narrow spines or a twin ridge.
+		const int32 Count = Style == 0 ? 4 : Style == 1 ? 6 : Style == 2 ? 9 : 5;
+		for (int32 I = 0; I < Count; ++I)
+		{
+			const double T = double(I) / (Count - 1), A = 7. - 43. * T;
+			const double Base = Zc + Depth * (.74 - .18 * T);
+			const double Tall = Depth * (.53 + .13 * FMath::Cos(T * 6.)) + ((Plan.Ornament & 2) ? 10. : 3.);
+			const double R = Style == 2 ? 1.65 : 4.8;
+			for (int32 Row = 0; Row < (Style == 3 ? 2 : 1); ++Row)
+			{
+				const double B = Style == 3 ? (Row == 0 ? -4. : 4.) : 0.;
+				GrazerLoft(M, X, Y, 6,
+				           {{{A, B, Base - 3}, R, 3},
+				            {{A - 1, B, Base + Tall * .6}, R * .8, Style == 1 ? 4. : 1.6},
+				            {{A - 4, B * 1.45, Base + Tall}, R * .16, .45}},
+				           Vc::JointRigid, Style == 1 ? Body : Dark);
+			}
+		}
+	}
+	GrazerLoft(M, X, Y, 6,
+	           {{{-43, 0, Zc + 5}, 3, 3},
+	            {{-47, 0, Zc}, 2, 1.9, .20f},
+	            {{-49, 0, Zc - 11}, 1, 1, .55f},
+	            {{-48, 0, Zc - 18}, 1.7, 2, .82f},
+	            {{-48, 0, Zc - 22}, .5, .55, 1.f}},
+	           Vc::JointTail, Vc::SurfaceTail);
+	Out = MoveTemp(M.Mesh);
+	return true;
+}
+
+namespace
+{
+	// The gait remains a property of the herd. These shapes share the walker's
+	// material channels, head pivot, size in metres and planted-foot convention.
+	enum class EFieldForm : uint8
+	{
+		Standard,
+		Stalker,
+		LongEar,
+		Crown,
+		Reaper,
+		Bison,
+		Browser,
+		Runner,
+		Shieldback,
+		Sail,
+		Wedge,
+		Compass,
+		Stilt,
+		Burrower
+	};
+
+	EFieldForm FieldForm(const FFaunaBodyPlan& Plan, uint8 Breed)
+	{
+		using EForm = SlonkFauna::Walker::EForm;
+		switch (SlonkFauna::Walker::ShapeOf(Plan).Form)
+		{
+		case EForm::Grazer:
+			switch (Breed)
+			{
+			case SlonkFaunaMeshes::StalkerBuild:
+				return EFieldForm::Stalker;
+			case SlonkFaunaMeshes::LongEarBuild:
+				return EFieldForm::LongEar;
+			case 4:
+				return EFieldForm::Bison;
+			case 5:
+				return EFieldForm::Browser;
+			case 6:
+				return EFieldForm::Runner;
+			case 7:
+				return EFieldForm::Shieldback;
+			default:
+				return EFieldForm::Standard;
+			}
+		case EForm::Hexapod:
+			switch ((Plan.Hash() >> 4) % 4)
+			{
+			case 1:
+				return EFieldForm::Sail;
+			case 2:
+				return EFieldForm::Wedge;
+			case 3:
+				return EFieldForm::Crown;
+			default:
+				return EFieldForm::Standard;
+			}
+		case EForm::Insectoid:
+			if (((Plan.Hash() >> 8) & 3u) == 3u) { return EFieldForm::Reaper; }
+			switch ((Plan.Hash() >> 4) % 3)
+			{
+			case 0:
+				return EFieldForm::Compass;
+			case 1:
+				return EFieldForm::Stilt;
+			default:
+				return EFieldForm::Burrower;
+			}
+		default:
+			return EFieldForm::Standard;
+		}
+	}
+
+	// Taper along an arbitrary bone. The ring axes stay perpendicular to
+	// the bone, including when it points straight up or out to the side.
+	struct FFieldBuilder
+	{
+		FBuild& M;
+		bool Fine;
+		bool Distant;
+		const FVector X = FVector::XAxisVector, Y = FVector::YAxisVector, Z = FVector::ZAxisVector;
+		const float Coat = Vc::SurfaceBody, Dark = Vc::SurfaceBeak, Rigid = Vc::JointRigid, Head = Vc::JointNeck;
+
+		void Bone(FVector A, FVector B, double R0, double R1, float Part, float Joint, float Start = 0.f, float End = 0.f, float Phase = -1.f)
+		{
+			const FVector Axis = (B - A).GetSafeNormal();
+			const FVector U = FVector::CrossProduct(Axis, FMath::Abs(Axis.Z) < .85 ? Z : Y).GetSafeNormal();
+			const FVector V = FVector::CrossProduct(Axis, U);
+			if (Fine)
+			{
+				const double Radius = .63 * (R0 + R1);
+				GrazerLoft(M, U, V, 7, {{A, R0, R0, Start}, {(A + B) * .5, Radius, Radius, (Start + End) * .5f}, {B, R1, R1, End}}, Joint, Part,
+				           Phase);
+			}
+			else
+			{
+				GrazerLoft(M, U, V, 3, {{A, R0, R0, Start}, {B, R1, R1, End}}, Joint, Part, Phase);
+			}
+		}
+
+		void Oval(FVector C, double Rx, double Ry, double Rz, float Part, float Joint, float Flex = 0.f)
+		{
+			if (Fine)
+			{
+				GrazerLoft(M, Y, Z, 10,
+				           {{C - X * Rx, .13 * Ry, .13 * Rz, Flex},
+				            {C - X * (Rx * .78), .65 * Ry, .65 * Rz, Flex},
+				            {C - X * (Rx * .38), .93 * Ry, .93 * Rz, Flex},
+				            {C, Ry, Rz, Flex},
+				            {C + X * (Rx * .38), .93 * Ry, .93 * Rz, Flex},
+				            {C + X * (Rx * .78), .65 * Ry, .65 * Rz, Flex},
+				            {C + X * Rx, .13 * Ry, .13 * Rz, Flex}},
+				           Joint, Part);
+			}
+			else
+			{
+				GrazerLoft(M, Y, Z, 4,
+				           {{C - X * Rx, .28 * Ry, .28 * Rz, Flex}, {C, Ry * 1.12, Rz * 1.12, Flex}, {C + X * Rx, .28 * Ry, .28 * Rz, Flex}},
+				           Joint, Part);
+			}
+		}
+
+		void Limb(FVector A, FVector K, FVector Hock, FVector Foot, double Radius, float Phase)
+		{
+			const double Toe = FMath::Clamp(Radius * .52, 1.75, 3.9);
+			const FVector Ankle = Foot + Z * 3.;
+			if (Fine)
+			{
+				GrazerLoft(M, X, Y, 8,
+				           {{A, Radius * .66, Radius * .61},
+				            {FMath::Lerp(A, K, .26), Radius, Radius * .84, .09f},
+				            {FMath::Lerp(A, K, .68), Radius * .89, Radius * .76, .24f},
+				            {K, Radius * .61, Radius * .56, .36f},
+				            {FMath::Lerp(K, Hock, .64), Toe * .77, Toe * .79, .56f},
+				            {Hock, Toe * .89, Toe * .85, .67f},
+				            {Ankle, Toe * .64, Toe * .74, 1.f}},
+				           Vc::JointLeg, Coat, Phase);
+				GrazerLoft(M, X, Y, 7,
+				           {{Ankle + Z * .55, Toe * .75, Toe * .75, 1.f},
+				            {Foot + X * .8 + Z * 1.75, Toe * 1.1, Toe, 1.f},
+				            {Foot + X, Toe * 1.18, Toe, 1.f}},
+				           Vc::JointLeg, Dark, Phase);
+			}
+			else
+			{
+				GrazerLoft(M, X, Y, 3, {{A, Radius, Radius}, {K, Radius * .6, Radius * .6, .36f}, {Hock, Toe, Toe, .67f}, {Foot, Toe, Toe, 1.f}},
+				           Vc::JointLeg, Coat, Phase);
+			}
+		}
+
+		// At about 30 pixels a planted leg can be one triangle. Keep the
+		// articulation channels so a change of tier does not reset the stride.
+		void DistantLeg(FVector Root, FVector Foot, float Phase, double Radius)
+		{
+			const FVector Out = Foot.Y < 0. ? -Y : Y;
+			auto V = [&](FVector P, float Flex) { return M.Vert(P, Out, WalkerUV(P), WalkerCol(Coat, Flex, Phase, Vc::JointLeg)); };
+			const int32 A = V(Root - X * Radius, 0), B = V(Root + X * Radius, 0), C = V(Foot, 1);
+			TriFacing(M, A, B, C, Out);
+		}
+
+		void DistantBack(const SlonkFauna::Walker::FShape& Rig, EFieldForm Form, double H, double W, double R, double Brow, float Flex)
+		{
+			const bool Bird = Form == EFieldForm::Runner, Sail = Form == EFieldForm::Sail, Bull = Form == EFieldForm::Bison;
+			const bool Armour = Form == EFieldForm::Shieldback || Form == EFieldForm::Wedge;
+			const double Rear = Bird ? -23. : -43.;
+			const double Crown = Armour ? 10. : Bull ? 13. : 0.;
+			GrazerLoft(M, Y, Z, 3,
+			           {{{Rear, 0, H}, W * .78, R * .8}, {{-5, 0, H + Crown * .55}, W * 1.18, R + Crown * .55}, {{21, 0, H}, W * .8, R}}, Rigid,
+			           Coat);
+			GrazerLoft(M, Y, Z, 3, {{{12, 0, H}, 7., 8.}, {{43, 0, Brow}, 6., 7., Flex}}, Head, Coat);
+			for (int32 I = 0; I < Rig.NumLegs; ++I)
+			{
+				const auto& L = Rig.Legs[I];
+				if (Bird && L.Hip.X > 0.) { continue; }
+				const FVector Foot = Bird ? FVector(-4., L.Hip.Y < 0.f ? -6. : 6., 0.) : FVector(L.Foot);
+				DistantLeg(Foot + Z * H, Foot, L.Phase, 4.);
+			}
+			if (Form == EFieldForm::LongEar || Form == EFieldForm::Crown)
+			{
+				const bool Ears = Form == EFieldForm::LongEar;
+				for (double Side : {-1., 1.})
+				{
+					const FVector Out = Y * Side;
+					auto Tip = [&](FVector P)
+					{
+						return M.Vert(P, Out, WalkerUV(P), WalkerCol(Coat, Ears ? Flex : 0.f, Vc::SideMiddle, Ears ? Head : Rigid));
+					};
+					const FVector Root = Ears ? FVector(34, Side * 4, Brow) : FVector(-10, Side * 5, H);
+					const double Width = Ears ? 6. : 22.;
+					const FVector End = Ears ? FVector(21, Side * 12, Brow + 39) : FVector(-23, Side * 38, 72);
+					TriFacing(M, Tip(Root - X * Width), Tip(Root + X * Width), Tip(End), Out);
+				}
+			}
+			if (Bird || Sail)
+			{
+				auto V = [&](FVector P) { return M.Vert(P, Y, WalkerUV(P), WalkerCol(Coat, 0.f, Vc::SideMiddle, Rigid)); };
+				const int32 A = V({-25, 0, H - 5}), B = V({11, 0, H + 5}), C = V(Bird ? FVector(-49, 0, 56) : FVector(-28, 0, 84));
+				TriFacing(M, A, B, C, Y);
+			}
+		}
+
+		void DistantBug(const SlonkFauna::Walker::FShape& Rig, bool Radial, bool High, bool Reaper, double H, double W)
+		{
+			const double End = Radial ? 28. : 45.;
+			GrazerLoft(M, Y, Z, 3, {{{-End, 0, Reaper ? 77. : H}, W * .68, 8.}, {{0, 0, H + 2}, W * 1.23, 14.}, {{End, 0, H}, W * .69, 8.}}, Rigid, Coat);
+			for (int32 I = 0; I < Rig.NumLegs; ++I)
+			{
+				const auto& L = Rig.Legs[I];
+				const FVector Foot(L.Foot);
+				const FVector D = Foot.GetSafeNormal2D();
+				const FVector K =
+				    Radial ? D * 34. + Z * 42. : FVector(Foot.X * .77, (Foot.Y > 0. ? 1. : -1.) * (High ? 24. : 28.), High ? 57. : 28.);
+				const FVector Out = Foot.Y < 0. ? -Y : Y;
+				auto V = [&](FVector P, float Flex) { return M.Vert(P, Out, WalkerUV(P), WalkerCol(Coat, Flex, L.Phase, Vc::JointLeg)); };
+				const int32 A = V(D * (W * .5) + Z * H, 0), B = V(K - X * 3., .38f), C = V(K + X * 3., .38f), E = V(Foot, 1);
+				TriFacing(M, A, B, C, Out);
+				TriFacing(M, B, C, E, Out);
+			}
+		}
+
+		void Arthropod(const SlonkFauna::Walker::FShape& Rig, EFieldForm Form, double Scale)
+		{
+			const bool Reaper = Form == EFieldForm::Reaper;
+			const bool Radial = Form == EFieldForm::Compass, High = Form == EFieldForm::Stilt || Reaper;
+			const double H = Radial ? 26. : High ? 39. : 14.;
+			const double W = (Radial ? 25. : High ? 10. : 19.) * Scale;
+			if (Distant) { DistantBug(Rig, Radial, High, Reaper, H, W); return; }
+			if (Reaper)
+			{
+				// A rising, striped abdomen and two folded sickles clear of the tripod gait.
+				GrazerLoft(M, X, Y, Fine ? 11 : 5,
+				           {{{-2, 0, 36}, 10, 7}, {{-14, 0, 45}, 14, 9}, {{-22, 0, 58}, 17, 14},
+				            {{-30, 0, 71}, 12, 10}, {{-43, 0, 83}, 1, 1}}, Rigid, Coat);
+				for (int32 I = 0; I < (Fine ? 3 : 1); ++I)
+				{
+					const double Hinge = 52. + I * 7.;
+					GrazerLoft(M, X, Y, Fine ? 9 : 4,
+					           {{{18 - Hinge * .7, 0, Hinge}, 17, 14}, {{16 - Hinge * .7, 0, Hinge + 3}, 16, 13}}, Rigid, Dark);
+				}
+				for (double Side : {-1., 1.})
+				{
+					const FVector Elbow(28, Side * 20., 28), Hook(47, Side * 23., 56);
+					Bone({14, Side * 4, 40}, Elbow, 4, 2.6, Coat, Rigid);
+					Bone(Elbow, Hook, 3, 5, Coat, Rigid);
+					GrazerLoft(M, X, Y, Fine ? 7 : 3,
+					           {{Hook, 4, 3}, {{41, Side * 21, 62}, 5, 2}, {{25, Side * 15, 67}, .25, .2}}, Rigid, Dark);
+				}
+			}
+			else { Oval({Radial ? 0. : -17., 0, H}, Radial ? 28. : 32., W, High ? 9. : 11., Coat, Rigid); }
+			if (!Radial) { Oval({17, 0, H + 1}, 17, W * .84, 10., Coat, Rigid); }
+			// Six independently hinged legs on alternating tripods. The
+			// compass form places each knee along a spoke over its foot.
+			for (int32 I = 0; I < 6; ++I)
+			{
+				const auto& L = Rig.Legs[I];
+				const FVector Foot(L.Foot);
+				FVector D = Foot.GetSafeNormal2D();
+				const double S = Foot.Y > 0. ? 1. : -1.;
+				const FVector A = Radial ? D * (W * .62) + Z * H : FVector(17. * (I % 3 - 1), S * W * .48, H);
+				const FVector K = Radial ? D * 34. + Z * 42. : FVector(Foot.X * .77, S * (High ? 24. : 28.), High ? 57. : 28.);
+				const FVector J = FMath::Lerp(K, Foot, .57) + D * (High ? 3. : 6.);
+				Bone(A, K, 4., 2.5, Coat, Vc::JointLeg, 0, .38f, L.Phase);
+				Bone(K, J, 2.65, 1.58, Coat, Vc::JointLeg, .38f, .74f, L.Phase);
+				Bone(J, Foot + Z * .18, 1.75, .16, Dark, Vc::JointLeg, .74f, 1, L.Phase);
+				if (Fine)
+				{
+					GrazerLoft(M, X, Y, 6, {{K - Z * 3., 2., 2., .38f}, {K, 4., 4., .38f}, {K + Z * 3., 1.6, 1.6, .38f}},
+					           Vc::JointLeg, Dark, L.Phase);
+				}
+				if (Radial && Fine)
+				{
+					const FVector Tip = D * 18. + Z * 44.;
+					Bone(D * 12. + Z * 31., Tip, 2.25, 1.5, Coat, Rigid);
+					Oval(Tip, 2.8, 2.8, 2.8, Dark, Rigid);
+					WalkerEye(M, Tip + Y * (S * 2.24), S, 1.87, 0.f, Rigid);
+				}
+			}
+			if (Radial)
+			{
+				GrazerLoft(M, X, Y, Fine ? 12 : 5, {{{0, 0, 30}, W * .93, W * .93}, {{0, 0, 37}, W * .71, W * .71}, {{0, 0, 40}, 6, 6}}, Rigid,
+				           Dark);
+				return;
+			}
+			const float Flex = High ? 1.f : .15f;
+			const double FaceZ = H + (High ? 3. : 2.);
+			Bone({18., 0., H}, {35., 0., FaceZ}, 7., 6., Coat, Head, 0, Flex);
+			Oval({35, 0, FaceZ}, 11, High ? 9. : 15., 8., Coat, Head, Flex);
+			for (double Sign : {-1., 1.})
+			{
+				if (Fine) { WalkerEye(M, {41., Sign * (High ? 7. : 11.6), FaceZ + 3.}, Sign, 3.55, Flex); }
+				if (High) { Bone({34, Sign * 5, FaceZ + 4}, {19, Sign * 17, FaceZ + 27}, 1.55, .34, Dark, Head, Flex, Flex); }
+				else
+				{
+					Bone({34, Sign * 9, FaceZ}, {43, Sign * 18, FaceZ - 1}, 4., 5., Coat, Head, Flex, Flex);
+					Bone({43, Sign * 18, FaceZ - 1}, {50, Sign * 9, FaceZ - 3}, 4., .4, Dark, Head, Flex, Flex);
+				}
+			}
+			if (!High)
+			{
+				for (int32 I = 0; I < 5; ++I)
+				{
+					const double A = -35. + I * 12.;
+					GrazerLoft(M, Y, Z, Fine ? 9 : 4,
+					           {{{A - 7, 0, H}, W * .87, 10}, {{A, 0, H + 3}, W * 1.08, 13}, {{A + 5, 0, H + 1}, W * .91, 11}}, Rigid, Coat);
+				}
+			}
+		}
+
+		// Keep the feet on the same per-leg phase channels as the other
+		// quadrupeds. The haunch, hock and shoulder proportions differ.
+		void Quadruped(const SlonkFauna::Walker::FShape& Rig, EFieldForm Form)
+		{
+			const bool Hare = Form == EFieldForm::LongEar;
+			const double H = Hare ? 32. : 29., Brow = Hare ? 46. : 31.;
+			const float Flex = Hare ? .185f : .055f;
+			if (Distant) { DistantBack(Rig, Form, H, Hare ? 16. : 11., 13., Brow, Flex); return; }
+			GrazerLoft(M, Y, Z, Fine ? 15 : 6,
+			           {{{-38, 0, H}, 4., 6.}, {{-31, 0, H + 2}, 12., 12.},
+			            {{-20, 0, H + 3}, Hare ? 18. : 12., Hare ? 19. : 13.},
+			            {{-4, 0, H + 1}, Hare ? 16. : 9., Hare ? 17. : 10.},
+			            {{13, 0, H}, 12., 14.}, {{21, 0, H + 2}, 11., 14.}, {{28, 0, H + 2}, 5., 8.}}, Rigid, Coat);
+			for (int32 I = 0; I < Rig.NumLegs; ++I)
+			{
+				const auto& L = Rig.Legs[I];
+				const bool Rear = L.Hip.X < 0.f;
+				const double A = Rear ? -22. : 19.;
+				const double B = (L.Hip.Y < 0.f ? -1. : 1.) * (Rear && Hare ? 12. : 8.);
+				const double Bend = Rear ? (Hare ? 9. : 7.) : -4.;
+				Limb({A, B * .84, H + 6}, {A + Bend, B, H * .61}, {A - Bend * .68, B, H * .29}, {A, B, 0.},
+				     Rear && Hare ? 10.8 : Hare ? 5.4 : 7.2, L.Phase);
+				if (Fine)
+				{
+					GrazerLoft(M, Y, Z, 7, {{{A - 1, B, 2}, 3., 1.9, 1}, {{A + 3, B, 2.2}, 4., 2.1, 1},
+					                         {{A + (Rear && Hare ? 11. : 6.), B, 1.4}, 2.4, 1., 1}}, Vc::JointLeg, Coat, L.Phase);
+				}
+			}
+			if (Hare) { Oval({-39, 0, 37}, 10, 8, 8, PaleSurface, Vc::JointTail, .32f); }
+			else
+			{
+				GrazerLoft(M, X, Y, Fine ? 8 : 4,
+				           {{{-31, 0, 33}, 4., 4.}, {{-40, 0, 29}, 3., 3., .18f}, {{-44, 0, 21}, 2.7, 2.7, .38f},
+				            {{-46, 2, 14}, 2.6, 2.6, .74f}, {{-47, 10, 10}, 2., 2., 1}}, Vc::JointTail, Dark);
+			}
+			GrazerLoft(M, Y, Z, Fine ? 12 : 5,
+			           {{{12, 0, H}, 9, 10}, {{23, 0, (H + Brow) * .5 + 3}, 10, 10, Flex * .5f},
+			            {{32, 0, Brow}, 11, 11, Flex}, {{38, 0, Brow - 1}, 10, 10, Flex},
+			            {{43, 0, Brow - 3}, 7, 6, Flex}, {{48, 0, Brow - 4}, 5, 3, Flex}}, Head, Coat);
+			Oval({48, 0, Brow - 3}, 2, 4., 2.2, Dark, Head, Flex);
+			GrazerLoft(M, Y, Z, Fine ? 8 : 4, {{{33, 0, Brow - 6}, 7, 4, Flex}, {{42, 0, Brow - 7.4}, 6, 3, Flex},
+			           {{46, 0, Brow - 7.6}, 4.4, 1.8, Flex}, {{47.6, 0, Brow - 7.3}, 2.6, 1.1, Flex}}, Head, Hare ? JawSurface : PaleSurface);
+			for (double Side : {-1., 1.})
+			{
+				GrazerLoft(M, X, Y, Fine ? 8 : 4,
+				           {{{33, Side * 5, Brow + 5}, 4, 3, Flex}, {{29, Side * 7, Brow + 11}, 5, 3.1, Flex},
+				            {{25, Side * 10, Brow + (Hare ? 26. : 14.)}, Hare ? 6. : 2., 2., Flex},
+				            {{21, Side * 12, Brow + (Hare ? 39. : 17.)}, .6, .5, Flex}}, Head, EarSurface);
+				if (!Hare)
+				{
+					Bone({44, Side * 5, Brow - 5}, {45, Side * 4, Brow - 16}, 1.8, .16, PaleSurface, Head, Flex, Flex);
+					GrazerLoft(M, Y, Z, Fine ? 8 : 4,
+					           {{{21, Side * 14, Brow - 7}, .32, .42, Flex}, {{27, Side * 11.3, Brow - 3}, 3.4, 4.2, Flex},
+					            {{32, Side * 8., Brow}, 3.8, 5.2, Flex}, {{36, Side * 7., Brow}, 2., 2.4, Flex}}, Head, Coat);
+				}
+				if (!Fine) { continue; }
+				const FVector Eye(39, Side * 9.4, Brow + .3);
+				WalkerEye(M, Eye, Side, Hare ? 2.75 : 1.95, Flex);
+				GrazerBrow(M, Eye, Side, Flex);
+				// Tuck the orbital ridge into the skull. The small animal has a
+				// rounded arc, the hunter a descending inner brow.
+				GrazerLoft(M, Y, Z, 7,
+				           {{{31., Side * 8, Brow + 3.4}, .3, .3, Flex},
+				            {{35., Side * 9.6, Brow + 3.7}, 1.35, 1.13, Flex},
+				            {{39., Side * 9.2, Brow + (Hare ? 3.5 : 2.8)}, 1.22, .75, Flex},
+				            {{42., Side * 7.6, Brow + (Hare ? 2.1 : 1.3)}, .26, .19, Flex}}, Head, Hare ? Coat : Dark);
+				Oval({44., Side * 3.35, Brow - 4.85}, 4.7, 3.28, 2.67, PaleSurface, Head, Flex);
+				GrazerLoft(M, Y, Z, 6,
+				           {{{43, Side * 5.1, Brow - 6.85}, .17, .12, Flex},
+				            {{46, Side * 4.3, Brow - 7.14}, .52, .27, Flex},
+				            {{48, Side * 2.6, Brow - 6.6}, .14, .12, Flex}}, Head, LipSurface);
+				// The ear fold carries the same motion weights as the blade.
+				GrazerLoft(M, X, Y, 6,
+				           {{{31, Side * 9., Brow + 9}, .76, .61, Flex},
+				            {{28, Side * 10.35, Brow + (Hare ? 22. : 13.)}, 1.45, .78, Flex},
+				            {{22.5, Side * 12.1, Brow + (Hare ? 36. : 16.)}, .26, .24, Flex}}, Head, EarSurface);
+			}
+		}
+
+		void Mammal(const SlonkFauna::Walker::FShape& Rig, EFieldForm Form)
+		{
+			const bool Bull = Form == EFieldForm::Bison, Tall = Form == EFieldForm::Browser, Bird = Form == EFieldForm::Runner;
+			const bool Shell = Form == EFieldForm::Shieldback, Sail = Form == EFieldForm::Sail, Flat = Form == EFieldForm::Wedge;
+			const double H = Bird ? 48. : Tall ? 53. : Shell ? 31. : Flat ? 26. : Bull ? 43. : 37.;
+			const double W = Bird ? 10. : Tall ? 11. : Shell ? 21. : Flat ? 19. : Bull ? 17. : 12.;
+			const double R = Bird ? 12. : Tall ? 11. : Shell ? 15. : Flat ? 10. : Bull ? 18. : 13.;
+			const double Brow = Tall ? 86. : Bird ? 69. : Flat ? 31. : Shell ? 35. : Bull ? 45. : 48.;
+			const double Face = Flat ? 14. : Bull ? 11. : Tall ? 5. : Bird ? 4.8 : 7.;
+			const double Chin = Brow - (Bird ? 1. : 4.);
+			// The low bodies feed with less head rotation to keep their jaws clear.
+			const float Flex = Flat ? .126f : Shell ? .155f : Bull ? .23f : 1.f;
+			if (Distant) { DistantBack(Rig, Form, H, W, R, Brow, Flex); return; }
+			const double Hip = Bird ? -15. : -34.;
+			const double Rise = Bull ? 13. : Tall ? 5. : Bird ? -4. : 0.;
+			GrazerLoft(M, Y, Z, Fine ? 14 : 6,
+			           {{{Hip - 11, 0, H}, W * .35, R * .5},
+			            {{Hip, 0, H}, W * .91, R * .94},
+			            {{(Hip + 6) * .5, 0, H}, W, R},
+			            {{8, 0, H + Rise * .5}, W, R + Rise * .62},
+			            {{18, 0, H + Rise * .37}, W * .86, R * .87},
+			            {{23, 0, H}, W * .39, R * .5}},
+			           Rigid, Coat);
+			if (Form == EFieldForm::Crown)
+			{
+				// Three pairs of lateral breathing fans and widely spaced sensory bulbs.
+				for (double Side : {-1., 1.})
+				{
+					for (int32 I = 0; I < 3; ++I)
+					{
+						const double A = 13. - I * 17., Reach = 32. + I * 3.;
+						GrazerLoft(M, X, Y, Fine ? 7 : 4,
+						           {{{A, Side * 6, 39}, 7, 5}, {{A - 2, Side * 17, 50}, 9, 5},
+						            {{A - 7, Side * Reach, 58. + I * 5.}, 5, 3}, {{A - 13, Side * (Reach + 3), 64. + I * 6.}, .4, .3}},
+						           Rigid, I == 1 ? Dark : Coat);
+					}
+					const FVector Tip(32, Side * 22, Brow + 6);
+					Bone({33, Side * 3, Brow}, Tip, 5., 3., Coat, Head, Flex, Flex);
+					Oval(Tip, 5., 4., 5., Dark, Head, Flex);
+					if (Fine) { WalkerEye(M, Tip + Y * (Side * 3.8), Side, 2.65, Flex); }
+				}
+			}
+			if (Bull)
+			{
+				Oval({11, 0, 54}, 16, 17, 17, Coat, Rigid);
+				if (Fine)
+				{
+					for (int32 I = 0; I < 7; ++I)
+					{
+						Bone({9. + I * 2, 0, 39}, {10. + I * 2, 0, 19. + FMath::Abs(I - 4)}, 3.6, .28, Dark, Rigid);
+					}
+				}
+			}
+			if (Shell || Flat)
+			{
+				const double Roof = H + (Shell ? 17. : 10.);
+				GrazerLoft(M, X, Y, Fine ? 16 : 7,
+				           {{{-11, 0, H - 1}, 38, W * 1.13},
+				            {{-11, 0, H + 6}, 36, W * 1.2},
+				            {{-11, 0, Roof + 5}, 23, W * .83},
+				            {{-11, 0, Roof + 9}, 8, 7}},
+				           Rigid, Coat);
+				for (double Sign : {-1., 1.})
+					for (int32 I = 0; I < 5; ++I)
+					{
+						const double A = -34. + I * 11.;
+						Bone({A, Sign * W * .63, H + 5}, {A - 6, Sign * W * (Flat ? 1.52 : 1.32), H + (Shell ? 12. : 3.)}, 4., .46, Dark, Rigid);
+					}
+			}
+			if (Sail)
+			{
+				for (const double Sign : {-1., 1.})
+				{
+					GrazerLoft(M, X, Y, Fine ? 8 : 4,
+					           {{{-9, Sign * 5, 43}, 24, 4},
+					            {{-11, Sign * 9, 56}, 21, 2.6},
+					            {{-17, Sign * 11, 73}, 12, 1.6},
+					            {{-28, Sign * 13, 84}, 1, .37}},
+					           Rigid, Coat);
+				}
+			}
+			for (int32 I = 0; I < Rig.NumLegs; ++I)
+			{
+				const auto& L = Rig.Legs[I];
+				if (Bird && L.Hip.X > 0.) { continue; }
+				const double Sign = L.Hip.Y < 0. ? -1. : 1.;
+				const double A = Bird ? -4. : L.Hip.X;
+				const double B = Sign * (Bird ? 6. : Shell ? 12. : Flat ? FMath::Abs(L.Hip.Y) * 1.33 : FMath::Abs(L.Hip.Y));
+				const double Bend = Bird ? 10. : A < -19. ? 4.5 : -2.6;
+				Limb({A, B * .87, H + 3}, {A + Bend, B, H * .72}, {A - Bend * .85, B, H * .36}, {A, B, 0},
+				     Tall   ? 4.1
+				     : Bull ? 8.
+				     : Bird ? 6.3
+				            : 5.7,
+				     L.Phase);
+				if (Bird && Fine)
+				{
+					for (double Toe : {-1., 1.})
+					{
+						Bone({A, B, 2.}, {A + 7., B + Toe * 2.4, .5}, 1.45, .37, Dark, Vc::JointLeg, 1, 1, L.Phase);
+					}
+				}
+			}
+			// The rear pair are half a cycle apart. A runner keeps just that pair,
+			// a counterbalancing tail and two small folded forelimbs.
+			if (Bird)
+			{
+				GrazerLoft(M, Y, Z, Fine ? 9 : 4, {{{-49, 0, 56}, .5, .5, 1}, {{-32, 0, 51}, 4, 4, .4f}, {{-13, 0, H}, 9, 9, 0}}, Vc::JointTail,
+				           Coat);
+				for (double Sign : {-1., 1.})
+				{
+					Bone({10, Sign * 7, H}, {-5, Sign * 12, H - 4}, 4., .72, Dark, Rigid);
+				}
+			}
+			else if (!Shell && !Flat)
+			{
+				Bone({-39, 0, H + 4}, {-46, 0, H - 18}, 2.5, 1.4, Vc::SurfaceTail, Vc::JointTail, 0, 1);
+				if (Fine)
+				{
+					GrazerLoft(M, X, Y, 6, {{{-46, 0, H - 17}, 1.4, 1.4, 1}, {{-47, 0, H - 20}, 2.4, 2.1, 1},
+					                       {{-49, 0, H - 25}, .4, .4, 1}}, Vc::JointTail, Dark);
+				}
+			}
+			GrazerLoft(M, Y, Z, Fine ? 12 : 5,
+			           {{{12, 0, H}, Face * .93, 9},
+			            {{19, 0, H + (Brow - H) * .24}, Face * .95, 8, Flex * .19f},
+			            {{25, 0, H + (Brow - H) * .68}, Face * .74, 6, Flex * .56f},
+			            {{31, 0, Brow}, Face * .84, 5, Flex},
+			            {{37, 0, Brow}, Face, 6, Flex},
+			            {{43, 0, Chin}, Face * .62, 4, Flex}},
+			           Head, Coat);
+			if (Fine)
+			{
+				// Separate the hooked upper beak from the lower bill. A mammal's
+				// bridge narrows into a rounded pad above the mouth.
+				if (Bird)
+				{
+					GrazerLoft(M, Y, Z, 10,
+					           {{{40., 0., Chin}, 3.55, 3.1, Flex}, {{43., 0., Chin + .1}, 3.1, 2.45, Flex},
+					            {{46., 0., Chin - .3}, 2.15, 1.71, Flex}, {{48.6, 0., Chin - 1.1}, .93, .84, Flex},
+					            {{49.6, 0., Chin - 2.06}, .22, .31, Flex}}, Head, Dark);
+				}
+				else
+				{
+					GrazerLoft(M, Y, Z, 10,
+					           {{{39., 0., Chin + 1.}, Face * .74, 3.3, Flex}, {{42., 0., Chin + .4}, 4.2, 3.95, Flex},
+					            {{45.3, 0., Chin - .45}, 3.66, 3.25, Flex}, {{47.4, 0., Chin - .94}, 3., 2.38, Flex}},
+					           Head, Coat);
+					GrazerLoft(M, Y, Z, 10,
+					           {{{45., 0., Chin + .46}, 3.27, 1.81, Flex}, {{46.8, 0., Chin + .22}, 3.57, 2.17, Flex},
+					            {{48.5, 0., Chin - .13}, 2.89, 2.04, Flex}, {{49.38, 0., Chin - .52}, 1.46, 1.19, Flex},
+					            {{49.58, 0., Chin - .66}, .68, .62, Flex}}, Head, Dark);
+				}
+				const double Lip = Chin - (Bird ? 2.03 : 2.76);
+				GrazerLoft(M, Y, Z, 8,
+				           {{{39., 0., Lip + .43}, 3.15, .46, Flex}, {{43.3, 0., Lip}, Bird ? 3.1 : 3.95, .32, Flex},
+				            {{47.7, 0., Lip + .16}, Bird ? 1.21 : 2.56, .19, Flex}}, Head, LipSurface);
+				GrazerLoft(M, Y, Z, 8,
+				           {{{37., 0., Lip + .2}, 2.7, 1.42, Flex}, {{41., 0., Lip - .52}, Bird ? 3.13 : 3.94, 1.13, Flex},
+				            {{44.6, 0., Lip - .85}, Bird ? 2.21 : 3.31, .81, Flex}, {{47.47, 0., Lip - .27}, 1.74, .42, Flex}},
+				           Head, Bird ? Dark : JawSurface);
+			}
+			else { Bone({41, 0, Chin}, {49, 0, Chin - (Bird ? 2. : 1.)}, Bird ? 3.6 : 4.5, Bird ? .26 : 3.1, Dark, Head, Flex, Flex); }
+			for (double Sign : {-1., 1.})
+			{
+				if (Fine)
+				{
+					const FVector Eye(37.6, Sign * (Face * .94), Brow + .84);
+					WalkerEye(M, Eye, Sign, Bird ? 1.77 : 1.64, Flex);
+					GrazerBrow(M, Eye, Sign, Flex);
+					const double Nose = Chin + (Bird ? .66 : .36);
+					const double Pad = Bird ? 2.83 : 3.54;
+					const double NoseX = Bird ? 43.5 : 47.;
+					GrazerLoft(M, X, Z, 6,
+					           {{{NoseX, Sign * (Pad - .58), Nose}, .95, .65, Flex},
+					            {{NoseX + .12, Sign * (Pad + .13), Nose + .08}, .68, .39, Flex}}, Head, LipSurface);
+				}
+				if (Bull && Fine)
+				{
+					Bone({32, Sign * 7, Brow + 2}, {26, Sign * 15, Brow + 1}, 2.7, .85, EarSurface, Head, Flex, Flex);
+				}
+				if (Bull || Tall)
+				{
+					const FVector Horn(34, Sign * (Bull ? 15. : 4.), Brow + (Bull ? 5. : 10.));
+					Bone({34, Sign * 3, Brow + 3}, Horn, 2.6, 1.4, Dark, Head, Flex, Flex);
+					if (Bull) { Bone(Horn, Horn + FVector(3, Sign * 2, 7), 1.5, .17, Dark, Head, Flex, Flex); }
+					if (Tall) { Bone({33, Sign * 3, Brow + 2}, {28, Sign * 11, Brow + 5}, 2., .6, EarSurface, Head, Flex, Flex); }
+				}
+				if (Flat || Sail)
+				{
+					Bone({31., Sign * 3., Brow + 1.}, {26., Sign * (Flat ? 24. : 14.), Brow + 5.}, 3.3, 1.3, EarSurface, Head, Flex, Flex);
+				}
+			}
+			if (Bird) { Bone({35, 0, Brow + 3}, {24, 0, Brow + 12}, 3., .45, Dark, Head, Flex, Flex); }
+		}
+	};
+
+	void BuildFieldForm(const FFaunaBodyPlan& Plan, EFieldForm Form, int32 Lod, FDynamicMesh3& Out)
+	{
+		FBuild M;
+		FFieldBuilder Builder{M, Lod == 0, Lod == 2};
+		const auto Shape = SlonkFauna::Walker::ShapeOf(Plan);
+		if (Form == EFieldForm::LongEar || Form == EFieldForm::Stalker)
+		{
+			Builder.Quadruped(Shape, Form);
+		}
+		else if (Shape.Form == SlonkFauna::Walker::EForm::Insectoid)
+		{
+			Builder.Arthropod(Shape, Form, FMath::Clamp(double(Plan.Girth) / .27, .8, 1.2));
+		}
+		else
+		{
+			Builder.Mammal(Shape, Form);
+		}
+		Out = MoveTemp(M.Mesh);
+	}
+} // namespace
+
 bool SlonkFaunaMeshes::BuildLod(const FFaunaBodyPlan& Plan, int32 Lod, FDynamicMesh3& Out)
 {
 	const SlonkFauna::Walker::EForm Form = SlonkFauna::Walker::ShapeOf(Plan).Form;
@@ -1893,17 +2822,74 @@ bool SlonkFaunaMeshes::IsMeshCached(const FFaunaBodyPlan& Plan, EFaunaKind Kind)
 	return GFaunaMeshes.Contains(MeshKey(Plan, Kind));
 }
 
-UStaticMesh* SlonkFaunaMeshes::GetMesh(const FFaunaBodyPlan& Plan, EFaunaKind Kind)
+bool SlonkFaunaMeshes::BuildHerdLod(const FFaunaBodyPlan& Plan, uint8 Breed, int32 Lod, FDynamicMesh3& Out)
 {
-	const uint32 Key = MeshKey(Plan, Kind);
+	if (Lod < 0 || Lod > NumLods) { return false; }
+	if (Lod < NumLods)
+	{
+		const EFieldForm Form = FieldForm(Plan, Breed);
+		if (Form != EFieldForm::Standard)
+		{
+			BuildFieldForm(Plan, Form, Lod, Out);
+			// Match each abdomen to the common organ coordinates used by the material and far speck.
+			if (Plan.GlowOrgans && (Form == EFieldForm::Reaper || Form == EFieldForm::Stilt ||
+				Form == EFieldForm::Compass || Form == EFieldForm::Burrower))
+			{
+				const auto Row = GlowRowOf(Plan);
+				auto* UV = Out.Attributes()->PrimaryUV();
+				for (const int32 El : UV->ElementIndicesItr())
+				{
+					// Eye discs have their own radial mapping.
+					if (Out.Attributes()->PrimaryColors()->GetElement(El).X == 1.f) { continue; }
+					const FVector P = Out.GetVertex(UV->GetParentVertex(El));
+					const double X = Form == EFieldForm::Compass ? -1.0 : -17.0;
+					double Z = Form == EFieldForm::Compass ? 26.0 : Form == EFieldForm::Stilt ? 39.0 : 14.0;
+					if (Form == EFieldForm::Reaper) { Z = Lod == 2 ? 41.0 - .80 * P.X : 45.0 - 1.45 * (P.X + 14.0); }
+					UV->SetElement(El, FVector2f((Row.U0 + Row.U1) * .5f + float((P.X - X) * .01), Row.V + float((P.Z - Z) / 60.0)));
+				}
+			}
+			return true;
+		}
+		if (Lod == 0) { return BuildCloseGrazer(Plan, Breed, Out); }
+	}
+	return BuildLod(DrawPlan(Plan, EFaunaKind::Herd), Lod - 1, Out);
+}
+
+static uint8 WalkerBreedForMesh(const FFaunaBodyPlan& Plan, EFaunaKind Kind, uint64 GroupId, SlonkFauna::Walker::ERole Role)
+{
+	uint8 Breed = 0;
+	if (Kind == EFaunaKind::Herd && SlonkFauna::IsEarthPlan(Kind, Plan))
+	{
+		if (Role == SlonkFauna::Walker::ERole::Stalker) { Breed = SlonkFaunaMeshes::StalkerBuild; }
+		else if (Role == SlonkFauna::Walker::ERole::LongEar) { Breed = SlonkFaunaMeshes::LongEarBuild; }
+		else { Breed = static_cast<uint8>((GroupId ^ (GroupId >> 32)) % SlonkFaunaMeshes::NumGrazerBuilds); }
+	}
+	return Breed;
+}
+
+bool SlonkFaunaMeshes::HasHerdMesh(const FFaunaBodyPlan& Plan, uint64 GroupId, SlonkFauna::Walker::ERole Role)
+{
+	const uint8 Breed = WalkerBreedForMesh(Plan, EFaunaKind::Herd, GroupId, Role);
+	return IsValid(GFaunaMeshes.FindRef(MeshKey(Plan, EFaunaKind::Herd, Breed)));
+}
+
+UStaticMesh* SlonkFaunaMeshes::GetMesh(const FFaunaBodyPlan& Plan, EFaunaKind Kind, uint64 GroupId, SlonkFauna::Walker::ERole Role)
+{
+	const uint8 Breed = WalkerBreedForMesh(Plan, Kind, GroupId, Role);
+	const uint32 Key = MeshKey(Plan, Kind, Breed);
 	if (UStaticMesh* const* Found = GFaunaMeshes.Find(Key))
 	{
 		if (*Found && IsValid(*Found)) { return *Found; }
 	}
-	FDynamicMesh3 Lods[NumLods];
-	for (int32 L = 0; L < NumLods; ++L)
+	FDynamicMesh3 Lods[NumLods + 1];
+	const int32 Offset = Kind == EFaunaKind::Herd ? 1 : 0;
+	for (int32 L = 0; L < NumLods + Offset; ++L)
 	{
-		if (!BuildLod(Plan, L, Lods[L])) { return nullptr; }
+		if (Kind == EFaunaKind::Herd)
+		{
+			if (!BuildHerdLod(Plan, Breed, L, Lods[L])) { return nullptr; }
+		}
+		else if (!BuildLod(Plan, L, Lods[L])) { return nullptr; }
 	}
 	// The material moves the vertices past the mesh's box by up to the kind's padding, which the instances' boxes take in
 	// (UPlanetInstancesComponent::SetCullPadding): the mesh's own bounds stay its own, and its LOD screen sizes are the
@@ -1913,8 +2899,11 @@ UStaticMesh* SlonkFaunaMeshes::GetMesh(const FFaunaBodyPlan& Plan, EFaunaKind Ki
 	// fliers have a basis, as every mesh made since has).
 	const SlonkFauna::FFaunaKindDesc& D = SlonkFauna::KindDesc(Kind);
 	const bool bTangents = Kind == EFaunaKind::Herd || Kind == EFaunaKind::Leaper || Kind == EFaunaKind::Floater || (Kind == EFaunaKind::Flier && !SlonkFauna::IsEarthPlan(Kind, Plan));
+	// Herd cull padding inflates the projected radius. 1.24 corresponds to
+	// roughly 85 pixels of actual body length at 1080p.
+	const float GrazerSizes[] = { 2.f, 1.24f, D.LodScreenSize[1], D.LodScreenSize[2] };
 	UStaticMesh* Mesh = SlonkProcMesh::MakeStaticMesh(*FString::Printf(TEXT("SlonkFauna_%s_%08x"), SlonkFauna::KindName(Kind), Key), TEXT("Fauna"),
-		TArrayView<const FDynamicMesh3>(Lods, NumLods), TArrayView<const float>(D.LodScreenSize, NumLods), FVector::ZeroVector, bTangents);
+		TArrayView<const FDynamicMesh3>(Lods, NumLods + Offset), TArrayView<const float>(Offset ? GrazerSizes : D.LodScreenSize, NumLods + Offset), FVector::ZeroVector, bTangents);
 	GFaunaMeshes.Add(Key, Mesh);
 	return Mesh;
 }

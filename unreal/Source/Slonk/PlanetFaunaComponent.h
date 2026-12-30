@@ -328,6 +328,7 @@ private:
 	int32 LastScanCells = 0;
 
 	TMap<uint64, FGroupSet> Sets;
+	TArray<SlonkFauna::FFaunaField::FGroupRef> PendingHerds;
 	/** Each startled group's fright, by its id: kept while it lasts, whether the group is about or not. */
 	TMap<uint64, SlonkFauna::FPanic> Panics;
 	int32 Startles = 0;

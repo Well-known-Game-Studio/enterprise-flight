@@ -1,5 +1,6 @@
 #include "PhotonTorpedo.h"
 #include "FleetCompany.h"
+#include "HullScarComponent.h"
 #include "CloakContact.h"
 #include "StarshipPawn.h"
 #include "EngineUtils.h"
@@ -196,7 +197,7 @@ bool APhotonTorpedo::Met(AActor& Target, float DeltaTime)
 	// Its path, as she sees it.
 	FHitResult Hit; FCollisionQueryParams Params(SCENE_QUERY_STAT(TorpedoFuse), false, this);
 	if (!Target.ActorLineTraceSingle(Hit, There - Was, There - Rel, Target.IsA<APawn>() ? ECC_Pawn : ECC_Visibility, Params)) { return false; }
-	Detonate(Hit.ImpactPoint);
+	Detonate(Hit.ImpactPoint, &Target);
 	return true;
 }
 
@@ -253,10 +254,10 @@ void APhotonTorpedo::OnHit(UPrimitiveComponent* HitComponent, AActor* OtherActor
 	{
 		return;
 	}
-	Detonate(Hit.ImpactPoint.IsNearlyZero() ? GetActorLocation() : FVector(Hit.ImpactPoint));
+	Detonate(Hit.ImpactPoint.IsNearlyZero() ? GetActorLocation() : FVector(Hit.ImpactPoint), OtherActor);
 }
 
-void APhotonTorpedo::Detonate(const FVector& Location)
+void APhotonTorpedo::Detonate(const FVector& Location, AActor* DirectHit)
 {
 	if (bDetonated)
 	{
@@ -264,6 +265,10 @@ void APhotonTorpedo::Detonate(const FVector& Location)
 	}
 	bDetonated = true;
 
+	// Resolve the flash before spending the shield charge. Radial damage still
+	// uses the original collision, so the existing range and falloff are unchanged.
+	DirectVictim = DirectHit;
+	const FVector Burst = DirectHit ? SlonkImpact::BeamEnd(DirectHit, Location, GetActorForwardVector()) : Location;
 	TArray<AActor*> Ignore;
 	if (AActor* MyOwner = GetOwner())
 	{
@@ -305,6 +310,6 @@ void APhotonTorpedo::Detonate(const FVector& Location)
 		}
 	}
 	UGameplayStatics::ApplyRadialDamage(this, Damage, Location, DamageRadius, nullptr, Ignore, this, GetInstigatorController(), /*bDoFullDamage*/ true);
-	AExplosionEffect::SpawnExplosion(GetWorld(), Location, ExplosionRadius, 1.0f);
+	AExplosionEffect::SpawnExplosion(GetWorld(), Burst, ExplosionRadius, 1.0f);
 	Destroy();
 }

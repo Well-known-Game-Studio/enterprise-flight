@@ -9,9 +9,11 @@
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "CrewRoster.h"
 #include "Missions.h"
+#include "HullScarComponent.h"
 #include "Fleet.generated.h"
 
 class AProceduralStarship;
+class AStarshipPawn;
 
 UENUM(BlueprintType)
 enum class EFleetTask : uint8 { Idle = 0, UnderWay, OnStation, Returning, Count UMETA(Hidden) };
@@ -81,6 +83,9 @@ struct FFleetShip
 	UPROPERTY(BlueprintReadOnly) FString ShipClass;
 	// Old saves have no hull recipe. Freeze the first resolved design when binding them.
 	UPROPERTY(BlueprintReadOnly) int32 RegistryNumber = 0;
+	// Actual battle damage is separate from the mission simulator's Condition.
+	UPROPERTY() FHullDamage Damage;
+	TWeakObjectPtr<AProceduralStarship> DamageOwner;
 	UPROPERTY() int32 HullVersion = 0;
 	UPROPERTY() int32 HullSeed = 0;
 	UPROPERTY() float HullLengthCm = 0.f;
@@ -134,6 +139,7 @@ class SLONK_API USlonkFleetSaveGame : public USaveGame
 {
 	GENERATED_BODY()
 public:
+	UPROPERTY() FHullDamage FlagshipDamage;
 	UPROPERTY() TMap<FString,int32> ReservedHulls;
 	UPROPERTY() TArray<FFleetShip> Ships;
 	UPROPERTY() int32 NextPersonId = 300000;
@@ -224,6 +230,8 @@ public:
 	// Reserve before the actor builds, including ships based permanently at a dock.
 	int32 ReserveHull(const FString& Key);
 	void Save();
+	void BindFlagship(AStarshipPawn* Ship);
+	virtual void Deinitialize() override;
 
 	static FString TaskName(EFleetTask T);
 	/** "sister of our Lt. X; oldest friend of our Ensign Y", for the files. */
@@ -234,6 +242,11 @@ public:
 private:
 	friend class FSlonkRegistryPersistence;
 	void Load();
+	void SampleDamage();
+	void OnWorldClosing(UWorld* World);
+	TWeakObjectPtr<AStarshipPawn> Flagship;
+	FHullDamage FlagshipDamage;
+	float DamageTimer = 0.f;
 	void RestoreRegistry(const USlonkFleetSaveGame& Data);
 	int32 AvailableHullNumber(const FString& Key) const;
 	UCrewRosterSubsystem* Roster() const;

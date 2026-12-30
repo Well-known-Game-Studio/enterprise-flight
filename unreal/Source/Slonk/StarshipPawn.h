@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "HullHit.h"
 #include "GameFramework/Pawn.h"
 #include "StarshipPawn.generated.h"
 
@@ -102,6 +103,7 @@ class SLONK_API AStarshipPawn : public APawn
 	GENERATED_BODY()
 
 public:
+	FSlonkHullHit LastPenetration;
 	AStarshipPawn();
 
 	virtual void OnConstruction(const FTransform& Transform) override;

@@ -91,6 +91,8 @@ Stores run out: torpedoes come from a magazine of 96, repairs use spare parts, t
 
 ### Where a hit lands
 
+See [hull damage and repairs](hull-damage.md) for a close look at the outside of the ship, what the crew can patch under way and when to return to a station.
+
 Hits land somewhere in particular. The ship carries a compartment map in her own frame, laid out from the refit's deck plans and measured against the hull mesh: the bridge, computer core and quarters in the saucer, sickbay and the armoury on G deck, phaser control and the sensor bay beneath, impulse engineering at the saucer's rear, the shield generators and the torpedo bay in the neck, the deflector, environmental control, main engineering, the reactor, the cargo and shuttle bays along the secondary hull, and the two nacelles.
 
 A phaser or torpedo hit is traced into the first compartment on its line, and what lives there takes most of the harm: a hit in environmental control hurts life support, one in the nacelles the warp drive, one in the quarters mostly people. The chief names the place in his report, and only an officer whose post was hit can be the one carried to sickbay.

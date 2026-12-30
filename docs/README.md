@@ -10,6 +10,7 @@
 | [Worlds](worlds.md) | what there is to find on a world, and how to get to it |
 | [Stars, moons and nebulae](space.md) | the systems, the rarer stars, space weather |
 | [Warp and relativity](warp-and-relativity.md) | what faster than light would look like; wormholes |
+| [Hull damage and repairs](hull-damage.md) | shield hits, breaches, temporary plates and station repairs |
 | [The ship](the-ship.md) | combat, command, the shuttle, on foot, the rooms |
 | [Crew and missions](crew-and-missions.md) | five hundred people, and what is asked of them |
 | [Panels](panels.md) | the LCARS panels and the flight display |

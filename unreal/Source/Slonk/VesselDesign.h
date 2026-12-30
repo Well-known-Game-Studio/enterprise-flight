@@ -109,7 +109,8 @@ namespace SlonkDesign
 		TArray<FIntPoint>* FineRanges=nullptr);
 
 	void BuildKlingon(EStarshipClass Class, int32 Seed, float Length, UDynamicMesh* Hull,
-		UDynamicMesh* Glow, UDynamicMesh* Warm, TArray<FRunningLight>& Lamps, TArray<FHullFloodlight>& Floods);
+		UDynamicMesh* Glow, UDynamicMesh* Warm, TArray<FRunningLight>& Lamps, TArray<FHullFloodlight>& Floods,
+		AProceduralStarship* Vessel = nullptr);
 
 	FRecipe Patrol(const FString& Registry, const FFleetShip* Record);
 	/** The length each class was drawn to (docs/vessel-generation.md), in cm. */

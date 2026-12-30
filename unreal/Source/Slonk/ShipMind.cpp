@@ -405,7 +405,7 @@ void FHelm::NextLeg(const FNature& Nature, double Keep, const FVector& Rel, cons
 	else { Goal = ((Vel.GetSafeNormal(UE_SMALL_NUMBER, -Off) + Side * Rng.FRandRange(0.3f, 0.9f)).GetSafeNormal()) * (Keep + Rng.FRandRange(6.0e5f, 9.0e5f)); }
 }
 
-void FHelm::Fly(float Dt, const FNature& Nature, EMove Move, double Keep, FVector& Rel, FVector& Vel, FVector& OutFace)
+void FHelm::Fly(float Dt, const FNature& Nature, EMove Move, double Keep, FVector& Rel, FVector& Vel, FVector& OutFace, float Thrust)
 {
 	const double Dist = FMath::Max(Rel.Size(), 1.0);
 	const FVector Off = Rel / Dist;
@@ -449,7 +449,7 @@ void FHelm::Fly(float Dt, const FNature& Nature, EMove Move, double Keep, FVecto
 	// Off their hull, whatever else she is about.
 	const double Near = Keep * 1.25 + 4.0e4;
 	if (Dist < Near) { Want += Off * Nature.SpeedCmS * 2.0 * (Near - Dist) / Near; Pull *= 2.5; }
-	Vel += (Want - Vel).GetClampedToMaxSize(Pull * Dt);
+	Vel += (Want - Vel).GetClampedToMaxSize(Pull * Dt * (Dist < Near ? 1.f : Thrust));
 	Rel += Vel * Dt;
 	if (Rel.Size() < Keep) { Rel = Rel.GetSafeNormal(UE_SMALL_NUMBER, Off) * Keep; Vel = FVector::VectorPlaneProject(Vel, Rel.GetSafeNormal()); }
 }

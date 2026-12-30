@@ -236,6 +236,7 @@ public:
 	 *  it came to that, and only what they wanted is gone. */
 	void Beaten(const class ASpaceVessel& By, bool bStruck);
 	bool IsCrippled() const { return bCrippled; }
+	void RestoreDamage(bool bDisabled, TConstArrayView<float> Values);
 	/** Something from a ship that has cause to be grateful, for what we did (At: "at Sirius"). */
 	void TakeGift(const class ASpaceVessel& From, const FString& At);
 	/** As far as her own people can mend a system: all the way, unless she is crippled. */

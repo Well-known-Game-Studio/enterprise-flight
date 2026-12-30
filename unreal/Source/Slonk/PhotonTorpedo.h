@@ -35,6 +35,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Starship|Weapons")
 	void Launch(const FVector& Direction, double InheritedSpeed, AActor* HomingTarget, const FVector& AimDirection);
 
+	/** Direct strikes follow the flight path. Other victims of the same explosion use the radial direction. */
+	bool StruckDirectly(const AActor* Victim) const { return Victim && Victim == DirectVictim.Get(); }
+
 	/** Seconds the torpedo flies straight out of the tube before it starts to turn. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Torpedo")
 	float StraightRunSeconds = 0.6f;
@@ -110,14 +113,15 @@ protected:
 	UFUNCTION()
 	void OnHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
 
-	void Detonate(const FVector& Location);
+	void Detonate(const FVector& Location, AActor* DirectHit);
 public:
 	/** Tests: here and now. */
-	void BurstForTest() { Detonate(GetActorLocation()); }
+	void BurstForTest() { Detonate(GetActorLocation(), nullptr); }
 
 private:
 	float Age = 0.f;
 	bool bDetonated = false;
+	TWeakObjectPtr<AActor> DirectVictim;
 	static int32 InFlight;
 	TWeakObjectPtr<AActor> SeekTarget;
 	FVector SeekDirection = FVector::ZeroVector;

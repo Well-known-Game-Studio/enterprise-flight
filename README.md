@@ -15,7 +15,7 @@ This is a flyable piece of the Star Trek galaxy in Unreal Engine 5.8, at its rea
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="docs/worlds.md#peoples"><img width="100%" alt="Down to a city by day, and low over another at night with lightning striking beyond it" src="docs/media/clips/city.webp" /></a><br /><b><a href="docs/worlds.md#peoples">Peoples and their cities</a></b><br />From huts round a fire to towers, each people building its own way.</td>
-<td width="50%" valign="top"><a href="docs/worlds.md#life"><img width="100%" alt="A herd bolting from the ship in a cloud of dust" src="docs/media/clips/life.webp" /></a><br /><b><a href="docs/worlds.md#life">Life</a></b><br />Herds, flocks, forests, and on strange worlds stranger things.</td>
+<td width="50%" valign="top"><a href="docs/worlds.md#life"><img width="100%" alt="Grazers crossing a meadow, a stalker pack running under trees and long-ears running through the grass" src="docs/media/clips/life.webp" /></a><br /><b><a href="docs/worlds.md#life">Life</a></b><br />Watch a herd break into a run, then follow a pack of stalkers and a colony of long-ears.</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="docs/warp-and-relativity.md"><img width="100%" alt="The jump to warp in the relativistic view" src="docs/media/clips/warp.webp" /></a><br /><b><a href="docs/warp-and-relativity.md">Warp, as physics would have it</a></b><br />Press U at warp, and the sky crowds to the bow and turns blue.</td>
@@ -33,6 +33,10 @@ This is a flyable piece of the Star Trek galaxy in Unreal Engine 5.8, at its rea
 <td width="50%" valign="top"><a href="docs/crew-and-missions.md"><img width="100%" alt="A mission on the board and the choices it gives" src="docs/media/clips/missions.webp" /></a><br /><b><a href="docs/crew-and-missions.md">A crew, and things to decide</a></b><br />Missions with more than one way out, and people who remember which you took.</td>
 <td width="50%" valign="top"><a href="docs/the-ship.md#traffic-and-stations"><img width="100%" alt="In through the doors of a Spacedock, and round to starboard inside" src="docs/media/clips/dock.webp" /></a><br /><b><a href="docs/the-ship.md#traffic-and-stations">Come in to Spacedock</a></b><br />The doors open for her, and there is a berth inside. No two peoples build alike.</td>
 </tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/hull-damage.md"><img width="100%" alt="Photon torpedoes open the engineering hull, then repair crews plate the breaches" src="docs/media/clips/damage.webp" /></a><br /><b><a href="docs/hull-damage.md">Damage and repairs</a></b><br />See what got through the shields, from the torn decks to the last temporary plate.</td>
+<td width="50%" valign="top"><a href="docs/hull-damage.md#containment-failure"><img width="100%" alt="Secondary explosions and a blue-white front expanding from the warp core" src="docs/media/clips/containment.webp" /></a><br /><b><a href="docs/hull-damage.md#containment-failure">Containment failure</a></b><br />The blasts reach engineering and the warp core lets go.</td>
+</tr>
 </table>
 
 ## Playing it
@@ -48,7 +52,7 @@ To build it from source you need Unreal Engine 5.8: see [building it](docs/build
 | [Flying](docs/flying.md): scale, warp, the clock, the controls | [How worlds are made](docs/how-worlds-are-made.md): land, water, clouds, towns |
 | [Worlds](docs/worlds.md): what is on them, and how to find it | [Warp and relativity](docs/warp-and-relativity.md): the physics of the view |
 | [Stars, moons and nebulae](docs/space.md) | [Building, testing, packaging](docs/building.md) |
-| [The ship](docs/the-ship.md): combat, command, on foot | [Ships and stations](docs/vessel-generation.md): how the designs are made |
+| [The ship](docs/the-ship.md) and [hull damage](docs/hull-damage.md) | [Ships and stations](docs/vessel-generation.md): how the designs are made |
 | [Crew and missions](docs/crew-and-missions.md) | [The design documents](docs/README.md#designs), [research and measurements](docs/README.md#research-and-measurements) |
 
 ## Credits

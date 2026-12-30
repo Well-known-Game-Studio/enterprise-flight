@@ -1,4 +1,5 @@
 #include "SpaceVessel.h"
+#include "HullScarComponent.h"
 #include "ShipConduct.h"
 #include "VesselDesign.h"
 #include "StarshipPawn.h"
@@ -209,7 +210,7 @@ bool AProceduralStarship::TickAmbush(float DeltaTime)
 		Beam->FinishSpawning(FTransform(Start));
 		VolleyBeam = Beam;
 	}
-	Beam->SetBeam(Start,Hit.ImpactPoint,true);
+	Beam->SetBeam(Start, SlonkImpact::BeamFrom(Start, Pilot, Hit.ImpactPoint, Dir), true);
 	Beam->SetLifeSpan(.09f);
 	UGameplayStatics::ApplyPointDamage(Pilot,12.f*DeltaTime,Dir,Hit,nullptr,this,nullptr);
 	return true;
