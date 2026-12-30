@@ -67,7 +67,8 @@ several sentences, nothing of it is done, for nobody can say which of them was f
 **No shot is fired and no guard is let down on a sentence that may have been meant for somebody else.** The guard is the
 shields and the alert. That is one rule for all of these, and any other order in them is carried out:
 
-- somebody is called whom we do not know ("Kang, lower the shields"), or a people is ("Klingons! Stand down!"). Our own are
+- somebody is called whom we do not know ("Kang, lower the shields"), or a people is ("Klingons! Stand down!"; but "Klingons!
+  Shields up! Fire!" is ours, for nobody tells them that). Our own are
   the crew by their names, the stations ("Tactical, ..."), "Captain", "Commander", and the best known of Starfleet's
   officers;
 - a ship is on the channel, and "you", "Captain" or "Commander" is said, which may be she;
