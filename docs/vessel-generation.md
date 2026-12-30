@@ -756,3 +756,11 @@ Use seed 66 on the D7, K’t’inga and K’t’inga flagship for matched top, b
 In `KlingonHulls.cpp`, longitudinal positions increase toward the bow and dimensions are fractions of nominal length. `SweepOffset` and `Rise` locate the wing rails and surface fittings relative to the existing engine saddles. `BoomWidth` controls the neck and side ports. The upper deck and rim lights follow the same fan stations. Keep the rounded lower pod separate from the fan.
 
 Run `Slonk.Vessel.KlingonCruisers` after changing these sections. It checks the occupied and empty areas on each side of the plan, including the shoulder cutback and the taper behind the command deck.
+
+### R112 · Klingon engineering hulls and warp drives
+
+Compare seed 66 from the stern, side and above. The [D7 drawing](https://www.ex-astris-scientia.org/scans/factfiles/d7-views.jpg), [K’t’inga plan photograph](https://www.ex-astris-scientia.org/scans/mechanics/ktinga-model2b.jpg) and [Kronos One aft view](https://www.ex-astris-scientia.org/scans/caps/ktinga-2-stvi.jpg) show the relationship between the long drive housings and the shorter central hull.
+
+In `KlingonHulls.cpp`, `DrivePoint` shortens the casing, luminous strips and rail fittings about the stern datum. Use it for the formation lamps as well. `EngineeringPoint` moves the center hull, impulse bank, service bay and their lights together. Its influence fades toward the outer wing and forward boom.
+
+Run `Slonk.Vessel.KlingonCruisers` to check the occupied drive saddles and stern, nose clearance, inset center hull and lamp placement. Check the R111 shoulder and boom measurements at the same seeds when changing the aft profile.
