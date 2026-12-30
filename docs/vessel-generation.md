@@ -782,3 +782,11 @@ Spawn `Dderidex` at 135300 cm with seed 66. Compare the [plan and side elevation
 The standard ship fits the shared command loft, stern and drives in separate vertex ranges. Keep the window meshes, hull fittings, flood targets and formation lights in the corresponding frames. The wing and its cover strips use the same span curve. The heavy warbird retains its original dimensions and arches.
 
 Run `Slonk.Vessel.RomulanHulls` for the envelope, prow, deck rows, fixture ranges and clearance through the central opening. Check both warbirds from the front, side and above using the same seed.
+
+## R116 D’deridex interior surfaces and engines
+
+Use seed 66 under fixed lighting, then inspect the stern and engine ends in flight. The [second filming miniature](https://www.ex-astris-scientia.org/articles/warbird.htm) guides the engine details. Compare the [aft view](https://www.ex-astris-scientia.org/articles/warbird/08-tinman-b.jpg), [side channel](https://www.ex-astris-scientia.org/articles/warbird/10-datasday-e-2.jpg) and [window and emitter layout](https://www.ex-astris-scientia.org/articles/warbird/14-faceoftheenemy-d.jpg).
+
+The standard warbird adds thickness towards the inner surface where the arch permits. The housing, cover strips and shafts share the curved cross section. Keep the flight clearance box in Slonk.Vessel.RomulanHulls clear of every mesh, including luminous trim. The inner aft gallery uses the stern loft for its window positions.
+
+The standard ship uses a brighter yellow-green emissive material on the engine ends and short side strips. Check the dark center louvers at close range. The heavy warbird keeps its continuous illuminated strip and wider span.

@@ -261,7 +261,9 @@ namespace SlonkDesign
 			};
 			auto Tail=[](FVector P)
 			{
-				return FVector(-.5+.88*(P.X+.5),.74*P.Y,.59*P.Z);
+				// Narrow the aft bridge at the waterline and flare into both wings.
+				const double Flare=FMath::SmoothStep(.03,.155,FMath::Abs(P.Z));
+				return FVector(-.5+(.94+.22*Flare)*(P.X+.5),(.51+.27*Flare)*P.Y,.50*P.Z);
 			};
 			auto FitFlood=[&](auto Shape)
 			{
@@ -433,6 +435,18 @@ namespace SlonkDesign
 				Row(Stern,9,.18+.27*I,-70,70,2,5+I,UE_DOUBLE_PI);
 			}
 
+			if (!Heavy)
+			{
+				// Lit observation decks on the inside of the aft bridge.
+				for (int Deck : {4,5,6,7,8})
+				{
+					Row(Stern,Deck,.26,-46,46,3,Deck);
+					Row(Stern,Deck,.58,-46,46,3,Deck+2);
+				}
+				Body(2,0,{{-.495,.010,.008,.076},{-.484,.019,.016,.103},
+					{-.446,.022,.018,.136},{-.394,.017,.012,.161},{-.33,.009,.006,.168}});
+			}
+
 			// Taper the spine into the feather roots and layer the aft observation cap.
 			Body(2,0,{{-.475,.009,.015,.122},{-.441,.042,.023,.14},{-.399,.058,.026,.148},
 				{-.344,.045,.019,.158},{-.254,.019,.009,.164},{-.213,.004,.003,.161}});
@@ -460,6 +474,16 @@ namespace SlonkDesign
 			Body(0,0,{{-.5,.033,.002,.035},{-.482,.052,.006,.032},{-.469,.053,.01,.028}});
 			for (double S : {-1.,1.})
 			{
+				if (!Heavy)
+				{
+					// Recessed banks flanking the aft shutter.
+					Panel(1,{-.499,S*.044,.053},{.002,.015,.027});
+					for (int J=0; J<5; ++J)
+					{
+						Panel(2,{-.5,S*.044,.043+.005*J},{.001,.013,.0015});
+						Light(W,{-.5002,S*.044,.045+.005*J},{.001,.008,.001});
+					}
+				}
 				// Splayed buttresses hold the gallery above the split drive bank.
 				Loft(H,2,Y*(S*.048),Vertical,{
 					{-.112,.009,.009,-.449},{-.083,.016,.018,-.463},
@@ -566,9 +590,17 @@ namespace SlonkDesign
 								: .096*FMath::Sqrt(1.-.61*U)-.043*FMath::Pow(U,8.);
 							Mid=Face*(Arch+.15*(Rise-.142)*Crest);
 							Ht=(Face>0?.019:.013)*(.5+.5*Crest);
+							// Build inwards, holding the outer crown fixed. Keep room for
+							// the cover ribs and the straight flight corridor at the bend.
+							const double Depth=FMath::Max(0.,Arch-Ht-.065);
+							Ht+=Depth*.48;
+							Mid-=Face*Depth*.48;
 						}
 						const double Chord=Front-Rear;
-						const double F=Root-(Cover?.061*U:0.);
+						// Fan the feather shafts aft at the shoulder. Keep the same
+						// mapping for each raised shaft and its underlying cover.
+						const double Sweep=Heavy?.061:.042+.125*Root*(1.-Root)+.024*Root;
+						const double F=Root-(Cover?Sweep*U:0.);
 						const double Section=FMath::Sqrt(1.-FMath::Square(2.*F-1.));
 						const double Lift=Cover?Face*Surface*(Ht*Section+Offset):0.;
 						const double Fade=Cover?1.-.965*FMath::Pow(FMath::Abs(V),5.):1.;
@@ -584,16 +616,24 @@ namespace SlonkDesign
 				const int Feathers=Count+5;
 				for (int J=0; J<Feathers; ++J)
 				{
-					const double F=.112+.808*J/(Feathers-1);
+					const double Fraction=double(J)/(Feathers-1);
+					const double F=.112+.808*(Heavy?Fraction:Fraction+.038*FMath::Sin(2.*UE_DOUBLE_PI*Fraction));
 					const double Tip=R.FRandRange(.795f,.842f)+.145*FMath::Sin((J+1.)*UE_DOUBLE_PI/(Feathers+1))-.034*(J%3);
-					Ribbon(J%5==1?3:0,F,R.FRandRange(.68f,.86f)/Feathers,Tip,.0029,.0002);
+					const double Width=R.FRandRange(.68f,.86f)/Feathers;
+					if (Heavy) { Ribbon(J%5==1?3:0,F,Width,Tip,.0029,.0002); }
+					else
+					{
+						const double Spacing=1.+.23*FMath::Cos(2.*UE_DOUBLE_PI*Fraction);
+						Ribbon(J%4==1?3:J%4==3?2:0,F,Width*Spacing,Tip,.0021,.0002);
+						Ribbon(2,F+.012,.003,Tip*.71,.0011,.0017);
+					}
 					Ribbon(2,F-.015,.0045,Tip*.89,.0014,.0026);
 				}
 				Ribbon(2,.962,.029,.99,.0021,0.);
 				// Slim ribs outline the inside of the open hull without closing it.
 				for (int J=0; J<9; ++J)
 				{
-					Ribbon(J%3==0?2:0,.135+J*.096,.023,.915,.002,.0003,-1.);
+					Ribbon(J%3==0?2:0,.135+J*.096,Heavy?.023:.054,.915,.002,.0003,-1.);
 				}
 			}
 
@@ -666,7 +706,29 @@ namespace SlonkDesign
 					Loft(Mesh,Slot,Base,FQuat::Identity,Rows,12);
 				};
 				Channel(H,1,0,.018,.005,-.273,.029);
-				Channel(G,0,.0048,.005,.0016,-.25,.014);
+				if (Heavy) { Channel(G,0,.0048,.005,.0016,-.25,.014); }
+				else
+				{
+					// Armored cheeks enclose a dark louvered side channel. The
+					// engine apertures are visible from inside the arch as well.
+					for (double D : {-1.,1.})
+					{
+						Body(2,B+S*.018,{{-.289,.006,.005,D*.012},{-.222,.016,.009,D*.022},
+							{-.12,.022,.011,D*.026},{-.032,.017,.008,D*.018},{.025,.006,.005,D*.011}});
+					}
+					Channel(G,0,.0049,.0021,.0015,-.25,-.194);
+					Channel(G,0,.0049,.0023,.0015,-.054,.012);
+					Body(0,B,{{-.328,.014,.014,0},{-.311,.020,.021,0},{-.278,.024,.024,0},{-.228,.028,.026,0}});
+					Body(1,B,{{-.331,.012,.011,0},{-.327,.016,.016,0},{-.322,.014,.013,0}});
+					Light(G,{-.331,B,0},{.002,.022,.009});
+					Body(0,B,{{-.025,.026,.023,0},{.014,.024,.021,0},{.039,.020,.018,0},{.046,.015,.014,0}});
+					for (double Side : {-1.,1.})
+					{
+						Panel(1,{.024,B+Side*.021,0},{.033,.004,.017});
+						Light(G,{.032,B+Side*.023,0},{.012,.002,.011});
+						Light(G,{-.294,B+Side*.021,0},{.019,.003,.008});
+					}
+				}
 				for (int I=0; I<18; ++I)
 				{
 					const double A=-.231+.013*I;
@@ -682,12 +744,12 @@ namespace SlonkDesign
 					}
 				}
 				Body(1,B,{{.032,.016,.012,0},{.043,.012,.011,0},{.047,.007,.007,0}});
-				Light(G,{.047,B,0},{.002,.012,.006});
+				Light(G,{.047,B,0},Heavy?FVector(.002,.012,.006):FVector(.003,.024,.015));
 				Lamps.Emplace(FVector(-.29,B+S*.016,.006)*L,URunningLightsComponent::FormationAmber(),
 					ERunningLightMode::Blink,2.7f,0.f,.001f*L);
 				auto Drive=[B](FVector P)
 				{
-					return FVector(.159+.91*P.X,B+.80*(P.Y-B),.68*P.Z);
+					return FVector(.159+.91*P.X,B+.84*(P.Y-B),.98*P.Z);
 				};
 				FitSection(Drive);
 				if (!Heavy) { Lamps.Last().LocalPosition=Drive(Lamps.Last().LocalPosition/L)*L; }
@@ -858,6 +920,14 @@ bool FRomulanHullTest::RunTest(const FString&)
 				{
 					const FVector Size=Bounds.GetSize()/L;
 					TestTrue(TEXT("Warbird proportions"),Size.Y>.60 && Size.Y<.66 && Size.Z>.25 && Size.Z<.30);
+					FBox InnerDecks(ForceInit);
+					const auto& Decks=W->GetMeshRef();
+					for (int V : Decks.VertexIndicesItr())
+					{
+						const FVector P=Decks.GetVertex(V)/L;
+						if (P.X<-.30 && P.X>-.44 && FMath::Abs(P.Z)<.025) { InnerDecks+=P; }
+					}
+					TestTrue(TEXT("Inner stern galleries"),InnerDecks.IsValid && InnerDecks.GetSize().Z>.025);
 					FBox TipBounds(ForceInit);
 					const auto& Hull=H->GetMeshRef();
 					for (int V : Hull.VertexIndicesItr())
@@ -875,8 +945,8 @@ bool FRomulanHullTest::RunTest(const FString&)
 					if (P.X<-.36) { AftWindows+=P; }
 				}
 				TestTrue(TEXT("Aft decks above and below the bay"),AftWindows.IsValid &&
-					AftWindows.Min.Z<(Heavy?-.066:-.039) && AftWindows.Max.Z>(Heavy?.093:.054) &&
-					AftWindows.GetSize().Y>(Heavy?.12:.088));
+					AftWindows.Min.Z<(Heavy?-.066:-.033) && AftWindows.Max.Z>(Heavy?.093:.046) &&
+					AftWindows.GetSize().Y>(Heavy?.12:.082));
 				// The forehead slits must span both sides of the curved cap.
 				// Map the shared loft heights through the standard prow fit.
 				for (const double Height : {.0984,.1050,.1117})

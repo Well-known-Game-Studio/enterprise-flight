@@ -2141,6 +2141,12 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 		GlowColor=Classic ? FLinearColor(1.f,.15f,.025f) : FLinearColor(.048f,1.f,.415f);
 		WarmGlowColor=FLinearColor(1.f,.73f,.39f);
 		GlowIntensity=Classic?14.f:28.f;
+		if (BuiltClass==EStarshipClass::Dderidex)
+		{
+			GlowColor=FLinearColor(.13f,1.f,.035f);
+			GlowIntensity=44.f;
+			WarmGlowColor=FLinearColor(1.f,.88f,.59f);
+		}
 		SlonkDesign::BuildRomulan(BuiltClass,Seed,L,HM,GM,WarmMesh,PendingLights,PendingFloods);
 		return;
 	}
