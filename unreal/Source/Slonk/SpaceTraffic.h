@@ -60,6 +60,8 @@ private:
 	int32 ShipIndex = 0;
 	/** The next name from the table that no spawned ship carries (the fleet keys its records by name). */
 	FString NextShipName();
+	/** A name from the far end of the table, for a ship called up by hand: the names of those to come stay as they were. */
+	FString SpareShipName() const;
 	/** Names drawn for ships that go by another (a native people's patrols): as good as taken. */
 	TArray<FString> PassedNames;
 	int32 StationIndex = 0;

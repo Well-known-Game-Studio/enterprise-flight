@@ -98,14 +98,15 @@ enum class ETriage : uint8 { CriticalFirst, WalkingWounded };
 struct FHurtTold
 {
 	float Told = 1.f, Lowest = 1.f;
-	bool bTold = false;
-	/** Worth a word: one good blow, or a tenth gone since the last. */
-	bool IsNews(float Before, float Now) { Lowest = FMath::Min(Lowest, Now); return Before - Now > 0.02f || Told - Now >= 0.1f; }
-	void Tell(float Now) { Told = Now; bTold = true; }
+	bool bTold = false, bOutTold = false;
+	/** Worth a word: one good blow, or a tenth gone since the last, or that it has stopped altogether. */
+	bool IsNews(float Before, float Now) { Lowest = FMath::Min(Lowest, Now); return Before - Now > 0.02f || Told - Now >= 0.1f || (Now <= 0.f && !bOutTold); }
+	void Tell(float Now) { Told = Now; bTold = true; bOutTold = bOutTold || Now <= 0.f; }
 	/** Mended to here: true when it is whole again and that is worth a word. */
 	bool Mended(float Now)
 	{
-		if (Now < 1.f) { Told = FMath::Max(Told, Now); return false; }
+		// (Out, and out again a moment after the team had it turning over, is said once.)
+		if (Now < 1.f) { Told = FMath::Max(Told, Now); bOutTold = bOutTold && Now < 0.1f; return false; }
 		const bool bNews = bTold || Lowest < 0.9f; *this = FHurtTold(); return bNews;
 	}
 };

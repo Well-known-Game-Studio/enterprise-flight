@@ -7,6 +7,7 @@
 #include "VesselDesign.h"
 #include "ShuttlecraftPawn.h"
 #include "BorgCube.h"
+#include "ContactWatch.h"
 #include "GameClock.h"
 #include "WarpDriveComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -444,16 +445,20 @@ void ASpaceVessel::BeginDying()
 		if (const AShuttlecraftPawn* Sh = Cast<AShuttlecraftPawn>(Craft)) { Ship = Sh->Mothership.Get(); }
 		if (Ship && Ship->Systems && Ship->Systems->GetRoster() && Cast<AActor>(Ship) != Cast<AActor>(this))
 		{
-			const bool bHostile = IsA<ABorgCube>();
+			// (Whose she was, and by what name if we had it; an enemy is one that was sworn to be, or was at us when she went.)
+			const EStarshipClass Class = Vessel ? Vessel->GetBuiltClass() : EStarshipClass::Auto;
+			const bool bHostile = IsSwornFoe() || GetPosture() != EVesselPosture::Passive;
+			const bool bNamed = UContactWatchComponent::KnownOf(this, this) == EContactKnown::Name;
+			const FString Who = bNamed || IsSwornFoe() ? TEXT("The ") + GetDisplayName() : [this]() { const FString K = SlonkWatch::WithArticle(SlonkWatch::KindOf(*this)); return K.Left(1).ToUpper() + K.Mid(1); }();
 			AActor* Causer = LastDamageCauser.Get();
 			const bool bOurs = Causer && (Causer == Cast<AActor>(Craft) || Causer->GetOwner() == Cast<AActor>(Craft) || Causer == Cast<AActor>(Ship) || Causer->GetOwner() == Cast<AActor>(Ship));
 			FCrewExperience E;
 			E.Tag = bHostile ? TEXT("Combat.EnemyDestroyed") : TEXT("Combat.FriendlyLost");
 			E.Intensity = bHostile ? 0.7f : 0.9f;
-			E.Group = bHostile ? TEXT("Borg") : TEXT("Federation");
+			E.Group = IsA<ABorgCube>() ? FName(TEXT("Borg")) : SlonkDesign::IsKlingon(Class) ? FName(TEXT("Klingon")) : SlonkDesign::IsRomulan(Class) ? FName(TEXT("Romulan")) : SlonkDesign::IsOrion(Class) ? FName(TEXT("Orion")) : Declares() ? FName(TEXT("Federation")) : FName();
 			E.bCaptainsChoice = bOurs;
-			E.Text = bHostile ? FString::Printf(TEXT("The %s destroyed%s"), *GetDisplayName(), bOurs ? TEXT(" by our hand") : TEXT("")) : FString::Printf(TEXT("The %s lost%s"), *GetDisplayName(), bOurs ? TEXT(" to our own fire") : TEXT(" with all hands"));
-			E.Place = GetDisplayName();
+			E.Text = bHostile ? FString::Printf(TEXT("%s destroyed%s"), *Who, bOurs ? TEXT(" by our hand") : TEXT("")) : FString::Printf(TEXT("%s lost%s"), *Who, bOurs ? TEXT(" to our own fire") : TEXT(" with all hands"));
+			if (bNamed) { E.Place = GetDisplayName(); }
 			Ship->Systems->GetRoster()->Experience(E);
 		}
 	}

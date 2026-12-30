@@ -457,15 +457,20 @@ void AStarshipHUD::ReadShip(const AStarshipPawn& Ship, FFlightReadout& Out)
 		if (const SlonkWatch::FHeld* H = Watch->Threat(&Who))
 		{
 			const FVector At = Who ? Us.InverseTransformPositionNoScale(Who->GetActorLocation()) : H->Local;
-			const SlonkWatch::ELevel L = H->Level(1.f);
+			const SlonkWatch::ELevel L = H->Level();
 			const TCHAR* Doing = L == SlonkWatch::ELevel::Firing ? TEXT("firing on us") : L == SlonkWatch::ELevel::Charging ? TEXT("charging weapons") : L == SlonkWatch::ELevel::Closing ? TEXT("coming for us") : TEXT("lying quiet");
 			Arms.Add(TEXT("Enemy"), FString::Printf(TEXT("%s, %s"), *H->Label().ToUpper(), *FormatDistance(Who ? UContactWatchComponent::RangeCm(&Ship, Who) : At.Size())), 0, L >= SlonkWatch::ELevel::Charging ? Alarm : Orange).With(FString::Printf(TEXT("%s, %s"), *SlonkWatch::SayBearing(At), Doing));
 		}
 		else
 		{
+			// (An enemy a long way off is still one, and comes first.)
 			const SlonkWatch::FHeld* Near = nullptr; int32 N = 0;
-			for (const SlonkWatch::FHeld& C : Watch->Get().Contacts()) { if (!C.bTrace && C.Known < EContactKnown::Name) { ++N; if (!Near || C.RangeCm() < Near->RangeCm()) { Near = &C; } } }
-			if (Near) { Arms.Add(TEXT("Stranger"), FString::Printf(TEXT("%s, %s"), *Near->Label().ToUpper(), *FormatDistance(Near->RangeCm())), 1, Gold).With(SlonkWatch::SayBearing(Near->Local) + (N > 1 ? FString::Printf(TEXT(", and %d more"), N - 1) : FString())); }
+			for (const SlonkWatch::FHeld& C : Watch->Get().Contacts())
+			{
+				if (C.bTrace || (C.Known >= EContactKnown::Name && !C.IsFoe())) { continue; }
+				++N; if (!Near || C.IsFoe() > Near->IsFoe() || (C.IsFoe() == Near->IsFoe() && C.RangeCm() < Near->RangeCm())) { Near = &C; }
+			}
+			if (Near) { Arms.Add(Near->IsFoe() ? TEXT("Enemy") : TEXT("Stranger"), FString::Printf(TEXT("%s, %s"), *Near->Label().ToUpper(), *FormatDistance(Near->RangeCm())), 1, Near->IsFoe() ? Orange : Gold).With(SlonkWatch::SayBearing(Near->Local) + (N > 1 ? FString::Printf(TEXT(", and %d more"), N - 1) : FString())); }
 		}
 	}
 	if (Weapons)
@@ -481,7 +486,7 @@ void AStarshipHUD::ReadShip(const AStarshipPawn& Ship, FFlightReadout& Out)
 		{
 			// (A rock or a creature with a name of its own is called by it: an impactor, a leviathan.)
 			const FString Name = UContactWatchComponent::Label(this, Target);
-			Arms.Add(TEXT("Target"), FString::Printf(TEXT("%s, %s"), *Name.ToUpper(), *FormatDistance(FVector::Dist(Target->GetActorLocation(), Ship.GetActorLocation()))), 0, Orange);
+			Arms.Add(TEXT("Target"), FString::Printf(TEXT("%s, %s"), *Name.ToUpper(), *FormatDistance(UContactWatchComponent::RangeCm(&Ship, Target))), 0, Orange);
 		}
 		else { Arms.Add(TEXT("Target"), TEXT("none"), 2, Dim).With(TEXT("T locks the nearest")); }
 		for (TActorIterator<AProceduralStarship> It(GetWorld()); It; ++It)
@@ -496,7 +501,7 @@ void AStarshipHUD::ReadShip(const AStarshipPawn& Ship, FFlightReadout& Out)
 	if (Ship.TractorBeam && Ship.TractorBeam->IsBeamActive() && Ship.TractorBeam->Target)
 	{
 		const AActor* Held = Ship.TractorBeam->Target;
-		const FString Name = Cast<ASpaceVessel>(Held) ? Cast<ASpaceVessel>(Held)->GetDisplayName() : Cast<ASpaceTarget>(Held) ? Cast<ASpaceTarget>(Held)->GetDisplayName() : Held->GetActorNameOrLabel();
+		const FString Name = UContactWatchComponent::Label(this, Held);
 		Arms.Add(TEXT("Tractor"), FString::Printf(TEXT("%s, %s"), *Name.ToUpper(), *FormatDistance(Ship.TractorBeam->GetRangeCm())), 0, Sky).With(TEXT("B releases"));
 	}
 
@@ -837,7 +842,7 @@ void AStarshipHUD::GatherNavObjects(bool bForce)
 	auto KindOfShip = [Watch](const ASpaceVessel* V)
 	{
 		const SlonkWatch::FHeld* H = Watch ? Watch->Find(V) : nullptr;
-		if (H && H->Level(1.f) != SlonkWatch::ELevel::None) { return ENavObjectKind::Hostile; }
+		if (H && (H->IsFoe() || H->Level() != SlonkWatch::ELevel::None)) { return ENavObjectKind::Hostile; }
 		return H && H->Known < EContactKnown::Name ? ENavObjectKind::Stranger : ENavObjectKind::Ship;
 	};
 	for (TActorIterator<ABorgCube> It(World); It; ++It)
@@ -1468,7 +1473,8 @@ void AStarshipHUD::ReadScience(const AStarshipPawn& Ship, FFlightBlock& Into)
 	{
 		double Dist, Range;
 		const bool bIn = Scanner->InRange(Candidate, Kind, Dist, Range);
-		const bool bDone = Log->IsScanned(UScienceScannerComponent::KeyFor(Candidate, Label));
+		// (A ship nobody has put a name to yet is not said to be in the log, though it may turn out that she is.)
+		const bool bDone = UContactWatchComponent::KnownOf(this, Candidate) == EContactKnown::Name && Log->IsScanned(UScienceScannerComponent::KeyFor(Candidate, Label));
 		Into.Add(TEXT("Scan"), (Cast<ASpaceVessel>(Candidate) ? UContactWatchComponent::Label(this, Candidate) : Label).ToUpper(), 1, bIn && !bDone ? Gold : Dim).With(bDone ? FString(TEXT("catalogued")) : bIn ? FString(TEXT("in range: Enter scans it")) : FString::Printf(TEXT("close to %s; %s now"), *FormatDistance(Range), *FormatDistance(FMath::Max(Dist, 0.0))));
 	}
 }

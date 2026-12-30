@@ -418,7 +418,9 @@ void ABorgCube::Tick(float DeltaTime)
 	if (Root) { Root->ComponentVelocity = Velocity; }
 	WreckVelocity = Velocity;
 
-	// Her weapons come up as she comes within their reach, and stay up while the fight goes on.
+	// Her weapons come up as she comes within their reach, and stay up while the fight goes on; left well behind she lets
+	// them go cold, and has it all to do again.
+	if (bCharging && Dist > BeamRangeCm * 1.75) { bCharging = false; }
 	if (!bCharging && Dist < BeamRangeCm * 1.5) { bCharging = true; ChargeLeft = ChargeSeconds; BeamTimer = 0.f; TorpedoTimer = 3.f; bBeamOn = false; }
 	if (!bCharging) { StopBeam(); return; }
 	if (ChargeLeft > 0.f) { ChargeLeft -= DeltaTime; return; }

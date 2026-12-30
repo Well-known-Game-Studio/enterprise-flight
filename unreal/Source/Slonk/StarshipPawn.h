@@ -266,6 +266,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Starship|Defence") float GetShieldsUp() const { return ShieldUp; }
 	/** The grid goes up or down in the player's seconds, and takes its charge in the world's. */
 	void TickShields(float DeltaTime, float SimDt);
+	/** What a hit does, once it is known to have been one: the shields, the hull, the systems, and the watch told of it. */
+	void TakeHit(float Applied, const FDamageEvent& DamageEvent, AActor* DamageCauser);
 	/** What of this damage the shields stop, and lose the charge for: one facing's, or with -1 (a hit with no place) all four's. */
 	float ShieldsStop(int32 Facing, float Damage);
 	/** "Down, charged 60%", "Going up", "85%". */
@@ -755,6 +757,7 @@ public:
 protected:
 	UFUNCTION()
 	void HandleCollision(const FHitResult& Hit);
+	double LastScrape = -10.0;
 
 	/** Fittings a different hull lays out its own way (the shuttle overrides these). */
 	virtual void SetupRunningLights();

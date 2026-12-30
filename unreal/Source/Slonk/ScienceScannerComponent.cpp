@@ -349,7 +349,8 @@ void UScienceScannerComponent::Complete()
 	R.Key = UScienceLogSubsystem::MakeKey(R.System, TargetLabel);
 	const bool bRepeat = Log->IsScanned(R.Key);
 	BuildRecord(R);
-	if (Ship->Watch) { Ship->Watch->NoteScan(T); }
+	// (From a shuttle as well: it is the Enterprise's board that says who is who.)
+	if (UContactWatchComponent* Watch = UContactWatchComponent::Of(this)) { Watch->NoteScan(T); }
 	const int32 Earned = Log->Add(R);
 	UGameInstance* GI = GetWorld() ? GetWorld()->GetGameInstance() : nullptr;
 	if (UCrewRosterSubsystem* Crew = GI ? GI->GetSubsystem<UCrewRosterSubsystem>() : nullptr)

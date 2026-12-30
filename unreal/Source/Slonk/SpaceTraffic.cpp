@@ -97,6 +97,16 @@ void ASpaceTraffic::PopulatePlanets(const TArray<TObjectPtr<APlanetBody>>& Plane
 	PopulateWith(List, Rng, true);
 }
 
+FString ASpaceTraffic::SpareShipName() const
+{
+	for (int32 i = UE_ARRAY_COUNT(ShipNames) - 1; i >= 0; --i)
+	{
+		const FString N = FString::Printf(TEXT("USS %s"), ShipNames[i]);
+		if (!PassedNames.Contains(N) && !Spawned.ContainsByPredicate([&](const TObjectPtr<ASpaceVessel>& V) { return V && V->GetDisplayName() == N; })) { return N; }
+	}
+	return TEXT("USS Unnamed");
+}
+
 FString ASpaceTraffic::NextShipName()
 {
 	for (int32 Try = 0; Try < (int32)UE_ARRAY_COUNT(ShipNames); ++Try)
@@ -379,7 +389,7 @@ AProceduralStarship* ASpaceTraffic::SpawnShip(EStarshipClass Class, const FVecto
 	Ship->bDeclares = Class != EStarshipClass::Visitor;   // (and others by their class)
 	Ship->Seed = Rng.RandRange(1, 1 << 20);
 	Ship->SizeCm = SlonkDesign::WorkingLength(Class);
-	if (SlonkDesign::IsFleetClass(Class)) { Ship->VesselName = NextShipName(); }
+	if (SlonkDesign::IsFleetClass(Class)) { Ship->VesselName = SpareShipName(); }
 	else { const FString Kind = SlonkWatch::KindOf(Class); Ship->VesselName = FString::Printf(TEXT("%s%s %d"), *Kind.Left(1).ToUpper(), *Kind.Mid(1), Rng.RandRange(10, 99)); }
 	Ship->HomeLocation = Loc;
 	Ship->CruiseSpeed = 0.0;

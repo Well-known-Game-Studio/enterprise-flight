@@ -1370,7 +1370,16 @@ void AStarshipPawn::SetupHullLights()
 void AStarshipPawn::HandleCollision(const FHitResult& Hit)
 {
 	AddCameraShake(0.8f);
-	if (ShieldUp <= 0.f) { return; }   // (a bump: the shields, when they are up, are what it wears)
+	if (ShieldUp <= 0.f)
+	{
+		// The shields are what a bump wears, when they are up. Down, it is the plating: a point for every kilometre a second she
+		// came in at, four at most, and nothing for a nudge at the dock.
+		const float Loss = Movement ? FMath::Min((float)(Movement->ImpactSpeed / 1.0e5), 4.f) : 0.f; const double Now = GetWorld()->GetTimeSeconds();
+		if (Loss < 0.05f || Now - LastScrape < 2.0) { return; }
+		LastScrape = Now; HullIntegrity = FMath::Max(HullIntegrity - Loss, 1.f);
+		if (Systems) { Systems->Report(EStation::Engineering, FString::Printf(TEXT("We've hit something, with nothing between it and the plating. Hull at %d percent."), FMath::RoundToInt(HullIntegrity)), FLinearColor(1.f, 0.7f, 0.5f)); }
+		return;
+	}
 	if (Shield)
 	{
 		const FVector Point = Hit.ImpactPoint.IsNearlyZero() ? GetActorLocation() + GetActorForwardVector() * GetShipLengthCm() * 0.5f : FVector(Hit.ImpactPoint);
@@ -1442,10 +1451,12 @@ int32 AStarshipPawn::ShieldFacingOfLocal(const FVector& L) const
 float AStarshipPawn::TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser)
 {
 	const float Applied = Super::TakeDamage(DamageAmount, DamageEvent, EventInstigator, DamageCauser);
-	if (Applied <= 0.f)
-	{
-		return Applied;
-	}
+	if (Applied > 0.f) { TakeHit(Applied, DamageEvent, DamageCauser); }
+	return Applied;
+}
+
+void AStarshipPawn::TakeHit(float Applied, const FDamageEvent& DamageEvent, AActor* DamageCauser)
+{
 	FVector Point = GetActorLocation();
 	FVector Dir = FVector::ZeroVector;
 	bool bLocated = false;
@@ -1498,7 +1509,6 @@ float AStarshipPawn::TakeDamage(float DamageAmount, const FDamageEvent& DamageEv
 	}
 	ShieldRechargeTimer = ShieldRechargeDelay;
 	AddCameraShake(FMath::Clamp(Applied / 40.f, 0.05f, 0.6f));
-	return Applied;
 }
 
 void AStarshipPawn::ToggleTractorBeam()

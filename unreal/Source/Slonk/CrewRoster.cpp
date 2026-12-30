@@ -312,6 +312,8 @@ void UCrewRosterSubsystem::Validate()
 		if (M.Pronoun.IsEmpty()) { M.Pronoun = TEXT("they"); }
 		// Ship names are "USS X" everywhere now (the fleet keys its records by them); older saves wrote "U.S.S. X".
 		for (FCrewTie& T : M.Ties) { if (T.Kind == ECrewTiePlace::Ship && T.Place.StartsWith(TEXT("U.S.S. "))) { T.Place = TEXT("USS ") + T.Place.Mid(7); } }
+		// (A Borg cube once lay in the first system among the ships there, and some of the crew were given a sister aboard it.)
+		for (FCrewTie& T : M.Ties) { if (T.Kind == ECrewTiePlace::Ship && T.Place == TEXT("Borg cube")) { T.Place.Reset(); T.LastContactDay = -100; } }
 		if (!M.bOpinionsSeeded) { FRandomStream R(M.Id * 104729 + Seed); SeedOpinions(R, M); }
 		if (Seen.Contains(M.Id) || M.Id < 0) { const int32 Old = M.Id; M.Id = ++MaxId + 1000000; UE_LOG(LogTemp, Warning, TEXT("Crew: %s had id %d already in use; now %d (their bonds and others' point at the other holder)"), *M.FullName(), Old, M.Id); }
 		Seen.Add(M.Id); MaxId = FMath::Max(MaxId, M.Id);

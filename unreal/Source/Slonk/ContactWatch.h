@@ -33,7 +33,8 @@ namespace SlonkWatch
 		/** She tells anybody who asks who she is. */
 		bool bDeclares = true;
 		bool bFoe = false;
-		bool bScanned = false;
+		/** We have scanned her; or she is in the science log from another day, and is known again once she can be made out. */
+		bool bScanned = false, bOnFile = false;
 		/** Cloaked: no more than a distortion of space, or nothing. */
 		bool bTrace = false, bHidden = false;
 		EVesselPosture Posture = EVesselPosture::Passive;
@@ -64,15 +65,20 @@ namespace SlonkWatch
 		EContactKnown Known = EContactKnown::Nothing;
 		FVector Local = FVector::ZeroVector;
 		FString Name, Kind;
-		bool bDeclares = true, bFoe = false, bTrace = false;
+		bool bDeclares = true, bFoe = false, bTrace = false, bOnFile = false;
 		EVesselPosture Posture = EVesselPosture::Passive;
 		/** What has been said of her: that she is there, what she is, and the worst she was seen at. */
 		bool bTold = false, bKindTold = false;
+		/** She was made out before, went, and has come back. */
+		bool bBack = false;
 		ELevel Answered = ELevel::None;
 		float Noticing = 0.f, Since = 0.f;
 
 		double RangeCm() const { return Local.Size(); }
-		ELevel Level(float Sensors) const;
+		/** What she is about, as far as it concerns us. */
+		ELevel Level() const;
+		/** One that would do us harm, made out for what she is, whatever she is about and however far off. */
+		bool IsFoe() const { return !bTrace && bFoe && Known >= EContactKnown::Kind; }
 		/** What she goes by in a list, and as the one a sentence is about. */
 		FString Label() const;
 		FString Subject() const;
@@ -103,7 +109,7 @@ namespace SlonkWatch
 		const TArray<FHeld>& Contacts() const { return Held; }
 		/** The worst of them, the nearest of the worst; null with none. */
 		const FHeld* Threat() const;
-		ELevel Worst() const { const FHeld* H = Threat(); return H ? H->Level(LastSensors) : ELevel::None; }
+		ELevel Worst() const { const FHeld* H = Threat(); return H ? H->Level() : ELevel::None; }
 
 		/** What came of it since these were last emptied. */
 		TArray<FLine> Lines;
@@ -111,13 +117,15 @@ namespace SlonkWatch
 
 	private:
 		TArray<FHeld> Held;
-		float LastSensors = 1.f;
+		/** Those that went from the board in the last ten minutes: who comes back is not somebody new. */
+		TArray<FHeld> Gone;
 		int32 LastNumber = 0;
 		/** The alert is the watch's own raising. */
 		bool bRaised = false;
 		bool bHadThreat = false, bSaidClear = false;
-		float Quiet = 0.f, SinceOrder = 1000.f, SinceHit = 1000.f, SinceShieldTold = 1000.f, SinceRipple = 1000.f, Gather = 0.f;
-		bool bGreenOrdered = false;
+		float Quiet = 0.f, SinceOrder = 1000.f, SinceHit = 1000.f, SinceShieldTold = 1000.f, SinceRipple = 1000.f, SinceFired = 1000.f, Gather = 0.f;
+		/** Green by the captain's order; and the order was given with our own guns going, which are then no news. */
+		bool bGreenOrdered = false, bFireKnown = false;
 		// Hits since the last look.
 		bool bStruck = false, bStruckPlaced = false, bStruckBare = false;
 		int32 StruckFacing = -1; uint32 StruckBy = 0; float StruckFor = 0.f;
@@ -151,6 +159,8 @@ public:
 	static double RangeCm(const AActor* From, const AActor* A);
 	/** What the bridge calls it: a ship as well as she is known, anything else by its name. */
 	static FString Label(const UObject* Context, const AActor* A);
+	/** How well the bridge knows it: anything but a ship that keeps to herself, as well as can be. */
+	static EContactKnown KnownOf(const UObject* Context, const AActor* A);
 	/** Whether the bridge has it at all: everything but a ship that keeps to herself and has not been seen. */
 	static bool Has(const UObject* Context, const AActor* A);
 
@@ -162,13 +172,17 @@ public:
 	bool IsThreatened() const { return Watch.Worst() >= SlonkWatch::ELevel::Closing; }
 
 	/** The scanner has done with her: there is no more doubt who she is. */
-	void NoteScan(AActor* A) { Scanned.Add(A); }
+	void NoteScan(const AActor* A) { if (A) { Note(A).bScanned = true; } }
 	void Struck(int32 Facing, const AActor* By, float Left, bool bShieldsUp);
 	void CaptainSets(EAlertState Alert) { Watch.CaptainSets(Alert); }
 
 private:
 	SlonkWatch::FWatch Watch;
-	TSet<TWeakObjectPtr<AActor>> Scanned;
+	/** What each ship goes by in the watch (a number no other ever has), and whether we have scanned her or have her on file. */
+	struct FNote { uint32 Id = 0; bool bScanned = false, bOnFile = false; };
+	TMap<TWeakObjectPtr<const AActor>, FNote> Notes;
+	uint32 LastId = 0;
+	FNote& Note(const AActor* A);
 	TMap<uint32, TWeakObjectPtr<AActor>> Actors;
 	float Timer = 0.f;
 	int32 TorpedoesSeen = 0;

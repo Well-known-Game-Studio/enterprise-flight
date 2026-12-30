@@ -23,7 +23,7 @@ python tools/run_tests.py                 # every test
 | What is run | Tests | On a 24-core PC with 64 GB |
 |---|---|---|
 | `--quick` | about 260 | under a minute |
-| everything | 351 | about 15 minutes (50 in one editor, before) |
+| everything | 352 | about 15 minutes (50 in one editor, before) |
 
 Run the quick ones as you work, the whole of the system you changed when you think it is done, and everything before a
 merge. Nearly all of the full run's time goes on making land and looking at it.
@@ -54,7 +54,8 @@ If you write a slow test:
 sensors, that her name is never said before it is known, one word for five strangers, a cube told of once at each thing
 it does and the shields up before it fires, hits from where nobody can be seen, a shield called as it runs low and as it
 goes, the captain's own orders left to stand, a ship that cloaks in plain sight; and with a ship, that the shields stop
-nothing at condition green, a part on their way up, and gain no charge by being lowered and raised. `ship meet
+nothing at condition green, a part on their way up, and gain no charge by being lowered and raised, and that a real
+Klingon is a contact, a D7 and a name in turn, and her hit goes to the hull once and to the shields after. `ship meet
 <who> [km] [degrees]` calls up a cube, or a ship of any class, to see it all by.
 
 What is covered now: the complement (502 named people, every department with a head, deterministic by seed), a

@@ -7,6 +7,7 @@
 #include "SpaceTarget.h"
 #include "StarshipMovementComponent.h"
 #include "StarshipPawn.h"
+#include "ScienceLog.h"
 #include "ScienceScannerComponent.h"
 #include "VesselDesign.h"
 #include "StarshipWeaponsComponent.h"
@@ -51,9 +52,12 @@ namespace SlonkWatch
 		return KindOf(Ship ? Ship->GetBuiltClass() : EStarshipClass::Auto);
 	}
 
+	/** A design nobody has a record of. */
+	static const TCHAR* const Unidentified = TEXT("unidentified vessel");
+
 	FString KindOf(EStarshipClass Class)
 	{
-		if (Class == EStarshipClass::Auto || Class == EStarshipClass::Visitor) { return TEXT("unidentified vessel"); }
+		if (Class == EStarshipClass::Auto || Class == EStarshipClass::Visitor) { return Unidentified; }
 		if (Class == EStarshipClass::Freighter) { return TEXT("freighter"); }
 		const FString Name = SlonkDesign::ClassName(Class);
 		// (The other peoples' classes carry their people's name already, but for a few.)
@@ -64,7 +68,7 @@ namespace SlonkWatch
 
 	// -----------------------------------------------------------------------------------------------------------------
 
-	ELevel FHeld::Level(float Sensors) const
+	ELevel FHeld::Level() const
 	{
 		// What cannot be made out cannot be seen to mean harm.
 		if (bTrace || Known < EContactKnown::Kind) { return ELevel::None; }
@@ -73,7 +77,8 @@ namespace SlonkWatch
 		case EVesselPosture::Firing: return ELevel::Firing;
 		case EVesselPosture::Charging: return ELevel::Charging;
 		case EVesselPosture::Closing: return ELevel::Closing;
-		default: return bFoe && RangeCm() <= KindCm * Sensors ? ELevel::Foe : ELevel::None;
+		// (By how near she is, not by how well we see: once made out she is what she is, on hurt sensors as well.)
+		default: return bFoe && RangeCm() <= KindCm ? ELevel::Foe : ELevel::None;
 		}
 	}
 
@@ -98,7 +103,7 @@ namespace SlonkWatch
 		const FHeld* Best = nullptr; ELevel At = ELevel::None;
 		for (const FHeld& H : Held)
 		{
-			const ELevel L = H.Level(LastSensors);
+			const ELevel L = H.Level();
 			if (L > At || (Best && L == At && H.RangeCm() < Best->RangeCm())) { Best = &H; At = L; }
 		}
 		return Best;
@@ -107,8 +112,8 @@ namespace SlonkWatch
 	void FWatch::CaptainSets(EAlertState Alert)
 	{
 		bRaised = false; SinceOrder = 0.f; bGreenOrdered = Alert == EAlertState::Green;
-		bHadThreat = bSaidClear = false; Quiet = 0.f;
-		for (FHeld& H : Held) { H.Answered = FMath::Max(H.Answered, H.Level(LastSensors)); H.Noticing = H.Since = 0.f; }
+		bHadThreat = bSaidClear = false; Quiet = 0.f; bFireKnown = SinceFired < 10.f;
+		for (FHeld& H : Held) { H.Answered = FMath::Max(H.Answered, H.Level()); H.Noticing = H.Since = 0.f; }
 	}
 
 	void FWatch::Struck(int32 Facing, uint32 By, float Left, bool bShieldsUp)
@@ -129,9 +134,8 @@ namespace SlonkWatch
 
 	void FWatch::Look(float Dt, TConstArrayView<FSeen> Seen, const FShip& Ship)
 	{
-		LastSensors = FMath::Max(Ship.Sensors, 0.05f);
-		const double Reach = SeeCm * LastSensors;
-		SinceOrder += Dt; SinceHit += Dt; SinceShieldTold += Dt; SinceRipple += Dt; Quiet += Dt;
+		const double Sensors = FMath::Max(Ship.Sensors, 0.05f), Reach = SeeCm * Sensors;
+		SinceOrder += Dt; SinceHit += Dt; SinceShieldTold += Dt; SinceRipple += Dt; SinceFired += Dt; Quiet += Dt;
 
 		TSet<uint32> Here;
 		for (const FSeen& S : Seen)
@@ -142,13 +146,14 @@ namespace SlonkWatch
 			{
 				// One that was in plain sight a moment ago, and near enough to be made out, has gone from the board: that is a
 				// thing in itself. And a ripple where nothing was is another.
-				const bool bVanished = H && !H->bTrace && H->Known >= EContactKnown::Kind && Range <= KindCm * LastSensors;
+				const bool bVanished = H && !H->bTrace && H->Known >= EContactKnown::Kind && Range <= KindCm * Sensors;
 				const bool bRipple = S.bTrace && (!H || !H->bTrace) && !bVanished && SinceRipple > 20.f;
 				if ((bVanished || bRipple) && !Ship.bAtWarp)
 				{
 					const FString What = bVanished ? H->Subject() + TEXT(" has gone from the board, ") + SayBearing(S.Local) + TEXT(". She's cloaked, Captain.")
 						: TEXT("There's something out there, ") + SayBearing(S.Local) + TEXT(", close: a ripple, no more. I can't lock on to it.");
-					const FString More = Raise(Ship);
+					// (The same ripple as before is not worth going against an order just given.)
+					const FString More = !bVanished && bGreenOrdered && SinceOrder < OrderSeconds ? FString() : Raise(Ship);
 					Say(EStation::Tactical, What + More, 1);
 					SinceRipple = 0.f;
 					Quiet = 0.f; bHadThreat = true;
@@ -158,37 +163,54 @@ namespace SlonkWatch
 			else if (!H && !S.bDeclares && Range > Reach) { continue; }
 			else if (H && !S.bDeclares && Range > Reach * 1.25) { continue; }
 			Here.Add(S.Id);
-			if (!H) { H = &Held.AddDefaulted_GetRef(); H->Id = S.Id; if (!S.bDeclares) { H->Number = ++LastNumber; } }
-			H->Local = S.Local; H->Name = S.Name; H->Kind = S.Kind; H->bDeclares = S.bDeclares; H->bFoe = S.bFoe; H->bTrace = S.bTrace; H->Posture = S.Posture;
+			const bool bWasTrace = H && H->bTrace;
+			if (!H)
+			{
+				H = &Held.AddDefaulted_GetRef();
+				const int32 Was = Gone.IndexOfByPredicate([&](const FHeld& G) { return G.Id == S.Id; });
+				if (Was != INDEX_NONE) { *H = Gone[Was]; Gone.RemoveAt(Was); H->Answered = ELevel::None; H->Noticing = H->Since = 0.f; }
+				else { H->Id = S.Id; if (!S.bDeclares) { H->Number = ++LastNumber; } }
+				H->bBack = Was != INDEX_NONE && H->bKindTold;
+			}
+			H->bBack = H->bBack || (bWasTrace && !S.bTrace && H->bKindTold);
+			H->Local = S.Local; H->bOnFile = S.bOnFile || S.bScanned; H->Name = S.Name; H->Kind = S.Kind; H->bDeclares = S.bDeclares; H->bFoe = S.bFoe; H->bTrace = S.bTrace; H->Posture = S.Posture;
 			// What was once made out is not forgotten while she is there to be seen.
-			const EContactKnown Now = S.bTrace ? EContactKnown::Contact : S.bDeclares || S.bScanned || Range <= ReadCm * LastSensors ? EContactKnown::Name
-				: Range <= KindCm * LastSensors ? EContactKnown::Kind : EContactKnown::Contact;
+			const EContactKnown Now = S.bTrace ? EContactKnown::Contact : S.bDeclares || S.bScanned || Range <= ReadCm * Sensors ? EContactKnown::Name
+				: Range <= KindCm * Sensors ? (S.bOnFile ? EContactKnown::Name : EContactKnown::Kind) : EContactKnown::Contact;
 			H->Known = FMath::Max(H->Known, Now);
 		}
+		for (FHeld& G : Gone) { G.Since += Dt; }
+		Gone.RemoveAll([](const FHeld& G) { return G.Since > 600.f; });
+		for (const FHeld& H : Held) { if (!Here.Contains(H.Id) && !H.bDeclares) { Gone.Add_GetRef(H).Since = 0.f; } }
 		Held.RemoveAll([&](const FHeld& H) { return !Here.Contains(H.Id); });
-		if (!Held.ContainsByPredicate([](const FHeld& H) { return !H.bDeclares; })) { LastNumber = 0; }
+		if (Gone.Num() == 0 && !Held.ContainsByPredicate([](const FHeld& H) { return !H.bDeclares; })) { LastNumber = 0; }
 
 		Hits(Dt, Ship);
 		Threats(Dt, Ship);
 		Strangers(Dt, Ship);
+		// (A captain who goes to green with the guns going knows that they are: it is only when they begin that it is news.)
+		if (Ship.bFiring) { SinceFired = 0.f; } else if (SinceFired >= 10.f) { bFireKnown = false; }
 		if (Ship.bFiring)
 		{
 			Quiet = 0.f; bHadThreat = true; bSaidClear = false;
-			if (const FString More = Raise(Ship); !More.IsEmpty()) { Say(EStation::Tactical, TEXT("If we're shooting, we'll be shot at.") + More, 1); }
+			if (const FString More = bFireKnown ? FString() : Raise(Ship); !More.IsEmpty()) { Say(EStation::Tactical, TEXT("If we're shooting, we'll be shot at.") + More, 1); }
 		}
 
 		// Quiet again. What the watch raised it lowers; what the captain ordered is the captain's to lower, and is only told of.
 		if (Worst() != ELevel::None) { Quiet = 0.f; bHadThreat = true; bSaidClear = false; }
+		// (One that would do us harm may still be there, a long way off: then it is not the board that is clear.)
+		const FHeld* Far = Held.FindByPredicate([](const FHeld& H) { return H.IsFoe(); });
+		const FString Clear = Far ? Far->Subject() + TEXT(" is keeping her distance, Captain.") : FString(TEXT("The board's clear, Captain."));
 		if (Ship.Alert == EAlertState::Green) { bRaised = bRaised && bRaise; }
 		else if (bRaised && Ship.Alert == EAlertState::Yellow && Quiet >= QuietSeconds)
 		{
 			bRaised = false; bStandDown = true; bHadThreat = false;
-			Say(EStation::Tactical, TEXT("The board's clear, Captain. Standing down to green, shields lowered."), 0);
+			Say(EStation::Tactical, Clear + TEXT(" Standing down to green, shields lowered."), 0);
 		}
 		else if (!bRaised && bHadThreat && !bSaidClear && Quiet >= ClearSeconds)
 		{
 			bSaidClear = true; bHadThreat = false;
-			Say(EStation::Tactical, TEXT("The board's clear, Captain. We can stand down when you give the word."), 0);
+			Say(EStation::Tactical, Clear + TEXT(" We can stand down when you give the word."), 0);
 		}
 	}
 
@@ -237,7 +259,7 @@ namespace SlonkWatch
 	{
 		for (FHeld& H : Held)
 		{
-			const ELevel L = H.Level(LastSensors);
+			const ELevel L = H.Level();
 			if (L <= H.Answered)
 			{
 				// Lower than it was for half a minute, and the next time it rises it is news again.
@@ -249,13 +271,14 @@ namespace SlonkWatch
 			if (H.Noticing < Delay(Ship.Wits) || Ship.bAtWarp) { continue; }
 			H.Answered = L; H.Noticing = H.Since = 0.f;
 			// ("A Klingon D7" the first time, and "the Klingon D7" after.)
-			const FString Who = H.bTold || H.Known >= EContactKnown::Name ? H.Subject() : Capital(WithArticle(H.Kind));
-			H.bTold = H.bKindTold = true;
+			const FString Who = H.bKindTold || H.Known >= EContactKnown::Name ? H.Subject() : Capital(WithArticle(H.Kind));
+			const FString Lying = H.bKindTold ? H.Subject() + TEXT(" again") : Capital(WithArticle(H.Kind));
+			H.bTold = H.bKindTold = true; H.bBack = false;
 			const FString At = SayBearing(H.Local) + TEXT(", ") + SayRange(H.RangeCm());
 			FString Text;
 			switch (L)
 			{
-			case ELevel::Foe: Text = Capital(WithArticle(H.Kind)) + TEXT(", Captain, ") + At + TEXT(". She's only lying there, so far."); break;
+			case ELevel::Foe: Text = Lying + TEXT(", Captain, ") + At + TEXT(". She's only lying there, so far."); break;
 			case ELevel::Closing: Text = Who + TEXT(" is coming for us, ") + At + TEXT("."); break;
 			case ELevel::Charging: Text = Who + TEXT(" is charging weapons, ") + At + TEXT("."); break;
 			default: Text = Who + TEXT(" is firing!"); break;
@@ -272,38 +295,75 @@ namespace SlonkWatch
 		return N >= 0 && N < (int32)UE_ARRAY_COUNT(Words) ? FString(Words[N]) : FString::FromInt(N);
 	}
 
+	/** "Klingon D7s", "Romulan Birds-of-Prey". */
+	static FString Plural(const FString& Kind)
+	{
+		if (Kind.EndsWith(TEXT("Bird-of-Prey"))) { return Kind.LeftChop(12) + TEXT("Birds-of-Prey"); }
+		return Kind + (Kind.EndsWith(TEXT("s")) || Kind.EndsWith(TEXT("x")) ? TEXT("es") : TEXT("s"));
+	}
+
+	/** "a Klingon D7", "two Klingon D7s and an Orion raider": those of them that are made out, by name where there is one. */
+	static FString ListOf(const TArray<FHeld*>& Ships)
+	{
+		TArray<FString> Parts; TArray<TPair<FString, int32>> Kinds;
+		for (const FHeld* H : Ships)
+		{
+			if (H->Known == EContactKnown::Name) { Parts.Add(TEXT("the ") + H->Name); continue; }
+			if (H->Known != EContactKnown::Kind) { continue; }
+			TPair<FString, int32>* K = Kinds.FindByPredicate([&](const TPair<FString, int32>& P) { return P.Key == H->Kind; });
+			if (K) { ++K->Value; } else { Kinds.Emplace(H->Kind, 1); }
+		}
+		for (const TPair<FString, int32>& K : Kinds) { Parts.Add(K.Value == 1 ? WithArticle(K.Key) : Count(K.Value).ToLower() + TEXT(" ") + Plural(K.Key)); }
+		FString Text;
+		for (int32 i = 0; i < Parts.Num(); ++i) { Text += (i == 0 ? TEXT("") : i == Parts.Num() - 1 ? TEXT(" and ") : TEXT(", ")) + Parts[i]; }
+		return Text;
+	}
+
 	void FWatch::Strangers(float Dt, const FShip& Ship)
 	{
 		// Ships that do not say who they are, and mean nothing by it that can be seen. One word for as many as turn up together.
-		TArray<FHeld*> New, Clearer;
+		TArray<FHeld*> New, Clearer, Back;
 		for (FHeld& H : Held)
 		{
-			if (H.bDeclares || H.bTrace || H.Answered != ELevel::None || H.Level(LastSensors) != ELevel::None) { continue; }
-			if (!H.bTold) { New.Add(&H); } else if (!H.bKindTold && H.Known >= EContactKnown::Kind) { Clearer.Add(&H); }
+			if (H.bDeclares || H.bTrace || H.Answered != ELevel::None || H.Level() != ELevel::None) { continue; }
+			// (One that comes back is worth a word near by, and not at the edge of the sensors.)
+			if (H.bBack && H.RangeCm() > KindCm) { H.bBack = false; }
+			if (!H.bTold) { New.Add(&H); } else if (!H.bKindTold && H.Known >= EContactKnown::Kind) { Clearer.Add(&H); } else if (H.bBack) { Back.Add(&H); }
 		}
-		if ((New.Num() == 0 && Clearer.Num() == 0) || Ship.bAtWarp || Ship.bLow) { Gather = 0.f; return; }
+		if ((New.Num() == 0 && Clearer.Num() == 0 && Back.Num() == 0) || Ship.bAtWarp || Ship.bLow) { Gather = 0.f; return; }
 		Gather += Dt;
 		if (Gather < 1.5f + Delay(Ship.Wits)) { return; }
 		Gather = 0.f;
-		auto Nearer = [](const FHeld& A, const FHeld& B) { return A.RangeCm() < B.RangeCm(); };
-		if (New.Num() > 0)
+		// (One thing at a time, and the rest of it in its turn.)
+		TArray<FHeld*>& Of = New.Num() > 0 ? New : Clearer.Num() > 0 ? Clearer : Back;
+		Of.Sort([](const FHeld& A, const FHeld& B) { return A.RangeCm() < B.RangeCm(); });
+		const FHeld& First = *Of[0]; const int32 N = Of.Num();
+		const FString At = SayBearing(First.Local) + TEXT(", ") + SayRange(First.RangeCm()), List = ListOf(Of);
+		int32 Named = 0, MadeOut = 0; for (const FHeld* H : Of) { Named += H->Known == EContactKnown::Name; MadeOut += H->Known >= EContactKnown::Kind; }
+		const TCHAR* None = N == 2 ? TEXT("Neither") : TEXT("None of them");
+		FString Text;
+		if (&Of == &New && N == 1)
 		{
-			New.Sort(Nearer);
-			const FHeld& First = *New[0];
-			bool bKinds = true; for (const FHeld* H : New) { bKinds = bKinds && H->Known >= EContactKnown::Kind && H->Kind == First.Kind; }
-			const FString At = SayBearing(First.Local) + TEXT(", ") + SayRange(First.RangeCm());
-			FString Text;
-			if (New.Num() == 1) { Text = bKinds ? Capital(WithArticle(First.Kind)) + TEXT(", ") + At + TEXT(". She gives no name.") : TEXT("A contact, ") + At + TEXT(". She gives no name, and she's too far off to make out."); }
-			else { Text = FString::Printf(TEXT("%s contacts, the nearest %s. %s gives a name%s."), *Count(New.Num()), *At, New.Num() == 2 ? TEXT("Neither") : TEXT("None of them"), bKinds ? TEXT("") : TEXT(", and they're too far off to make out")); }
-			for (FHeld* H : New) { H->bTold = true; H->bKindTold = bKinds; }
-			Say(EStation::Science, Text, 0);
-			return;   // (and the rest of it in its turn)
+			Text = Named > 0 ? Capital(List) + TEXT(", ") + At + (First.bOnFile ? TEXT(". We've met her before.") : TEXT(", by the name on her hull."))
+				: MadeOut > 0 ? Capital(List) + TEXT(", ") + At + TEXT(". She gives no name.") : TEXT("A contact, ") + At + TEXT(". She gives no name, and she's too far off to make out.");
 		}
-		Clearer.Sort(Nearer);
-		const FString Kind = Clearer[0]->Kind; int32 Same = 0;
-		for (FHeld* H : Clearer) { if (H->Kind == Kind) { ++Same; H->bKindTold = true; } }
-		if (Same == 1) { Say(EStation::Science, FString::Printf(TEXT("I can make out contact %d now: %s."), Clearer[0]->Number, *WithArticle(Kind)), 0); }
-		else { Say(EStation::Science, FString::Printf(TEXT("I can make %s of them out now, and each is %s."), *Count(Same).ToLower(), *WithArticle(Kind)), 0); }
+		else if (&Of == &New)
+		{
+			Text = FString::Printf(TEXT("%s contacts, the nearest %s%s."), *Count(N), *At, MadeOut > 0 ? *(TEXT(": ") + List) : TEXT(""));
+			if (MadeOut == 0) { Text += FString::Printf(TEXT(" %s gives a name, and they're too far off to make out."), None); }
+			else if (MadeOut < N) { Text += N - MadeOut == 1 ? TEXT(" The other is too far off to make out.") : TEXT(" The others are too far off to make out."); }
+			else if (Named == 0) { Text += FString::Printf(TEXT(" %s gives a name."), None); }
+		}
+		else if (&Of == &Clearer && N == 1)
+		{
+			Text = Named > 0 ? FString::Printf(TEXT("Contact %d is %s%s"), First.Number, *List, First.bOnFile ? TEXT(". We've met her before.") : TEXT(", by the name on her hull."))
+				: First.Kind == Unidentified ? FString::Printf(TEXT("I can make out contact %d now, and she's no design we have a record of."), First.Number)
+				: FString::Printf(TEXT("I can make out contact %d now: %s."), First.Number, *List);
+		}
+		else if (&Of == &Clearer) { Text = FString::Printf(TEXT("I can make %s of them out now: %s."), *Count(N).ToLower(), *List); }
+		else { Text = N == 1 ? FString::Printf(TEXT("%s is back on the board, %s."), *First.Subject(), *At) : FString::Printf(TEXT("%s of them are back on the board, the nearest %s."), *Count(N), *At); }
+		for (FHeld* H : Of) { H->bTold = true; H->bKindTold = H->Known >= EContactKnown::Kind; H->bBack = false; }
+		Say(EStation::Science, Text, 0);
 	}
 }
 
@@ -341,6 +401,15 @@ FString UContactWatchComponent::Label(const UObject* Context, const AActor* A)
 	return H ? H->Label() : FString(TEXT("Unknown contact"));
 }
 
+EContactKnown UContactWatchComponent::KnownOf(const UObject* Context, const AActor* A)
+{
+	const ASpaceVessel* V = Cast<ASpaceVessel>(A);
+	const UContactWatchComponent* W = !V || V->Declares() ? nullptr : Of(Context);
+	if (!W) { return EContactKnown::Name; }
+	const SlonkWatch::FHeld* H = W->Find(V);
+	return !H ? EContactKnown::Nothing : H->bTrace ? EContactKnown::Contact : H->Known;
+}
+
 bool UContactWatchComponent::Has(const UObject* Context, const AActor* A)
 {
 	const ASpaceVessel* V = Cast<ASpaceVessel>(A);
@@ -349,7 +418,19 @@ bool UContactWatchComponent::Has(const UObject* Context, const AActor* A)
 	return !W || W->Find(V) != nullptr;
 }
 
-const SlonkWatch::FHeld* UContactWatchComponent::Find(const AActor* A) const { return A ? Watch.Find(A->GetUniqueID()) : nullptr; }
+const SlonkWatch::FHeld* UContactWatchComponent::Find(const AActor* A) const { const FNote* N = A ? Notes.Find(A) : nullptr; return N ? Watch.Find(N->Id) : nullptr; }
+
+UContactWatchComponent::FNote& UContactWatchComponent::Note(const AActor* A)
+{
+	if (FNote* N = Notes.Find(A)) { return *N; }
+	FNote& N = Notes.Add(A); N.Id = ++LastId;
+	// (One scanned on another day is in the science log by her own name, which the watch then knows her by.)
+	const ASpaceVessel* V = Cast<ASpaceVessel>(A);
+	const UGameInstance* Game = V && !V->Declares() && GetWorld() ? GetWorld()->GetGameInstance() : nullptr;
+	const UScienceLogSubsystem* Log = Game ? Game->GetSubsystem<UScienceLogSubsystem>() : nullptr;
+	N.bOnFile = Log && Log->IsScanned(UScienceScannerComponent::KeyFor(V, V->GetDisplayName()));
+	return N;
+}
 
 const SlonkWatch::FHeld* UContactWatchComponent::Threat(AActor** OutActor) const
 {
@@ -362,7 +443,7 @@ void UContactWatchComponent::Struck(int32 Facing, const AActor* By, float Left, 
 {
 	// (A torpedo's owner fired it.)
 	const AActor* Who = By && !By->IsA<ASpaceVessel>() && By->GetOwner() ? By->GetOwner() : By;
-	Watch.Struck(Facing, Who ? Who->GetUniqueID() : 0, Left, bShieldsUp);
+	Watch.Struck(Facing, Who ? Note(Who).Id : 0, Left, bShieldsUp);
 }
 
 void UContactWatchComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -394,6 +475,7 @@ void UContactWatchComponent::Look(float Dt)
 	}
 
 	TArray<FSeen> Seen; Actors.Reset();
+	for (auto It = Notes.CreateIterator(); It; ++It) { if (!It.Key().IsValid()) { It.RemoveCurrent(); } }
 	const FTransform& T = Ship->GetActorTransform();
 	for (TActorIterator<ASpaceVessel> It(GetWorld()); It; ++It)
 	{
@@ -403,13 +485,14 @@ void UContactWatchComponent::Look(float Dt)
 		// Those that say who they are and mean no harm need no watching: their names are on every list.
 		const EVesselPosture Posture = V->GetPosture();
 		const SlonkCloak::EContact Contact = SlonkCloak::Observe(V, Ship);
-		if (V->Declares() && Posture == EVesselPosture::Passive && Contact == SlonkCloak::EContact::Track && !Watch.Find(V->GetUniqueID())) { continue; }
+		if (V->Declares() && Posture == EVesselPosture::Passive && Contact == SlonkCloak::EContact::Track && !Find(V)) { continue; }
+		const FNote& Known = Note(V);
 		FSeen& S = Seen.AddDefaulted_GetRef();
-		S.Id = V->GetUniqueID();
+		S.Id = Known.Id;
 		// (To her near side, as every range is given.)
 		S.Local = T.InverseTransformPositionNoScale(V->GetActorLocation()).GetSafeNormal() * RangeCm(Ship, V);
 		S.Name = V->GetDisplayName(); S.Kind = KindOf(*V);
-		S.bDeclares = V->Declares(); S.bFoe = V->IsSwornFoe(); S.bScanned = Scanned.Contains(V);
+		S.bDeclares = V->Declares(); S.bFoe = V->IsSwornFoe(); S.bScanned = Known.bScanned; S.bOnFile = Known.bOnFile;
 		S.bTrace = Contact == SlonkCloak::EContact::Trace; S.bHidden = Contact == SlonkCloak::EContact::Lost;
 		S.Posture = Posture;
 		Actors.Add(S.Id, V);

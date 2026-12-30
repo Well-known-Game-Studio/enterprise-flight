@@ -4,8 +4,11 @@
 #include "Misc/AutomationTest.h"
 #if WITH_DEV_AUTOMATION_TESTS
 #include "../ContactWatch.h"
+#include "../CrewRoster.h"
 #include "../SpaceVessel.h"
+#include "../StarshipMovementComponent.h"
 #include "../StarshipPawn.h"
+#include "Engine/DamageEvents.h"
 #include "Engine/World.h"
 
 #ifndef SLONK_TEST_FLAGS
@@ -69,15 +72,30 @@ bool FSlonkWatchKnowing::RunTest(const FString&)
 	At(2000.0); B.Seen[0].bScanned = true;
 	TestTrue(TEXT("A scan tells who she is"), At(2000.0) == EContactKnown::Name);
 	TestEqual(TEXT("called by her name"), B.Watch.Find(1)->Label(), FString(TEXT("Secret 1")));
-	B.Seen[0].bScanned = false; At(90000.0);
-	TestTrue(TEXT("From twenty kilometres her name can be read"), At(20.0) == EContactKnown::Name);
 	TestEqual(TEXT("Her name was never said before it was known"), B.Count(TEXT("Secret")), 0);
+	// Gone for a minute she is the same ship when she comes back, and has the same number; after a quarter of an hour, a new one.
+	At(90000.0); B.Run(60.f);
+	TestTrue(TEXT("Back within minutes she is who she was"), At(45000.0) == EContactKnown::Name && B.Watch.Find(1)->Number == 1);
+	At(90000.0); B.Run(900.f); B.Seen[0].bScanned = false;
+	TestTrue(TEXT("and long after, only a contact"), At(45000.0) == EContactKnown::Contact);
+	TestTrue(TEXT("From twenty kilometres her name can be read"), At(20.0) == EContactKnown::Name);
+	// One in the science log from another day is known again when she can be made out, and not before.
+	FBridge File; File.Seen = { Stranger(1, 20000.0) }; File.Seen[0].bOnFile = true; File.Run(10.f);
+	TestTrue(TEXT("On file, and too far off to tell"), File.Watch.Find(1)->Known == EContactKnown::Contact && File.Count(TEXT("Secret")) == 0);
+	File.Seen[0].Local *= 0.1; File.Run(10.f);
+	TestTrue(TEXT("On file, and known again"), File.Watch.Find(1)->Known == EContactKnown::Name && File.Count(TEXT("Contact 1 is the Secret 1. We've met her before.")) == 1);
 
 	// Hurt sensors see less far, of everything.
 	FBridge Hurt; Hurt.Ship.Sensors = 0.3f; Hurt.Seen = { Stranger(1, 20000.0) }; Hurt.Step();
 	TestTrue(TEXT("Hurt sensors do not reach her"), Hurt.Watch.Find(1) == nullptr);
 	Hurt.Seen[0].Local = FVector(1500.0 * WatchKm, 0.0, 0.0); Hurt.Step();
 	TestTrue(TEXT("nor make her out from where whole ones do"), Hurt.Watch.Find(1) && Hurt.Watch.Find(1)->Known == EContactKnown::Contact);
+	// (But what has been made out is no less an enemy for our hurt: the board is not called clear with her on it.)
+	FBridge Blind; Blind.Seen = { Cube(2000.0, EVesselPosture::Passive) }; Blind.Run(10.f); Blind.Ship.Sensors = 0.5f; Blind.Run(120.f);
+	TestTrue(TEXT("An enemy made out is one on hurt sensors too"), Blind.Raised == 1 && Blind.Lowered == 0 && Blind.Count(TEXT("clear")) == 0 && Blind.Watch.Threat() != nullptr);
+	// Farther than she matters from, the watch stands down, and says that she is there.
+	Blind.Ship.Sensors = 1.f; Blind.Seen = { Cube(5000.0, EVesselPosture::Passive) }; Blind.Run(120.f);
+	TestTrue(TEXT("Far off she is an enemy yet, and no reason for an alert"), Blind.Lowered == 1 && Blind.Watch.Find(9)->IsFoe() && Blind.Count(TEXT("The Borg cube is keeping her distance, Captain. Standing down")) == 1 && Blind.Count(TEXT("board's clear")) == 0);
 
 	// One that says who she is, is known from any distance, and nothing is said of her.
 	FBridge Friend; Friend.Seen = { Stranger(1, 900000.0, TEXT("Miranda-class starship")) }; Friend.Seen[0].bDeclares = true; Friend.Run(60.f);
@@ -114,6 +132,27 @@ bool FSlonkWatchStrangers::RunTest(const FString&)
 
 	FBridge Pair; Pair.Seen = { Stranger(1, 9000.0), Stranger(2, 20000.0) }; Pair.Run(10.f);
 	TestEqual(TEXT("Two are two"), Pair.Count(TEXT("Two contacts, the nearest dead ahead, 9,000 km. Neither gives a name")), 1);
+
+	// Near enough to be made out from the first, they are said to be what they are; and those that are not, not.
+	auto Hears = [this](const TArray<FSeen>& Seen, const TCHAR* Words)
+	{
+		FBridge Q; Q.Seen = Seen; Q.Run(60.f);
+		TestTrue(*FString::Printf(TEXT("\"%s\", and no more"), Words), Q.Count(Words) == 1 && Q.Said.Num() == 1);
+		if (Q.Count(Words) != 1 || Q.Said.Num() != 1) { AddInfo(Q.All()); }
+	};
+	auto Named = [](FSeen S) { S.bScanned = true; return S; };
+	Hears({ Stranger(1, 1500.0, TEXT("Klingon D7")), Stranger(2, 1800.0, TEXT("Klingon D7")) }, TEXT("Two contacts, the nearest dead ahead, 1,500 km: two Klingon D7s. Neither gives a name."));
+	Hears({ Stranger(1, 500.0, TEXT("Romulan Bird-of-Prey")), Stranger(2, 600.0, TEXT("Klingon D7")), Stranger(3, 700.0, TEXT("Romulan Bird-of-Prey")) }, TEXT("Three contacts, the nearest dead ahead, 500 km: two Romulan Birds-of-Prey and a Klingon D7. None of them gives a name."));
+	Hears({ Stranger(1, 500.0, TEXT("Klingon D7")), Stranger(2, 9000.0, TEXT("Orion raider")) }, TEXT("Two contacts, the nearest dead ahead, 500 km: a Klingon D7. The other is too far off to make out."));
+	Hears({ Stranger(1, 1500.0, TEXT("Klingon D7")) }, TEXT("A Klingon D7, dead ahead, 1,500 km. She gives no name."));
+	// One whose name is on the board is not said to have given none.
+	Hears({ Stranger(1, 20.0) }, TEXT("The Secret 1, dead ahead, 20 km, by the name on her hull."));
+	Hears({ Named(Stranger(1, 1500.0)) }, TEXT("The Secret 1, dead ahead, 1,500 km. We've met her before."));
+	Hears({ Named(Stranger(1, 1500.0)), Stranger(2, 2000.0, TEXT("Klingon D7")) }, TEXT("Two contacts, the nearest dead ahead, 1,500 km: the Secret 1 and a Klingon D7."));
+	// The other of two is told of when it can be, and a design nobody knows is not called one.
+	FBridge Late; Late.Seen = { Stranger(1, 500.0, TEXT("Klingon D7")), Stranger(2, 9000.0) }; Late.Run(20.f); Late.Seen[1].Local *= 0.2; Late.Run(20.f);
+	TestTrue(TEXT("The other, in her turn"), Late.Said.Num() == 2 && Late.Count(TEXT("I can make out contact 2 now, and she's no design we have a record of.")) == 1);
+	if (HasAnyErrors()) { AddInfo(Late.All()); }
 
 	// At warp the board is not read out, nor low over a world; out of it, once.
 	FBridge W; W.Seen = { Stranger(1, 2000.0) }; W.Ship.bAtWarp = true; W.Run(60.f);
@@ -215,6 +254,14 @@ bool FSlonkWatchHits::RunTest(const FString&)
 	while (E.Raised < 2 && E.Now < Ordered + 60.f) { E.Watch.Struck(1, 0, 1.f, false); E.Step(); }
 	TestTrue(*FString::Printf(TEXT("Raised again %.1f s after the order"), E.Now - Ordered), E.Now - Ordered >= OrderSeconds - 0.3f && E.Now - Ordered < OrderSeconds + 3.f);
 
+	// Our own guns raise the shields. Green ordered with them going stands for as long as they go; the next time they begin is another matter.
+	FBridge G; G.Ship.bFiring = true; G.Step();
+	TestTrue(TEXT("Our own fire raises them"), G.Raised == 1 && G.Count(TEXT("we'll be shot at")) == 1);
+	G.Order(EAlertState::Green); G.Run(60.f);
+	TestTrue(TEXT("The captain's green stands while we fire"), G.Raised == 1 && G.Ship.Alert == EAlertState::Green);
+	G.Ship.bFiring = false; G.Run(20.f); G.Ship.bFiring = true; G.Step();
+	TestEqual(TEXT("and not when we begin again"), G.Raised, 2);
+
 	// The captain about the ship is sent for.
 	FBridge F; F.Ship.bCaptainAway = true; F.Watch.Struck(0, 0, 1.f, false); F.Run(3.f);
 	TestEqual(TEXT("The captain is sent for"), F.Count(TEXT("Captain to the bridge")), 1);
@@ -243,6 +290,12 @@ bool FSlonkWatchCloak::RunTest(const FString&)
 	// Out of her cloak with her weapons coming up, she is known for what she is.
 	B.Seen[0].bHidden = false; B.Seen[0].Posture = EVesselPosture::Charging; B.Run(3.f);
 	TestEqual(TEXT("Uncloaked and charging"), B.Count(TEXT("is charging weapons")), 1);
+
+	// Out of it and only lying there she is no new stranger: she is back.
+	FBridge C; C.Seen = { Stranger(1, 800.0, TEXT("Romulan scout")) }; C.Run(10.f);
+	C.Seen[0].bHidden = true; C.Run(30.f); C.Seen[0].bHidden = false; C.Run(30.f);
+	TestTrue(TEXT("She is back"), C.Count(TEXT("The Romulan scout is back on the board, dead ahead, 800 km.")) == 1 && C.Count(TEXT("gives no name")) == 1);
+	if (HasAnyErrors()) { AddInfo(C.All()); }
 	return true;
 }
 
@@ -291,6 +344,11 @@ bool FSlonkWatchShields::RunTest(const FString&)
 	int32 Scratches = 0; for (int32 k = 0; k < 600; ++k) { Told.IsNews(1.f, 0.9995f); Scratches += Told.Mended(1.f) ? 1 : 0; }
 	TestEqual(TEXT("Scratches mended as they are made are nothing to tell"), Scratches, 0);
 
+	// One that stops altogether is told of, however slowly it came to that, and once.
+	FHurtTold Out; Out.Tell(0.05f); int32 Outs = 0; float Left = 0.05f;
+	for (int32 k = 0; k < 100; ++k) { const float Before = Left; Left = FMath::Max(Left - 0.001f, 0.f); if (Out.IsNews(Before, Left)) { Out.Tell(Left); ++Outs; } Out.Mended(Left); }
+	TestEqual(TEXT("Told that it is out"), Outs, 1);
+
 	// Who gives her name and who does not.
 	auto Of = [&](EStarshipClass Class) { AProceduralStarship* S = World->SpawnActor<AProceduralStarship>(FVector(1e7, 0.0, 0.0), FRotator::ZeroRotator); S->ShipClass = Class; return S; };
 	for (EStarshipClass C : { EStarshipClass::Miranda, EStarshipClass::Freighter, EStarshipClass::VulcanCruiser }) { TestTrue(*KindOf(*Of(C)), Of(C)->Declares()); }
@@ -298,6 +356,49 @@ bool FSlonkWatchShields::RunTest(const FString&)
 	TestEqual(TEXT("A Klingon is called one"), KindOf(*Of(EStarshipClass::D7)), FString(TEXT("Klingon D7")));
 	TestEqual(TEXT("A Romulan is called one"), KindOf(*Of(EStarshipClass::RomulanStormwing)), FString(TEXT("Romulan Stormwing")));
 	TestEqual(TEXT("and not twice"), KindOf(*Of(EStarshipClass::RomulanScout)), FString(TEXT("Romulan scout")));
+	World->RemoveFromRoot(); World->DestroyWorld(false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWatchAboard, "Slonk.Watch.Aboard", SLONK_TEST_FLAGS)
+bool FSlonkWatchAboard::RunTest(const FString&)
+{
+	// The watch in the ship itself: a real Klingon, far off, scanned, and at us.
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("SlonkWatchAboard")); World->AddToRoot();
+	AStarshipPawn* Ship = World->SpawnActor<AStarshipPawn>(FVector::ZeroVector, FRotator::ZeroRotator);
+	Ship->Systems->bCrewModel = false;
+	UContactWatchComponent* Watch = Ship->Watch;
+	auto Pass = [&](float Seconds) { for (float T = 0.f; T < Seconds - 0.01f; T += 0.2f) { Watch->TickComponent(0.21f, LEVELTICK_All, nullptr); Ship->TickShields(0.21f, 0.21f); } };
+	AProceduralStarship* D7 = World->SpawnActor<AProceduralStarship>(FVector(2.0e9, 0.0, 0.0), FRotator::ZeroRotator);
+	D7->ShipClass = EStarshipClass::D7; D7->VesselName = TEXT("IKS Secret");
+	TestTrue(TEXT("Found as the ship of the world"), UContactWatchComponent::Of(D7) == Watch);
+	TestFalse(TEXT("Nobody has seen her yet"), UContactWatchComponent::Has(Ship, D7));
+	Pass(1.f);
+	TestTrue(TEXT("Seen"), UContactWatchComponent::Has(Ship, D7) && UContactWatchComponent::KnownOf(Ship, D7) == EContactKnown::Contact);
+	TestEqual(TEXT("by a number"), UContactWatchComponent::Label(Ship, D7), FString(TEXT("Contact 1")));
+	D7->SetActorLocation(FVector(1.0e8, 0.0, 0.0)); Pass(1.f);
+	TestEqual(TEXT("Made out"), UContactWatchComponent::Label(Ship, D7), FString(TEXT("Contact 1, Klingon D7")));
+	D7->SetActorLocation(FVector(2.0e9, 0.0, 0.0)); Watch->NoteScan(D7); Pass(1.f);
+	TestEqual(TEXT("Scanned, from however far (a shuttle may have done it)"), UContactWatchComponent::Label(Ship, D7), FString(TEXT("IKS Secret")));
+
+	// A hit of hers with the shields down goes to the hull, and the watch has them up; with them up it stops there.
+	D7->SetActorLocation(FVector(1.0e6, 0.0, 0.0)); Pass(1.f);
+	FHitResult At; At.ImpactPoint = At.Location = Ship->GetActorLocation() + FVector(Ship->GetShipLengthCm() * 0.5, 0.0, 0.0);
+	const FPointDamageEvent Blow(10.f, At, FVector(-1.0, 0.0, 0.0), nullptr);
+	auto Said = [&](const TCHAR* Words) { int32 N = 0; for (const FBridgeLogEntry& L : Ship->Systems->GetLog()) { N += L.Text.Contains(Words) ? 1 : 0; } return N; };
+	const float Whole = Ship->HullIntegrity;
+	Ship->TakeHit(10.f, Blow, D7); Pass(4.f);
+	TestTrue(*FString::Printf(TEXT("The hull took it: %.1f, then %.1f"), Whole, Ship->HullIntegrity), Ship->HullIntegrity < Whole - 4.f);
+	TestTrue(TEXT("Yellow alert, by the watch"), Ship->Systems->GetAlert() == EAlertState::Yellow && Ship->GetShieldsUp() >= 1.f);
+	TestEqual(TEXT("Who it was"), Said(TEXT("We're hit forward, with the shields down. IKS Secret is firing on us.")), 1);
+	const float Hull = Ship->HullIntegrity; Ship->TakeHit(10.f, Blow, D7);
+	TestTrue(TEXT("Now the shields have it"), FMath::IsNearlyEqual(Ship->HullIntegrity, Hull, 0.01f) && Ship->ShieldFacing[0] < Ship->ShieldFacing[1] - 9.f);
+	if (HasAnyErrors()) { for (const FBridgeLogEntry& L : Ship->Systems->GetLog()) { AddInfo(L.Text); } }
+
+	// With nobody at the board an enemy is still seen, late.
+	Ship->Systems->bCrewModel = true;
+	TestTrue(TEXT("Wits are wits"), Ship->Systems->WatchWits() >= 0.f && Ship->Systems->WatchWits() <= 1.f);
+	TestTrue(TEXT("Nobody fit takes over two seconds"), Delay(0.f) > 2.f);
 	World->RemoveFromRoot(); World->DestroyWorld(false);
 	return true;
 }

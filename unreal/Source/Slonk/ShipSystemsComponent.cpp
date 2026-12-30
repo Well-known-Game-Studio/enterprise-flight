@@ -185,8 +185,10 @@ void UShipSystemsComponent::TickRoster(float DeltaTime, float RealDeltaTime)
 			if (Cast<AActor>(*It) == Cast<AActor>(S)) { continue; }
 			if (const AProceduralStarship* PS = Cast<AProceduralStarship>(*It)) { if (PS->IsAway() || !SlonkCloak::CanTrack(PS)) { continue; } }
 			const FString N = It->GetDisplayName();
-			if (FVector::Dist(It->GetActorLocation(), Here) < 3.0e7) { NearbyNames.AddUnique(N); }
-			if (bBind) { (Cast<ASpaceStation>(*It) ? Stations : Ships).Add(N); }
+			// (A ship that has not said who she is, and nobody has found out, is nobody's to know of; and nobody aboard has a
+			// sister in one that says it to no one.)
+			if (FVector::Dist(It->GetActorLocation(), Here) < 3.0e7 && UContactWatchComponent::KnownOf(this, *It) == EContactKnown::Name) { NearbyNames.AddUnique(N); }
+			if (bBind && It->Declares()) { (Cast<ASpaceStation>(*It) ? Stations : Ships).Add(N); }
 		}
 		for (TActorIterator<APlanetBody> It(GetWorld()); It; ++It)
 		{
@@ -859,8 +861,9 @@ float UShipSystemsComponent::WatchWits() const
 	const UCrewRosterSubsystem* R = Roster.Get();
 	const ECrewDepartment D = UCrewRosterSubsystem::DepartmentOf(EStation::Tactical);
 	const FCrewMember* M = R ? R->Head(D) : nullptr;
-	if (M && !M->IsFit()) { M = R->Second(D); }
-	return M ? FMath::Clamp((UCrewRosterSubsystem::Able(*M, UCrewRosterSubsystem::SkillOf(D)) - 20.f) / 60.f, 0.f, 1.f) : 0.3f;
+	if (!M || !M->IsFit()) { M = R ? R->Second(D) : nullptr; }
+	// (With neither fit to stand it, somebody else has an eye on the board, and is slow.)
+	return M && M->IsFit() ? FMath::Clamp((UCrewRosterSubsystem::Able(*M, UCrewRosterSubsystem::SkillOf(D)) - 20.f) / 60.f, 0.f, 1.f) : 0.f;
 }
 
 void UShipSystemsComponent::DivertPower(EShipSystem To)

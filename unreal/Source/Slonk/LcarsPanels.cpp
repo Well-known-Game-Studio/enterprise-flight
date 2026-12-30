@@ -646,7 +646,7 @@ void UTacticalPanel::BuildContent()
 			AStarshipPawn* S = GetShip(); const AActor* T = S && S->Weapons ? S->Weapons->LockedTarget.Get() : nullptr;
 			if (!T) { return FString(TEXT("Press a contact at the right to lock it.")); }
 			const ASpaceVessel* V = Cast<ASpaceVessel>(T); const ABorgCube* Borg = Cast<ABorgCube>(T);
-			return KmText(UContactWatchComponent::RangeCm(S, T)) + (V ? FString::Printf(TEXT(", hull %s"), *Percent(V->Health / FMath::Max(V->MaxHealth, 1.f))) : FString()) + (Borg && Borg->IsHostile() ? TEXT(", an enemy") : TEXT(""));
+			return KmText(UContactWatchComponent::RangeCm(S, T)) + (V && UContactWatchComponent::KnownOf(S, V) >= EContactKnown::Kind ? FString::Printf(TEXT(", hull %s"), *Percent(V->Health / FMath::Max(V->MaxHealth, 1.f))) : FString()) + (Borg && Borg->IsHostile() ? TEXT(", an enemy") : TEXT(""));
 		}; D.Last = D.Fn();
 		D.Text = Lcars::MakeText(WidgetTree, D.Last, 15.f, Lcars::Ink, false, false); Put(Left, D.Text, 0.f, 4.f); Live.Add(MoveTemp(D));
 	}
@@ -733,7 +733,7 @@ FLcarsRow UTacticalPanel::ContactRow(int32 Index) const
 	if (!S || !A) { return R; }
 	const ASpaceVessel* V = Cast<ASpaceVessel>(A); const bool bStation = Cast<ASpaceStation>(A) != nullptr;
 	const UContactWatchComponent* Watch = UContactWatchComponent::Of(S); const SlonkWatch::FHeld* Known = Watch ? Watch->Find(A) : nullptr;
-	const SlonkWatch::ELevel Level = Known ? Known->Level(1.f) : SlonkWatch::ELevel::None; const bool bHostile = Level != SlonkWatch::ELevel::None;
+	const SlonkWatch::ELevel Level = Known ? Known->Level() : SlonkWatch::ELevel::None; const bool bHostile = Level != SlonkWatch::ELevel::None || (Known && Known->IsFoe());
 	const auto Contact = SlonkCloak::Observe(A,S);
 	if (Contact==SlonkCloak::EContact::Lost) { return R; }
 	if (Contact==SlonkCloak::EContact::Trace)
