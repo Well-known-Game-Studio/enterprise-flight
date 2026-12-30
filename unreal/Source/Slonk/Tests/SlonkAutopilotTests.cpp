@@ -271,6 +271,50 @@ bool FSlonkAutopilotOutOfWarpTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// On impulse to something near by, whichever way it lies: at the bridge's clock and at sixty times it, at 24 frames a second and at 90,
+// she comes round to it and arrives. (The steering and the throttle written out again here, as the autopilot and the movement have them:
+// she turns in real seconds, and goes in the world's.)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkAutopilotNearByTest, "Slonk.Autopilot.NearBy", SLONK_TEST_FLAGS)
+bool FSlonkAutopilotNearByTest::RunTest(const FString& Parameters)
+{
+	using FMove = UStarshipMovementComponent;
+	const double Accel = 9.4e8, Full = 7.4948e9, Ease = 0.5, Turn = 30.0, Response = GetDefault<UStarshipMovementComponent>()->AngularResponse;
+	struct FFlown { bool bThere = false; double Seconds = 0.0, Farthest = 0.0; };
+	auto Fly = [&](double Km, double OffDeg, double Clock, double Rate, bool bTurning)
+	{
+		const double Dt = 1.0 / Rate, Stand = 1.0e6, D0 = Km * 1.0e5; FVector2D At(0.0, 0.0); const FVector2D To(D0, 0.0);
+		double Nose = OffDeg, Spin = 0.0, V = 0.0, Was = -OffDeg, Runs = Clock; FFlown F;
+		for (; F.Seconds < 300.0; F.Seconds += Dt)
+		{
+			const FVector2D Rel = To - At; const double Dist = Rel.Size(); F.Farthest = FMath::Max(F.Farthest, Dist / D0);
+			if (Dist - Stand <= 1.0e5) { F.bThere = true; break; }
+			const double Err = FMath::UnwindDegrees(FMath::RadiansToDegrees(FMath::Atan2(Rel.Y, Rel.X)) - Nose);
+			const double Steer = FMath::Clamp(Err * 0.1 + (Err - Was) / Dt * 0.02, -1.0, 1.0); Was = Err;
+			// (The clock is what was allowed it in the frame before.)
+			const double Sim = Dt * Runs, May = FMove::ApproachSpeed(Dist - Stand, Accel, Full, Ease), Want = bTurning ? FMove::ImpulseLegSpeed(Dist - Stand, Dist, Err, Turn / Runs, Sim, Accel, Full, Ease) : May;
+			if (bTurning) { Runs = FMath::Min(Clock, FMove::ClockToGo((Dist - Stand) / May)); }
+			Spin = FMath::Lerp(Spin, Steer * Turn, 1.0 - FMath::Exp(-Response * Dt)); Nose += Spin * Dt;
+			V += FMath::Clamp(Want - V, -Accel * Sim, Accel * Sim);
+			const double A = FMath::DegreesToRadians(Nose); At += FVector2D(FMath::Cos(A), FMath::Sin(A)) * V * Sim;
+		}
+		return F;
+	};
+	int32 Lost = 0, Flown = 0; double Longest = 0.0, Farthest = 0.0; FString Worst;
+	for (const double Clock : { 1.0, 8.0, 60.0 }) { for (const double Rate : { 24.0, 90.0 }) { for (const double Km : { 50.0, 1000.0, 9240.0, 1.0e5, 3.0e6, 1.0e8 }) { for (const double Off : { 0.0, 5.0, 28.0, 60.0, 90.0, 135.0, 180.0 })
+	{
+		const FFlown F = Fly(Km, Off, Clock, Rate, true); ++Flown; Farthest = FMath::Max(Farthest, F.Farthest);
+		// (A hundred million kilometres at the bridge's clock is an hour: she is on her way there.)
+		if (!F.bThere && Km < 1.0e8) { ++Lost; AddError(FString::Printf(TEXT("%.0f km off, %.0f degrees off the bow, clock x%.0f, %.0f frames a second: not there in five minutes"), Km, Off, Clock, Rate)); }
+		if (F.bThere && Km < 1.0e8) { Longest = FMath::Max(Longest, F.Seconds); if (F.Farthest > Farthest - 1.0e-9) { Worst = FString::Printf(TEXT("%.0f km, %.0f degrees, x%.0f, %.0f a second"), Km, Off, Clock, Rate); } }
+	} } } }
+	AddInfo(FString::Printf(TEXT("%d flown, %d never there; the longest %.0f s, the farthest off %.1f times as far as at first (%s)"), Flown, Lost, Longest, Farthest, *Worst));
+	TestTrue(TEXT("She does not go off to come back"), Farthest < 1.5); TestTrue(TEXT("and is there in good time"), Longest < 60.0);
+	TestFalse(TEXT("Without a thought for the turn she would go round it for good"), Fly(9240.0, 28.0, 60.0, 24.0, false).bThere);
+	// Far off, or on the bearing, it is no bound: such a leg is flown as it always was.
+	TestTrue(TEXT("Far off"), FMove::TurningSpeed(1.5e13, 90.0, Turn) > Full && FMove::TurningSpeed(1.5e13, 25.0, Turn / 60.0) > Full); TestTrue(TEXT("On the bearing"), FMove::TurningSpeed(1.0e9, 0.0, Turn) > 1.0e30);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkAutopilotCruiseTest, "Slonk.Autopilot.Cruise", SLONK_TEST_FLAGS)
 bool FSlonkAutopilotCruiseTest::RunTest(const FString& Parameters)
 {

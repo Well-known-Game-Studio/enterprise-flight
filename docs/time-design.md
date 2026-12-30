@@ -48,6 +48,12 @@ distances involved.
   She comes out of warp under way: the impulse throttle is set, before the drive lets go, to the speed from which her engines
   still stop at the standoff (`SpeedOutOfWarp`, `ApproachSpeed`; test `Slonk.Autopilot.OutOfWarp`), so the approach goes on
   from there. Shut, as it was, she stopped dead before a world and set off for it again.
+- **On impulse she turns first.** She turns in real seconds and goes in the world's, so at ×60 her turn is sixty times as wide:
+  making for a ship 9,000 km off she used to be past her before her nose had come round, and went round her for good. Off the bearing
+  she now goes no faster than will let her come round to it (`TurningSpeed`), and never further in one frame than half of what is left
+  (`ImpulseLegSpeed`). The leg also holds the clock by the same square, taken from the speed she may have there and not the one she has
+  yet (`ClockToGo`), and so does a ship that is marked. Test `Slonk.Autopilot.NearBy`: from 50 km to a hundred million, whichever way
+  it lies, at ×1, ×8 and ×60.
 - **Distance drives the generators.** A fleet ship's leg is its distance over the warp law at her class's cruise
   (Excelsior 8, Constitution 7, Miranda 6), whole hours, at least one; her hull's warp uses the same law, so "9 h
   out" is when she arrives. A far ship's trouble lasts long enough for a ship to come from her home system. A

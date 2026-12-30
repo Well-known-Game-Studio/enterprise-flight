@@ -958,6 +958,15 @@ double UStarshipMovementComponent::ApproachSpeed(double Left, double Accel, doub
 	return FMath::Min(Left < Soft ? Left / FMath::Max(Ease, 0.01) : FMath::Sqrt(2.0 * Brake * (Left - 0.5 * Soft)), Full);
 }
 
+double UStarshipMovementComponent::TurningSpeed(double Dist, double OffDeg, double TurnDeg)
+{
+	// (On the circle through both places, that she leaves along her nose, she turns by Speed * 2 sin(Off) / Dist. A quarter of her rate and not
+	// half of it: the last degrees are steered more gently than the first. Beyond abeam she turns first: the further round it
+	// is the slower she goes away from it, and with it dead astern not at all.)
+	const double Off = FMath::Clamp(FMath::Abs(OffDeg), 0.0, 180.0), S = FMath::Sin(FMath::DegreesToRadians(FMath::Min(Off, 90.0)));
+	return S < 1.0e-6 ? TNumericLimits<double>::Max() : 0.25 * FMath::DegreesToRadians(FMath::Max(TurnDeg, 0.0)) * FMath::Max(Dist, 0.0) / S * FMath::Min((180.0 - Off) / 90.0, 1.0);
+}
+
 double UStarshipMovementComponent::SpeedOutOfWarp(double Left, double Entry, double Held, double DropSeconds, double Step, double Accel, double Full, double Ease)
 {
 	// (The drive comes down from Entry to the speed V as the cube of the time left (UWarpDriveComponent, Dropping), so it covers a

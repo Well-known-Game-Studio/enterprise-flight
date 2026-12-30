@@ -6859,6 +6859,8 @@ void AStarshipPawn::TickClock(float DeltaTime)
 			for (TActorIterator<AStarBody> It(GetWorld()); It; ++It) { ClockBodies.Add({ *It, It->GetRadiusCm(), It->StarName.IsEmpty() ? It->GetActorNameOrLabel() : It->StarName }); }
 			for (TActorIterator<ASpaceStation> It(GetWorld()); It; ++It) { ClockBodies.Add({ *It, (double)It->SizeCm * 4.0, It->GetDisplayName() }); }
 			for (TActorIterator<AImpactor> It(GetWorld()); It; ++It) { ClockBodies.Add({ *It, (double)It->Radius * 6.0, It->GetDisplayName() }); }   // a rock comes to the ship at 25 km/s
+			// The ship that is marked, if it is one: whoever is making for her does not want to be past her in a frame.
+			if (AStarshipHUD* H = PlayerHUD()) { FNavObject Mark; if (H->GetNavTargetInfo(Mark) && Cast<ASpaceVessel>(Mark.Actor)) { ClockBodies.Add({ Mark.Actor, Mark.RadiusCm * 4.0, Mark.Label }); } }
 			// A wormhole's mouth by its reach, where the ship is taken into it.
 			for (TActorIterator<AWormholeMouth> It(GetWorld()); It; ++It) { ClockBodies.Add({ *It, It->ReachRadii * It->RhoCm, TEXT("a wormhole") }); }
 		}
@@ -6873,7 +6875,13 @@ void AStarshipPawn::TickClock(float DeltaTime)
 			const double Closing = FVector::DotProduct(Movement->Velocity - (Rock ? Rock->GetVelocity() : FVector::ZeroVector), To / Dist);
 			if (Closing <= 1.0) { continue; }
 			const double Seconds = FMath::Max(Dist - B.RadiusCm, 0.0) / Closing;
-			Low((float)FMath::Max(1.0, FMath::Square(Seconds / 10.0)), FString::Printf(TEXT("closing on %s"), *B.Name));
+			Low((float)UStarshipMovementComponent::ClockToGo(Seconds), FString::Printf(TEXT("closing on %s"), *B.Name));
+		}
+		// On an impulse leg, by the speed that she may have there and not the one she has: she is to turn to it and get under way at the same clock.
+		if (AutopilotState == 2 && NavDistanceKm > 0.f)
+		{
+			const double Left = FMath::Max((double)NavDistanceKm * 1.0e5 - AutopilotStandoffCm, 0.0);
+			Low((float)UStarshipMovementComponent::ClockToGo(Left / FMath::Max(UStarshipMovementComponent::ApproachSpeed(Left, Movement->ImpulseAcceleration, Movement->FullImpulseSpeed, AutopilotSeconds), 1.0)), TEXT("closing on her mark"));
 		}
 	}
 	Clock->Allow(Cap, Why);
@@ -7148,7 +7156,11 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 	// stops in the remaining distance), and ease the last stretch over AutopilotSeconds; the throttle is the
 	// inverse of the movement's power law.
 	// (Past the standoff was dealt with above.)
-	SetApproach(UStarshipMovementComponent::ApproachSpeed(Dist - AutopilotStandoffCm, Movement->ImpulseAcceleration, Movement->FullImpulseSpeed, AutopilotSeconds));
+	// Off the bearing she goes no faster than will let her come round to it. (She turns in real seconds, and goes in the world's.)
+	const double Off = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Aim, GetActorForwardVector()), -1.0, 1.0)));
+	const double Step = UGameClockSubsystem::Sim(this, DeltaTime), Scale = DeltaTime > 1.0e-4f ? FMath::Max(Step / DeltaTime, 1.0) : 1.0;
+	SetApproach(UStarshipMovementComponent::ImpulseLegSpeed(Dist - AutopilotStandoffCm, FVector::Dist(Goal, Here), Off, FMath::Min(Movement->MaxPitchRate, Movement->MaxYawRate) / Scale, Step,
+		Movement->ImpulseAcceleration, Movement->FullImpulseSpeed, AutopilotSeconds));
 }
 
 void AStarshipPawn::JumpToActor(AActor* Target, double TargetRadiusCm, float StandoffRadii)
