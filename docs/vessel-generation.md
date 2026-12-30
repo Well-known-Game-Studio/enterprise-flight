@@ -84,12 +84,24 @@ The civilian builder attaches 3–6 paired cargo modules to a backbone with a ra
 
 The cargo is fixed geometry and does not represent inventory. Visitors with a nonzero civilization key use the six families described below.
 
+## Borg cube
+
+The cube keeps its three-kilometer collision box. The geometry inside the outer shell is decorative. Gaps in the armor reveal service galleries, but they do not admit ships or let shots bypass the collision surface.
+
+![Three seed variations of the Borg cube](media/r139_borg.jpg)
+
+[BorgCube.cpp](../unreal/Source/Slonk/BorgCube.cpp) builds each face in a local coordinate frame with 1,000 units per side. The generator splits the longer side of each region, reserving wider channels at the first few splits. Pipe bundles, braces and bridges span these channels. Smaller regions contain raised plates, shuttered vents, valve housings or pressure drums. A separate pass wraps the twelve edges. The same seed reproduces the division pattern and equipment.
+
+The green and warm emitters have separate meshes. The [surface shader](../tools/ship_materials/borg.hlsl) adds smaller details in hull space, projects them along the dominant normal of each triangle and fades out fine lines at a distance. Deeper surfaces receive more green spill. This approximates reflected light without spawning a light for each opening. Run [borg.py](../tools/ship_materials/borg.py) through the Unreal Python commandlet to regenerate `M_BorgStructure` with the local power mask.
+
+Run `Slonk.Vessel.BorgStructure` for repeatability, seed variation, triangle quality, geometry cost and material coverage. It also traces rays outward from recessed power strips and requires an unobstructed sample on each face. For visual checks compare seeds 68, 12345 and 978 from a corner, then move in along a channel to check surface projection and parallax.
+
 ## Geometry contracts
 
 - Local units are centimeters with the bow along +X and dorsal along +Z for conventional vessels.
 - Pole-to-pole profiles use the welded path generator. Annular profiles continue to use a closed polygon.
 - Measure hull and glow vertices before moving the geometry into game components. Keep the previous nominal sphere as a floor, expand it for protruding spires and corners, and derive shield extent from the resulting radius. This radius is conservative. It is not a docking corridor or a replacement for collision.
-- The Borg cube remains an expensive special case. Profile its bounds pass on hardware before optimizing it.
+- The Borg geometry check budgets 400,000 triangles across structural and emissive meshes for each tested layout. The collision box stays independent of that budget.
 - Frame timing and packaged rendering require measurements separate from the geometry tests.
 
 ## Spacedock entrances
