@@ -76,6 +76,7 @@ FHandCase SlonkHand::Draw(const TArray<FHandWitness>& Near, EBurnedBy Cause, int
 		for (int32 i = Ours.Num(); i < All.Num(); ++i)
 		{
 			if (All[i].Ly < LeastFar || Not.Contains(All[i].World)) { continue; }
+			if (All[i].bMet && All[i].Age < ETechAge::Iron) { continue; }   // (they keep nothing but songs, and would have asked us about it)
 			TArray<int32> Good[2];
 			const FHandRow Saw = C.Rows[i];
 			for (int32 Home = 1; Home < (int32)All[i].Ly; ++Home)
@@ -106,11 +107,19 @@ FHandCase SlonkHand::Draw(const TArray<FHandWitness>& Near, EBurnedBy Cause, int
 	for (int32 i = 0; i <= Head; ++i) { C.Read |= 1 << i; }
 	for (const FHandWitness& W : All) { OutWorlds.Add(W.World); }
 
-	// How they keep it. (To hide a thing takes a government.)
+	// How they keep it, as those can who are so far along. (To hide a thing takes a government. To answer a call takes something to
+	// answer it with, and to have guests from the sky somebody who has thought of there being any. And whoever has ships of their own,
+	// or has met us, has heard of ships.)
 	C.Why = (EHandWhy)R.RandRange(0, (int32)EHandWhy::Count - 1);
-	const bool bState = C.Who != INDEX_NONE && C.Rows[C.Who].Age >= (int32)ETechAge::Industrial;
-	static const EHandKept Few[] = { EHandKept::Forgotten, EHandKept::Mourned, EHandKept::Proud };
-	C.Kept = bState ? (EHandKept)R.RandRange(0, (int32)EHandKept::Count - 1) : Few[R.RandRange(0, 2)];
+	if (C.Who == INDEX_NONE) { return C; }
+	C.bMet = All[C.Who].bMet;
+	const ETechAge Age = (ETechAge)C.Rows[C.Who].Age;
+	TArray<EHandKept> May;
+	if (!IsOpen(C)) { May.Add(EHandKept::Forgotten); }
+	if (Age >= ETechAge::Industrial) { May.Add(EHandKept::Hidden); }
+	if (Age >= (C.bMet ? ETechAge::Industrial : ETechAge::Modern)) { May.Add(EHandKept::Mourned); }
+	if (Age >= (C.bMet ? ETechAge::Iron : ETechAge::Modern)) { May.Add(EHandKept::Proud); }
+	C.Kept = May[R.RandRange(0, May.Num() - 1)];
 	return C;
 }
 
@@ -154,11 +163,15 @@ FString SlonkHand::RowText(const FHandCase& C, int32 Row, const FString& World)
 
 // ---- those who did it ---------------------------------------------------------------------------------
 
-FString SlonkHand::LookText(EHandKept Kept)
+bool SlonkHand::HasHuts(const FHandCase& C) { return C.Rows.IsValidIndex(C.Who) && C.Rows[C.Who].Age < (int32)ETechAge::Iron; }
+
+bool SlonkHand::IsOpen(const FHandCase& C) { return C.bMet || (C.Rows.IsValidIndex(C.Who) && C.Rows[C.Who].Age >= (int32)ETechAge::Starfaring); }
+
+FString SlonkHand::LookText(EHandKept Kept, bool bHuts)
 {
 	switch (Kept)
 	{
-	case EHandKept::Forgotten: return TEXT("There are lamps on every roof, and in every square a thing made of sticks and paper, with wings, for burning. The children have hold of the string.");
+	case EHandKept::Forgotten: return bHuts ? TEXT("There are fires on every hill, and by every fire a thing made of sticks and skins, with wings, for burning. The children have hold of the string.") : TEXT("There are lamps on every roof, and in every square a thing made of sticks and paper, with wings, for burning. The children have hold of the string.");
 	case EHandKept::Hidden: return TEXT("There is one house, in the largest of their towns, that is on none of their maps. It has no windows. Those who guard it face inward.");
 	case EHandKept::Mourned: return TEXT("In every town there is one place where nothing has been built. It is the size of a room, and paved with black glass, and there are always a few people standing at the edge of it.");
 	default: return TEXT("There is a column in the largest square of every town, with a ring of little burned houses carved round the foot of it, and flowers.");
@@ -230,7 +243,7 @@ FString SlonkHand::WhyText(const FHandCase& C)
 	{
 	case EHandWhy::Fear: return TEXT("Why it was done is there as well. A ship was being built on that world, *a mile long*, and nobody here could think of a good reason for one. It was to be seen to before she was finished.");
 	case EHandWhy::Answer: return TEXT("Why it was done is there as well. Something had come out of that part of the sky, a lifetime before, and burned a town of theirs. *This was the answer*. Nobody had gone to see whether it was the same people.");
-	case EHandWhy::Mistake: return TEXT("Why it was done is there as well. *Another world was meant*. There is a line in the margin, in another hand, that says that the pilot had counted from the wrong side.");
+	case EHandWhy::Mistake: return C.Kept == EHandKept::Forgotten ? TEXT("Why it was done is there as well. *Another world was meant*. The last verse is about a pilot, who had counted from the wrong side.") : TEXT("Why it was done is there as well. *Another world was meant*. There is a line in the margin, in another hand, that says that the pilot had counted from the wrong side.");
 	default: return TEXT("Why it was done is there as well. *They wanted the place*. By the time that it was cool enough to stand on, they did not want it any more.");
 	}
 }
@@ -274,6 +287,7 @@ int32 SlonkHand::RegardNow(const FHandCase& C)
 	// (To tell a people from the sky what they are is the first of the things that she is not to do.)
 	if (C.Word == EHandWord::All) { By -= C.Kept == EHandKept::Forgotten ? 10 : C.Kept == EHandKept::Hidden ? 5 : 0; }
 	if (C.Word == EHandWord::Few && C.Kept == EHandKept::Forgotten) { By -= 5; }
+	if (IsFirst(C) && C.Kept != EHandKept::Forgotten) { By -= 5; }   // (nor to be the first ship that anybody has heard of)
 	return FMath::Max(By, -25);
 }
 
@@ -293,7 +307,7 @@ int32 SlonkHand::RegardLater(const FHandCase& C)
 	if (C.Word == EHandWord::Few) { By += C.Kept == EHandKept::Forgotten ? 5 : -5; }
 	switch (C.Fate)
 	{
-	case EHandFate::Bring: By += !IsAware(C) ? -10 : HasBook(C) && C.Why != EHandWhy::Want ? 20 : 5; break;
+	case EHandFate::Bring: By += !IsSorry(C) ? -10 : HasBook(C) && C.Why != EHandWhy::Want ? 20 : 5; break;
 	case EHandFate::Amends: By += C.Place == EAshesFate::Let || C.Place == EAshesFate::Stripped ? 5 : 15; break;
 	case EHandFate::Log: By += HasBook(C) ? 10 : 0; break;
 	case EHandFate::Quiet: By += (C.Place == EAshesFate::Sealed ? -15 : -5) - (IsHarmed(C) ? 10 : 0); break;   // (and then how it was gone about comes out as well)
@@ -333,11 +347,12 @@ FString SlonkHand::WordText(const FHandCase& C, const FString& World, const FStr
 			{
 			case EHandWhy::Fear: T += TEXT("They had not known that it was on account of their ship."); break;
 			case EHandWhy::Answer: T += TEXT("They had never burned a town of anybody's. They have sent to say so, and were kind about it."); break;
-			case EHandWhy::Mistake: T += TEXT("They have read the line in the margin. One of them began to laugh, and could not stop."); break;
+			case EHandWhy::Mistake: T += C.Kept == EHandKept::Forgotten ? TEXT("They have been sent the last verse of it. One of them began to laugh, and could not stop.") : TEXT("They have read the line in the margin. One of them began to laugh, and could not stop."); break;
 			default: T += TEXT("They asked what it had been wanted for, and nobody could tell them."); break;
 			}
 		}
-		T += IsAware(C) ? (HasBook(C) && C.Why == EHandWhy::Want ? TEXT(" Somebody has gone from the one people to the other, to say that they were sorry. The door was not opened; but it was not shut.") : TEXT(" Somebody has gone from the one people to the other, and has been let in."))
+		T += IsSorry(C) ? (HasBook(C) && C.Why == EHandWhy::Want ? TEXT(" Somebody has gone from the one people to the other, to say that they were sorry. The door was not opened; but it was not shut.") : TEXT(" Somebody has gone from the one people to the other, and has been let in."))
+			: IsAware(C) ? TEXT(" Then they went to ask; and they were taken to see the column, and had the speech read to them.")
 			: TEXT(" Then they went to ask; and those whom they asked did not know what they were being asked about.");
 		return T;
 	case EHandFate::Amends:
@@ -361,11 +376,11 @@ const TCHAR* SlonkHand::FateName(EHandFate Fate)
 
 // ---- kept ----------------------------------------------------------------------------------------------
 
-namespace { constexpr int32 HandHead = 19, HandRow = 5; }
+namespace { constexpr int32 HandHead = 20, HandRow = 5; }
 
 void SlonkHand::Keep(const FHandCase& C, TArray<int32>& Out)
 {
-	Out = { (int32)C.Cause, C.Years, C.Who, C.Read, C.Been, C.bOurYears ? 1 : 0, C.bWorked ? 1 : 0, (int32)C.Kept, (int32)C.Why, C.bLooked ? 1 : 0, C.bHeard ? 1 : 0, (int32)C.Way, (int32)C.Word, (int32)C.Fate, (int32)C.Place, (int32)C.Kin, C.Far, C.bTraced ? 1 : 0, C.Rows.Num() };
+	Out = { (int32)C.Cause, C.Years, C.Who, C.Read, C.Been, C.bOurYears ? 1 : 0, C.bWorked ? 1 : 0, (int32)C.Kept, (int32)C.Why, C.bLooked ? 1 : 0, C.bHeard ? 1 : 0, (int32)C.Way, (int32)C.Word, (int32)C.Fate, (int32)C.Place, (int32)C.Kin, C.Far, C.bTraced ? 1 : 0, C.bMet ? 1 : 0, C.Rows.Num() };
 	for (const FHandRow& W : C.Rows) { Out.Append({ W.Tenths, W.YearTenths, W.Count, W.Age, W.bOurs ? 1 : 0 }); }
 }
 
@@ -379,8 +394,8 @@ FHandCase SlonkHand::Taken(const TArray<int32>& In)
 	C.bLooked = In[9] != 0; C.bHeard = In[10] != 0;
 	C.Way = (EHandWay)FMath::Clamp(In[11], 0, (int32)EHandWay::Count - 1); C.Word = (EHandWord)FMath::Clamp(In[12], 0, (int32)EHandWord::Count - 1);
 	C.Fate = (EHandFate)FMath::Clamp(In[13], 0, (int32)EHandFate::Count - 1); C.Place = (EAshesFate)FMath::Clamp(In[14], 0, (int32)EAshesFate::Count - 1);
-	C.Kin = (EArkFate)FMath::Clamp(In[15], 0, (int32)EArkFate::Count - 1); C.Far = In[16]; C.bTraced = In[17] != 0;
-	const int32 N = FMath::Clamp(In[18], 0, FMath::Min(MostRows, (In.Num() - HandHead) / HandRow));
+	C.Kin = (EArkFate)FMath::Clamp(In[15], 0, (int32)EArkFate::Count - 1); C.Far = In[16]; C.bTraced = In[17] != 0; C.bMet = In[18] != 0;
+	const int32 N = FMath::Clamp(In[19], 0, FMath::Min(MostRows, (In.Num() - HandHead) / HandRow));
 	for (int32 i = 0; i < N; ++i)
 	{
 		const int32 At = HandHead + i * HandRow; FHandRow& W = C.Rows.AddDefaulted_GetRef();

@@ -23,6 +23,8 @@ struct FPeopleThere
 	UPROPERTY() FString World;
 	UPROPERTY() double YearDays = 365.25;
 	UPROPERTY() int32 Age = 0;
+	/** What they call themselves. */
+	UPROPERTY() FString Species;
 };
 
 /** One star of the catalogue: a designation and a bearing until the ship goes there. */
@@ -131,7 +133,8 @@ public:
 	const FCatalogueEntry* Find(const FString& NameOrDesignation) const;
 	/** The entry whose worlds include this one (by the revealed lists, else the name's prefix), or null. */
 	const FCatalogueEntry* EntryForWorld(const FString& World) const;
-	/** The peoples native to a star's worlds; they are counted now, if nobody has yet. */
+	/** The peoples native to a star's worlds; they are counted now, if nobody has yet. What else there is at a star that nobody has been to
+	 *  is not put in the chart by it: that is still to be told of, or to be gone to. */
 	TArray<FPeopleThere> PeoplesAt(const FString& NameOrDesignation);
 	/** Tests: the peoples a revealed system would have had counted. */
 	void SetPeoplesForTest(const FString& NameOrDesignation, const TArray<FPeopleThere>& Peoples);
@@ -156,6 +159,8 @@ public:
 	static const FCivilization* PickSpacefarers(const TArray<const FCivilization*>& Peoples, const TArray<FContactRecord>& Met, const FString& Species = FString());
 	void RecordContact(const FString& Species, const FString& System, int32 Relation, const FString& Note);
 	const FContactRecord* ContactWith(const FString& Species) const;
+	/** The same for the people of a world, who may be in the records by the name of it. */
+	const FContactRecord* ContactWith(const FString& Species, const FString& World) const;
 	const TArray<FContactRecord>& GetContacts() const { return Contacts; }
 
 	void DrainReports(TArray<FCrewReport>& Out) { Out = MoveTemp(Reports); Reports.Reset(); }

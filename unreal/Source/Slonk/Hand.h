@@ -20,6 +20,8 @@ struct FHandWitness
 	ETechAge Age;
 	/** Known to us, and in our own library, in our own years. */
 	bool bOurs = false;
+	/** They have met us before this. */
+	bool bMet = false;
 };
 
 /** What one of them has written: so many of their years since the night of the star. */
@@ -69,6 +71,7 @@ struct FHandCase
 	bool bWorked = false;                       // whose it could be has been worked out for the captain
 	EHandKept Kept = EHandKept::Forgotten;
 	EHandWhy Why = EHandWhy::Fear;
+	bool bMet = false;                          // those who did it had met us before this
 	bool bLooked = false, bHeard = false;       // their cities have been gone over from up here; and they have been listened to
 	EHandWay Way = EHandWay::None;
 	EHandWord Word = EHandWord::Unsaid;
@@ -82,7 +85,7 @@ struct FHandCase
 	bool operator==(const FHandCase& O) const
 	{
 		return Cause == O.Cause && Years == O.Years && Who == O.Who && Rows == O.Rows && Read == O.Read && Been == O.Been && bOurYears == O.bOurYears && bWorked == O.bWorked && Kept == O.Kept && Why == O.Why
-			&& bLooked == O.bLooked && bHeard == O.bHeard && Way == O.Way && Word == O.Word && Fate == O.Fate && Place == O.Place && Kin == O.Kin && Far == O.Far && bTraced == O.bTraced;
+			&& bLooked == O.bLooked && bHeard == O.bHeard && Way == O.Way && Word == O.Word && Fate == O.Fate && Place == O.Place && Kin == O.Kin && Far == O.Far && bTraced == O.bTraced && bMet == O.bMet;
 	}
 };
 
@@ -116,15 +119,22 @@ namespace SlonkHand
 	/** What is written, a line for each people; what is found where it was not they; and how those who did it keep it, seen from up here
 	 *  and listened to for a night. */
 	SLONK_API FString RowText(const FHandCase& C, int32 Row, const FString& World);
-	SLONK_API FString LookText(EHandKept Kept);
+	SLONK_API FString LookText(EHandKept Kept, bool bHuts = false);
 	SLONK_API FString HearText(EHandKept Kept);
 	/** The one way of asking that has an answer, by how they keep it; and what comes of any other. */
 	SLONK_API EHandWay SafeWay(EHandKept Kept);
 	inline bool IsHarmed(const FHandCase& C) { return C.Way != EHandWay::None && C.Way != SafeWay(C.Kept); }
 	/** What they had written of why, read; it is lost by any way but the one. */
 	inline bool HasBook(const FHandCase& C) { return C.Way != EHandWay::None && !IsHarmed(C); }
-	/** All of them know what was done, whether or not they have been told by us: only then can they be asked for anything. */
-	inline bool IsAware(const FHandCase& C) { return C.Kept == EHandKept::Mourned || C.Word == EHandWord::All; }
+	/** All of them know what was done, whether or not they have been told by us; and it is no matter of pride to them: only then can
+	 *  they be asked for anything. */
+	inline bool IsAware(const FHandCase& C) { return C.Kept == EHandKept::Mourned || C.Kept == EHandKept::Proud || C.Word == EHandWord::All; }
+	inline bool IsSorry(const FHandCase& C) { return C.Kept == EHandKept::Mourned || C.Word == EHandWord::All; }
+	/** They live in huts, and have no squares to put anything up in; they are nobody's secret, having ships of their own or having met
+	 *  us; and to call them, or come to dinner, was the first that they had heard of anybody. */
+	SLONK_API bool HasHuts(const FHandCase& C);
+	SLONK_API bool IsOpen(const FHandCase& C);
+	inline bool IsFirst(const FHandCase& C) { return (C.Way == EHandWay::Ask || C.Way == EHandWay::Guests) && !IsOpen(C); }
 	SLONK_API int32 HurtBy(EHandKept Kept);
 	SLONK_API FString AskedText(const FHandCase& C);
 	SLONK_API FString HarmText(EHandKept Kept, EHandWay Way);

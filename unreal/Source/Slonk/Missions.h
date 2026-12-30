@@ -323,7 +323,7 @@ public:
 	/** Where she might be, as the board has it, nearest their world first: what she could have reached, or what the book still fits, less where we have been. None till their sky is on the chart. */
 	TArray<FArkStar> ArkMight(const FMission& M) const;
 	/** The calendars of those who live round about a burned world, on the board now: -1 where the ship has something in hand, or there is
-	 *  one open; -2 where there is nobody that it could have been, or too few to tell by. */
+	 *  one open; -2 where there is nobody that it could have been, or too few to tell by; -3 where it could only be those she is over. */
 	int32 RaiseHand(const FString& World);
 	/** Whose hand it might have been, by what has been read, in the order of the rows; less where we have been. None once they are found. */
 	TArray<int32> HandMight(const FMission& M) const;
@@ -633,9 +633,10 @@ private:
 	TArray<FHandWitness> HandNear(const FString& World, int32 ByTheGlass) const;
 	/** The stars of the catalogue round about a world, from the nearest: how far, and which. */
 	TArray<TPair<double, FString>> StarsRound(const FString& World, double Ly) const;
-	/** Who lives by one more of them is looked up, if there is need to: it takes a tenth of a second, and there are days for it. */
-	void LookUpOne(const FString& World);
-	FHandCase HandFor(const FString& World, TArray<FString>& OutWorlds) const;
+	/** Who lives by one more of them is looked up, if there is need to: it takes a tenth of a second, and there are days for it.
+	 *  Whether one was. */
+	bool LookUpOne(const FString& World);
+	FHandCase HandFor(const FString& World, TArray<FString>& OutWorlds, bool bWhereSheIs = false) const;
 	const FMission* ArkFrom(const FString& World) const;
 	bool HandTurnsUp(const FMission& M) const;
 	void HandComes(int32 Index);
@@ -649,6 +650,8 @@ private:
 	/** The lamps of a world put out for its night of mourning, and lit again after it (seconds since; under 0 for none). */
 	TWeakObjectPtr<APlanetBody> Hushed;
 	float HushAge = -1.f;
+	/** What a storm leaves the same world of its lamps, meanwhile; and how long till the next star is looked up. */
+	float HushStorm = 1.f, LookUpSeconds = 0.f;
 	float HushLeaves() const;
 	/** The storm the mission being made is of (RaiseStorm); none with no strength. */
 	FWorldStorm StormToTell;

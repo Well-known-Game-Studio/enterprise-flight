@@ -4038,7 +4038,7 @@ bool FSlonkHandRulesTest::RunTest(const FString& Parameters)
 	{
 		TArray<FHandWitness> Near; const int32 Peoples = R.RandRange(2, 9), ByTheGlass = R.RandRange(0, 1) ? R.RandRange(20, 99) * 10 : R.RandRange(10, 100) * 100;
 		for (int32 k = 0; k < 2; ++k) { FHandWitness& O = Near.AddDefaulted_GetRef(); O.World = k ? TEXT("Earth") : TEXT("Vulcan"); O.Ly = R.FRandRange(2.0, 45.0); O.Age = ETechAge::Starfaring; O.bOurs = true; }
-		for (int32 k = 0; k < Peoples; ++k) { FHandWitness& O = Near.AddDefaulted_GetRef(); O.World = FString::Printf(TEXT("W%d"), k); O.Ly = R.FRandRange(0.0, 32.0); O.YearDays = FMath::Pow(10.0, R.FRandRange(0.7, 4.26)); O.Age = (ETechAge)R.RandRange(0, (int32)ETechAge::Count - 1); }
+		for (int32 k = 0; k < Peoples; ++k) { FHandWitness& O = Near.AddDefaulted_GetRef(); O.World = FString::Printf(TEXT("W%d"), k); O.Ly = R.FRandRange(0.0, 32.0); O.YearDays = FMath::Pow(10.0, R.FRandRange(0.7, 4.26)); O.Age = (ETechAge)R.RandRange(0, (int32)ETechAge::Count - 1); O.bMet = R.RandRange(0, 3) == 0; }
 		const bool bTaken = n % 5 == 0; const TSet<FString> Not = { TEXT("W0") };
 		TArray<FString> Worlds, Again; FHandCase C = SlonkHand::Draw(Near, bTaken ? EBurnedBy::Taken : EBurnedBy::Strangers, ByTheGlass, (uint32)n * 977u, Not, Worlds);
 		if (!(SlonkHand::Draw(Near, C.Cause, ByTheGlass, (uint32)n * 977u, Not, Again) == C) || Again != Worlds) { AddError(TEXT("not the same twice")); break; }
@@ -4067,7 +4067,12 @@ bool FSlonkHandRulesTest::RunTest(const FString& Parameters)
 		// Neither the first to have written of it, nor the nearest, is a way to guess.
 		int32 First = 0, Close = INDEX_NONE; for (int32 i = 0; i < C.Rows.Num(); ++i) { if (C.Rows[i].YearsAgo() > C.Rows[First].YearsAgo()) { First = i; } if (!C.Rows[i].bOurs && (Close == INDEX_NONE || C.Rows[i].Tenths < C.Rows[Close].Tenths)) { Close = i; } }
 		Easy += First == C.Who; Nearest += Close == C.Who; ++KeptAs[(int32)C.Kept]; ++Whys[(int32)C.Why];
-		if (C.Kept == K::Hidden && C.Rows[C.Who].Age < (int32)ETechAge::Industrial) { AddError(TEXT("hidden, by nobody")); }
+		// As those keep it who can: to forget is for those who have heard of nobody since, to hide a thing takes a government, to be called
+		// something to answer with, and a column a square to stand in.
+		const ETechAge Age = (ETechAge)C.Rows[C.Who].Age; const bool bMet = Near.ContainsByPredicate([&](const FHandWitness& O) { return O.World == Worlds[C.Who] && O.bMet; });
+		if (bMet != C.bMet || SlonkHand::IsOpen(C) != (bMet || Age == ETechAge::Starfaring) || SlonkHand::HasHuts(C) != (Age == ETechAge::Stone)) { AddError(TEXT("met, or not")); }
+		if (bMet && Age == ETechAge::Stone) { AddError(TEXT("they would have asked us")); }
+		if (C.Kept == K::Forgotten ? SlonkHand::IsOpen(C) : Age < (C.Kept == K::Hidden || (bMet && C.Kept == K::Mourned) ? ETechAge::Industrial : bMet ? ETechAge::Iron : ETechAge::Modern)) { AddError(FString::Printf(TEXT("kept %d by those who could not, at age %d%s"), (int32)C.Kept, (int32)Age, bMet ? TEXT(", met") : TEXT(""))); }
 	}
 	const int32 Asked = KeptAs[0] + KeptAs[1] + KeptAs[2] + KeptAs[3];
 	AddInfo(FString::Printf(TEXT("%d drawn, %d with too few; of %d, the first to write was they %d times, the nearest %d; kept %d %d %d %d, why %d %d %d %d"), Drawn, None, Asked, Easy, Nearest, KeptAs[0], KeptAs[1], KeptAs[2], KeptAs[3], Whys[0], Whys[1], Whys[2], Whys[3]));
@@ -4082,24 +4087,28 @@ bool FSlonkHandRulesTest::RunTest(const FString& Parameters)
 	TSet<int32> Safe; TSet<FString> Said; int32 Best = -100, Worst = 100;
 	for (int32 k = 0; k < (int32)K::Count; ++k)
 	{
-		FHandCase C; C.Kept = (K)k; Safe.Add((int32)SlonkHand::SafeWay(C.Kept));
-		for (const FString& T : { SlonkHand::LookText(C.Kept), SlonkHand::HearText(C.Kept) }) { TestTrue(TEXT("something of its own to be seen, and heard"), !T.IsEmpty() && !Said.Contains(T)); Said.Add(T); }
+		for (const bool bMet : { true, false }) {
+		FHandCase C; C.Kept = (K)k; C.bMet = bMet; Safe.Add((int32)SlonkHand::SafeWay(C.Kept));
+		for (const FString& T : { SlonkHand::LookText(C.Kept), SlonkHand::HearText(C.Kept) }) { TestTrue(TEXT("something of its own to be seen, and heard"), !T.IsEmpty() && Said.Contains(T) == !bMet); Said.Add(T); }
 		for (int32 w = 1; w < (int32)W::Count; ++w)
 		{
 			C.Way = (W)w; const bool bWell = C.Way == SlonkHand::SafeWay(C.Kept);
-			TestTrue(TEXT("one way in four"), SlonkHand::HasBook(C) == bWell && SlonkHand::IsHarmed(C) != bWell && SlonkHand::WhyText(C).Contains(TEXT("nobody can tell us")) != bWell && (SlonkHand::AskedText(C) == SlonkHand::HarmText(C.Kept, C.Way)) != bWell && !Said.Contains(SlonkHand::AskedText(C)));
+			TestTrue(TEXT("one way in four"), SlonkHand::HasBook(C) == bWell && SlonkHand::IsHarmed(C) != bWell && SlonkHand::WhyText(C).Contains(TEXT("nobody can tell us")) != bWell && (SlonkHand::AskedText(C) == SlonkHand::HarmText(C.Kept, C.Way)) != bWell && Said.Contains(SlonkHand::AskedText(C)) == !bMet);
 			Said.Add(SlonkHand::AskedText(C));   // (of its own, whichever it is)
 			for (int32 y = 0; y < (int32)EHandWhy::Count; ++y) for (int32 d = 1; d < (int32)D::Count; ++d) for (int32 f = 1; f < (int32)F::Count; ++f) for (int32 p = 1; p < (int32)EAshesFate::Count; ++p)
 			{
 				C.Why = (EHandWhy)y; C.Word = (D)d; C.Fate = (F)f; C.Place = (EAshesFate)p; C.Kin = (EArkFate)(p % (int32)EArkFate::Count);
 				const bool bMade = C.Fate == F::Bring || C.Fate == F::Amends || C.Fate == F::Log || C.Fate == F::Quiet || C.Fate == F::Left;
 				// (What is not offered is not to be asked about: see the board.)
-				if (!bMade || (C.Word == D::Few && (C.Kept == K::Mourned || C.Kept == K::Proud)) || (C.Fate == F::Amends && !SlonkHand::IsAware(C))) { continue; }
+				if (!bMade || (C.Word == D::Few && (C.Kept == K::Mourned || C.Kept == K::Proud)) || (C.Fate == F::Amends && !SlonkHand::IsSorry(C))) { continue; }
 				const int32 All = SlonkHand::RegardNow(C) + SlonkHand::RegardLater(C); Best = FMath::Max(Best, All); Worst = FMath::Min(Worst, All);
 				if (SlonkHand::ToldText(C).IsEmpty() || SlonkHand::WordText(C, TEXT("There"), TEXT("Here"), TEXT("On"), TEXT("Ketch")).IsEmpty()) { AddError(TEXT("nothing comes of it")); }
 				FHandCase Ill = C; Ill.Way = SlonkHand::SafeWay(C.Kept) == W::Ask ? W::Guests : W::Ask;
 				if (bWell && All <= SlonkHand::RegardNow(Ill) + SlonkHand::RegardLater(Ill)) { AddError(FString::Printf(TEXT("asked badly, and none the worse: kept %d, why %d, word %d, fate %s"), k, y, d, SlonkHand::FateName(C.Fate))); }
+				FHandCase Known = C; Known.bMet = true; const int32 First = SlonkHand::RegardNow(Known) - SlonkHand::RegardNow(C);
+				if (First != 0 && (bMet || C.Fate == F::Quiet || (C.Way != W::Ask && C.Way != W::Guests) || First != 5)) { AddError(TEXT("to be the first they have heard of is what costs")); }
 			}
+		}
 		}
 	}
 	TestTrue(TEXT("a different way for each"), Safe.Num() == 4);
@@ -4107,9 +4116,10 @@ bool FSlonkHandRulesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the best there is of it, and the worst"), Best == 50 && Worst < -15 && Worst >= -40);
 	{
 		// What is best is not the same for all of them: to be told is good for those who know, and not for those who do not.
-		const auto Of = [](K Kept, D Word, F Fate, EHandWhy Why = EHandWhy::Fear, EAshesFate Place = EAshesFate::Sealed) { FHandCase C; C.Kept = Kept; C.Way = SlonkHand::SafeWay(Kept); C.Word = Word; C.Fate = Fate; C.Why = Why; C.Place = Place; C.Kin = EArkFate::Home; return SlonkHand::RegardNow(C) + SlonkHand::RegardLater(C); };
+		const auto Of = [](K Kept, D Word, F Fate, EHandWhy Why = EHandWhy::Fear, EAshesFate Place = EAshesFate::Sealed) { FHandCase C; C.Kept = Kept; C.Way = SlonkHand::SafeWay(Kept); C.Word = Word; C.Fate = Fate; C.Why = Why; C.Place = Place; C.Kin = EArkFate::Home; C.bMet = true; return SlonkHand::RegardNow(C) + SlonkHand::RegardLater(C); };
 		TestTrue(TEXT("those who sing are better left to sing"), Of(K::Forgotten, D::None, F::Log) > Of(K::Forgotten, D::All, F::Log) && Of(K::Forgotten, D::None, F::Log) > Of(K::Forgotten, D::None, F::Bring));
 		TestTrue(TEXT("and those who mourn are glad to be asked"), Of(K::Mourned, D::All, F::Amends) > Of(K::Mourned, D::None, F::Log) && Of(K::Mourned, D::All, F::Bring) > Of(K::Mourned, D::All, F::Log));
+		TestTrue(TEXT("those who are proud of it know of it, and are not sorry"), Of(K::Proud, D::None, F::Bring) < Of(K::Proud, D::None, F::Log) && [&]() { FHandCase C; C.Kept = K::Proud; C.Way = W::Guests; C.Word = D::None; C.Fate = F::Bring; const FString T = SlonkHand::WordText(C, TEXT("There"), TEXT("Here"), TEXT("On"), TEXT("Ketch")); return SlonkHand::IsAware(C) && !SlonkHand::IsSorry(C) && T.Contains(TEXT("the speech read to them")) && !T.Contains(TEXT("did not know")); }());
 		TestTrue(TEXT("there is no good way to say that they had wanted the place"), Of(K::Proud, D::All, F::Bring, EHandWhy::Want) < Of(K::Proud, D::All, F::Amends) && Of(K::Proud, D::All, F::Bring) >= Of(K::Proud, D::All, F::Amends));
 		TestTrue(TEXT("nor much left to be looked after, where it was sold"), Of(K::Mourned, D::All, F::Amends, EHandWhy::Fear, EAshesFate::Stripped) < Of(K::Mourned, D::All, F::Bring, EHandWhy::Fear, EAshesFate::Stripped));
 		for (int32 k = 0; k < 4; ++k) { TestTrue(TEXT("nothing is worse than nothing said"), Of((K)k, D::None, F::Quiet) < Of((K)k, D::None, F::Log)); }
@@ -4161,8 +4171,8 @@ bool FSlonkHandTest::RunTest(const FString& Parameters)
 		TestTrue(*FString::Printf(TEXT("and back (%s)"), *T.Reply), UMissionSubsystem::IsInHand(T.M()) && T.Act(TEXT("Ask")) && T.M().Stage == 2 && T.Out.Text.Contains(TEXT("the lamps go out")) && T.Board().Contains(TEXT("Why it was done is there as well")));
 		TestTrue(TEXT("what they are told, first"), !T.Offers(TEXT("Bring")) && !T.Offers(TEXT("Amends")) && !T.Offers(TEXT("Log")) && !T.Offers(TEXT("Few")) && T.Offers(TEXT("All")) && T.Offers(TEXT("None")) && T.Act(TEXT("All")) && !T.Offers(TEXT("All")));
 		TestTrue(TEXT("and then what is done; and there is nobody who got away"), !T.Offers(TEXT("Bring")) && T.Offers(TEXT("Amends")) && T.Offers(TEXT("Log")) && T.Offers(TEXT("Quiet")) && !T.Board().Contains(TEXT("Those who got away")));
-		const int32 Was = T.S.Missions->GetStanding(); TestTrue(TEXT("asked, and they will"), T.Act(TEXT("Amends")) && T.Over(EMissionState::Completed, TEXT("Amends")) && T.S.Missions->GetStanding() - Was == 25);
-		T.Hours(80); TestTrue(FString::Printf(TEXT("and the word of it: %d, %s"), T.M().Regard, *T.M().Log.Last()), T.M().Regard == 45 && T.M().FollowAtHours == 0.0 && T.M().Log.Last().Contains(TEXT("brooms")));
+		const int32 Was = T.S.Missions->GetStanding(), First = SlonkHand::IsOpen(T.Now()) ? 0 : 5; TestTrue(TEXT("asked, and they will"), T.Act(TEXT("Amends")) && T.Over(EMissionState::Completed, TEXT("Amends")) && T.S.Missions->GetStanding() - Was == 25 - First);
+		T.Hours(80); TestTrue(FString::Printf(TEXT("and the word of it: %d, %s"), T.M().Regard, *T.M().Log.Last()), T.M().Regard == 45 - First && T.M().FollowAtHours == 0.0 && T.M().Log.Last().Contains(TEXT("brooms")));
 		TestTrue(TEXT("they know us, and think well of us"), T.S.Exploration->GetContacts().ContainsByPredicate([](const FContactRecord& C) { return C.Relation == 1; }));
 	}
 	for (int32 k = 0; k < (int32)K::Count; ++k) for (int32 w = 1; w < (int32)W::Count; ++w)
@@ -4172,7 +4182,7 @@ bool FSlonkHandTest::RunTest(const FString& Parameters)
 		if (!TestTrue(*(What + TEXT("asked")), T.Asked((W)w))) { continue; }
 		TestTrue(*(What + TEXT("the reason, or none")), T.Board().Contains(TEXT("Why it was done is there")) == bWell && T.Out.Text.Contains(SlonkHand::HarmText((K)k, (W)w)) == !bWell);
 		TestEqual(*(What + TEXT("who may be told by themselves")), T.Offers(TEXT("Few")), (K)k == K::Forgotten || (K)k == K::Hidden);
-		TestTrue(*(What + TEXT("nobody is told")), T.Act(TEXT("None")) && T.Offers(TEXT("Amends")) == ((K)k == K::Mourned) && T.Board().Contains(TEXT("cannot be asked for anything")) == ((K)k != K::Mourned));
+		TestTrue(*(What + TEXT("nobody is told")), T.Act(TEXT("None")) && T.Offers(TEXT("Amends")) == ((K)k == K::Mourned) && T.Board().Contains(TEXT("cannot be asked for anything")) == ((K)k != K::Mourned) && T.Board().Contains(TEXT("when they are glad of it")) == ((K)k == K::Proud));
 		const int32 Now = SlonkHand::RegardNow([&]() { FHandCase C = T.Now(); C.Fate = EHandFate::Log; return C; }()), Was = T.S.Missions->GetStanding();
 		TestTrue(*(What + TEXT("sent")), T.Act(TEXT("Log")) && T.Over(EMissionState::Completed, TEXT("Log")) && T.S.Missions->GetStanding() - Was == Now);
 	}
@@ -4188,11 +4198,34 @@ bool FSlonkHandTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("they are told"), Y.Board().Contains(TEXT("Those who got away")) && Y.Offers(TEXT("Bring")) && Y.Act(TEXT("Bring")) && Y.Over(EMissionState::Completed, TEXT("Bring"))); Y.Hours(80); TestTrue(FString::Printf(TEXT("and the word of that: %s"), *Y.M().Log.Last()), Y.M().Log.Last().Contains(TEXT("Those who got away have been told")));
 	}
 	{
+		// Those who know us already: worse by a step for being asked badly, and none the better or the worse for being told.
+		for (const bool bWell : { true, false })
+		{
+			FHandUnderTest T(1); T.ReadAll(); const FString Name = T.Theirs() + TEXT(" people"); T.S.Exploration->RecordContact(Name, T.S.Missions->StarBy(T.Theirs()), 1, TEXT("Met"));
+			T.Asked(bWell ? W::Papers : W::Ask); T.Act(TEXT("All")); const FContactRecord* C = T.S.Exploration->ContactWith(FString(), T.Theirs());
+			TestTrue(*FString::Printf(TEXT("they think of us as %d"), C ? C->Relation : -9), C && C->Relation == (bWell ? 1 : 0) && T.M().Group == FName(*Name));
+		}
+		// Where it could only have been those she is over, it can wait until she is not.
+		{
+			FSystems S(7); const FString Home = S.ChartedWithWorlds(0), World = Home + TEXT(" II"); CountPeoples(S.Exploration, Home); S.Missions->DevQuiet();
+			TArray<FString> All; for (const FCatalogueEntry& E : S.Exploration->GetCatalogue()) { for (const FPeopleThere& P : E.Peoples) { All.Add(P.World); } }
+			S.Missions->AdvanceSeconds(1.5f, S.Ship(TEXT("Sol"), All)); TestEqual(TEXT("not while she is there"), S.Missions->RaiseHand(World), -3);
+			S.Missions->AdvanceSeconds(1.5f, S.Ship(TEXT("Sol"))); TestTrue(TEXT("and then"), S.Missions->RaiseHand(World) >= 0);
+		}
+	}
+	{
 		// The days: sixty, on any calendar, and then the drawer is sold; or somebody else is sent.
 		FHandUnderTest T(2); T.Hours(24 * 5); TestTrue(TEXT("the days are on the board"), T.Board().Contains(TEXT("*55 days*")) && FMath::IsNearlyEqual(T.M().ComeDays, 55.0, 0.3));
 		FMission* M = const_cast<FMission*>(&T.M()); const double Left = M->ComeDays; M->DeadlineStardate += 400.0; T.Tick(); TestTrue(TEXT("none is given back"), FMath::IsNearlyEqual(T.M().ComeDays, Left, 0.05) && FMath::IsNearlyEqual(T.M().DeadlineStardate - T.S.Roster->GetStardate(), Left, 0.05));
 		T.Hours(24 * 56); TestTrue(TEXT("sold"), T.Over(EMissionState::Expired, TEXT("Missed")) && T.M().Regard == FMission::NoRegard);
 		FHandUnderTest U(2); U.Asked(W::Ask); U.Hours(24 * 61); TestTrue(TEXT("somebody else is sent"), U.Over(EMissionState::Failed, TEXT("Left")));
+		// What went by, and nothing done about it: it comes to the same whether the days ran out on it or it was given up.
+		for (const bool bGivenUp : { false, true })
+		{
+			FHandUnderTest W1(4); W1.ReadAll(); W1.Act(TEXT("Years")); W1.Act(TEXT("Nobody")); TestTrue(TEXT("the days are there as well"), W1.M().Stage == 3 && W1.Board().Contains(TEXT("as good as having left it out")));
+			if (bGivenUp) { W1.S.Missions->Abandon(W1.Id, W1.Reply); } else { W1.Hours(24 * 61); }
+			TestTrue(TEXT("nothing done"), W1.Over(EMissionState::Failed, TEXT("Left"))); W1.Hours(80); TestTrue(*FString::Printf(TEXT("and the word of it: %d"), W1.M().Regard), W1.M().Regard == -20 && W1.M().Log.Last().Contains(TEXT("has not come in")));
+		}
 		// In a loop in time nothing that is read stays read, nobody is come to, and no day goes by.
 		FHandUnderTest V(2); V.ReadAll(); V.S.Missions->DevSpawn(EMissionKind::TimeLoop, EMissionSource::Event); V.Tick(V.Theirs());
 		TestTrue(TEXT("not in here"), V.S.Missions->IsHeldInTime() && V.M().Stage == 0 && !V.Act(TEXT("Years")) && V.Reply.Contains(TEXT("outlast the loop")));
@@ -4215,6 +4248,12 @@ bool FSlonkHandTest::RunTest(const FString& Parameters)
 		// A world that is given a name, or whose star is, keeps its place in the drawer and on the board.
 		FHandUnderTest T(2); T.ReadAll(); const FString Star = T.S.Missions->StarBy(T.Theirs()); FString Why; T.S.Exploration->Chart(Star, false);
 		if (TestTrue(TEXT("named"), T.S.Exploration->Name(Star, TEXT("Hazel"), Why))) { TestEqual(TEXT("the same people"), T.Theirs(), FString(TEXT("Hazel III"))); TestTrue(TEXT("on the board at once"), T.Board().Contains(TEXT("*Hazel III*"))); T.Tick(TEXT("Hazel III")); TestEqual(TEXT("and they are found"), T.M().Stage, 1); }
+		// And so does the one that burned, wherever it is spoken of.
+		const FString Old = T.World; if (TestTrue(TEXT("that one too"), T.S.Exploration->Name(T.S.Missions->StarBy(Old), TEXT("Ember"), Why)))
+		{
+			bool bOld = T.M().Brief.Contains(Old), bNew = T.M().Brief.Contains(TEXT("Ember II")); for (const FMissionStage& St : T.M().Stages) { for (const FMissionOption& O : St.Options) { bOld |= O.Text.Contains(Old); } }
+			TestTrue(TEXT("by the name that it has now"), !bOld && bNew && T.M().Site == TEXT("Ember II"));
+		}
 	}
 	{
 		// How there comes to be a drawer: with the last word of those who got away, or, where there was never a ship to look for, of the

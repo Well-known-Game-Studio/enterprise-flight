@@ -161,7 +161,7 @@ int32 SlonkAssize::FactsOf(const FMission& M)
 		const FHandCase C = SlonkHand::Taken(M.Gauges);
 		if (C.Fate == EHandFate::Open || C.Fate == EHandFate::Missed) { return 0; }   // (never come to)
 		const bool bMeant = C.Fate != EHandFate::Left && C.Fate != EHandFate::Quiet && C.Fate != EHandFate::Nobody, bHarm = SlonkHand::RegardLater(C) < 0;
-		const bool bApart = C.Cause == EBurnedBy::Taken ? C.Fate != EHandFate::Warned : !(C.Kept == EHandKept::Forgotten && (C.Word == EHandWord::All || C.Word == EHandWord::Few || SlonkHand::IsHarmed(C)));
+		const bool bApart = C.Cause == EBurnedBy::Taken ? C.Fate != EHandFate::Warned : !SlonkHand::IsFirst(C) && !(C.Kept == EHandKept::Forgotten && (C.Word == EHandWord::All || C.Word == EHandWord::Few || SlonkHand::IsHarmed(C)));
 		return AssizeRow(bMeant, bMeant && !bHarm && !SlonkHand::IsHarmed(C), !bHarm && !SlonkHand::IsHarmed(C), bMeant && bApart, false);
 	}
 	default: break;

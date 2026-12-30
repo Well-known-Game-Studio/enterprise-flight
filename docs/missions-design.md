@@ -749,7 +749,9 @@ calendar has been read, and those who only saw it are crossed off when she comes
 from the first; after that somebody else has done the sum.
 
 **The second half is who lives there now.** That was a thousand years ago or five thousand. How they keep the night can be seen from
-above (an hour) and listened to (three), and there is one way of asking for each; done any other way the reason is lost for good:
+above (an hour) and listened to (three), and there is one way of asking for each; done any other way the reason is lost for good.
+How they can keep it goes by how far along they are (`Draw`): only those who have heard of nobody since have forgotten it, to hide a
+thing takes a government, and to answer a call or have guests from the sky takes a people who are modern, or have met us before.
 
 | They keep it | What is seen, and heard | The way to ask | Any other way |
 | --- | --- | --- | --- |
@@ -768,19 +770,21 @@ is what is done about it, each with its price on the board:
 
 | What is done | Later |
 | --- | --- |
-| those who got away are told who it was (if they were found, section 14) | 20 with the reason, 5 without it or where they had only wanted the place, −10 if those whom they would ask do not know |
-| these people are asked to look after what is left of the world | 15, or 5 where it was sold or emptied. Only those who know can be asked |
+| those who got away are told who it was (if they were found, section 14) | 20 with the reason, 5 without it or where they had only wanted the place, −10 if those whom they would ask do not know, or are glad of it |
+| these people are asked to look after what is left of the world | 15, or 5 where it was sold or emptied. Only those who know can be asked, and not those who are proud of it till they have been shown |
 | Starfleet has it, and puts it away | 10 with the reason, 0 without |
 | it is left out of the log | −5, and −15 where Starfleet has people at the place, who can count; and 10 less where they were asked wrongly |
 
 Finding them is worth 25 at once (nothing, where it is left out of the log), less for having asked wrongly (15, or 25 where they had not known of us) and for telling those who
-did not know (10, or 5). To go away is allowed and costs only the days. Not settled by the time that the drawer is sold, somebody
-else is sent.
+did not know (10, or 5). To call a people, or come to them as guests, who have no ships that go from star to star and have never met
+us costs 5 as well, and the board says so first. To go away is allowed and costs only the days. Not settled by the time that the
+drawer is sold, or given up once it is known who it was, somebody else is sent.
 
 **Where the world was taken, it was none of them**, and the sum says so. Said, there is a second page: every one of those calendars
 has *another* new star in it some years on, and they lie in a line. It is not said what goes along it. It can be listened for (a check at 84,
 six hours): it speaks with one voice, and it is going away. It goes to Command by hand (25, and 20 later, or 30 if it is known where
-it is going), or those on its way are warned, who had never heard of us (10, and 10 or 15), or it is left out of the log (−20).
+it is going), or those on its way are warned, who had never heard of us (10, and 10 or 15), or it is left out of the log (−20), which
+is what it comes to if nothing is done.
 
 ## 16. Later
 

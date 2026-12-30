@@ -362,7 +362,7 @@ bool UExplorationSubsystem::Reveal(const FString& Designation)
 				const bool bClose = AStarSystem::StellarKindFor(E->Spec) == EStellarKind::ClosePair;
 				const double Suns = Second < Far && !bClose ? SunsOf(E->Spec.CompanionClass) : SunsOf(E->Spec.StarClass) + (bClose ? SunsOf(E->Spec.CompanionClass) : 0.0);
 				FPeopleThere& There = Peoples.AddDefaulted_GetRef();
-				There.World = P->GetDisplayName(); There.Age = (int32)P->GetPeople().Age; There.YearDays = SlonkHand::YearDays((bClose ? Far : FMath::Min(Far, Second)) / AStarSystem::AuCm, Suns);
+				There.World = P->GetDisplayName(); There.Species = P->GetPeople().Species; There.Age = (int32)P->GetPeople().Age; There.YearDays = SlonkHand::YearDays((bClose ? Far : FMath::Min(Far, Second)) / AStarSystem::AuCm, Suns);
 			}
 			const bool bPreWarp = P->HasNatives() ? P->GetPeople().Age < ETechAge::Starfaring : true;
 			if (bPreWarp && PreWarp.IsEmpty()) { PreWarp = P->GetDisplayName(); }
@@ -385,7 +385,17 @@ TArray<FPeopleThere> UExplorationSubsystem::PeoplesAt(const FString& NameOrDesig
 {
 	const FCatalogueEntry* E = Find(NameOrDesignation);
 	if (!E) { return {}; }
-	if (!E->bPeoplesCounted) { const FString D = E->Designation; if (!Reveal(D)) { return {}; } E = Find(D); Save(); }
+	if (!E->bPeoplesCounted)
+	{
+		const FString D = E->Designation; const FCatalogueEntry Was = *E;
+		if (!Reveal(D)) { return {}; }
+		// (Nobody of ours has been there, and nobody has said what there is: that is not in the chart yet.)
+		if (FCatalogueEntry* Now = FindMutable(D); Now && Was.State == EChartState::Unknown && Was.Worlds == 0)
+		{
+			Now->Worlds = 0; Now->PreWarpWorld = Was.PreWarpWorld; Now->LitWorlds = Was.LitWorlds; Now->HabitableWorlds = Was.HabitableWorlds; Now->SolidWorlds = Was.SolidWorlds;
+		}
+		E = Find(D); Save();
+	}
 	return E ? E->Peoples : TArray<FPeopleThere>();
 }
 
@@ -418,7 +428,8 @@ void UExplorationSubsystem::AdvanceSeconds(float RealSeconds, const FMissionShip
 	{
 		AStarSystem* S = SystemOf(E);
 		if (!S) { continue; }
-		if (!S->bRevealed && FVector::Dist(S->GetStarLocation(), Ship.Location) < RevealCm) { Reveal(E.Designation); }
+		// (Or its worlds are there already, and only not in the chart.)
+		if ((!S->bRevealed || E.Worlds == 0) && FVector::Dist(S->GetStarLocation(), Ship.Location) < RevealCm) { Reveal(E.Designation); }
 	}
 	// Arrival: the system the ship is in is one of the catalogue's. The chart is made on entry (sixteen hundred AU
 	// out, still at warp); what the sector holds is raised once she has dropped out, so a hull is spawned where she
@@ -675,4 +686,10 @@ const FContactRecord* UExplorationSubsystem::ContactWith(const FString& Species)
 {
 	for (const FContactRecord& C : Contacts) { if (C.Species == Species) { return &C; } }
 	return nullptr;
+}
+
+const FContactRecord* UExplorationSubsystem::ContactWith(const FString& Species, const FString& World) const
+{
+	const FContactRecord* C = Species.IsEmpty() ? nullptr : ContactWith(Species);
+	return C ? C : ContactWith(FString::Printf(TEXT("%s people"), *World));
 }
