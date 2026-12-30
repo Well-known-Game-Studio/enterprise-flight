@@ -160,6 +160,13 @@ bool FSlonkOrdersWordsTest::RunTest(const FString& Parameters)
 			FMany{ TEXT("Return fire! Torpedo! Hard to port!"), TEXT(""), nullptr },
 			FMany{ TEXT("Raise the shields, Lieutenant. Fire!"), TEXT("shields.up weapons.phasers"), nullptr },
 			FMany{ TEXT("Set a course for the Hood, Lieutenant. Engage."), TEXT("course.lay course.engage"), nullptr },
+			FMany{ TEXT("Stop, Lieutenant! Fire!"), TEXT("weapons.cease"), nullptr },
+			FMany{ TEXT("Stop, everyone! Fire!"), TEXT("weapons.cease"), nullptr },
+			FMany{ TEXT("Stop, Mr. Sorek! Fire!"), TEXT("weapons.cease"), nullptr },
+			FMany{ TEXT("Stop now! Fire!"), TEXT("weapons.cease"), nullptr },
+			FMany{ TEXT("Hail the Long Haul. Belay that. Fire on her!"), TEXT(""), nullptr },
+			FMany{ TEXT("Hail the Long Haul. Belay that. Scan her."), TEXT(""), nullptr },
+			FMany{ TEXT("Hail the Long Haul. Belay that. Scan the Hood and hail her."), TEXT("scan.this hail.open"), nullptr },
 			FMany{ TEXT("Fire! Belay that!"), TEXT(""), nullptr },
 			FMany{ TEXT("Lower the shields. Belay that order."), TEXT(""), nullptr },
 			FMany{ TEXT("Fire. Belay that. Raise the shields."), TEXT("shields.up"), nullptr },
@@ -219,6 +226,18 @@ bool FSlonkOrdersWordsTest::RunTest(const FString& Parameters)
 			FMany{ TEXT("Stop the fire on deck six"), TEXT(""), nullptr },
 			FMany{ TEXT("Stop firing on deck six"), TEXT("weapons.cease"), nullptr },
 			FMany{ TEXT("Hold your fire until every one of them has turned and run and there is nobody left out there who means us any harm at all"), TEXT("weapons.cease"), nullptr },
+			FMany{ TEXT("I just said cease fire!"), TEXT("weapons.cease"), nullptr },
+			FMany{ TEXT("I already said cease fire!"), TEXT("weapons.cease"), nullptr },
+			FMany{ TEXT("Fire! No, stop the fire!"), TEXT("weapons.cease"), nullptr },
+			FMany{ TEXT("Stop the fire on the Hood!"), TEXT("weapons.cease"), nullptr },
+			FMany{ TEXT("Stop the fire in engineering"), TEXT(""), nullptr },
+			FMany{ TEXT("No no cease fire"), TEXT("weapons.cease"), nullptr },
+			FMany{ TEXT("Tell everyone to cease fire"), TEXT("weapons.cease"), nullptr },
+			FMany{ TEXT("Tell Mr. Sulu to come about"), TEXT("helm.about"), nullptr },
+			FMany{ TEXT("Fire immediately"), TEXT("weapons.phasers"), nullptr },
+			FMany{ TEXT("Raise the shields immediately"), TEXT("shields.up"), nullptr },
+			FMany{ TEXT("Raise the shields at once"), TEXT("shields.up"), nullptr },
+			FMany{ TEXT("Hold your fire at once"), TEXT("weapons.cease"), nullptr },
 			FMany{ TEXT("Is the cease fire holding"), TEXT(""), nullptr },
 			FMany{ TEXT("They will not cease fire"), TEXT(""), nullptr },
 			FMany{ TEXT("Klingon, tell your ships to cease fire"), TEXT(""), nullptr },
@@ -270,7 +289,7 @@ bool FSlonkOrdersWordsTest::RunTest(const FString& Parameters)
 	for (const TCHAR* What : { TEXT("Will you stand down?"), TEXT("You stand down!"), TEXT("Stand down, Klingon"), TEXT("Captain, stand down"), TEXT("Well, Captain, stand down"), TEXT("Stand down, Captain, please"), TEXT("I want you to stand down"), TEXT("Could you stand down?"), TEXT("Lower your shields, Klingon"), TEXT("Will you lower shields?"), TEXT("Klingon! Lower your shields!"), TEXT("All right, Klingon, stand down") }) { TestTrue(*FString::Printf(TEXT("\"%s\" is for her"), What), Said(What, SlonkMind::EHail::StandDown)); }
 	for (const TCHAR* What : { TEXT("You raise the shields"), TEXT("Could you go to condition green?"), TEXT("Klingon, raise the shields") }) { TArray<FOrder> All; TestFalse(*FString::Printf(TEXT("\"%s\" is nothing to us"), What), ReadAll(Us, What, All)); }
 	// With somebody on the channel "you" may be she, and so may "Captain" and "Commander": then no shot is fired and no guard let down.
-	for (const TCHAR* What : { TEXT("Order the Klingons to stand down and lower shields"), TEXT("Tell the Klingons to cease fire and stand down"), TEXT("Commander Kang, lower shields"), TEXT("Commander, go to condition green"), TEXT("Captain, go to condition green"), TEXT("Will you fire on the Long Haul?"), TEXT("Can you fire?"), TEXT("I want you to fire"), TEXT("Captain, fire!") }) { TArray<FOrder> All; ReadAll(Us, What, All); TestFalse(*FString::Printf(TEXT("\"%s\" lays nobody open"), What), All.ContainsByPredicate([](const FOrder& X) { return X.Is(TEXT("alert.green")) || X.Is(TEXT("shields.down")) || X.Is(TEXT("weapons.phasers")) || X.Is(TEXT("weapons.torpedo")); })); }
+	for (const TCHAR* What : { TEXT("Order the Klingons to stand down and lower shields"), TEXT("Tell the Klingons to cease fire and stand down"), TEXT("Commander Kang, lower shields"), TEXT("Commander, go to condition green"), TEXT("Captain, go to condition green"), TEXT("Will you fire on the Long Haul?"), TEXT("Can you fire?"), TEXT("I want you to fire"), TEXT("Captain, fire!"), TEXT("Sir, stand down"), TEXT("Sir, lower the shields"), TEXT("Sir, go to condition green") }) { TArray<FOrder> All; ReadAll(Us, What, All); TestFalse(*FString::Printf(TEXT("\"%s\" lays nobody open"), What), All.ContainsByPredicate([](const FOrder& X) { return X.Is(TEXT("alert.green")) || X.Is(TEXT("shields.down")) || X.Is(TEXT("weapons.phasers")) || X.Is(TEXT("weapons.torpedo")); })); }
 	for (const TCHAR* What : { TEXT("I want you to hold your fire"), TEXT("Would you stop firing") }) { TArray<FOrder> All; TestTrue(*FString::Printf(TEXT("\"%s\": nobody shoots, whoever it was for"), What), ReadAll(Us, What, All) && All.ContainsByPredicate([](const FOrder& X) { return X.Is(TEXT("weapons.cease")); })); }
 	for (const TCHAR* What : { TEXT("Thank you, Captain. Close the channel."), TEXT("Close the channel, Captain") }) { TestTrue(*FString::Printf(TEXT("\"%s\""), What), Read(Us, What, O) && O.Is(TEXT("hail.close"))); }
 	TestTrue(TEXT("Cried out, whoever is on the channel"), Read(Us, TEXT("Klingons! Red alert!"), O) && O.Is(TEXT("alert.red")));
