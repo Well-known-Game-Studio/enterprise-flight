@@ -299,9 +299,17 @@ bool FSlonkWatchCloak::RunTest(const FString&)
 	TestEqual(TEXT("and it is said once that she is gone"), B.Count(TEXT("She's cloaked")), 1);
 
 	// A sweep every eight seconds finds the same ripple: told of now and then, not every time.
-	for (int32 k = 0; k < 10; ++k) { B.Seen[0].bHidden = false; B.Seen[0].bTrace = true; B.Run(1.4f); B.Seen[0].bHidden = true; B.Seen[0].bTrace = false; B.Run(6.6f); }
+	for (int32 k = 0; k < 10; ++k) { B.Seen[0].bHidden = false; B.Seen[0].bTrace = B.Seen[0].bSwept = true; B.Run(1.4f); B.Seen[0].bHidden = true; B.Seen[0].bTrace = B.Seen[0].bSwept = false; B.Run(6.6f); }
 	const int32 Ripples = B.Count(TEXT("something out there"));
 	TestTrue(*FString::Printf(TEXT("Told of %d times in ten sweeps"), Ripples), Ripples >= 1 && Ripples <= 4);
+
+	// One that shimmers of herself takes noticing, and by a sharp watch less; and nobody is told of one twice.
+	for (const float Wits : { 0.f, 1.f })
+	{
+		FBridge F; F.Ship.Wits = Wits; F.Seen = { Stranger(1, 8.0, TEXT("Romulan Bird-of-Prey")) }; F.Seen[0].bTrace = true; float After = 0.f;
+		while (After < 10.f && F.Count(TEXT("something out there")) == 0) { F.Step(); After += 0.2f; }
+		TestTrue(*FString::Printf(TEXT("Noticed after %.1f s"), After), FMath::IsNearlyEqual(After, Delay(Wits), 0.3f) && F.Raised == 1); F.Run(10.f); TestEqual(TEXT("and told of once"), F.Count(TEXT("something out there")), 1);
+	}
 
 	// Out of her cloak with her weapons coming up, she is known for what she is.
 	B.Seen[0].bHidden = false; B.Seen[0].Posture = EVesselPosture::Charging; B.Run(3.f);

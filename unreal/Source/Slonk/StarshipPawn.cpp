@@ -58,6 +58,7 @@
 #include "ContactWatch.h"
 #include "ShipConduct.h"
 #include "FleetCompany.h"
+#include "SnareComponent.h"
 #include "HailPanel.h"
 #include "SpaceTraffic.h"
 #include "Standing.h"
@@ -159,6 +160,7 @@ AStarshipPawn::AStarshipPawn()
 	Systems = CreateDefaultSubobject<UShipSystemsComponent>(TEXT("Systems"));
 	Watch = CreateDefaultSubobject<UContactWatchComponent>(TEXT("Watch"));
 	Company = CreateDefaultSubobject<UFleetCompanyComponent>(TEXT("Company"));
+	Snares = CreateDefaultSubobject<USnareComponent>(TEXT("Snares"));
 
 	// Chase camera on a spring arm. Location lag is deliberately off: at impulse speeds the lag
 	// distance would already be kilometres; rotation lag gives the weighty feel instead.
@@ -4937,6 +4939,21 @@ void AStarshipPawn::ProcessDebugCommand()
 		for (const UFleetCompanyComponent::FMember& M : Company->GetMembers()) { UE_LOG(LogTemp, Log, TEXT("company: %s, %s, %.0f km off"), *M.Name, *Company->StateText(M), M.Ship.IsValid() ? FVector::Dist(M.Ship->GetActorLocation(), GetActorLocation()) / 1.0e5 : 0.0); }
 		for (const UFleetCompanyComponent::FOffer& O : Company->Offers(Company->InNeed())) { UE_LOG(LogTemp, Log, TEXT("company: %s could be asked: answer %d, %.0f s"), O.Ship.IsValid() ? *O.Ship->GetDisplayName() : TEXT("?"), (int32)O.Reply.Answer, O.Seconds); }
 	}
+	else if (Op == TEXT("snare") && Snares)
+	{
+		// snare <shadow|lurk|call|off> [true|false]: somebody lies in wait for us, or calls, at once; true and false are whether harm is meant.
+		// Or snare <callout|ask|accuse>, what we say to it; and with nothing after it, how it stands.
+		static const TCHAR* Kinds[] = { TEXT(""), TEXT("shadow"), TEXT("lurk"), TEXT("call") }; const FString What = ArgStr(1);
+		if (What == TEXT("off")) { Snares->Clear(); } else if (What == TEXT("callout")) { Snares->CallOut(); } else if (What == TEXT("ask")) { Snares->Prove(); } else if (What == TEXT("accuse")) { Snares->Accuse(); }
+		for (int32 i = 1; i < (int32)UE_ARRAY_COUNT(Kinds); ++i)
+		{
+			if (What != Kinds[i]) { continue; }
+			FRandomStream Rng(FMath::Rand()); Snares->Clear();
+			if (!Snares->Set((SlonkSnare::EKind)i, Rng, ArgStr(2).IsEmpty() ? TOptional<bool>() : TOptional<bool>(ArgStr(2) != TEXT("false")))) { ScreenMessage(TEXT("snare: there is no place for one here (lurk wants a world within 50,000 km)"), FColor::Orange); }
+		}
+		UE_LOG(LogTemp, Log, TEXT("snare: %s; stage %d, %.0f s, suspicion %.2f, %.0f s since there was enough to go by. %s"), Snares->IsOn() ? TEXT("on") : TEXT("none"), (int32)Snares->Get().GetStage(), Snares->Get().GetAge(), Snares->Get().Suspicion(), Snares->Get().SinceFirst(), *Snares->Text());
+	}
+	else if (Op == TEXT("probe") && Snares) { Snares->SendProbe(); }
 	else if (Op == TEXT("hail"))
 	{
 		// hail <greet|peace|standdown|withdraw|surrender>: said to whoever is first within hail.
@@ -6539,6 +6556,7 @@ TConstArrayView<const TCHAR*> AStarshipPawn::ConsoleHelp()
 		TEXT("ship shuttle  (launch the shuttlecraft; aboard it, dock when the bay is within 500 m) | ship takeoff | ship bay [open|close]"),
 		TEXT("ship stand | ship away  (out of the chair, and out by the airlock; on foot the word is away: away use | away board | away jump | away boots on|off)"),
 		TEXT("ship scan [stop]  (sensors on the locked / nav target; landed: survey the ground) | ship sweep  (what is cloaked within 12 km, for a moment) | ship science [reset]"),
+		TEXT("ship snare [shadow|lurk|call|off] [true|false]  (somebody lies in wait, or calls for help, at once; true and false: whether harm is meant) | ship snare <callout|ask|accuse>  (what we say to it) | ship probe  (one sent to look)"),
 		TEXT("ship ui menu | chart | science | engineering | tactical | medical | crew | msd | controls | settings | close | click <button> | key <key>   (the LCARS panels)"),
 		TEXT("ship crew list [dept] | show <name> | trouble | promote|demote|commend|reprimand <name> [why] | watch <name> alpha|beta|gamma | post <name> <dept> | leave <name> [days] | talk <name> listen|encourage|order|promise | recruits | signon <n> | discharge <name> | memorial | check <skill> <difficulty> [group:<people>] [names] | experience <tag> [intensity] [group] [place:<name>] [choice] [names] | trust | time <hours> | stardate | reset [seed]"),
 		TEXT("ship order alert red|yellow|green | power <system>|balance | repair <system>|auto | shields fore|aft|port|starboard|even | triage critical|walking | resupply | report"),

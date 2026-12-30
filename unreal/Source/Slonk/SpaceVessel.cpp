@@ -3205,7 +3205,7 @@ void AProceduralStarship::ComputeImages(const FVector& Observer, double Now, FSh
 void AProceduralStarship::SetMainVisible(bool bVisible)
 {
 	const bool bHull = bVisible && CloakPhase < 1.f;
-	const bool bLit = bHull && CloakPhase < .19f;
+	const bool bLit = bHull && CloakPhase < .19f && !bDark;
 	if (LaunchHull) { LaunchHull->SetVisibility(bHull); }
 	if (LaunchGlow) { LaunchGlow->SetVisibility(bLit); }
 	if (LaunchWindows) { LaunchWindows->SetVisibility(bLit); }

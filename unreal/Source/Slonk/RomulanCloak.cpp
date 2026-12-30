@@ -74,6 +74,13 @@ bool AProceduralStarship::SetCloaked(bool bEnabled)
 	return true;
 }
 
+bool AProceduralStarship::BeginCloaked()
+{
+	if (!SetCloaked(true)) { return false; }
+	CloakPhase = 1.f; RevealWeight = 0.f; ApplyCloak();
+	return true;
+}
+
 void AProceduralStarship::TickCloakAI(float DeltaTime)
 {
 	EvadeCooldown = FMath::Max(0.f,EvadeCooldown-DeltaTime);

@@ -3,6 +3,7 @@
 #include "VesselDesign.h"
 #include "StarshipPawn.h"
 #include "ScienceScannerComponent.h"
+#include "SnareComponent.h"
 #include "WarpDriveComponent.h"
 #include "PhaserBeam.h"
 #include "Components/DynamicMeshComponent.h"
@@ -72,6 +73,7 @@ void UScienceScannerComponent::TickSweep(float DeltaTime)
 			{
 				SweepHits.Add(*It);
 				It->SweepReturn(Pilot);
+				if (Pilot->Snares) { Pilot->Snares->Swept(**It); }
 			}
 		}
 	}

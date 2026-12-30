@@ -53,6 +53,8 @@ public:
 	/** Whether they come of themselves. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Traffic") bool bVisitors = true;
 	int32 NumVisitors() const { return Visits.Num(); }
+	/** A ship that has done what she came for goes on her way like any that came by, after so long. */
+	void SeeOff(class AProceduralStarship& Ship, float StaysFor);
 	void TickVisitors(float Dt);
 
 	UPROPERTY(BlueprintReadOnly, Category = "Traffic") TArray<TObjectPtr<ASpaceVessel>> Spawned;
@@ -77,6 +79,8 @@ private:
 	struct FVisit { TWeakObjectPtr<AProceduralStarship> Ship; float StaysFor = 0.f; bool bBusy = false, bGoing = false; };
 	TArray<FVisit> Visits;
 	float VisitTimer = 150.f;
+	/** Seconds since anybody lay in wait for us: it is not to be a habit. */
+	float SinceSnare = 600.f;
 	FString VisitSystem;
 	/** (No two sessions alike, and apart from the stream that lays out the stations and the patrols.) */
 	FRandomStream VisitRng;

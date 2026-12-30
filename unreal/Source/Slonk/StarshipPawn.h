@@ -93,6 +93,7 @@ class AShuttlecraftPawn;
 class UScienceScannerComponent;
 class UContactWatchComponent;
 class UFleetCompanyComponent;
+class USnareComponent;
 class UShipSystemsComponent;
 
 UCLASS()
@@ -321,6 +322,10 @@ public:
 	/** The ships of the fleet that are with us. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UFleetCompanyComponent> Company;
+
+	/** Whoever lies in wait for her, or calls for her; and the probe that is sent to look (SnareComponent.h). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<USnareComponent> Snares;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components|Cameras")
 	TObjectPtr<USpringArmComponent> ChaseArm;

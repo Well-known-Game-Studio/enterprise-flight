@@ -939,7 +939,7 @@ float UShipSystemsComponent::WatchWits() const
 {
 	const UCrewRosterSubsystem* R = Roster.Get();
 	const ECrewDepartment D = UCrewRosterSubsystem::DepartmentOf(EStation::Tactical);
-	return R ? WitsOf(R->Head(D), R->Second(D)) : 0.f;
+	return R ? WitsOf(R->Head(D), R->Second(D)) : WitsForTest;
 }
 
 float UShipSystemsComponent::WitsOf(const FCrewMember* Head, const FCrewMember* Second)

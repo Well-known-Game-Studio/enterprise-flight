@@ -13,6 +13,10 @@ class APhaserBeam;
 class APlanetBody;
 class AStarshipPawn;
 
+/** How she lies in wait (Snare.h): cloaked, in our wake; with a world between us; dark, where she is; and on her way out of it, round the
+ *  world to us. */
+enum class ELie : uint8 { None, Wake, Behind, Dark, Rush };
+
 UCLASS()
 class SLONK_API UShipConductComponent : public UActorComponent
 {
@@ -97,6 +101,20 @@ public:
 	/** Tests: no thinking of her own till she is told of somebody. */
 	void SetFoe(AActor* InFoe);
 
+	/** She lies in wait for us from now on, and does nothing else till she is told, or is hit. Which: of several, or they would lie in
+	 *  one place. */
+	void LieInWait(ELie How, APlanetBody* World = nullptr, int32 Which = 0);
+	bool IsLying() const { return Lie != ELie::None; }
+	/** Now: she strikes. Round the world first, if there is one between us; Side is which way she comes. */
+	void Spring(const FVector& Side);
+	/** She has been found, and has to say something: from where she is, or come round to where she can be seen. */
+	void Caught(const FVector& Side);
+	/** Up from where she lay, whatever comes of it. */
+	void GetUp();
+	/** Seconds that it takes her to come round a world; and how far off us she ends (cm). */
+	static constexpr float RushSeconds = 13.f;
+	static constexpr double RushCm = 1.4e6;
+
 private:
 	AProceduralStarship* Ship() const;
 	void Think(float Dt);
@@ -146,4 +164,13 @@ private:
 	FVector Beside = FVector::ZeroVector;
 	FQuat Heading = FQuat::Identity;
 	bool bBeside = false;
+	ELie Lie = ELie::None;
+	TWeakObjectPtr<APlanetBody> LieBy;
+	FVector RushSide = FVector::RightVector;
+	float RushFor = 0.f;
+	int32 LieAs = 0;
+	bool bRushStrikes = false;
+	bool LieStill(float Dt);
+	/** She is where she can see us: what she came for. */
+	void Out(bool bStrikes);
 };

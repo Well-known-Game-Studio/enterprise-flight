@@ -27,6 +27,8 @@
 #include "../Hand.h"
 #include "../MsdPanel.h"
 #include "../SlonkUIRoot.h"
+#include "../SnareComponent.h"
+#include "../SpaceTraffic.h"
 #include "../StarChartPanel.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
@@ -410,6 +412,16 @@ bool FSlonkUIHailTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Nobody within hail, and the call is there"), !P->OnChannel() && P->RowNames() == TArray<FString>({ Call }));
 	S.Reachable(*this, TEXT("Hailing, with nobody there"));
 	P->PressForTest(Call); TestEqual(TEXT("Called, one comes"), Us->Company->GetMembers().Num(), 1);
+	// A ship that calls for help can be asked whether she means it, however far off she is; and nobody is called to out of the dark with nothing to go by.
+	S.World->SpawnActor<ASpaceTraffic>(); FRandomStream Rng(9); const FString Dark(TEXT("Whoever is out there, show yourself")), Prove(TEXT("Ask her what only her captain would know")), Accuse(TEXT("We know what this is: come out"));
+	P->DeactivateWidget(); TestTrue(TEXT("Somebody calls"), Us->Snares->Set(SlonkSnare::EKind::Call, Rng, true)); P->ActivateWidget();
+	TestTrue(*(TEXT("She can be asked, and told: ") + FString::Join(P->RowNames(), TEXT(" | "))), P->OnChannel() == Us->Snares->GetCaller()->Conduct && P->RowNames().Contains(Prove) && P->RowNames().Contains(Accuse) && !P->RowNames().Contains(Dark));
+	S.Reachable(*this, TEXT("Hailing a ship that calls for help"));
+	P->PressForTest(Accuse); TestTrue(TEXT("and those behind her come out"), Us->Snares->Get().GetStage() == SlonkSnare::EStage::Found && !P->RowNames().Contains(Accuse));
+	P->DeactivateWidget(); Us->Snares->Clear(); TestTrue(TEXT("Somebody follows us"), Us->Snares->Set(SlonkSnare::EKind::Shadow, Rng, true)); P->ActivateWidget(); TestFalse(TEXT("Nothing to go by, nobody to call to"), P->RowNames().Contains(Dark));
+	for (int32 i = 0; i < 4000 && !Us->Snares->HasSuspicion(); ++i) { Us->Snares->Run(0.1f); }
+	P->DeactivateWidget(); P->ActivateWidget(); TestTrue(TEXT("and with something there is"), P->RowNames().Contains(Dark)); P->PressForTest(Dark);
+	TestTrue(TEXT("Called to once, she is let think"), Us->Snares->Get().GetStage() == SlonkSnare::EStage::Found || Us->Snares->Get().DeafLeft() > 0.f);
 	ULcarsPanel::StandInShip = nullptr;
 	return true;
 }

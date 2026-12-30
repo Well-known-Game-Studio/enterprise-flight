@@ -2,6 +2,8 @@
 
 #include "BorgCube.h"
 #include "CloakContact.h"
+#include "PlanetBody.h"
+#include "Snare.h"
 #include "CrewRoster.h"
 #include "EngineUtils.h"
 #include "SpaceTarget.h"
@@ -142,24 +144,21 @@ namespace SlonkWatch
 		for (const FSeen& S : Seen)
 		{
 			FHeld* H = Held.FindByPredicate([&](const FHeld& K) { return K.Id == S.Id; });
-			const double Range = S.Local.Size();
+			const double Range = S.Local.Size(); bool bNewRipple = false;
 			if (S.bHidden || S.bTrace)
 			{
 				// One that was in plain sight a moment ago, and near enough to be made out, has gone from the board: that is a
 				// thing in itself. And a ripple where nothing was is another.
 				const bool bVanished = H && !H->bTrace && H->Known >= EContactKnown::Kind && Range <= KindCm * Sensors;
 				const bool bRipple = S.bTrace && (!H || !H->bTrace) && !bVanished && SinceRipple > 20.f;
-				if ((bVanished || bRipple) && !Ship.bAtWarp)
+				if (bVanished && !Ship.bAtWarp)
 				{
-					const FString What = bVanished ? H->Subject() + TEXT(" has gone from the board, ") + SayBearing(S.Local) + TEXT(". She's cloaked, Captain.")
-						: TEXT("There's something out there, ") + SayBearing(S.Local) + TEXT(", close: a ripple, no more. I can't lock on to it.");
-					// (A ripple is told of, and is not worth going against an order just given.)
-					const FString More = !bVanished && bGreenOrdered && SinceOrder < OrderSeconds ? FString() : Raise(Ship);
-					Say(EStation::Tactical, What + More, 1);
+					Say(EStation::Tactical, H->Subject() + TEXT(" has gone from the board, ") + SayBearing(S.Local) + TEXT(". She's cloaked, Captain.") + Raise(Ship), 1);
 					SinceRipple = 0.f;
 					Quiet = 0.f; bHadThreat = true;
 				}
 				if (S.bHidden) { continue; }   // (and is let go of, below)
+				bNewRipple = bRipple;
 			}
 			else if (!H && !S.bDeclares && Range > Reach) { continue; }
 			else if (H && !S.bDeclares && Range > Reach * 1.25) { continue; }
@@ -173,6 +172,8 @@ namespace SlonkWatch
 				else { H->Id = S.Id; if (!S.bDeclares) { H->Number = ++LastNumber; } }
 				H->bBack = Was != INDEX_NONE && H->bKindTold;
 			}
+			// (What a sweep of ours turns up is seen at once: we had all been waiting for it.)
+			if (bNewRipple) { H->bRipple = true; H->Noticing = S.bSwept ? 1000.f : 0.f; }
 			H->bBack = H->bBack || (bWasTrace && !S.bTrace && H->bKindTold);
 			H->Local = S.Local; H->bOnFile = S.bOnFile || S.bScanned; H->Name = S.Name; H->Kind = S.Kind; H->bDeclares = S.bDeclares; H->bFoe = S.bFoe; H->bTrace = S.bTrace; H->Posture = S.Posture;
 			// What was once made out is not forgotten while she is there to be seen.
@@ -195,6 +196,17 @@ namespace SlonkWatch
 		{
 			Quiet = 0.f; bHadThreat = true; bSaidClear = false;
 			if (const FString More = bFireKnown ? FString() : Raise(Ship); !More.IsEmpty()) { Say(EStation::Tactical, TEXT("If we're shooting, we'll be shot at.") + More, 1); }
+		}
+
+		// Nobody on the board, and a good deal that says there is somebody. (Told to stand down all the same, the watch has said it once.)
+		if (bUneasy)
+		{
+			Quiet = 0.f; bHadThreat = true; bSaidClear = false;
+			if (!bToldUneasy && !Ship.bAtWarp && !(bGreenOrdered && SinceOrder < OrderSeconds))
+			{
+				bToldUneasy = true;
+				if (const FString More = Raise(Ship); !More.IsEmpty()) { Say(EStation::Tactical, TEXT("I can't show you anybody, Captain, but I don't like it.") + More, 1); }
+			}
 		}
 
 		// Quiet again. What the watch raised it lowers; what the captain ordered is the captain's to lower, and is only told of.
@@ -261,6 +273,20 @@ namespace SlonkWatch
 		for (FHeld& H : Held)
 		{
 			const ELevel L = H.Level();
+			if (L <= H.Answered && H.bRipple)
+			{
+				// (Nobody shouts at the first flicker. How soon they are sure of it is how good they are; and what they have of it by the
+				// time she is in the open counts there.)
+				if (!Ship.bAtWarp) { H.Noticing += Dt; }
+				if (H.Noticing < Delay(Ship.Wits)) { continue; }
+				H.bRipple = false; H.Noticing = 0.f;
+				if (SinceRipple <= 20.f) { continue; }
+				// (It is told of, and is not worth going against an order just given.)
+				const FString More = bGreenOrdered && SinceOrder < OrderSeconds ? FString() : Raise(Ship);
+				Say(EStation::Tactical, TEXT("There's something out there, ") + SayBearing(H.Local) + TEXT(", close: a ripple, no more. I can't lock on to it.") + More, 1);
+				SinceRipple = Quiet = 0.f; bHadThreat = true;
+				continue;
+			}
 			if (L <= H.Answered)
 			{
 				// Lower than it was for half a minute, and the next time it rises it is news again.
@@ -270,7 +296,7 @@ namespace SlonkWatch
 			}
 			H.Noticing += Dt;
 			if (H.Noticing < Delay(Ship.Wits) || Ship.bAtWarp) { continue; }
-			H.Answered = L; H.Noticing = H.Since = 0.f;
+			H.Answered = L; H.Noticing = H.Since = 0.f; H.bRipple = false;
 			// ("A Klingon D7" the first time, and "the Klingon D7" after.)
 			const FString Who = H.bKindTold || H.Known >= EContactKnown::Name ? H.Subject() : Capital(WithArticle(H.Kind));
 			const FString Lying = H.bKindTold ? H.Subject() + TEXT(" again") : Capital(WithArticle(H.Kind));
@@ -482,6 +508,7 @@ void UContactWatchComponent::Look(float Dt)
 	TArray<FSeen> Seen; Actors.Reset();
 	for (auto It = Notes.CreateIterator(); It; ++It) { if (!It.Key().IsValid()) { It.RemoveCurrent(); } }
 	const FTransform& T = Ship->GetActorTransform();
+	TArray<TPair<FVector, double>> Worlds; bool bWorlds = false;
 	for (TActorIterator<ASpaceVessel> It(GetWorld()); It; ++It)
 	{
 		ASpaceVessel* V = *It;
@@ -499,6 +526,14 @@ void UContactWatchComponent::Look(float Dt)
 		S.Name = V->GetDisplayName(); S.Kind = KindOf(*V);
 		S.bDeclares = V->Declares(); S.bFoe = V->IsSwornFoe(); S.bScanned = Known.bScanned; S.bOnFile = Known.bOnFile;
 		S.bTrace = Contact == SlonkCloak::EContact::Trace; S.bHidden = Contact == SlonkCloak::EContact::Lost;
+		if (const AProceduralStarship* Other = Cast<AProceduralStarship>(V)) { S.bSwept = Other->HasSweepReturn(Ship); }
+		// (One that we have not seen yet, and that has a world between her and us, we do not see now. Where she goes who is on the board
+		// already is known well enough, though it be behind a moon.)
+		if (!S.bDeclares && !S.bHidden && !Find(V))
+		{
+			if (!bWorlds) { bWorlds = true; for (TActorIterator<APlanetBody> W(GetWorld()); W; ++W) { Worlds.Add({ W->GetActorLocation(), W->GetRadiusCm() }); } }
+			S.bHidden = Worlds.ContainsByPredicate([&](const TPair<FVector, double>& W) { return SlonkSnare::IsBehind(Ship->GetActorLocation(), V->GetActorLocation(), W.Key, W.Value); });
+		}
 		S.Posture = Posture;
 		Actors.Add(S.Id, V);
 	}
