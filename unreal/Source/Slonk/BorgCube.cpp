@@ -35,6 +35,7 @@ ABorgCube::ABorgCube()
 	HullSpecular = 0.05f;
 	GlowColor = FLinearColor(0.25f, 1.0f, 0.3f);
 	VesselName = TEXT("Borg cube");
+	bDeclares = false;
 	BeamMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(SlonkMaterials::BorgBeamPath));
 }
 
@@ -351,6 +352,11 @@ void ABorgCube::OnMeshesBuilt()
 	Hull->SetSimpleCollisionShapes(Geom, true);
 }
 
+EVesselPosture ABorgCube::GetPosture() const
+{
+	return !bHostile || IsDying() ? EVesselPosture::Passive : !bCharging ? EVesselPosture::Closing : ChargeLeft > 0.f ? EVesselPosture::Charging : EVesselPosture::Firing;
+}
+
 void ABorgCube::StopBeam()
 {
 	if (CuttingBeam)
@@ -398,6 +404,7 @@ void ABorgCube::Tick(float DeltaTime)
 	{
 		StopBeam();
 		Velocity = FVector::ZeroVector;
+		bCharging = false;
 		return;
 	}
 
@@ -410,6 +417,11 @@ void ABorgCube::Tick(float DeltaTime)
 	SetActorLocation(Here + Velocity * DeltaTime);
 	if (Root) { Root->ComponentVelocity = Velocity; }
 	WreckVelocity = Velocity;
+
+	// Her weapons come up as she comes within their reach, and stay up while the fight goes on.
+	if (!bCharging && Dist < BeamRangeCm * 1.5) { bCharging = true; ChargeLeft = ChargeSeconds; BeamTimer = 0.f; TorpedoTimer = 3.f; bBeamOn = false; }
+	if (!bCharging) { StopBeam(); return; }
+	if (ChargeLeft > 0.f) { ChargeLeft -= DeltaTime; return; }
 
 	// Cutting beam: bursts with pauses, straight at the player's hull.
 	BeamTimer -= DeltaTime;

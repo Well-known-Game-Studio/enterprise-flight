@@ -1,6 +1,7 @@
 #include "ShipSystemsComponent.h"
 #include "CloakContact.h"
 #include "SlonkUIRoot.h"
+#include "ContactWatch.h"
 #include "CrewRoster.h"
 #include "GameClock.h"
 #include "PlanetBody.h"
@@ -368,7 +369,7 @@ float UShipSystemsComponent::Effectiveness(EShipSystem System) const
 	const FShipSystemState& St = Systems[(int32)System];
 	// Power helps a working system more than a broken one; nothing runs on no power. Short-handed crews run it worse.
 	float E = St.Integrity * FMath::Clamp(0.4f + 0.6f * St.Power, 0.f, 1.5f) * (0.7f + 0.3f * CrewFactor());
-	if (System == EShipSystem::Shields) { E *= Alert == EAlertState::Red ? 1.15f : Alert == EAlertState::Yellow ? 1.f : 0.85f; }
+	if (System == EShipSystem::Shields && Alert == EAlertState::Red) { E *= 1.15f; }
 	return E;
 }
 
@@ -599,6 +600,7 @@ void UShipSystemsComponent::FinishResupply()
 	Crew.Fit = Crew.Complement; Crew.Injured = 0.f; Crew.Critical = 0.f; Crew.Dead = 0.f;
 	Stores.SpareParts = 1.f; Stores.MedicalSupplies = 1.f; bPartsOutReported = false; bSuppliesOutReported = false;
 	for (FShipSystemState& St : Systems) { St.Integrity = 1.f; }
+	for (FHurtTold& H : Hurts) { H = FHurtTold(); }
 	for (FOfficer& O : Officers) { O.bInjured = false; O.RecoverSeconds = 0.f; }
 	if (S)
 	{
@@ -666,7 +668,7 @@ void UShipSystemsComponent::TickRepairs(float DeltaTime)
 			St.Integrity = FMath::Min(1.f, St.Integrity + RepairPerSecond * (bTeam ? 1.f : 0.33f) * CrewFactor() * PartsK * DeltaTime);
 			Stores.SpareParts = FMath::Max(0.f, Stores.SpareParts - (St.Integrity - Before) * 0.12f);
 			if (Stores.SpareParts <= 0.f && !bPartsOutReported) { bPartsOutReported = true; Report(EStation::Engineering, TEXT("We're out of spare parts. I'm stripping what I can from the shuttles and the lounge."), FLinearColor(1.f, 0.6f, 0.4f)); }
-			if (Before < 1.f && St.Integrity >= 1.f)
+			if (Hurts[i].Mended(St.Integrity))
 			{
 				Report(EStation::Engineering, FString::Printf(TEXT("%s back to full."), *SystemName((EShipSystem)i)), FLinearColor(0.6f, 1.f, 0.6f));
 				if (UCrewRosterSubsystem* R = Roster.Get()) { R->NoteRepair(SystemName((EShipSystem)i), IsUnderFire()); }
@@ -690,9 +692,9 @@ void UShipSystemsComponent::DamageSystem(int32 Hit, float Loss, const FString& W
 	FShipSystemState& St = Systems[Hit];
 	const float Before = St.Integrity;
 	St.Integrity = FMath::Max(0.f, St.Integrity - Loss);
-	if (Before - St.Integrity > 0.02f && ReportCooldown[Hit] <= 0.f)
+	if (Hurts[Hit].IsNews(Before, St.Integrity) && ReportCooldown[Hit] <= 0.f)
 	{
-		ReportCooldown[Hit] = 6.f;
+		ReportCooldown[Hit] = 6.f; Hurts[Hit].Tell(St.Integrity);
 		const int32 Pct = FMath::RoundToInt(St.Integrity * 100.f);
 		const FString Lead = Where.IsEmpty() ? FString() : FString::Printf(TEXT("Hit in %s: "), *Where.ToLower());
 		Report(EStation::Engineering, Lead + (St.Integrity <= 0.f ? FString::Printf(TEXT("%s are out!"), *SystemName((EShipSystem)Hit))
@@ -799,19 +801,23 @@ void UShipSystemsComponent::ReinforceShields(int32 Facing)
 		if (SumMax > 0.f) { for (int32 i = 0; i < 4; ++i) { S->ShieldFacing[i] = FMath::Min(S->ShieldFacingMax[i], Total * S->ShieldFacingMax[i] / SumMax); } }
 		S->ShieldStrength = (S->ShieldFacing[0] + S->ShieldFacing[1] + S->ShieldFacing[2] + S->ShieldFacing[3]) * 0.25f;
 	}
-	Report(EStation::Tactical, ReinforcedFacing < 0 ? TEXT("Shields balanced on all facings.") : FString::Printf(TEXT("Reinforcing the %s shield."), *FacingName(ReinforcedFacing)));
+	const AStarshipPawn* Craft = Ship();
+	Report(EStation::Tactical, (ReinforcedFacing < 0 ? FString(TEXT("Shields balanced on all facings")) : FString::Printf(TEXT("Reinforcing the %s shield"), *FacingName(ReinforcedFacing)))
+		+ (Craft && !Craft->ShieldsOrdered() ? TEXT(", when they go up.") : TEXT(".")));
 }
 
-void UShipSystemsComponent::SetAlert(EAlertState NewAlert)
+void UShipSystemsComponent::SetAlert(EAlertState NewAlert, bool bByWatch)
 {
+	if (const AStarshipPawn* S = Ship(); S && S->Watch && !bByWatch) { S->Watch->CaptainSets(NewAlert); }   // (given again, it is the captain's order now)
 	if (Alert == NewAlert) { return; }
 	Alert = NewAlert;
 	if (UCrewRosterSubsystem* R = Roster.Get()) { R->NoteAlert(Alert); }
+	if (bByWatch) { return; }
 	switch (Alert)
 	{
 	case EAlertState::Red: Report(EStation::Tactical, TEXT("Red alert. Shields to full, phasers charging, all decks brace."), FLinearColor(1.f, 0.35f, 0.3f)); break;
 	case EAlertState::Yellow: Report(EStation::Tactical, TEXT("Yellow alert. Shields up."), FLinearColor(1.f, 0.85f, 0.4f)); break;
-	default: Report(EStation::Tactical, TEXT("Standing down. Condition green."), FLinearColor(0.6f, 1.f, 0.6f)); break;
+	default: Report(EStation::Tactical, TEXT("Standing down. Condition green, shields lowered."), FLinearColor(0.6f, 1.f, 0.6f)); break;
 	}
 }
 
@@ -848,11 +854,13 @@ FString UShipSystemsComponent::ConnName() const
 	return O ? O->Speaker() : StationName(Conn);
 }
 
-void UShipSystemsComponent::UnderFire()
+float UShipSystemsComponent::WatchWits() const
 {
-	if (Conn == EStation::Count || Alert != EAlertState::Green) { return; }
-	SetAlert(EAlertState::Yellow);
-	Report(Conn, TEXT("We're taking fire. Shields up. Captain to the bridge."), FLinearColor(1.f, 0.8f, 0.3f));
+	const UCrewRosterSubsystem* R = Roster.Get();
+	const ECrewDepartment D = UCrewRosterSubsystem::DepartmentOf(EStation::Tactical);
+	const FCrewMember* M = R ? R->Head(D) : nullptr;
+	if (M && !M->IsFit()) { M = R->Second(D); }
+	return M ? FMath::Clamp((UCrewRosterSubsystem::Able(*M, UCrewRosterSubsystem::SkillOf(D)) - 20.f) / 60.f, 0.f, 1.f) : 0.3f;
 }
 
 void UShipSystemsComponent::DivertPower(EShipSystem To)

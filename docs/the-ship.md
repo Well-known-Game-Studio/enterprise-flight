@@ -8,7 +8,7 @@ You are the captain of the Enterprise-A: 305 metres of ship with five hundred an
 
 ## Combat
 
-Phasers, photon torpedoes, shields with a visible bubble, hull damage, a tractor beam and a Borg cube that shoots back, its torpedoes bursting against the hull where they land (the engine's radial damage never reached a hull this long: it measured from the ship's centre, so the ships take a burst directly, at the nearest point of the hull). Lock the nearest target and fire; the HUD tracks shields and hull. On the Enterprise-A the phaser banks fire from the emitters painted on the hull, twin beams from each dual bank, and the RCS plumes leave its painted thruster ports; both come from one scan of the hull textures (`tools/rcs_ports/find_ports.py`).
+Phasers, photon torpedoes, shields with a visible bubble, hull damage and a tractor beam. Torpedoes burst against the hull where they land (the engine's radial damage never reached a hull this long: it measured from the ship's centre, so the ships take a burst directly, at the nearest point of the hull). Lock the nearest target and fire; the HUD tracks shields and hull. The Borg are not met in ordinary flight: `ship meet borg 150` puts a cube 150 km off for a fight whenever one is wanted. On the Enterprise-A the phaser banks fire from the emitters painted on the hull, twin beams from each dual bank, and the RCS plumes leave its painted thruster ports; both come from one scan of the hull textures (`tools/rcs_ports/find_ports.py`).
 
 https://github.com/user-attachments/assets/77b4a194-d3a0-4cb2-a4f4-148228e0b8bb
 
@@ -16,11 +16,19 @@ https://github.com/user-attachments/assets/77b4a194-d3a0-4cb2-a4f4-148228e0b8bb
 
 The ship is a crewed machine. Seven systems carry their own integrity and power share: shields, phasers, torpedo launchers, warp drive, impulse engines, sensors and life support. A hit that gets through the shields breaks one of them, and a broken system shows: shield emitters at half mean a half-size grid that recharges slowly, phaser banks at a quarter fire a quarter of the beam, a warp drive below eighty per cent cannot hold its top factor, dead impulse engines crawl. The senior staff are named and report to the captain: Lt. Cmdr. Rhys Dahl in engineering calls out what broke and when the damage-control team has it back, Lt. Sorek at tactical calls alerts and locks.
 
-Rather than sliders the captain gives orders. `,` opens the engineering board with every system's integrity bar and power, a button to divert power to it (that system to 150 %, the rest sharing the remainder) and one to send the damage-control team there (or leave it to the chief, who takes the worst first and patches the hull when nothing else is broken), and the bridge log of everything the crew said. `.` opens tactical: alert state, shields, phasers, tubes, the locked target and the contacts in range with bearing, kind and hull, and the orders to lock, clear and fire. 5, 6 and 7 are condition green, yellow alert and red alert: yellow turns the HUD amber and warms the bridge lighting; red turns both red, pulses the bridge lights, stiffens the shields and gets the crew bracing, so a hit breaks less. Every order has a console form too: `ship order alert red`, `ship order power shields`, `ship order repair warp`, `ship order report`.
+Rather than sliders the captain gives orders. `,` opens the engineering board with every system's integrity bar and power, a button to divert power to it (that system to 150 %, the rest sharing the remainder) and one to send the damage-control team there (or leave it to the chief, who takes the worst first and patches the hull when nothing else is broken), and the bridge log of everything the crew said. `.` opens tactical: alert state, shields, phasers, tubes, the locked target and the contacts in range with bearing, kind and hull, and the orders to lock, clear and fire. 5, 6 and 7 are condition green, yellow alert and red alert: at green the shields are down, whatever charge the grid holds, and stop nothing; yellow raises them, which takes two and a half seconds, turns the HUD amber and warms the bridge lighting; red turns both red, pulses the bridge lights, stiffens the shields and gets the crew bracing, so a hit breaks less. Every order has a console form too: `ship order alert red`, `ship order power shields`, `ship order repair warp`, `ship order report`.
 
 ![The engineering board clean and under repair, the team on the warp drive, and the status report in the bridge log](https://github.com/user-attachments/assets/39a22321-0c0b-4f47-a523-e08d594336e1)
 
 ![Tactical at condition green and at red alert; the bridge lit for red and for yellow alert](https://github.com/user-attachments/assets/1bf5ede7-269c-41d7-8b36-f9a30604fddc)
+
+### Contacts and the watch
+
+A Starfleet ship, a station or a merchant says who she is. A ship that keeps her name to herself is first only a contact: with whole sensors something is seen to be there from 50,000 km, what she is can be made out from 3,000 km, and who she is takes a scan, or a look at her hull from within 25 km. Damaged sensors reach less far. Till then the markers, the nav list, the chart, the tactical board and the crew all call her what the bridge has of her, "Contact 3" or "Contact 3, Klingon D7", and a ship nobody has seen is on none of them.
+
+Somebody watches the board while the captain does other things. The officer at tactical says when strangers turn up and when they can be made out, one word for however many there are, and names anyone who means harm: that she is there, that she is coming on, that her weapons are charging, that she is firing, each once, with her bearing and range. Before the first shot the shields are up, since the watch goes to yellow alert by itself for a foe made out, a ship that cloaks in plain sight, a hit from nowhere, or our own fire on another ship. A sharp officer sees it in half a second and a poor or missing one takes over two. The flight display names the worst of them, with where she is and what she is about, and an arrow at the edge of the view points to her.
+
+What the watch raised it lowers again after forty quiet seconds. It leaves the captain's own orders alone: a red alert is kept till it is lifted, with a word when the board has been clear for a minute, and a captain who goes to green with an enemy lying there has it at green till she does something more.
 
 ### The crew under fire
 
@@ -56,7 +64,7 @@ Other peoples build to their own taste. A people nobody has met gets one of six 
 
 ![Three unknown peoples' ships, each beside the station the same people built](media/vessel_cultures.jpg)
 
-Klingon, Romulan, Orion, Andorian, Vulcan and Tellarite hulls each have a line of their own too, the Romulans with a cloak that a sensor sweep (`ship sweep`) shows through for a moment. They can be placed in the editor, and are not in the game's own traffic yet. How the designs are made, and the seeds to see each by: [ships and stations](vessel-generation.md).
+Klingon, Romulan, Orion, Andorian, Vulcan and Tellarite hulls each have a line of their own too, the Romulans with a cloak that a sensor sweep (`\`, or `ship sweep`) shows through for a moment. They can be placed in the editor, and are not in the game's own traffic yet. How the designs are made, and the seeds to see each by: [ships and stations](vessel-generation.md).
 
 https://github.com/user-attachments/assets/c3715b89-3650-4fff-abd2-6414bca71515
 
@@ -74,7 +82,7 @@ The ship stays parked where you left it, over the same valley, and is the nav ta
 
 ## On foot
 
-F stands the captain up out of the chair. The senior officer on the bridge takes the conn and holds whatever course, speed and orders were set, and the display names who has the ship. If she is fired on while you are away, the officer of the watch goes to yellow alert, raises the shields and calls you to the bridge.
+F stands the captain up out of the chair. The senior officer on the bridge takes the conn and holds whatever course, speed and orders were set, and the display names who has the ship. If an enemy turns up while you are away, or she is fired on, the officer of the watch goes to yellow alert, which raises the shields, and calls you to the bridge.
 
 W A S D walks, Shift runs, the mouse looks, and V changes between the helmet's view and a view of yourself. F uses what you stand at: the chair, a lift door, a console, the shuttle, the transporter pad.
 

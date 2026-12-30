@@ -55,6 +55,9 @@
 #include "Fleet.h"
 #include "LcarsPanels.h"
 #include "CrewPanel.h"
+#include "ContactWatch.h"
+#include "SpaceTraffic.h"
+#include "BorgCube.h"
 #include "CrewRoster.h"
 #include "StarChartPanel.h"
 #include "MsdPanel.h"
@@ -149,6 +152,7 @@ AStarshipPawn::AStarshipPawn()
 	Weapons = CreateDefaultSubobject<UStarshipWeaponsComponent>(TEXT("Weapons"));
 	Scanner = CreateDefaultSubobject<UScienceScannerComponent>(TEXT("Scanner"));
 	Systems = CreateDefaultSubobject<UShipSystemsComponent>(TEXT("Systems"));
+	Watch = CreateDefaultSubobject<UContactWatchComponent>(TEXT("Watch"));
 
 	// Chase camera on a spring arm. Location lag is deliberately off: at impulse speeds the lag
 	// distance would already be kilometres; rotation lag gives the weighty feel instead.
@@ -1366,6 +1370,7 @@ void AStarshipPawn::SetupHullLights()
 void AStarshipPawn::HandleCollision(const FHitResult& Hit)
 {
 	AddCameraShake(0.8f);
+	if (ShieldUp <= 0.f) { return; }   // (a bump: the shields, when they are up, are what it wears)
 	if (Shield)
 	{
 		const FVector Point = Hit.ImpactPoint.IsNearlyZero() ? GetActorLocation() + GetActorForwardVector() * GetShipLengthCm() * 0.5f : FVector(Hit.ImpactPoint);
@@ -1374,6 +1379,52 @@ void AStarshipPawn::HandleCollision(const FHitResult& Hit)
 	for (float& F : ShieldFacing) { F = FMath::Max(F - 4.f, 0.f); }
 	ShieldStrength = (ShieldFacing[0] + ShieldFacing[1] + ShieldFacing[2] + ShieldFacing[3]) * 0.25f;
 	ShieldRechargeTimer = ShieldRechargeDelay;
+}
+
+float AStarshipPawn::ShieldsStop(int32 Facing, float Damage)
+{
+	// (Shields on their way up stop a part of it, and shields that are down none.)
+	float Stopped = 0.f;
+	if (Facing >= 0)
+	{
+		Stopped = FMath::Min(ShieldFacing[Facing], Damage * ShieldUp);
+		ShieldFacing[Facing] -= Stopped;
+	}
+	else
+	{
+		const float Total = ShieldFacing[0] + ShieldFacing[1] + ShieldFacing[2] + ShieldFacing[3];
+		Stopped = FMath::Min(Total, Damage * ShieldUp);
+		if (Total > 0.f) { for (int32 i = 0; i < 4; ++i) { ShieldFacing[i] -= Stopped * ShieldFacing[i] / Total; } }
+	}
+	ShieldStrength = (ShieldFacing[0] + ShieldFacing[1] + ShieldFacing[2] + ShieldFacing[3]) * 0.25f;
+	return Stopped;
+}
+
+void AStarshipPawn::TickShields(float DeltaTime, float SimDt)
+{
+	const bool bShieldsWanted = ShieldsOrdered();
+	if (bShieldsWanted && ShieldUp <= 0.f && Shield && !IsShuttle())
+	{
+		// The bubble shows for a moment as it closes round her.
+		for (const FVector& At : { FVector(1.0, 0.0, 0.0), FVector(-1.0, 0.0, 0.0), FVector(0.0, 1.0, 0.0), FVector(0.0, -1.0, 0.0) }) { Shield->RegisterImpact(GetActorTransform().TransformPosition(At * GetShipLengthCm()), 0.35f); }
+	}
+	ShieldUp = IsShuttle() ? 1.f : FMath::FInterpConstantTo(ShieldUp, bShieldsWanted ? 1.f : 0.f, DeltaTime, 1.f / FMath::Max(bShieldsWanted ? ShieldRaiseSeconds : ShieldLowerSeconds, 0.01f));
+	ShieldRechargeTimer -= SimDt;
+	if (ShieldRechargeTimer <= 0.f)
+	{
+		for (int32 i = 0; i < 4; ++i) { ShieldFacing[i] = FMath::Min(ShieldFacing[i] + ShieldRechargePerSecond * SimDt, ShieldFacingMax[i]); }
+	}
+	for (int32 i = 0; i < 4; ++i) { ShieldFacing[i] = FMath::Min(ShieldFacing[i], ShieldFacingMax[i]); }
+	ShieldStrength = (ShieldFacing[0] + ShieldFacing[1] + ShieldFacing[2] + ShieldFacing[3]) * 0.25f;
+}
+
+bool AStarshipPawn::ShieldsOrdered() const { return IsShuttle() || !Systems || Systems->GetAlert() != EAlertState::Green; }
+
+FString AStarshipPawn::ShieldText() const
+{
+	const int32 Charge = FMath::RoundToInt(GetShieldFraction() * 100.f);
+	if (!ShieldsOrdered()) { return ShieldUp > 0.f ? FString(TEXT("Coming down")) : Charge >= 99 ? FString(TEXT("Down")) : FString::Printf(TEXT("Down, charged %d%%"), Charge); }
+	return ShieldUp < 1.f ? FString(TEXT("Going up")) : FString::Printf(TEXT("%d%%"), Charge);
 }
 
 int32 AStarshipPawn::ShieldFacingOf(const FVector& WorldPoint) const
@@ -1391,7 +1442,6 @@ int32 AStarshipPawn::ShieldFacingOfLocal(const FVector& L) const
 float AStarshipPawn::TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser)
 {
 	const float Applied = Super::TakeDamage(DamageAmount, DamageEvent, EventInstigator, DamageCauser);
-	if (Applied > 0.f && Systems) { Systems->UnderFire(); }
 	if (Applied <= 0.f)
 	{
 		return Applied;
@@ -1430,25 +1480,11 @@ float AStarshipPawn::TakeDamage(float DamageAmount, const FDamageEvent& DamageEv
 	}
 	// The facing the hit lands on takes it; what it cannot hold goes through to the hull there. Damage with no place
 	// (the crush of an atmosphere, a scripted hit) is borne by the whole grid, each facing giving in proportion.
-	float Absorbed = 0.f;
-	if (bLocated)
-	{
-		const int32 Facing = ShieldFacingOf(Point);
-		if (Shield && ShieldFacing[Facing] > 0.f)
-		{
-			Shield->RegisterImpact(Point, FMath::Clamp(Applied / 10.f, 0.3f, 3.f));
-		}
-		Absorbed = FMath::Min(ShieldFacing[Facing], Applied);
-		ShieldFacing[Facing] -= Absorbed;
-	}
-	else
-	{
-		const float Total = ShieldFacing[0] + ShieldFacing[1] + ShieldFacing[2] + ShieldFacing[3];
-		Absorbed = FMath::Min(Total, Applied);
-		if (Total > 0.f) { for (int32 i = 0; i < 4; ++i) { ShieldFacing[i] -= Absorbed * ShieldFacing[i] / Total; } }
-	}
-	ShieldStrength = (ShieldFacing[0] + ShieldFacing[1] + ShieldFacing[2] + ShieldFacing[3]) * 0.25f;
+	const int32 Struck = bLocated ? ShieldFacingOf(Point) : -1;
+	if (bLocated && Shield && ShieldFacing[Struck] * ShieldUp > 0.f) { Shield->RegisterImpact(Point, FMath::Clamp(Applied / 10.f, 0.3f, 3.f)); }
+	const float Absorbed = ShieldsStop(Struck, Applied);
 	HullIntegrity = FMath::Max(HullIntegrity - (Applied - Absorbed) * 0.5f, 1.f);
+	if (Watch) { Watch->Struck(Struck, DamageCauser, Struck >= 0 ? ShieldFacing[Struck] / FMath::Max(ShieldFacingMax[Struck], 1.f) : 1.f, ShieldUp > 0.5f); }
 	if (Systems)
 	{
 		if (bLocated)
@@ -1628,13 +1664,7 @@ void AStarshipPawn::Tick(float DeltaTime)
 	TickHarbour(DeltaTime);
 	TickClock(DeltaTime);
 	const float SimDt = UGameClockSubsystem::Sim(this, DeltaTime);
-	ShieldRechargeTimer -= SimDt;
-	if (ShieldRechargeTimer <= 0.f)
-	{
-		for (int32 i = 0; i < 4; ++i) { ShieldFacing[i] = FMath::Min(ShieldFacing[i] + ShieldRechargePerSecond * SimDt, ShieldFacingMax[i]); }
-	}
-	for (int32 i = 0; i < 4; ++i) { ShieldFacing[i] = FMath::Min(ShieldFacing[i], ShieldFacingMax[i]); }
-	ShieldStrength = (ShieldFacing[0] + ShieldFacing[1] + ShieldFacing[2] + ShieldFacing[3]) * 0.25f;
+	TickShields(DeltaTime, SimDt);
 	ApplyExposure();
 	// A giant has no ground: the painted deck is the 10 bar level, and above about 3 bar the hull starts to give.
 	if (Movement && !Movement->bWarpActive && Movement->AltitudeAGLCm < 2.0e7)
@@ -1690,7 +1720,7 @@ void AStarshipPawn::Tick(float DeltaTime)
 	{
 		const float WarpFrac = WarpDrive ? FMath::Clamp(WarpDrive->WarpFactor / 9.f, 0.f, 1.f) * (WarpDrive->GetState() == EWarpState::AtWarp ? 1.f : 0.3f) : 0.f;
 		const bool bRed = Systems && Systems->GetAlert() == EAlertState::Red;
-		BridgeInterior->SetLiveReadouts(GetShieldFraction(), GetHullFraction(), Movement ? (float)Movement->Throttle : 0.f, WarpFrac, bRed || ShieldStrength < MaxShieldStrength * 0.25f);
+		BridgeInterior->SetLiveReadouts(GetShieldFraction() * ShieldUp, GetHullFraction(), Movement ? (float)Movement->Throttle : 0.f, WarpFrac, bRed || (ShieldsOrdered() && ShieldStrength < MaxShieldStrength * 0.25f));
 		BridgeInterior->SetAlertLighting(Systems ? (int32)Systems->GetAlert() : 0, GetWorld()->GetTimeSeconds());
 	}
 	UpdateCameras(DeltaTime);
@@ -4824,7 +4854,31 @@ void AStarshipPawn::ProcessDebugCommand()
 	}
 	else if (Op == TEXT("sweep") && Scanner)
 	{
-		ScreenMessage(Scanner->ActiveSweep() ? TEXT("Active sweep") : TEXT("Sweep unavailable"), FColor::Cyan);
+		SensorSweep();
+	}
+	else if (Op == TEXT("meet"))
+	{
+		// meet <borg|stranger|a class or its people> [km] [degrees off the bow]: another ship, whenever one is wanted.
+		const FString Who = ArgStr(1);
+		const double Km = FMath::Clamp(Arg(2, 600.f), 5.f, 100000.f), Off = FMath::DegreesToRadians(Arg(3, 0.f));
+		const FVector At = GetActorTransform().TransformPositionNoScale(FVector(FMath::Cos(Off), FMath::Sin(Off), 0.0) * Km * 1.0e5);
+		// (The first class whose kind has the word in it, spaces and marks aside.)
+		auto Plain = [](const FString& From) { FString To; for (TCHAR Ch : From.ToLower()) { if (FChar::IsAlnum(Ch)) { To += Ch; } } return To; };
+		TOptional<EStarshipClass> Class;
+		if (Who == TEXT("stranger")) { Class = EStarshipClass::Visitor; }
+		for (int32 i = 1; !Class.IsSet() && !Plain(Who).IsEmpty() && i <= (int32)EStarshipClass::TellariteTug; ++i)
+		{
+			if (i != (int32)EStarshipClass::Visitor && Plain(SlonkWatch::KindOf((EStarshipClass)i)).Contains(Plain(Who))) { Class = (EStarshipClass)i; }
+		}
+		ASpaceVessel* Met = nullptr;
+		FRandomStream Rng(FMath::Rand());
+		for (TActorIterator<ASpaceTraffic> It(GetWorld()); It && !Met; ++It)
+		{
+			if (Who == TEXT("borg")) { Met = Cast<ASpaceVessel>(It->SpawnBorg(At, Rng)); }
+			else if (Class.IsSet()) { Met = It->SpawnShip(*Class, At, Rng); }
+		}
+		if (Met) { UE_LOG(LogTemp, Log, TEXT("meet: %s at %.0f km, %.0f degrees off the bow"), *Met->GetDisplayName(), Km, FMath::RadiansToDegrees(Off)); }
+		else { ScreenMessage(FString::Printf(TEXT("meet: nobody called \"%s\" (try borg, stranger, klingon, romulan, orion, andorian, vulcan, tellarite, freighter, or a class)"), *Who), FColor::Orange); }
 	}
 	else if (Op == TEXT("scan"))
 	{
@@ -5049,6 +5103,8 @@ void AStarshipPawn::ToggleScan()
 			{
 				FNavObject Info;
 				if (H->GetNavTargetInfo(Info)) { Candidate = Info.Actor; Label = Info.Label; }
+				// (The record goes by a ship's own name, whatever she is called till it is made.)
+				if (const ASpaceVessel* V = Cast<ASpaceVessel>(Candidate)) { Label = V->GetDisplayName(); }
 			}
 		}
 		bOk = Scanner->BeginScan(Candidate, Label, Reason);
@@ -5058,6 +5114,14 @@ void AStarshipPawn::ToggleScan()
 		ScreenMessage(FString::Printf(TEXT("Science: %s"), *Reason), FColor::Orange);
 		UE_LOG(LogTemp, Log, TEXT("Science: %s"), *Reason);
 	}
+}
+
+void AStarshipPawn::SensorSweep()
+{
+	if (!Scanner) { return; }
+	const bool bGone = Scanner->ActiveSweep();
+	const FString Why = Scanner->SweepSecondsLeft() > 0.f ? FString::Printf(TEXT("The array is still recovering, Captain. %d seconds."), FMath::CeilToInt(Scanner->SweepSecondsLeft())) : FString(TEXT("No sweep at warp, Captain."));
+	if (Systems) { Systems->Report(EStation::Science, bGone ? FString(TEXT("Sweeping everything within twelve kilometres.")) : Why); }
 }
 
 bool AStarshipPawn::HandleCraftCommand(const FString& Op, const TArray<FString>& Args)
@@ -6270,9 +6334,9 @@ void AStarshipPawn::HandleCrewCommand(const TArray<FString>& Args)
 	{
 		int32 Next = 3; const FCrewMember* M = Person(2, &Next);
 		const FString W = Word(Next).ToLower();
-		const ECrewWatch Watch = W.StartsWith(TEXT("b")) ? ECrewWatch::Beta : W.StartsWith(TEXT("g")) ? ECrewWatch::Gamma : ECrewWatch::Alpha;
+		const ECrewWatch Shift = W.StartsWith(TEXT("b")) ? ECrewWatch::Beta : W.StartsWith(TEXT("g")) ? ECrewWatch::Gamma : ECrewWatch::Alpha;
 		if (!M) { Say(TEXT("Who?"), FColor::Orange); return; }
-		R->SetWatch(M->Id, Watch, Reply); Say(Reply);
+		R->SetWatch(M->Id, Shift, Reply); Say(Reply);
 	}
 	else if (What == TEXT("post"))
 	{
@@ -6396,12 +6460,13 @@ TConstArrayView<const TCHAR*> AStarshipPawn::ConsoleHelp()
 		TEXT("ship impact [status|raise [<world>]|deflect|shatter|hit]  (a rock on a course for an inhabited world; the dev ops for testing)"),
 		TEXT("ship camera [chase|bridge|cinematic|front|port|starboard|top|bottom|stern] | zoom <x> | look <yaw> <pitch> [s]"),
 		TEXT("ship warpvis [classic|real] | cscale <0..1> | systems | shipwarp [km] [far]"),
+		TEXT("ship meet <borg|stranger|klingon|romulan|orion|andorian|vulcan|tellarite|freighter|a class> [km] [degrees off the bow]  (another ship, whenever one is wanted; the Borg come for you from 200 km)"),
 		TEXT("ship hover <m> [canyon] | hover off | terrain goto <canyon|mesa|badlands|cliffs|city|mountain|dune|coast|river|stream|lake|lake:<pink, peat, algae...>|meeting|fall|delta|estuary|linea|green|forest|giants|geology|land|substellar|ring|nightcap|arch|monolith|greatring|reef|mound|shell|skyrock|landmark|geyser|spring|steam|mud|plume> <alt m> [across|sun|away|along|uphill|giant] [night] [off <m>|near|at] | terrain watch <geyser|spring|steam|mud|plume|dir:x,y,z> [m off] [m up] [degrees round] | terrain watch off | terrain rocks [on|off|density <x>|check]"),
 		TEXT("ship fauna [status|on|off|density <x>|only <flier|herd|mote|leaper|floater|all>|startle|time <s>|strange <0..1>|cells|plans|habitat [km]] | fauna goto <flier|herd|leaper|floater> <alt m> [night] [species <n>] | fauna goto mote <alt m> [night|dusk|day] | fauna watch [kind|any] [m] [low|off]  (the animals of the world below: flocks, herds, motes, leaping fish, the strange worlds' sky-jellies; slonk.Fauna.Splash 0 throws no splashes)"),
 		TEXT("ship target [nearest|clear] | phasers [off] | torpedo | tractor | spawnplanet <archetype> [radius km] [hazy] [strange <0..1>] [seed <n>] [locked] [day <hours>] [storms <kind>] [star <m|k|g|f|a>] [geology <kind>] [landmarks <kind|all>] [kind <rocky|icy|lava>] | people [none|stone|iron|industrial|modern|starfaring] [organic] [cliff]"),
 		TEXT("ship shuttle  (launch the shuttlecraft; aboard it, dock when the bay is within 500 m) | ship takeoff | ship bay [open|close]"),
 		TEXT("ship stand | ship away  (out of the chair, and out by the airlock; on foot the word is away: away use | away board | away jump | away boots on|off)"),
-		TEXT("ship scan [stop]  (sensors on the locked / nav target; landed: survey the ground) | ship science [reset]"),
+		TEXT("ship scan [stop]  (sensors on the locked / nav target; landed: survey the ground) | ship sweep  (what is cloaked within 12 km, for a moment) | ship science [reset]"),
 		TEXT("ship ui menu | chart | science | engineering | tactical | medical | crew | msd | controls | settings | close | click <button> | key <key>   (the LCARS panels)"),
 		TEXT("ship crew list [dept] | show <name> | trouble | promote|demote|commend|reprimand <name> [why] | watch <name> alpha|beta|gamma | post <name> <dept> | leave <name> [days] | talk <name> listen|encourage|order|promise | recruits | signon <n> | discharge <name> | memorial | check <skill> <difficulty> [group:<people>] [names] | experience <tag> [intensity] [group] [place:<name>] [choice] [names] | trust | time <hours> | stardate | reset [seed]"),
 		TEXT("ship order alert red|yellow|green | power <system>|balance | repair <system>|auto | shields fore|aft|port|starboard|even | triage critical|walking | resupply | report"),
@@ -6664,6 +6729,7 @@ void AStarshipPawn::TickClock(float DeltaTime)
 	auto Low = [&Cap, &Why](float C, const FString& W) { if (C < Cap) { Cap = C; Why = W; } };
 	if (Systems && Systems->GetAlert() == EAlertState::Red) { Low(1.f, TEXT("red alert")); }
 	if (Systems && Systems->IsUnderFire()) { Low(1.f, TEXT("under fire")); }
+	if (Watch && Watch->IsThreatened()) { Low(1.f, TEXT("an enemy at hand")); }
 	// Held in a fold in time, the watch's hours are spent by what the captain has done in them, not by the reading
 	// of the board: the clock runs as the console's does.
 	// (A leviathan alongside is the same: what is done under it is what brings it on, never the waiting.)

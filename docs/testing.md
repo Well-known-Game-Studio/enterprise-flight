@@ -23,7 +23,7 @@ python tools/run_tests.py                 # every test
 | What is run | Tests | On a 24-core PC with 64 GB |
 |---|---|---|
 | `--quick` | about 260 | under a minute |
-| everything | 345 | about 15 minutes (50 in one editor, before) |
+| everything | 351 | about 15 minutes (50 in one editor, before) |
 
 Run the quick ones as you work, the whole of the system you changed when you think it is done, and everything before a
 merge. Nearly all of the full run's time goes on making land and looking at it.
@@ -49,6 +49,13 @@ If you write a slow test:
   automation folder, which every editor empties when it starts.
 - When you check how long something takes, leave a wide margin, or take the best or the middle of several rounds, on the
   test's own thread, while nothing else in the test is running.
+
+`Slonk.Watch` runs the officer on watch with no world round it: what is known of a ship from each distance and with hurt
+sensors, that her name is never said before it is known, one word for five strangers, a cube told of once at each thing
+it does and the shields up before it fires, hits from where nobody can be seen, a shield called as it runs low and as it
+goes, the captain's own orders left to stand, a ship that cloaks in plain sight; and with a ship, that the shields stop
+nothing at condition green, a part on their way up, and gain no charge by being lowered and raised. `ship meet
+<who> [km] [degrees]` calls up a cube, or a ship of any class, to see it all by.
 
 What is covered now: the complement (502 named people, every department with a head, deterministic by seed), a
 check that cannot fail and one that cannot pass, an experience moving trust, a transfer out and a join back (the

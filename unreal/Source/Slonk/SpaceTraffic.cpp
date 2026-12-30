@@ -15,6 +15,7 @@
 #include "PlanetBody.h"
 #include "SpaceVessel.h"
 #include "BorgCube.h"
+#include "ContactWatch.h"
 #include "SlonkLoadSubsystem.h"
 #include "SlonkTiming.h"
 
@@ -130,6 +131,7 @@ void ASpaceTraffic::SpawnPatrolShip(FRandomStream& Rng, const FVector& Loc, cons
 		PassedNames.Add(NextShipName());
 		Ship->CivilizationSeed=Orbital->CivilizationSeed;
 		Ship->ShipClass=EStarshipClass::Visitor;
+		Ship->bDeclares=false;   // (a people of its own owes nobody its ships' names)
 		Ship->Seed=Rng.RandRange(1,1<<20);
 		Ship->SizeCm=Rng.FRandRange(23500.f,48500.f);
 		Ship->VesselName=FString::Printf(TEXT("%s Patrol %d"),*Orbital->VesselName,Index+1);
@@ -363,14 +365,40 @@ void ASpaceTraffic::SpawnStartShips()
 	{
 		const float A = Rng.FRandRange(0.f, 2.f * PI);
 		const FVector Loc = Base + FVector(FMath::Cos(A), FMath::Sin(A), 0.05f) * BorgDistanceCm;
-		const FTransform CubeXf(FRotator(0.f, Rng.FRandRange(0.f, 360.f), 0.f), Loc);
-		if (ABorgCube* Cube = World->SpawnActorDeferred<ABorgCube>(ABorgCube::StaticClass(), CubeXf, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
-		{
-			Cube->Seed = Rng.RandRange(1, 1 << 20);
-			Cube->FinishSpawning(CubeXf);
-			Spawned.Add(Cube);
-		}
+		SpawnBorg(Loc, Rng);
 	}
+}
+
+AProceduralStarship* ASpaceTraffic::SpawnShip(EStarshipClass Class, const FVector& Loc, FRandomStream& Rng)
+{
+	UWorld* World = GetWorld();
+	const FTransform Xf(FRotator(0.f, Rng.FRandRange(0.f, 360.f), 0.f), Loc);
+	AProceduralStarship* Ship = World ? World->SpawnActorDeferred<AProceduralStarship>(AProceduralStarship::StaticClass(), Xf, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn) : nullptr;
+	if (!Ship) { return nullptr; }
+	Ship->ShipClass = Class;
+	Ship->bDeclares = Class != EStarshipClass::Visitor;   // (and others by their class)
+	Ship->Seed = Rng.RandRange(1, 1 << 20);
+	Ship->SizeCm = SlonkDesign::WorkingLength(Class);
+	if (SlonkDesign::IsFleetClass(Class)) { Ship->VesselName = NextShipName(); }
+	else { const FString Kind = SlonkWatch::KindOf(Class); Ship->VesselName = FString::Printf(TEXT("%s%s %d"), *Kind.Left(1).ToUpper(), *Kind.Mid(1), Rng.RandRange(10, 99)); }
+	Ship->HomeLocation = Loc;
+	Ship->CruiseSpeed = 0.0;
+	Ship->bCanWarp = false;
+	Ship->FinishSpawning(Xf);
+	Spawned.Add(Ship);
+	return Ship;
+}
+
+ABorgCube* ASpaceTraffic::SpawnBorg(const FVector& Loc, FRandomStream& Rng)
+{
+	UWorld* World = GetWorld();
+	const FTransform CubeXf(FRotator(0.f, Rng.FRandRange(0.f, 360.f), 0.f), Loc);
+	ABorgCube* Cube = World ? World->SpawnActorDeferred<ABorgCube>(ABorgCube::StaticClass(), CubeXf, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn) : nullptr;
+	if (!Cube) { return nullptr; }
+	Cube->Seed = Rng.RandRange(1, 1 << 20);
+	Cube->FinishSpawning(CubeXf);
+	Spawned.Add(Cube);
+	return Cube;
 }
 
 #if WITH_DEV_AUTOMATION_TESTS

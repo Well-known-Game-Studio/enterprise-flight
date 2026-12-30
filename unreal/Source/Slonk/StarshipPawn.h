@@ -91,6 +91,7 @@ struct FStarshipLightSpec
 
 class AShuttlecraftPawn;
 class UScienceScannerComponent;
+class UContactWatchComponent;
 class UShipSystemsComponent;
 
 UCLASS()
@@ -255,6 +256,20 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Defence") float ShieldRechargePerSecond = 5.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Defence") float ShieldRechargeDelay = 4.f;
 	UPROPERTY(BlueprintReadOnly, Category = "Defence") float HullIntegrity = 100.f;
+	/** The grid takes this long to go up, and to come down. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Defence") float ShieldRaiseSeconds = 2.5f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Defence") float ShieldLowerSeconds = 1.f;
+	/** The shields are to be up: at any alert. (At condition green they are down, and the grid keeps its charge.) A shuttle's
+	 *  always are, for dust and weather. */
+	UFUNCTION(BlueprintPure, Category = "Starship|Defence") bool ShieldsOrdered() const;
+	/** How far up they are, 0 to 1. What they stop goes by it. */
+	UFUNCTION(BlueprintPure, Category = "Starship|Defence") float GetShieldsUp() const { return ShieldUp; }
+	/** The grid goes up or down in the player's seconds, and takes its charge in the world's. */
+	void TickShields(float DeltaTime, float SimDt);
+	/** What of this damage the shields stop, and lose the charge for: one facing's, or with -1 (a hit with no place) all four's. */
+	float ShieldsStop(int32 Facing, float Damage);
+	/** "Down, charged 60%", "Going up", "85%". */
+	FString ShieldText() const;
 
 	UFUNCTION(BlueprintPure, Category = "Starship|Defence") float GetShieldFraction() const { return MaxShieldStrength > 0.f ? ShieldStrength / MaxShieldStrength : 0.f; }
 	UFUNCTION(BlueprintPure, Category = "Starship|Defence") float GetHullFraction() const { return HullIntegrity / 100.f; }
@@ -263,6 +278,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Starship|Defence") void ToggleTractorBeam();
 	/** Start a scan of the locked target, else the nav target (the ground under a landed craft); cancels a running one. */
 	UFUNCTION(BlueprintCallable, Category = "Starship|Science") void ToggleScan();
+	/** One loud pulse of the sensors, that shows for a moment what is cloaked close by; the science officer says how it went. */
+	UFUNCTION(BlueprintCallable, Category = "Starship|Science") void SensorSweep();
 	/** A line in the on-screen message stack (the newest at the foot; what is said in one breath, with no speaker, is one message). */
 	/** What `ship help` tells: the commands, a line to each kind. */
 	static TConstArrayView<const TCHAR*> ConsoleHelp();
@@ -293,6 +310,10 @@ public:
 	/** The ship as a crewed machine: subsystem integrity and power, alert state, orders, the senior staff. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UShipSystemsComponent> Systems;
+
+	/** What the bridge knows of the ships about her, and the officer who keeps an eye on them. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UContactWatchComponent> Watch;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components|Cameras")
 	TObjectPtr<USpringArmComponent> ChaseArm;
@@ -825,6 +846,7 @@ public:
 
 private:
 	float ShieldRechargeTimer = 0.f;
+	float ShieldUp = 0.f;
 	float CrushWarnTimer = 0.f;
 
 	int32 ThrusterMaterialIndex = INDEX_NONE;

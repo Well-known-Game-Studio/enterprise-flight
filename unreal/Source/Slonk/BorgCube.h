@@ -54,8 +54,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Borg|Materials")
 	TSoftObjectPtr<UMaterialInterface> BeamMaterial;
 
+	/** Seconds her weapons take to come up, once she is near enough to use them: a ship that is watching has that long. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Borg")
+	float ChargeSeconds = 4.f;
+
 	UFUNCTION(BlueprintPure, Category = "Borg")
 	bool IsHostile() const { return bHostile; }
+
+	virtual EVesselPosture GetPosture() const override;
+	virtual bool IsSwornFoe() const override { return true; }
 
 protected:
 	virtual void BuildMeshes(UDynamicMesh* HullMesh, UDynamicMesh* GlowMesh, FRandomStream& Rng) override;
@@ -66,6 +73,9 @@ private:
 
 	UPROPERTY() TObjectPtr<APhaserBeam> CuttingBeam;
 	bool bHostile = false;
+	/** What is left of the charging, once it has begun. */
+	float ChargeLeft = 0.f;
+	bool bCharging = false;
 	float BeamTimer = 0.f;
 	bool bBeamOn = false;
 	float TorpedoTimer = 3.f;

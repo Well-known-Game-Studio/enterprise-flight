@@ -93,6 +93,23 @@ struct FShipStores
 UENUM(BlueprintType)
 enum class ETriage : uint8 { CriticalFirst, WalkingWounded };
 
+/** What the captain has been told of one system: a beam that cuts at it sixty times a second is a few words, and that it
+ *  works again is news only of one that was said to be hurt, or was. */
+struct FHurtTold
+{
+	float Told = 1.f, Lowest = 1.f;
+	bool bTold = false;
+	/** Worth a word: one good blow, or a tenth gone since the last. */
+	bool IsNews(float Before, float Now) { Lowest = FMath::Min(Lowest, Now); return Before - Now > 0.02f || Told - Now >= 0.1f; }
+	void Tell(float Now) { Told = Now; bTold = true; }
+	/** Mended to here: true when it is whole again and that is worth a word. */
+	bool Mended(float Now)
+	{
+		if (Now < 1.f) { Told = FMath::Max(Told, Now); return false; }
+		const bool bNews = bTold || Lowest < 0.9f; *this = FHurtTold(); return bNews;
+	}
+};
+
 USTRUCT(BlueprintType)
 struct FBridgeLogEntry
 {
@@ -150,7 +167,8 @@ public:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 	// ---- the captain's orders ----
-	UFUNCTION(BlueprintCallable, Category = "Ship|Orders") void SetAlert(EAlertState NewAlert);
+	/** The captain's order; or, bByWatch, the officer on watch's doing, who has said so already. */
+	UFUNCTION(BlueprintCallable, Category = "Ship|Orders") void SetAlert(EAlertState NewAlert, bool bByWatch = false);
 	/** "Divert power to shields": that system to 150 %, the others share what is left of the budget. */
 	UFUNCTION(BlueprintCallable, Category = "Ship|Orders") void DivertPower(EShipSystem To);
 	UFUNCTION(BlueprintCallable, Category = "Ship|Orders") void BalancePower();
@@ -199,8 +217,8 @@ public:
 	void TakeConn();
 	/** "the captain", or the rank and name of whoever has the conn. */
 	FString ConnName() const;
-	/** A hit while an officer has the conn: at condition green they go to yellow, raise the shields and call the captain. */
-	void UnderFire();
+	/** 0 to 1: how quick the officer at tactical is to see a thing for what it is (their junior, with them in sickbay). */
+	float WatchWits() const;
 	UFUNCTION(BlueprintPure, Category = "Ship") const FShipSystemState& GetSystem(EShipSystem System) const { return Systems[(int32)System]; }
 	UFUNCTION(BlueprintPure, Category = "Ship") EShipSystem GetRepairPriority() const { return RepairPriority; }
 	const TArray<FOfficer>& GetOfficers() const { return Officers; }
@@ -268,6 +286,7 @@ private:
 	TArray<FBridgeLogEntry> Log;
 	int32 LogRevision = 0;
 	float ReportCooldown[(int32)EShipSystem::Count] = { 0 };
+	FHurtTold Hurts[(int32)EShipSystem::Count];
 	UPROPERTY(VisibleAnywhere, Category = "Ship|Crew") float Atmosphere = 1.f;
 	ETriage Triage = ETriage::CriticalFirst;
 	float ResupplyLeft = 0.f;

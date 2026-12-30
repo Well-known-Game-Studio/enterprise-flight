@@ -1,0 +1,304 @@
+// Slonk - automation tests for the watch (ContactWatch.h): what the bridge knows of a ship and when, what the officer on
+// watch says and does about it, and the shields that go up and come down by it.
+#include "CoreMinimal.h"
+#include "Misc/AutomationTest.h"
+#if WITH_DEV_AUTOMATION_TESTS
+#include "../ContactWatch.h"
+#include "../SpaceVessel.h"
+#include "../StarshipPawn.h"
+#include "Engine/World.h"
+
+#ifndef SLONK_TEST_FLAGS
+#define SLONK_TEST_FLAGS (EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+#endif
+
+namespace
+{
+	using namespace SlonkWatch;
+	constexpr double WatchKm = 1.0e5;
+
+	/** The watch with a bridge round it: what it asks for is done, as the ship does it, and what it says is kept with the time. */
+	struct FBridge
+	{
+		FWatch Watch; FShip Ship; TArray<FSeen> Seen;
+		struct FSaid { float At; FString Text; int32 Grade; };
+		TArray<FSaid> Said; float Now = 0.f; int32 Raised = 0, Lowered = 0;
+
+		void Step(float Dt = 0.2f)
+		{
+			Now += Dt; Watch.Look(Dt, Seen, Ship);
+			for (const FLine& L : Watch.Lines) { Said.Add({ Now, L.Text, L.Grade }); }
+			Watch.Lines.Reset();
+			if (Watch.bRaise) { ++Raised; Ship.Alert = EAlertState::Yellow; }
+			if (Watch.bStandDown) { ++Lowered; Ship.Alert = EAlertState::Green; }
+			Watch.bRaise = Watch.bStandDown = false;
+		}
+		void Run(float Seconds) { for (float T = 0.f; T < Seconds; T += 0.2f) { Step(); } }
+		void Order(EAlertState A) { Watch.CaptainSets(A); Ship.Alert = A; }
+		int32 Count(const TCHAR* Words) const { int32 N = 0; for (const FSaid& S : Said) { N += S.Text.Contains(Words) ? 1 : 0; } return N; }
+		float When(const TCHAR* Words) const { for (const FSaid& S : Said) { if (S.Text.Contains(Words)) { return S.At; } } return -1.f; }
+		FString All() const { FString T; for (const FSaid& S : Said) { T += FString::Printf(TEXT("[%.1f] %s\n"), S.At, *S.Text); } return T; }
+	};
+
+	FSeen Stranger(uint32 Id, double Km, const TCHAR* Kind = TEXT("unidentified vessel"))
+	{
+		FSeen S; S.Id = Id; S.Local = FVector(Km * WatchKm, 0.0, 0.0); S.Name = FString::Printf(TEXT("Secret %u"), Id); S.Kind = Kind; S.bDeclares = false; return S;
+	}
+	FSeen Cube(double Km, EVesselPosture Posture)
+	{
+		FSeen S = Stranger(9, Km, TEXT("Borg cube")); S.bFoe = true; S.Posture = Posture; return S;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWatchKnowing, "Slonk.Watch.Knowing", SLONK_TEST_FLAGS)
+bool FSlonkWatchKnowing::RunTest(const FString&)
+{
+	// Nothing past the sensors' reach; then something, then what she is, and who she is only by a scan or from close by. What
+	// is known of her stays known while she is there.
+	FBridge B; B.Seen = { Stranger(1, 60000.0) };
+	auto Known = [&]() { const FHeld* H = B.Watch.Find(1); return H ? H->Known : EContactKnown::Nothing; };
+	auto At = [&](double Km) { B.Seen[0].Local = FVector(0.0, Km * WatchKm, 0.0); B.Step(); return Known(); };
+	TestTrue(TEXT("Past the reach of the sensors she is not there"), At(60000.0) == EContactKnown::Nothing);
+	TestTrue(TEXT("Within it something is"), At(40000.0) == EContactKnown::Contact);
+	TestEqual(TEXT("called by a number"), B.Watch.Find(1)->Label(), FString(TEXT("Contact 1")));
+	TestTrue(TEXT("Nearer, what she is"), At(2500.0) == EContactKnown::Kind);
+	TestEqual(TEXT("called by that"), B.Watch.Find(1)->Label(), FString(TEXT("Contact 1, unidentified vessel")));
+	TestTrue(TEXT("Farther off again, still what she is"), At(45000.0) == EContactKnown::Kind);
+	TestTrue(TEXT("She does not come and go at the edge"), At(55000.0) == EContactKnown::Kind);
+	TestTrue(TEXT("Gone, she is let go of"), At(70000.0) == EContactKnown::Nothing);
+	At(2000.0); B.Seen[0].bScanned = true;
+	TestTrue(TEXT("A scan tells who she is"), At(2000.0) == EContactKnown::Name);
+	TestEqual(TEXT("called by her name"), B.Watch.Find(1)->Label(), FString(TEXT("Secret 1")));
+	B.Seen[0].bScanned = false; At(90000.0);
+	TestTrue(TEXT("From twenty kilometres her name can be read"), At(20.0) == EContactKnown::Name);
+	TestEqual(TEXT("Her name was never said before it was known"), B.Count(TEXT("Secret")), 0);
+
+	// Hurt sensors see less far, of everything.
+	FBridge Hurt; Hurt.Ship.Sensors = 0.3f; Hurt.Seen = { Stranger(1, 20000.0) }; Hurt.Step();
+	TestTrue(TEXT("Hurt sensors do not reach her"), Hurt.Watch.Find(1) == nullptr);
+	Hurt.Seen[0].Local = FVector(1500.0 * WatchKm, 0.0, 0.0); Hurt.Step();
+	TestTrue(TEXT("nor make her out from where whole ones do"), Hurt.Watch.Find(1) && Hurt.Watch.Find(1)->Known == EContactKnown::Contact);
+
+	// One that says who she is, is known from any distance, and nothing is said of her.
+	FBridge Friend; Friend.Seen = { Stranger(1, 900000.0, TEXT("Miranda-class starship")) }; Friend.Seen[0].bDeclares = true; Friend.Run(60.f);
+	TestTrue(TEXT("A friend is known from anywhere"), Friend.Watch.Find(1) && Friend.Watch.Find(1)->Known == EContactKnown::Name);
+	TestEqual(TEXT("and is not worth a word"), Friend.Said.Num(), 0);
+
+	TestEqual(TEXT("Bearing ahead"), SayBearing(FVector(10.0, 1.0, 0.0)), FString(TEXT("dead ahead")));
+	TestEqual(TEXT("Bearing port bow"), SayBearing(FVector(1.0, -0.8, 0.0)), FString(TEXT("off the port bow")));
+	TestEqual(TEXT("Bearing starboard"), SayBearing(FVector(0.0, 1.0, 0.3)), FString(TEXT("to starboard")));
+	TestEqual(TEXT("Bearing quarter"), SayBearing(FVector(-1.0, 0.8, 0.0)), FString(TEXT("off the starboard quarter")));
+	TestEqual(TEXT("Bearing astern"), SayBearing(FVector(-10.0, 0.5, 1.0)), FString(TEXT("dead astern")));
+	TestEqual(TEXT("Bearing below"), SayBearing(FVector(0.2, 0.0, -1.0)), FString(TEXT("below us")));
+	TestEqual(TEXT("A short range"), SayRange(7.4 * WatchKm), FString(TEXT("7 km")));
+	TestEqual(TEXT("A range to two figures"), SayRange(438.0 * WatchKm), FString(TEXT("440 km")));
+	TestEqual(TEXT("A long range"), SayRange(41230.0 * WatchKm), FString(TEXT("41,000 km")));
+	TestEqual(TEXT("A range at the edge of a figure"), SayRange(999.0 * WatchKm), FString(TEXT("1,000 km")));
+	TestEqual(TEXT("An article"), WithArticle(TEXT("Orion raider")), FString(TEXT("an Orion raider")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWatchStrangers, "Slonk.Watch.Strangers", SLONK_TEST_FLAGS)
+bool FSlonkWatchStrangers::RunTest(const FString&)
+{
+	// Five that turn up together are one word, what they are is another, and that is all there is to say of them. No alert.
+	FBridge B; for (uint32 i = 1; i <= 5; ++i) { B.Seen.Add(Stranger(i, 30000.0 + 500.0 * i)); }
+	B.Run(60.f);
+	TestEqual(TEXT("One word for five"), B.Said.Num(), 1);
+	TestTrue(TEXT("It counts them, and says how far the nearest is"), B.Count(TEXT("Five contacts")) == 1 && B.Count(TEXT("31,000 km")) == 1);
+	for (FSeen& S : B.Seen) { S.Local *= 0.05; }
+	B.Run(600.f);
+	TestEqual(TEXT("And one when they can be made out"), B.Said.Num(), 2);
+	TestTrue(TEXT("No alert for strangers about their business"), B.Raised == 0 && B.Ship.Alert == EAlertState::Green);
+	if (B.Said.Num() != 2) { AddInfo(B.All()); }
+
+	FBridge Pair; Pair.Seen = { Stranger(1, 9000.0), Stranger(2, 20000.0) }; Pair.Run(10.f);
+	TestEqual(TEXT("Two are two"), Pair.Count(TEXT("Two contacts, the nearest dead ahead, 9,000 km. Neither gives a name")), 1);
+
+	// At warp the board is not read out, nor low over a world; out of it, once.
+	FBridge W; W.Seen = { Stranger(1, 2000.0) }; W.Ship.bAtWarp = true; W.Run(60.f);
+	TestEqual(TEXT("Nothing at warp"), W.Said.Num(), 0);
+	W.Ship.bAtWarp = false; W.Ship.bLow = true; W.Run(60.f);
+	TestEqual(TEXT("Nothing low over a world"), W.Said.Num(), 0);
+	W.Ship.bLow = false; W.Run(60.f);
+	TestEqual(TEXT("Once in open space"), W.Said.Num(), 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWatchThreat, "Slonk.Watch.Threat", SLONK_TEST_FLAGS)
+bool FSlonkWatchThreat::RunTest(const FString&)
+{
+	// A cube, from where it lies to where it fires: each thing it does is told of once, as it does it, and the shields are up
+	// from the first.
+	auto Attack = [](FBridge& B)
+	{
+		B.Seen = { Cube(600.0, EVesselPosture::Passive) }; B.Run(20.f);
+		B.Seen = { Cube(190.0, EVesselPosture::Closing) }; B.Run(6.f);
+		B.Seen = { Cube(120.0, EVesselPosture::Charging) }; B.Run(4.f);
+		// (Her beam comes and goes, and with it what she seems to be about.)
+		for (int32 k = 0; k < 10; ++k) { B.Seen = { Cube(60.0, k % 2 ? EVesselPosture::Charging : EVesselPosture::Firing) }; B.Run(3.f); }
+	};
+	FBridge B; Attack(B);
+	for (const TCHAR* Words : { TEXT("A Borg cube, Captain, dead ahead, 600 km"), TEXT("coming for us"), TEXT("charging weapons"), TEXT("is firing") }) { TestEqual(FString::Printf(TEXT("Said once: %s"), Words), B.Count(Words), 1); }
+	TestEqual(TEXT("Raised once"), B.Raised, 1);
+	TestEqual(TEXT("and said with the first of them"), B.Count(TEXT("Yellow alert, shields up")), 1);
+	TestTrue(TEXT("before she moved"), B.When(TEXT("Yellow alert")) > 0.f && B.When(TEXT("Yellow alert")) < 20.f);
+	for (const FBridge::FSaid& L : B.Said) { AddInfo(FString::Printf(TEXT("%.1f s: %s"), L.At, *L.Text)); }
+
+	// Gone, the watch lowers what it raised.
+	const float Left = B.Now; B.Seen.Reset(); B.Run(QuietSeconds - 5.f);
+	TestEqual(TEXT("Not at once"), B.Lowered, 0);
+	B.Run(10.f);
+	TestTrue(TEXT("The watch stands down what it raised"), B.Lowered == 1 && B.Ship.Alert == EAlertState::Green);
+	TestTrue(TEXT("forty seconds after"), B.When(TEXT("Standing down")) - Left > QuietSeconds - 1.f);
+
+	// A captain who will have the ship at green, with a cube lying there, has it at green, till the cube does something more.
+	FBridge C; C.Seen = { Cube(600.0, EVesselPosture::Passive) }; C.Run(10.f); C.Order(EAlertState::Green); C.Run(120.f);
+	TestTrue(TEXT("The captain's green stands"), C.Raised == 1 && C.Ship.Alert == EAlertState::Green);
+	C.Seen = { Cube(190.0, EVesselPosture::Closing) }; C.Run(5.f);
+	TestTrue(TEXT("till she comes on"), C.Raised == 2 && C.Ship.Alert == EAlertState::Yellow);
+
+	// The captain's own alert is not lowered for them, only spoken of, and once.
+	FBridge D; Attack(D); D.Order(EAlertState::Red); D.Seen = { Cube(60.0, EVesselPosture::Firing) }; D.Run(5.f); D.Seen.Reset(); D.Run(600.f);
+	TestTrue(TEXT("The captain's red stands"), D.Ship.Alert == EAlertState::Red && D.Lowered == 0);
+	TestEqual(TEXT("and is asked about once"), D.Count(TEXT("when you give the word")), 1);
+	FBridge E; E.Order(EAlertState::Red); E.Run(600.f);
+	TestEqual(TEXT("An alert with nothing behind it is the captain's affair"), E.Said.Num(), 0);
+
+	// A quick officer is sooner than a slow one, and both are before the first shot (she charges for four seconds).
+	auto Warned = [&](float Wits) { FBridge Q; Q.Ship.Wits = Wits; Q.Seen = { Cube(120.0, EVesselPosture::Charging) }; Q.Run(4.f); return Q.When(TEXT("Yellow alert")); };
+	const float Quick = Warned(1.f), Slow = Warned(0.f);
+	TestTrue(*FString::Printf(TEXT("A quick officer %.1f s, a slow one %.1f s"), Quick, Slow), Quick > 0.f && Slow > Quick + 1.f && Slow < 4.f);
+
+	FBridge G; G.Seen = { Cube(190.0, EVesselPosture::Closing) }; G.Run(4.f); G.Seen = { Cube(110.0, EVesselPosture::Charging) }; G.Run(4.f);
+	TestTrue(TEXT("Told of first as she comes on, she is a cube, and then the cube"), G.Count(TEXT("A Borg cube is coming for us")) == 1 && G.Count(TEXT("The Borg cube is charging weapons")) == 1);
+
+	// What cannot be made out cannot be seen to mean harm.
+	FBridge F; F.Seen = { Cube(20000.0, EVesselPosture::Closing) }; F.Run(30.f);
+	TestTrue(TEXT("Too far off to make out, she is a contact and no more"), F.Raised == 0 && F.Watch.Threat() == nullptr && F.Count(TEXT("Borg")) == 0 && F.Count(TEXT("A contact")) == 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWatchHits, "Slonk.Watch.Hits", SLONK_TEST_FLAGS)
+bool FSlonkWatchHits::RunTest(const FString&)
+{
+	// Out of nowhere, with the shields down: said, and where, and that nobody can be seen; and the shields go up.
+	FBridge B; B.Run(5.f);
+	for (int32 k = 0; k < 10; ++k) { B.Watch.Struck(2, 0, 1.f, k > 6); B.Step(); }
+	TestTrue(TEXT("Told where"), B.Count(TEXT("We're hit on the port side, with the shields down")) == 1);
+	TestTrue(TEXT("and that nobody is seen"), B.Count(TEXT("can't see who's firing")) == 1);
+	TestTrue(TEXT("and the shields raised within a second and a half"), B.Raised == 1 && B.When(TEXT("Yellow alert")) < 5.2f + 1.5f);
+
+	// Her, when she can be seen; not told of again as something seen; and each shield once as it runs low, once as it goes.
+	FBridge C; C.Seen = { Cube(60.0, EVesselPosture::Firing) }; C.Order(EAlertState::Yellow);
+	C.Watch = FWatch(); C.Said.Reset();
+	for (int32 k = 0; k < 100; ++k) { C.Watch.Struck(0, 9, FMath::Max(1.f - 0.012f * k, 0.f), true); C.Step(); }
+	TestEqual(TEXT("Told once who fires"), C.Count(TEXT("The Borg cube is firing")), 1);
+	TestEqual(TEXT("The shield runs low, once"), C.Count(TEXT("forward shield is at")), 1);
+	TestEqual(TEXT("and goes, once"), C.Count(TEXT("forward shield is gone")), 1);
+	if (HasAnyErrors()) { AddInfo(C.All()); }
+
+	// She was seen to fire before it landed: who it is has been said. And a fight of five minutes is hit once, not ten times.
+	FBridge L; L.Seen = { Cube(60.0, EVesselPosture::Firing) }; L.Run(4.f);
+	for (int32 k = 0; k < 300; ++k) { L.Watch.Struck(1, 9, 0.9f, true); L.Run(1.f); }
+	TestEqual(TEXT("Told of once"), L.Count(TEXT("We're hit aft. The shields are holding.")), 1);
+	TestEqual(TEXT("and nothing more"), L.Said.Num(), 2);
+	if (HasAnyErrors()) { AddInfo(L.All()); }
+
+	// No place and nobody (pressure): the shields go up, and nobody is blamed.
+	FBridge D; for (int32 k = 0; k < 25; ++k) { D.Watch.Struck(-1, 0, 1.f, false); D.Step(); }
+	TestTrue(TEXT("Pressure raises the shields"), D.Raised == 1 && D.Count(TEXT("firing")) == 0);
+
+	// The captain's green under fire stands for ten seconds, and not for ever.
+	FBridge E; E.Watch.Struck(1, 0, 1.f, false); E.Run(3.f); E.Order(EAlertState::Green);
+	const float Ordered = E.Now;
+	while (E.Raised < 2 && E.Now < Ordered + 60.f) { E.Watch.Struck(1, 0, 1.f, false); E.Step(); }
+	TestTrue(*FString::Printf(TEXT("Raised again %.1f s after the order"), E.Now - Ordered), E.Now - Ordered >= OrderSeconds - 0.3f && E.Now - Ordered < OrderSeconds + 3.f);
+
+	// The captain about the ship is sent for.
+	FBridge F; F.Ship.bCaptainAway = true; F.Watch.Struck(0, 0, 1.f, false); F.Run(3.f);
+	TestEqual(TEXT("The captain is sent for"), F.Count(TEXT("Captain to the bridge")), 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWatchCloak, "Slonk.Watch.Cloak", SLONK_TEST_FLAGS)
+bool FSlonkWatchCloak::RunTest(const FString&)
+{
+	// One in plain sight that cloaks: said at once, and the shields go up. As a ripple she is on the board by no name; past
+	// that she is not on it at all.
+	FBridge B; B.Seen = { Stranger(1, 8.0, TEXT("Romulan Bird-of-Prey")) }; B.Run(10.f);
+	const int32 Before = B.Said.Num();
+	B.Seen[0].bTrace = true; B.Step();
+	TestTrue(TEXT("She has gone from the board"), B.Count(TEXT("She's cloaked")) == 1 && B.Said.Num() == Before + 1 && B.Raised == 1);
+	TestTrue(TEXT("A ripple has no name"), B.Watch.Find(1) && B.Watch.Find(1)->Label() == TEXT("Sensor distortion"));
+	B.Seen[0].bTrace = false; B.Seen[0].bHidden = true; B.Run(5.f);
+	TestTrue(TEXT("Hidden, she is not on it"), B.Watch.Find(1) == nullptr);
+	TestEqual(TEXT("and it is said once that she is gone"), B.Count(TEXT("She's cloaked")), 1);
+
+	// A sweep every eight seconds finds the same ripple: told of now and then, not every time.
+	for (int32 k = 0; k < 10; ++k) { B.Seen[0].bHidden = false; B.Seen[0].bTrace = true; B.Run(1.4f); B.Seen[0].bHidden = true; B.Seen[0].bTrace = false; B.Run(6.6f); }
+	const int32 Ripples = B.Count(TEXT("something out there"));
+	TestTrue(*FString::Printf(TEXT("Told of %d times in ten sweeps"), Ripples), Ripples >= 1 && Ripples <= 4);
+
+	// Out of her cloak with her weapons coming up, she is known for what she is.
+	B.Seen[0].bHidden = false; B.Seen[0].Posture = EVesselPosture::Charging; B.Run(3.f);
+	TestEqual(TEXT("Uncloaked and charging"), B.Count(TEXT("is charging weapons")), 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWatchShields, "Slonk.Watch.Shields", SLONK_TEST_FLAGS)
+bool FSlonkWatchShields::RunTest(const FString&)
+{
+	// At condition green the shields are down, whatever charge the grid has, and stop nothing; ordered up they take their time.
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("SlonkWatchTest")); World->AddToRoot();
+	AStarshipPawn* Ship = World->SpawnActor<AStarshipPawn>(FVector::ZeroVector, FRotator::ZeroRotator);
+	Ship->Systems->bCrewModel = false;   // (nobody of the roster's is to be hurt by this)
+	auto Pass = [&](float Seconds) { for (float T = 0.f; T < Seconds - 0.01f; T += 0.1f) { Ship->TickShields(0.1f, 0.1f); } };
+	auto Hit = [&](float Damage, int32 Facing = 0) { return Damage - Ship->ShieldsStop(Facing, Damage); };   // (what gets through)
+	Pass(1.f);
+	TestTrue(TEXT("Down at green"), !Ship->ShieldsOrdered() && Ship->GetShieldsUp() == 0.f && Ship->GetShieldFraction() > 0.99f);
+	TestEqual(TEXT("and called so"), Ship->ShieldText(), FString(TEXT("Down")));
+	TestEqual(TEXT("They stop nothing"), Hit(10.f) + Hit(10.f, -1), 20.f, 0.01f);
+	TestTrue(TEXT("nor lose any charge"), Ship->GetShieldFraction() > 0.99f);
+
+	Ship->Systems->SetAlert(EAlertState::Yellow);
+	Pass(1.2f);
+	const float Half = Hit(10.f);
+	TestTrue(*FString::Printf(TEXT("Halfway up they stop some of it: %.1f of 10 through"), Half), Half > 2.f && Half < 8.f);
+	TestEqual(TEXT("Going up"), Ship->ShieldText(), FString(TEXT("Going up")));
+	Pass(Ship->ShieldRaiseSeconds);
+	TestEqual(TEXT("Up, they stop it all"), Hit(10.f) + Hit(10.f, -1), 0.f, 0.01f);
+
+	// Down and up again is no way to fill them: they come back at the usual rate, and no faster.
+	for (int32 k = 0; k < 8; ++k) { Hit(10.f); }
+	const float Low = Ship->ShieldFacing[0];
+	Ship->Systems->SetAlert(EAlertState::Green); Pass(1.f); Ship->Systems->SetAlert(EAlertState::Yellow); Pass(Ship->ShieldRaiseSeconds);
+	const float Usual = Ship->ShieldRechargePerSecond * (1.f + Ship->ShieldRaiseSeconds);
+	TestTrue(*FString::Printf(TEXT("The charge was %.1f and is %.1f, by %.1f at the usual rate"), Low, Ship->ShieldFacing[0], Usual), Low < 30.f && Ship->ShieldFacing[0] < Low + Usual + 0.6f);
+
+	// A beam cutting at a system sixty times a second for ten, the team mending it all the while: a few words, not hundreds,
+	// and that it is whole again once, when it is. A scratch is not worth any.
+	FHurtTold Told; float Whole = 1.f, Since = 10.f; int32 Words = 0, Mended = 0;
+	for (int32 k = 0; k < 600; ++k)
+	{
+		const float Before = Whole; Whole -= 0.0008f; Since += 1.f / 60.f;
+		if (Told.IsNews(Before, Whole) && Since >= 6.f) { Told.Tell(Whole); Since = 0.f; ++Words; }
+		Whole = FMath::Min(1.f, Whole + 0.0001f); Mended += Told.Mended(Whole) ? 1 : 0;
+	}
+	TestTrue(*FString::Printf(TEXT("Told of %d times on its way to %.0f%%"), Words, Whole * 100.f), Words >= 1 && Words <= 3 && Mended == 0);
+	while (Whole < 1.f) { Whole = FMath::Min(1.f, Whole + 0.001f); Mended += Told.Mended(Whole) ? 1 : 0; }
+	TestEqual(TEXT("Whole again, once"), Mended, 1);
+	int32 Scratches = 0; for (int32 k = 0; k < 600; ++k) { Told.IsNews(1.f, 0.9995f); Scratches += Told.Mended(1.f) ? 1 : 0; }
+	TestEqual(TEXT("Scratches mended as they are made are nothing to tell"), Scratches, 0);
+
+	// Who gives her name and who does not.
+	auto Of = [&](EStarshipClass Class) { AProceduralStarship* S = World->SpawnActor<AProceduralStarship>(FVector(1e7, 0.0, 0.0), FRotator::ZeroRotator); S->ShipClass = Class; return S; };
+	for (EStarshipClass C : { EStarshipClass::Miranda, EStarshipClass::Freighter, EStarshipClass::VulcanCruiser }) { TestTrue(*KindOf(*Of(C)), Of(C)->Declares()); }
+	for (EStarshipClass C : { EStarshipClass::D7, EStarshipClass::Ktinga, EStarshipClass::RomulanStormwing, EStarshipClass::Dderidex, EStarshipClass::OrionPirate }) { TestFalse(*KindOf(*Of(C)), Of(C)->Declares()); }
+	TestEqual(TEXT("A Klingon is called one"), KindOf(*Of(EStarshipClass::D7)), FString(TEXT("Klingon D7")));
+	TestEqual(TEXT("A Romulan is called one"), KindOf(*Of(EStarshipClass::RomulanStormwing)), FString(TEXT("Romulan Stormwing")));
+	TestEqual(TEXT("and not twice"), KindOf(*Of(EStarshipClass::RomulanScout)), FString(TEXT("Romulan scout")));
+	World->RemoveFromRoot(); World->DestroyWorld(false);
+	return true;
+}
+#endif

@@ -35,6 +35,8 @@ public:
 	UScienceScannerComponent();
 	UFUNCTION(BlueprintCallable, Category = "Science")
 	bool ActiveSweep();
+	/** Till the next one can be made (0: it can). */
+	float SweepSecondsLeft() const { return SweepCooldown; }
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 	/** Start scanning Target (its nav label is used for the record). False, with a reason in OutReason, if it cannot be scanned from here. */

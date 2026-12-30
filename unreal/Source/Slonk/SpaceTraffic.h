@@ -42,8 +42,11 @@ public:
 	/** Ships spawned around the player's start so there is traffic to look at straight away. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Traffic") int32 ShipsNearStart = 3;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Traffic") float StartSpreadCm = 4.0e6f;
-	/** Distance (cm) from the player start to the Borg cube; 0 spawns none. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Traffic") float BorgDistanceCm = 6.0e7f;
+	/** Distance (cm) from the player start to a Borg cube; 0, the rule, spawns none: the Borg are met seldom, and not by habit. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Traffic") float BorgDistanceCm = 0.f;
+	class ABorgCube* SpawnBorg(const FVector& Loc, FRandomStream& Rng);
+	/** One ship of a class at a place, lying there under a name of her own. */
+	class AProceduralStarship* SpawnShip(EStarshipClass Class, const FVector& Loc, FRandomStream& Rng);
 
 	UPROPERTY(BlueprintReadOnly, Category = "Traffic") TArray<TObjectPtr<ASpaceVessel>> Spawned;
 

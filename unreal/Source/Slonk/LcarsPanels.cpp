@@ -2,6 +2,7 @@
 
 #include "LcarsPanels.h"
 #include "CloakContact.h"
+#include "ContactWatch.h"
 #include "CrewPanel.h"
 #include "MissionPanel.h"
 #include "SlonkUIRoot.h"
@@ -52,11 +53,10 @@ namespace
 		if (Km >= 1000.0) { return FString::Printf(TEXT("%.0f km"), Km); }
 		return FString::Printf(TEXT("%.1f km"), Km);
 	}
-	FString NameOf(const AActor* A)
-	{
-		const ASpaceVessel* V = Cast<ASpaceVessel>(A); const ASpaceTarget* T = Cast<ASpaceTarget>(A);
-		return V ? V->GetDisplayName() : T ? T->GetDisplayName() : A ? A->GetActorNameOrLabel() : FString();
-	}
+	/** (A ship is called what the bridge has of her.) */
+	FString NameOf(const AActor* A) { return UContactWatchComponent::Label(A, A); }
+	/** A shield's colour: full, low, or only what the grid would have if it were up. */
+	FLinearColor ShieldColor(const AStarshipPawn* S, float F) { const FLinearColor C = F > 0.33f ? Lcars::Sky : Lcars::Red; return S && !S->ShieldsOrdered() ? Lcars::Darker(C, 0.5f) : C; }
 	/** What the senior staff reported, the newest first, each with its time and its speaker's colour. */
 	void FillBridgeLog(UWidgetTree* Tree, UVerticalBox* Box, const UShipSystemsComponent* Sys, int32 MaxLines, const TArray<EStation>* OnlyStations = nullptr)
 	{
@@ -99,7 +99,7 @@ void UMainMenuPanel::BuildContent()
 	UTextBlock* Name = Lcars::MakeText(WidgetTree, Ship ? Ship->GetCraftName() : TEXT("No vessel"), 32.f, Lcars::Peach, true, true); Name->SetAutoWrapText(true); Name->SetLineHeightPercentage(0.94f);
 	Put(Status, Name, 0.f, 4.f);
 	AddHeading(Status, TEXT("Status report"), 8.f);
-	AddGauge(Status, TEXT("Shields"), [this](FLinearColor& C) { AStarshipPawn* S = GetShip(); const float F = S ? S->GetShieldFraction() : 0.f; C = F > 0.33f ? Lcars::Sky : Lcars::Red; return F; }, [this]() { AStarshipPawn* S = GetShip(); return S ? Percent(S->GetShieldFraction()) : FString(); }, 84.f, 48.f);
+	AddGauge(Status, TEXT("Shields"), [this](FLinearColor& C) { AStarshipPawn* S = GetShip(); const float F = S ? S->GetShieldFraction() : 0.f; C = ShieldColor(S, F); return F; }, [this]() { AStarshipPawn* S = GetShip(); return !S ? FString() : S->ShieldsOrdered() ? Percent(S->GetShieldFraction()) : FString(TEXT("Down")); }, 84.f, 48.f);
 	AddGauge(Status, TEXT("Hull"), [this](FLinearColor& C) { AStarshipPawn* S = GetShip(); const float F = S ? S->GetHullFraction() : 0.f; C = IntegrityColor(F); return F; }, [this]() { AStarshipPawn* S = GetShip(); return S ? Percent(S->GetHullFraction()) : FString(); }, 84.f, 48.f);
 	auto Fact = [this, Status](const TCHAR* Label, TFunction<FString()> Fn, const FLinearColor& Color = Lcars::Ink)
 	{
@@ -266,6 +266,7 @@ void UControlsPanel::BuildKeys()
 		{ TEXT("Y"), TEXT("clear weapons target") },
 		{ TEXT("B"), TEXT("tractor beam on the locked or nav target") },
 		{ TEXT("Enter"), TEXT("scan the locked or nav target; landed, survey the ground") },
+		{ TEXT("\\"), TEXT("sensor sweep: shows for a moment what is cloaked within 12 km") },
 		{ TEXT("L"), TEXT("next nav target") },
 		{ TEXT("K"), TEXT("clear nav target") },
 		{ TEXT("I"), TEXT("nav filter: all, stars, worlds, stations, ships, nebulae") },
@@ -273,7 +274,7 @@ void UControlsPanel::BuildKeys()
 		{ TEXT("M"), TEXT("star chart") },
 		{ TEXT("/"), TEXT("science log") },
 		{ TEXT(",  .  ;  '  =  -"), TEXT("engineering, tactical, sickbay boards, master systems display, crew, missions") },
-		{ TEXT("5  6  7"), TEXT("condition green, yellow alert, red alert") },
+		{ TEXT("5  6  7"), TEXT("condition green (shields down), yellow alert (up), red alert") },
 		{ TEXT("H"), TEXT("this list") },
 		{ TEXT("Escape"), TEXT("main menu") },
 		{ TEXT("V"), TEXT("camera") },
@@ -619,6 +620,7 @@ void UTacticalPanel::BuildContent()
 		if (S->Systems) { S->Systems->Report(EStation::Tactical, S->Weapons->LockedTarget ? FString::Printf(TEXT("Target locked: %s."), *NameOf(S->Weapons->LockedTarget)) : TEXT("No targets in range.")); }
 	});
 	AddSidebarButton(TEXT("Lock Nearest"), Lcars::Periwinkle, [this]() { AStarshipPawn* S = GetShip(); if (S && S->Weapons) { S->Weapons->LockNearest(); } });
+	AddSidebarButton(TEXT("Sensor Sweep"), Lcars::Sky, [this]() { if (AStarshipPawn* S = GetShip()) { S->SensorSweep(); } });
 	AddSidebarButton(TEXT("Clear Target"), Lcars::Lilac, [this]() { AStarshipPawn* S = GetShip(); if (S && S->Weapons) { S->Weapons->ClearTarget(); } });
 	AddSidebarButton(TEXT("Fire Torpedo"), Lcars::Salmon, [this]()
 	{
@@ -644,7 +646,7 @@ void UTacticalPanel::BuildContent()
 			AStarshipPawn* S = GetShip(); const AActor* T = S && S->Weapons ? S->Weapons->LockedTarget.Get() : nullptr;
 			if (!T) { return FString(TEXT("Press a contact at the right to lock it.")); }
 			const ASpaceVessel* V = Cast<ASpaceVessel>(T); const ABorgCube* Borg = Cast<ABorgCube>(T);
-			return KmText(FVector::Dist(T->GetActorLocation(), S->GetActorLocation())) + (V ? FString::Printf(TEXT(", hull %s"), *Percent(V->Health / FMath::Max(V->MaxHealth, 1.f))) : FString()) + (Borg && Borg->IsHostile() ? TEXT(", hostile") : TEXT(""));
+			return KmText(UContactWatchComponent::RangeCm(S, T)) + (V ? FString::Printf(TEXT(", hull %s"), *Percent(V->Health / FMath::Max(V->MaxHealth, 1.f))) : FString()) + (Borg && Borg->IsHostile() ? TEXT(", an enemy") : TEXT(""));
 		}; D.Last = D.Fn();
 		D.Text = Lcars::MakeText(WidgetTree, D.Last, 15.f, Lcars::Ink, false, false); Put(Left, D.Text, 0.f, 4.f); Live.Add(MoveTemp(D));
 	}
@@ -659,11 +661,11 @@ void UTacticalPanel::BuildContent()
 		Unbind(B); Bind(B, [this, V]() { if (UShipSystemsComponent* Y = SystemsOf(GetShip())) { Y->ReinforceShields(V); } }, FString::Printf(TEXT("Reinforce %s"), Names_[i]));
 		ReinforceButtons[i] = B; return Box;
 	};
-	AddGauge(Left, TEXT("The grid"), [this](FLinearColor& C) { AStarshipPawn* S = GetShip(); const float F = S ? S->GetShieldFraction() : 0.f; C = F > 0.33f ? Lcars::Sky : Lcars::Red; return F; },
-		[this]() { AStarshipPawn* S = GetShip(); if (!S) { return FString(); } const FShipSystemState St = S->Systems ? S->Systems->GetSystem(EShipSystem::Shields) : FShipSystemState(); return FString::Printf(TEXT("%s, emitters %s"), *Percent(S->GetShieldFraction()), *Percent(St.Integrity)); }, 130.f, 200.f, Reinforce(4));
+	AddGauge(Left, TEXT("The grid"), [this](FLinearColor& C) { AStarshipPawn* S = GetShip(); const float F = S ? S->GetShieldFraction() : 0.f; C = ShieldColor(S, F); return F; },
+		[this]() { AStarshipPawn* S = GetShip(); if (!S) { return FString(); } const FShipSystemState St = S->Systems ? S->Systems->GetSystem(EShipSystem::Shields) : FShipSystemState(); return FString::Printf(TEXT("%s, emitters %s"), *S->ShieldText(), *Percent(St.Integrity)); }, 130.f, 200.f, Reinforce(4));
 	for (int32 i = 0; i < 4; ++i)
 	{
-		AddGauge(Left, Names_[i], [this, i](FLinearColor& C) { AStarshipPawn* S = GetShip(); const float F = S ? S->ShieldFacing[i] / FMath::Max(S->ShieldFacingMax[i], 1.f) : 0.f; const UShipSystemsComponent* Y = SystemsOf(S); C = Y && Y->GetReinforcedFacing() == i ? Lcars::Orange : F > 0.33f ? Lcars::Sky : Lcars::Red; return F; },
+		AddGauge(Left, Names_[i], [this, i](FLinearColor& C) { AStarshipPawn* S = GetShip(); const float F = S ? S->ShieldFacing[i] / FMath::Max(S->ShieldFacingMax[i], 1.f) : 0.f; const UShipSystemsComponent* Y = SystemsOf(S); C = Y && Y->GetReinforcedFacing() == i ? (S->ShieldsOrdered() ? Lcars::Orange : Lcars::Darker(Lcars::Orange, 0.5f)) : ShieldColor(S, F); return F; },
 			[this, i]() { AStarshipPawn* S = GetShip(); return S ? FString::Printf(TEXT("%.0f of %.0f"), S->ShieldFacing[i], S->ShieldFacingMax[i]) : FString(); }, 130.f, 200.f, Reinforce(i));
 	}
 	AddGauge(Left, TEXT("Hull"), [this](FLinearColor& C) { AStarshipPawn* S = GetShip(); const float F = S ? S->GetHullFraction() : 0.f; C = IntegrityColor(F); return F; }, [this]() { AStarshipPawn* S = GetShip(); return S ? Percent(S->GetHullFraction()) : FString(); }, 130.f, 200.f);
@@ -714,8 +716,11 @@ void UTacticalPanel::GatherContacts()
 		if (!A || A==S) { continue; }
 		const auto Contact = SlonkCloak::Observe(A,S);
 		if (Contact==SlonkCloak::EContact::Lost) { continue; }
-		const double D = FVector::Dist(A->GetActorLocation(),S->GetActorLocation());
-		if (D<=Reach) { Contacts.Add({ A, Contact==SlonkCloak::EContact::Trace ? Reach : D }); }
+		// (One that keeps to herself is there from as far off as the bridge has her, and not before.)
+		const ASpaceVessel* V = Cast<ASpaceVessel>(A); const bool bKeeps = V && !V->Declares();
+		if (bKeeps && Contact==SlonkCloak::EContact::Track && !UContactWatchComponent::Has(S,A)) { continue; }
+		const double D = UContactWatchComponent::RangeCm(S,A);
+		if (D<=Reach || bKeeps) { Contacts.Add({ A, Contact==SlonkCloak::EContact::Trace ? Reach : D }); }
 	}
 	Contacts.Sort([](const FContact& A, const FContact& B) { return A.Distance < B.Distance; });
 	if (bFollow) { const int32 To = Contacts.IndexOfByPredicate([&](const FContact& C) { return C.Actor == On; }); if (To == INDEX_NONE) { LetGo(); } else if (To != HeldRow) { HoldRow(List, To); } }
@@ -726,7 +731,9 @@ FLcarsRow UTacticalPanel::ContactRow(int32 Index) const
 {
 	FLcarsRow R; AStarshipPawn* S = GetShip(); const AActor* A = Contacts[Index].Actor.Get();
 	if (!S || !A) { return R; }
-	const ASpaceVessel* V = Cast<ASpaceVessel>(A); const ABorgCube* Borg = Cast<ABorgCube>(A); const bool bHostile = Borg && Borg->IsHostile(), bStation = Cast<ASpaceStation>(A) != nullptr;
+	const ASpaceVessel* V = Cast<ASpaceVessel>(A); const bool bStation = Cast<ASpaceStation>(A) != nullptr;
+	const UContactWatchComponent* Watch = UContactWatchComponent::Of(S); const SlonkWatch::FHeld* Known = Watch ? Watch->Find(A) : nullptr;
+	const SlonkWatch::ELevel Level = Known ? Known->Level(1.f) : SlonkWatch::ELevel::None; const bool bHostile = Level != SlonkWatch::ELevel::None;
 	const auto Contact = SlonkCloak::Observe(A,S);
 	if (Contact==SlonkCloak::EContact::Lost) { return R; }
 	if (Contact==SlonkCloak::EContact::Trace)
@@ -741,10 +748,12 @@ FLcarsRow UTacticalPanel::ContactRow(int32 Index) const
 	R.bOn = S->Weapons && S->Weapons->LockedTarget == A;
 	R.Color = bHostile ? Lcars::Red : R.bOn ? Lcars::Orange : bStation ? Lcars::Peach : V ? Lcars::Periwinkle : Lcars::Lilac;
 	R.Title = NameOf(A); R.Cap = FString::FromInt(Index + 1);
-	// (Its bearing from the ship's own axes.)
-	const FVector L = S->GetActorTransform().InverseTransformPosition(A->GetActorLocation()).GetSafeNormal();
-	const TCHAR* Bearing = FMath::Abs(L.X) > 0.7 ? (L.X > 0 ? TEXT("Ahead") : TEXT("Astern")) : (L.Y > 0 ? TEXT("To starboard") : TEXT("To port"));
-	R.Sub = FString::Printf(TEXT("%s, %s%s%s"), Bearing, Borg ? TEXT("Borg") : bStation ? TEXT("station") : V ? TEXT("vessel") : TEXT("contact"), bHostile ? TEXT(", hostile") : TEXT(""), V ? *FString::Printf(TEXT(", hull %s"), *Percent(V->Health / FMath::Max(V->MaxHealth, 1.f))) : TEXT(""));
+	// (Its bearing from the ship's own axes, as an officer says it; and of a stranger too far off to make out, no more than that.)
+	FString Bearing = SlonkWatch::SayBearing(S->GetActorTransform().InverseTransformPositionNoScale(A->GetActorLocation())); Bearing.RemoveFromStart(TEXT("off the ")); Bearing = Bearing.Left(1).ToUpper() + Bearing.Mid(1);
+	const bool bMadeOut = !Known || Known->Known >= EContactKnown::Kind;
+	static const TCHAR* Doing[5] = { TEXT(""), TEXT(", lying quiet"), TEXT(", coming for us"), TEXT(", charging weapons"), TEXT(", firing on us") };
+	R.Sub = !bMadeOut ? Bearing + TEXT(", not made out yet") : FString::Printf(TEXT("%s%s%s%s"), *Bearing, bStation ? TEXT(", station") : V ? TEXT("") : TEXT(", contact"), Doing[(int32)Level], V ? *FString::Printf(TEXT(", hull %s"), *Percent(V->Health / FMath::Max(V->MaxHealth, 1.f))) : TEXT(""));
+	if (!bHostile && !R.bOn && Known && Known->Known < EContactKnown::Name) { R.Color = Lcars::Ink; }
 	R.Due = KmText(Contacts[Index].Distance); R.DueSub = R.bOn ? TEXT("locked") : TEXT("");
 	return R;
 }

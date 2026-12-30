@@ -2,6 +2,7 @@
 
 #include "ScienceScannerComponent.h"
 #include "CloakContact.h"
+#include "ContactWatch.h"
 #include "VesselDesign.h"
 #include "SlonkUIRoot.h"
 #include "CrewRoster.h"
@@ -231,7 +232,7 @@ bool UScienceScannerComponent::BeginScan(AActor* NewTarget, const FString& Label
 	double Dist, Range;
 	if (!InRange(NewTarget, K, Dist, Range))
 	{
-		OutReason = FString::Printf(TEXT("%s is out of sensor range: %s away, scan within %s"), *Label, *Km(Dist), *Km(Range));
+		OutReason = FString::Printf(TEXT("%s is out of sensor range: %s away, scan within %s"), *UContactWatchComponent::Label(this, NewTarget), *Km(Dist), *Km(Range));
 		return false;
 	}
 	if (const AStarshipPawn* Ship = Cast<AStarshipPawn>(GetOwner()))
@@ -312,7 +313,7 @@ void UScienceScannerComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	else
 	{
 		double Dist, Range;
-		if (!InRange(T, Kind, Dist, Range)) { Finish(FString::Printf(TEXT("scan lost: %s left sensor range"), *TargetLabel)); return; }
+		if (!InRange(T, Kind, Dist, Range)) { Finish(FString::Printf(TEXT("scan lost: %s left sensor range"), *UContactWatchComponent::Label(this, T))); return; }
 		const FVector Dir = (T->GetActorLocation() - Ship->GetActorLocation()).GetSafeNormal();
 		const double Cos = FVector::DotProduct(Dir, Ship->GetActorForwardVector());
 		const bool bInCone = Cos >= FMath::Cos(FMath::DegreesToRadians(ConeDeg));
@@ -348,6 +349,7 @@ void UScienceScannerComponent::Complete()
 	R.Key = UScienceLogSubsystem::MakeKey(R.System, TargetLabel);
 	const bool bRepeat = Log->IsScanned(R.Key);
 	BuildRecord(R);
+	if (Ship->Watch) { Ship->Watch->NoteScan(T); }
 	const int32 Earned = Log->Add(R);
 	UGameInstance* GI = GetWorld() ? GetWorld()->GetGameInstance() : nullptr;
 	if (UCrewRosterSubsystem* Crew = GI ? GI->GetSubsystem<UCrewRosterSubsystem>() : nullptr)
@@ -866,7 +868,7 @@ void UScienceScannerComponent::FactsForVessel(const AActor* A, FScanRecord& R) c
 	if (const AStarshipPawn* Craft = Cast<AStarshipPawn>(A))
 	{
 		R.Facts.Add(FString::Printf(TEXT("%s, %.0f m"), *Craft->GetCraftName(), Craft->ShipLengthMeters));
-		R.Facts.Add(FString::Printf(TEXT("Hull %d%%, shields %d%%"), FMath::RoundToInt(100.f * Craft->GetHullFraction()), FMath::RoundToInt(100.f * Craft->GetShieldFraction())));
+		R.Facts.Add(FString::Printf(TEXT("Hull %d%%, shields %s"), FMath::RoundToInt(100.f * Craft->GetHullFraction()), *Craft->ShieldText().ToLower()));
 		return;
 	}
 	if (const ASpaceVessel* V = Cast<ASpaceVessel>(A))
