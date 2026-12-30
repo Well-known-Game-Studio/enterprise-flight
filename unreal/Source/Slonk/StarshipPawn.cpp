@@ -6811,12 +6811,12 @@ void AStarshipPawn::TickHarbour(float DeltaTime)
 
 static bool IsBeside(const AActor* Other)
 {
-	const AProceduralStarship* S = Cast<AProceduralStarship>(Other); return S && S->Conduct && S->Conduct->IsBeside();
+	const AProceduralStarship* S = Cast<AProceduralStarship>(Other); return S && S->Conduct && S->Conduct->GoesWithUs();
 }
 
 FVector AStarshipPawn::WayOf(const AActor* Other)
 {
-	const AProceduralStarship* S = Cast<AProceduralStarship>(Other); return S && !IsBeside(S) ? S->Velocity : FVector::ZeroVector;
+	const AProceduralStarship* S = Cast<AProceduralStarship>(Other); return S && !IsBeside(S) && !S->IsInWarp() ? S->Velocity : FVector::ZeroVector;   // (at warp it is her own affair, and over in a moment)
 }
 
 void AStarshipPawn::TickClock(float DeltaTime)
@@ -6871,7 +6871,7 @@ void AStarshipPawn::TickClock(float DeltaTime)
 			for (TActorIterator<AImpactor> It(GetWorld()); It; ++It) { ClockBodies.Add({ *It, (double)It->Radius * 6.0, It->GetDisplayName() }); }   // a rock comes to the ship at 25 km/s
 			// The ship that is marked, if it is one: whoever is making for her does not want to be past her in a frame. (One beside us
 			// in company, or that we are in formation with, we are not making for: we are there.)
-			if (AStarshipHUD* H = PlayerHUD()) { FNavObject Mark; if (H->GetNavTargetInfo(Mark) && Cast<AProceduralStarship>(Mark.Actor) && !IsBeside(Mark.Actor) && !(Movement->bOrbitHold && Movement->OrbitBody == Mark.Actor)) { ClockBodies.Add({ Mark.Actor, Mark.RadiusCm * 4.0, Mark.Label }); } }
+			if (AStarshipHUD* H = PlayerHUD()) { FNavObject Mark; if (H->GetNavTargetInfo(Mark) && Cast<ASpaceVessel>(Mark.Actor) && !Cast<ASpaceStation>(Mark.Actor) && !IsBeside(Mark.Actor) && !(Movement->bOrbitHold && Movement->OrbitBody == Mark.Actor)) { ClockBodies.Add({ Mark.Actor, Mark.RadiusCm * 4.0, Mark.Label }); } }
 			// A wormhole's mouth by its reach, where the ship is taken into it.
 			for (TActorIterator<AWormholeMouth> It(GetWorld()); It; ++It) { ClockBodies.Add({ *It, It->ReachRadii * It->RhoCm, TEXT("a wormhole") }); }
 		}

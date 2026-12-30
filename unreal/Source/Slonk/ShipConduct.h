@@ -96,6 +96,8 @@ public:
 	void GoWithUs(bool bGo);
 	/** She is keeping her place by us, and goes as we go. */
 	bool IsBeside() const { return bCompany && bBeside; }
+	/** Lying by us and going as we go, friend or not: her way is ours, and none of her own. */
+	bool GoesWithUs() const { return IsBeside() || bAbreast; }
 	bool IsCompany() const { return bCompany; }
 	SlonkAid::EOrder GetOrder() const { return Order; }
 	/** The place she keeps, as seen from the Enterprise (cm). */

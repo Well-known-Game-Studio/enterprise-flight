@@ -6,6 +6,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "SlonkMeeting.h"
+#include "../BorgCube.h"
 #include "../FleetCompany.h"
 #include "../GameClock.h"
 #include "../PlanetBody.h"
@@ -380,6 +381,11 @@ bool FSlonkAutopilotImpulseLegTest::RunTest(const FString& Parameters)
 	{
 		FHelmStage M(TEXT("SlonkHelmHand")); AProceduralStarship* S = M.Add(EStarshipClass::Freighter, TEXT("Windfall"), FVector(3000.0, 0.0, 0.0)); M.Hud->NavTarget = S; M.Us->Movement->SetThrottle(0.2);
 		for (int32 i = 0; i < 60; ++i) { M.Frame(); } TestTrue(*FString::Printf(TEXT("Making for her: x%.0f at the least"), M.Least), M.Least < 10.f && M.Clock->HoldReason().Contains(TEXT("Windfall")));
+	}
+	// (A cube too, though she is no ship of anybody's yards.)
+	{
+		FHelmStage M(TEXT("SlonkHelmCube")); ABorgCube* Cube = M.World->SpawnActor<ABorgCube>(FVector(3.0e8, 0.0, 0.0), FRotator::ZeroRotator); M.Hud->NavTarget = Cube; M.Us->Movement->SetThrottle(0.2);
+		for (int32 i = 0; i < 60; ++i) { M.Frame(); } TestTrue(*FString::Printf(TEXT("Making for a cube: x%.0f at the least"), M.Least), M.Least < 10.f);
 	}
 	{
 		FHelmStage M(TEXT("SlonkHelmWith")); AProceduralStarship* S = M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(0.0, 4.0, 0.0)); M.Us->Company->Ask(*S);
