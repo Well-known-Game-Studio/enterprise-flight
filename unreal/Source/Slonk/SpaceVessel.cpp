@@ -514,6 +514,7 @@ namespace
 		float BellyStation = .5f; // Fraction of HullLen from the stern to the ventral strobe.
 		int32 NacCount = 0;
 		FVector NacStart[4];            // aft axis point of each nacelle
+		float TailInset = 0.f;
 		float NacLen = 0.f, NacH = 0.f, NacW = 0.f;
 		FVector PylonRoot[4];
 	};
@@ -674,6 +675,18 @@ namespace
 		CurrentMaterialID()=0;
 		RevolveZ(C.HM,O+FVector(0,0,H)*R,Scaled({{0,-.014},{.09,-.014},{.09,.002},{.07,.015},{.043,.015},{.04,.021},{0,.021}},R,R),32);
 		C.Lay.Top=(H+.021)*R;
+		if (Surface)
+		{
+			CurrentMaterialID()=2;
+			RevolveZ(C.HM,O+FVector(0,0,H)*R,Scaled({{0,-.042},{.133,-.042},
+				{.124,-.026},{.115,-.022},{.113,-.015},{.10,-.012},{0,-.012}},R,R),48);
+			CurrentMaterialID()=1;
+			TorusZ(C.HM,O+FVector(0,0,H+.013)*R,.068*R,.003*R,48,4);
+			for (double B : {.32,.69})
+			{
+				TorusZ(C.HM,O+FVector(0,0,Surface->Deck(B))*R,B*R,.0014*R,96,4);
+			}
+		}
 		// Bridge drum, sensor ports and the raised spine behind the dome.
 		CurrentMaterialID()=2;
 		Box(C.HM,O+FVector(-.5*(Back+.064),0,H-.018)*R,FVector(Back-.038,.097,.043)*R);
@@ -805,11 +818,18 @@ namespace
 		for (int Side : {-1,1})
 		{
 			const FVector Start(X0,Side*Y,Z);
+			const int HullBegin=C.HM->GetMeshRef().MaxVertexID();
+			const int GlowBegin=C.GM->GetMeshRef().MaxVertexID();
 			C.Lay.NacStart[C.Lay.NacCount++]=Start;
 			auto P=[&](double X,double B,double V){return Start+FVector(X*Len,Side*B*W,V*H);};
 			CurrentMaterialID()=0;
 			// Flat side walls and chamfered shoulders carry the grille and spine.
-			const auto Section=Scaled({{-.67,-1},{.67,-1},{1,-.65},{1,.65},{.67,1},{-.67,1},{-1,.65},{-1,-.65}},W,H);
+			const auto Section=DropPod?
+				Scaled({{-.54,-1},{.54,-1},{.87,-.88},{1,-.59},{1,.69},{.71,.96},{.45,1},
+					{-.45,1},{-.71,.96},{-1,.69},{-1,-.59},{-.87,-.88}},W,H):
+				!Refit?Scaled({{-.58,-1},{.58,-1},{.94,-.79},{1,-.5},{1,.54},{.86,.87},
+					{.60,1},{-.60,1},{-.86,.87},{-1,.54},{-1,-.5},{-.94,-.79}},W,H):
+				Scaled({{-.67,-1},{.67,-1},{1,-.65},{1,.65},{.67,1},{-.67,1},{-1,.65},{-1,-.65}},W,H);
 			TArray<FTransform> Path;
 			for (FVector2D K : {FVector2D(0,.64),FVector2D(.055,.86),FVector2D(.112,.95),FVector2D(.22,1),
 				FVector2D(.84,1),FVector2D(.893,.98),FVector2D(.94,.93),FVector2D(.994,.69)})
@@ -842,6 +862,12 @@ namespace
 			for (int S : {-1,1})
 			{
 				CurrentMaterialID()=2;
+				if (!Refit)
+				{
+					CurrentMaterialID()=1;
+					Box(C.HM,P(1.002,.219*S,0),FVector(.002*Len,.338*W,.81*H));
+					CurrentMaterialID()=2;
+				}
 				if (!DropPod) { Box(C.HM,P(1.002,0,.48*S),FVector(.006*Len,.91*W,.096*H)); }
 				Box(C.HM,P(.008,0,.45*S),FVector(.023*Len,.91*W,.089*H));
 				CurrentMaterialID()=1;
@@ -856,7 +882,7 @@ namespace
 						Scaled({{-.217,-.53},{.217,-.53},{.259,-.38},{.259,.35},
 							{.19,.51},{-.19,.51},{-.259,.35},{-.259,-.38}},W,H),.002*Len);
 					CurrentMaterialID()=2;
-					Box(C.HM,P(1.004,.31*S,.307),FVector(.002*Len,.59*W,.06*H));
+					Box(C.HM,P(1.005,.31*S,.307),FVector(.002*Len,.59*W,.06*H));
 					CurrentMaterialID()=0;
 					Box(C.GM,P(.982,.52*S,.726),FVector(.004*Len,.103*W,.09*H));
 				}
@@ -866,7 +892,7 @@ namespace
 				}
 				else
 				{
-					Box(C.GM,P(1.003,.219*S,0),FVector(.003*Len,.205*W,.684*H));
+					Box(C.GM,P(1.004,.219*S,0),FVector(.003*Len,.205*W,.684*H));
 				}
 			}
 			CurrentMaterialID()=2;
@@ -894,8 +920,8 @@ namespace
 			if (DropPod)
 			{
 				CurrentMaterialID()=0;
-				Box(C.HM,P(1.004,0,-.012),FVector(.003*Len,.142*W,1.28*H));
-				Box(C.HM,P(1.003,0,.59),FVector(.002*Len,.99*W,.114*H));
+				Box(C.HM,P(1.006,0,-.012),FVector(.003*Len,.142*W,1.28*H));
+				Box(C.HM,P(1.005,0,.59),FVector(.002*Len,.99*W,.114*H));
 			}
 			// A unit square keeps UVs normalized across all pod proportions.
 			// The material filters subpixel slats during a distant flyby.
@@ -906,6 +932,36 @@ namespace
 			FinishDriveSurface(C.GM,First,1);
 			CurrentMaterialID()=0;
 			Box(C.HM,P(.53,0,1.06),FVector((Refit?.54:.42)*Len,.34*W,.12*H));
+			if (DropPod || !Refit)
+			{
+				// Carry the casing, bands and luminous faces through the same
+				// end treatment. The flat grille span retains its original UVs.
+				C.Lay.TailInset=DropPod?.60f*H:0.f;
+				auto ShapePod=[&](UDynamicMesh* Part,int Begin)
+				{
+					auto& Mesh=Part->GetMeshRef();
+					for (int V=Begin; V<Mesh.MaxVertexID(); ++V)
+					{
+						FVector Q=Mesh.GetVertex(V)-Start;
+						const double U=Q.X/Len;
+						const double Aft=1.-FMath::SmoothStep(.035,.204,U);
+						const double Fore=FMath::SmoothStep(.814,.963,U);
+						if (DropPod)
+						{
+							Q.X+=Aft*(C.Lay.TailInset-.77*Q.Z)+Fore*(.41*Q.Z+.004*Len);
+							Q.Y*=1.+.095*Fore;
+						}
+						else
+						{
+							Q.Z=Q.Z*(1.-.27*Aft+.12*Fore)+H*(.16*Aft-.095*Fore);
+							Q.Y*=1.-.18*Aft+.17*Fore;
+						}
+						Mesh.SetVertex(V,Start+Q);
+					}
+				};
+				ShapePod(C.HM,HullBegin);
+				ShapePod(C.GM,GlowBegin);
+			}
 		}
 		C.Lay.NacLen=Len; C.Lay.NacH=H; C.Lay.NacW=W;
 	}
@@ -1310,14 +1366,29 @@ namespace
 		}
 		const float Y=L*(C.Outfit()==2?.221f:C.Outfit()==1?.249f:.265f)*Rng.FRandRange(.975f,1.025f);
 		const float Z=-(C.Outfit()==2?.080f:.099f)*L;
-		Nacelles(C,Y,Z,-.5f*L,.637f*L,.033f*L,.024f*L,true,true);
+		Nacelles(C,Y,Z,-.5f*L,.649f*L,.034f*L,.024f*L,true,true);
 		for (int S : {-1,1})
 		{
 			CurrentMaterialID()=0;
 			Pylon(C,(S+1)/2,{0,.169*S*L,-T},{0,S*Y,Z+.025*L},-.118*L,.042*L,-.151*L,-.045*L,.013*L);
-			// Raised shoulders with a chamfered forward face and two window rows.
-			Extrude(C.HM,FVector(0,.204*S,0)*L,FVector::ForwardVector,FVector::UpVector,
-				Scaled({{-.121,.023},{.067,.023},{.045,.058},{-.087,.058},{-.121,.041}},L,L),.056*L);
+			// Sloping shoulder with narrow upper flats and rolled outer edges.
+			const auto Shoulder=Scaled({{-.033,0},{.033,0},{.031,.014},{.026,.028},
+				{.021,.033},{.014,.035},{-.014,.035},{-.021,.033},{-.026,.028},{-.031,.014}},L,L);
+			TArray<FTransform> Stations;
+			for (FVector2D K : {FVector2D(-.121,.49),FVector2D(-.091,.94),
+				FVector2D(-.060,1.),FVector2D(.067,1.)})
+			{
+				Stations.Emplace(FQuat::Identity,FVector(K.X*L,0,0),FVector(1,.7+.3*K.Y,K.Y));
+			}
+			auto& Hull=C.HM->GetMeshRef();
+			const int Base=Hull.MaxVertexID();
+			PF::AppendSweepPolygon(C.HM,Opts(),FTransform(FVector(0,.204*S,.023)*L),Shoulder,Stations);
+			for (int V=Base; V<Hull.MaxVertexID(); ++V)
+			{
+				FVector Q=Hull.GetVertex(V);
+				if (Q.X>0) { Q.X-=(Q.Z-.023*L)*.022/.035; }
+				Hull.SetVertex(V,Q);
+			}
 			// Offset the apertures along the slanted shoulder. Lighting changes
 			// independently of the main geometry seed and the running lights.
 			FRandomStream Cabins(C.Rng.GetInitialSeed()^(S<0?1723:3499));
@@ -1329,7 +1400,7 @@ namespace
 				{
 					if ((Row==1 && J==0) || (Row!=1 && J==2)) { continue; }
 					const double Width=(J==-2 || J==1)?.0042:.0026;
-					const FVector P(XRow,S*(.204+.007*J+(Row==1?.002:0)),ZRow);
+					const FVector P(XRow,S*(.204+.0061*J+(Row==1?.002:0)),ZRow);
 					const FRotator Tilt(32,0,0);
 					CurrentMaterialID()=1;
 					Box(C.HM,P*L,FVector(.0016,Width+.0015,.0033)*L,Tilt);
@@ -1436,7 +1507,7 @@ namespace
 		// The fantail rises into the pylon shelf. The forward sections broaden
 		// toward the waterline and the inset dish looks slightly downwards.
 		const FVector Stern=FVector(-.263,0,ExplorerAxis)*L;
-		Lay.bHull=true; Lay.HullStart=Stern; Lay.BellyStation=.78f; Lay.SternRise=ExplorerRise*L; Lay.HullLen=.455*L; Lay.HullR=.050*L;
+		Lay.bHull=true; Lay.HullStart=Stern; Lay.BellyStation=.78f; Lay.SternRise=ExplorerRise*L; Lay.HullLen=.451*L; Lay.HullR=.050*L;
 		const int FirstHull=C.HM->GetMeshRef().MaxVertexID();
 		const int FirstGlow=C.GM->GetMeshRef().MaxVertexID();
 		const FVector Lip=Stern+FVector(Lay.HullLen,0,0);
@@ -1444,9 +1515,16 @@ namespace
 			{0,0},{.012,0},{.015,.024},{.016,.071},{.0165,.129},{.017,.191},
 			{.020,.229},{.028,.258},{.040,.285},{.047,.309},{.050,.338},
 			{.050,.368},{.048,.392},{.044,.413},{.039,.432},{.033,.448},
-			{.028,.459},{.024,.465},{.021,.466},{.0195,.463},{.0188,.459},{.018,.455},{.0144,.443},{0,.443}},L,L);
+			{.028,.459},{.024,.465},{.021,.466},{.0195,.463},{.0188,.459},{.017,.455},{.016,.450},{.0144,.441},{0,.441}},L,L);
 		RevolveX(C.HM,Stern,Profile,64,1,ExplorerBeam);
+		const int FirstWarm=C.WM?C.WM->GetMeshRef().MaxVertexID():0;
 		Deflector(C,Lip,ExplorerDish*L,ExplorerBeam,true);
+		if (C.WM)
+		{
+			CurrentMaterialID()=0;
+			RevolveX(C.WM,Lip,Scaled({{0,-.32},{.24,-.27},{.23,-.227},{0,-.206}},
+				ExplorerDish*L,ExplorerDish*L),32,1,ExplorerBeam);
+		}
 		// Apply the same continuous rake to the pressure hull, bezel and light.
 		// Preserve Y and Z around the aperture for the local-space material.
 		auto Shape=[&](UDynamicMesh* Part,int First)
@@ -1467,6 +1545,7 @@ namespace
 		};
 		Shape(C.HM,FirstHull);
 		Shape(C.GM,FirstGlow);
+		if (C.WM) { Shape(C.WM,FirstWarm); }
 		// A narrow perimeter belt ties the curved flanks into the ribbed neck.
 		auto Belt=[&](double Z,double Width,double Height,int Slot)
 		{
@@ -1477,6 +1556,15 @@ namespace
 		};
 		Belt(-.007,.065,.009,0);
 		Belt(-.003,.0658,.0013,2);
+		Belt(-.010,.0653,.00055,1);
+		for (int J=0; J<5; ++J)
+		{
+			CurrentMaterialID()=J==0?1:2;
+			const double X=-.169+.015*J;
+			const double H=.016+.00011*J;
+			RevolveX(C.HM,FVector(X,0,ExplorerAxis+ExplorerRise)*L,
+				Scaled({{0,-.001},{H,-.001},{H+.00065,0},{H,.001},{0,.001}},L,L),32,1,ExplorerBeam);
+		}
 		// Small grouped ports follow the flanks, with spaces between decks.
 		for (int Side : {-1,1})
 		{
@@ -1509,7 +1597,7 @@ namespace
 		Hangar(C,FVector(-.265,0,-.032)*L,.050*L,.030*L,12);
 		const float Y=L*(C.Outfit()==1?.143f:C.Outfit()==2?.117f:.126f)*C.Rng.FRandRange(.98f,1.02f);
 		const float Z=L*(C.Outfit()==1?.052f:C.Outfit()==2?.064f:.060f);
-		Nacelles(C,Y,Z,-.5*L,.528*L,.018*L,.019*L,false);
+		Nacelles(C,Y,Z,-.5*L,.528*L,.020*L,.019*L,false);
 		for (int S : {-1,1})
 		{
 			CurrentMaterialID()=0;
@@ -1619,7 +1707,7 @@ namespace
 			const float Side = NS.Y < 0.f ? -1.f : 1.f;
 			const float NacLen = Lay.NacLen, NacH = Lay.NacH, NacW = Lay.NacW;
 			// Tail of each nacelle: red/green by side, plus an outboard strobe at mid-length.
-			Lights.Add(FRunningLight(NS + FVector(-Bulb, 0.f, 0.f), Side < 0 ? RL::PortRed() : RL::StarboardGreen(), ERunningLightMode::Blink, Blink, Ph, Bulb));
+			Lights.Add(FRunningLight(NS + FVector(Lay.TailInset-Bulb, 0.f, 0.f), Side < 0 ? RL::PortRed() : RL::StarboardGreen(), ERunningLightMode::Blink, Blink, Ph, Bulb));
 			Lights.Add(FRunningLight(NS + FVector(NacLen * 0.5f, Side * NacW * 1.02f, 0.f), RL::StrobeWhite(), ERunningLightMode::Strobe, Strobe, Ph + 0.25f + 0.1f * i, Bulb * 0.9f));
 			if (DockTraffic) { continue; }
 			// Pylon root lamp pointing at the nacelle's inboard underside, a lamp on the nacelle's top shoulder shining
@@ -1776,12 +1864,24 @@ bool FSlonkRefitGeometry::RunTest(const FString&)
 			{
 				const FVector Dish=Layout.HullStart+FVector(Layout.HullLen,.014*L,.004*L);
 				TestTrue(Label+TEXT(" exposed dish"),Visible(Dish+Step,Dish-Step,C.GM,2));
+				if (Class==EStarshipClass::Excelsior)
+				{
+					const FVector Core=Layout.HullStart+FVector(Layout.HullLen,.001*L,0);
+					TestTrue(Label+TEXT(" warm center"),Visible(Core+Step,Core-Step,C.WM));
+				}
 			}
 			for (int Pod=0; Pod<2; ++Pod)
 			{
-				const FVector Tail=Layout.NacStart[Pod]+FVector(0,.06*Layout.NacW,.212*Layout.NacH);
+				// The Excelsior tail tapers upward. Sample its upper light strip.
+				const double Strip=Class==EStarshipClass::Excelsior?.317:.215;
+				const FVector Tail=Layout.NacStart[Pod]+FVector(Layout.TailInset,.06*Layout.NacW,Strip*Layout.NacH);
 				TestTrue(Label+TEXT(" tail lighting"),Visible(Tail-Step,Tail+Step,C.GM));
 				const double Side=Pod?1.:-1.;
+				if (Class==EStarshipClass::Excelsior)
+				{
+					const FVector Intake=Layout.NacStart[Pod]+FVector(Layout.NacLen,Side*.25*Layout.NacW,0);
+					TestTrue(Label+TEXT(" forward engine lights"),Visible(Intake+Step,Intake-Step,C.GM));
+				}
 				const FVector Grille=Layout.NacStart[Pod]+FVector(.503*Layout.NacLen,-Side*Layout.NacW,.002*Layout.NacH);
 				const FVector Across(0,.45*Side*Layout.NacW,0);
 				TestTrue(Label+TEXT(" exposed grille"),Visible(Grille-Across,Grille+Across,C.GM,1));

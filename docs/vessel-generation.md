@@ -732,3 +732,11 @@ The Miranda and Excelsior use independent radial profiles in `Disc`. Distances a
 The Miranda has a raised center, thin outer shelf, curved lower bowl and staggered shoulder windows. A separate random stream controls lit panes so window changes do not move the running lights. The Excelsior has a wider upper crown, a dished underside and a rising fantail. Its deflector and recess follow the forward rake together. The local Y and Z values around the aperture are preserved for the radial material.
 
 Use seed 66 to compare the Miranda from just above the bow with [Reliant approaching in Star Trek II](https://movies.trekcore.com/gallery/albums/movie-02/screencaps/wrath-of-khan-2016/chapter10/st2-twok-dc-1200.jpg). Check the Excelsior from below against the [Praxis wave](https://movies.trekcore.com/gallery/albums/movie-06/screencaps/undiscovered-country-2022/chapter-01/st-tuc-remaster-bluray-0107.jpg) and the [engineering hull close-up](https://movies.trekcore.com/gallery/albums/movie-06/screencaps/undiscovered-country-2022/chapter-01/st-tuc-remaster-bluray-0049.jpg). These TrekCore frames are visual guides. The film camera settings are approximate.
+
+### R108 · Warp nacelles and upper works
+
+Miranda uses a swept exhaust and raked intake. Excelsior uses a tapered, raised exhaust and a deeper forward housing. The end transforms apply to the casing and glow vertices together, leaving the central grille span unchanged. Miranda's tail lights use the same axial inset as the exhaust.
+
+The shoulder section on Miranda is swept along the ship axis and sheared at the bow to follow the window plane. Excelsior's deflector center uses the existing warm mesh and shares the housing rake. The two classes share a stepped bridge collar and additional radial deck seams. Constitution retains its original section.
+
+Run `Slonk.Vessel.RefitGeometry` to check the lights and openings on both pods and the visible center and perimeter of the dish. For a visual check, compare seed 66 in profile and from below the bow. Use 67 and 68 to check the alternate pylon arrangements.
