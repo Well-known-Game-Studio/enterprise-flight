@@ -4906,7 +4906,8 @@ void AStarshipPawn::ProcessDebugCommand()
 	else if (Op == TEXT("visitors"))
 	{
 		// visitors <on|off|now [class or people]|back>: the ships that come by of themselves; one at once; one that has met us before.
-		ASpaceTraffic* Traffic = nullptr; for (TActorIterator<ASpaceTraffic> It(GetWorld()); It; ++It) { Traffic = *It; break; }
+		TActorIterator<ASpaceTraffic> TrafficIt(GetWorld());
+		ASpaceTraffic* Traffic = TrafficIt ? *TrafficIt : nullptr;
 		if (Traffic && (ArgStr(1) == TEXT("on") || ArgStr(1) == TEXT("off"))) { Traffic->bVisitors = ArgStr(1) == TEXT("on"); }
 		else if (Traffic)
 		{
