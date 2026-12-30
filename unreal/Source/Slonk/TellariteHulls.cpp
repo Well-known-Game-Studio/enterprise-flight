@@ -175,10 +175,10 @@ namespace SlonkDesign
 			Turn(2,Cheek,{{0,.206},{.024,.272},{.028,.344},{.012,.395},{0,.414}},1.34,1.);
 			for (int I=0; I<6; ++I)
 			{
-				const FVector A=Cheek+X*(.274+.016*I)+V*.025;
-				Pipe(1,A-V*.009,A+V*.004,.006);
+				const FVector A=Cheek+X*(.274+.013*I+(I>=3?.012:0.))+V*.025;
+				Pipe(1,A-V*.009,A+V*.004,.0046);
 				CurrentMaterialID()=0;
-				CylinderBetween(W,(A+V*.003)*L,(A+V*.005)*L,.003*L,10);
+				CylinderBetween(W,(A+V*.003)*L,(A+V*.005)*L,(I%3==1?.003:.0022)*L,10);
 			}
 			if (Kit==2)
 			{
@@ -317,7 +317,7 @@ namespace SlonkDesign
 			for (int I=0; I<5; ++I)
 			{
 				const FVector P=Cab+V*.056+X*(-.005+.013*I)+Z*.028;
-				Lamp(W,P,{.008,.003,.006});
+				Lamp(W,P,{I==2?.004:.007,.003,.004});
 			}
 			// Layered cheek rails and a strip of inset cabin ports.
 			const double Aft=Bow+.007;
@@ -329,7 +329,7 @@ namespace SlonkDesign
 			for (int J=0; J<5; ++J)
 			{
 				const FVector P=FMath::Lerp(CheekStart,CheekEnd,(J+.5)/5.);
-				Lamp(W,P+V*.013,{Run*.106,.003,.005});
+				Lamp(W,P+V*.013,{Run*(J%2?.063:.094),.003,.0036});
 			}
 			if (Freight)
 			{
@@ -385,7 +385,7 @@ namespace SlonkDesign
 				for (int J=0; J<4; ++J)
 				{
 					Block(2,Arm+V*.079+X*(-.031+.023*J),{.017,.006,.044});
-					Lamp(W,Arm+V*.083+X*(-.031+.023*J),{.011,.003,.006});
+					if (J==0) { Lamp(G,Arm+V*.083-X*.031,{.004,.003,.004}); }
 				}
 				Pipe(2,Arm+V*.06+X*.079,Arm+V*.042+X*.351,.013);
 				Pipe(3,Arm+V*.07+X*.095,Arm+V*.054+X*.335,.004);

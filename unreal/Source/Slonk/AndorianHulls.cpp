@@ -122,8 +122,8 @@ namespace SlonkDesign
 			// Layered side armor and windows recessed behind projecting brows.
 			for (int J=0; J<7; ++J)
 			{
-				Light(W,{.307+.011*J,S*Beam*(.79-.009*J),.066},{.007,.003,.004});
-				Light(W,{.32+.009*J,S*Beam*.506,.092},{.005,.002,.005});
+				if (J!=3) { Light(W,{.307+.011*J,S*Beam*(.79-.009*J),.066},{.006,.003,.0027}); }
+				Light(W,{.32+.009*J,S*Beam*.506,.092},{J%3==0?.0025:.005,.002,.003});
 			}
 			Body(0,V*(Beam*.77)+Z*.029,{{.193,.009,.007},{.277,.029,.022},
 				{.364,.028,.022},{.413,.013,.011}});

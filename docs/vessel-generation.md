@@ -10,15 +10,36 @@ The refit overlay and generated engineering hulls use a 3.05 m vertical pitch, m
 
 The Miranda, Constitution refit and Excelsior have modeled windows on the saucer. They use that row alone. The player's refit overlay leaves space for the ship name beside the two lateral docking hatches.
 
-![Enterprise windows and lamp at inspection distance](media/r136_cabins.jpg)
+![Enterprise pylon and lamp housing comparison, including both blink phases](media/r137_enterprise.jpg)
 
-Navigation lamps use a second instanced mesh for the fixed bases. Only the lenses grow with viewing distance. The player ship probes its own surface at fit-out. Generated hulls use a temporary nearest-triangle index because their collision can still be cooking. The closest point must be within the fitting distance. If no nearby face qualifies, the original marker stays in place without a base. Existing blink periods and phases are preserved.
+[Earlier close view of the engineering hull and saucer rim](media/r136_cabins.jpg)
+
+Navigation lamps use a second instanced mesh for the fixed bases. Only the lenses grow with viewing distance. The player ship probes its own surface at fit-out. Generated hulls use a temporary nearest-triangle index because their collision can still be cooking. The closest point must be within the fitting distance. If no nearby face qualifies, the original marker stays in place without a base. Starfleet blink periods and phases are preserved. The base now extends about 10% beyond the lens radius. Its previous 62% overhang produced a dark ring on light hulls.
 
 ![Generated hulls and a local loss of cabin light during repair](media/r136_running.jpg)
 
 To refresh the window shader after editing `tools/ship_materials/windows.hlsl`, run `tools/ship_materials/window_refresh.py` with the Unreal Python commandlet. This replaces the window expression in the base hull, plated hull and refit overlay in place, preserving the other material connections. The full hull generator reads the same file.
 
-These are staged Mac Unreal captures. The comparison uses fixed lighting, with a tracking camera for the lamp close-ups. The additional fixture geometry currently applies to the flagship and generated Starfleet ships. Alien ship lighting and dedicated shuttle fittings retain their own layouts.
+These are staged Mac Unreal captures. The comparison uses fixed lighting, with a tracking camera for the lamp close-ups. Generated Starfleet pylons and fittings use unglazed material slots. Switching off emission alone still leaves the pane in the base color. The Enterprise overlay also excludes the aft shoulder above the cabins and restricts the saucer projection to the rim.
+
+## Alien exterior lights
+
+The six ship families use modeled ports. Edit the window placement in each hull builder alongside the hull sections, keeping the openings clear of wing supports. The warm mesh also contains equipment lights on some classes, so turning down the whole mesh can unintentionally dim propulsion.
+
+![Alien deck windows in Unreal](media/r137_windows.jpg)
+
+| Family | Deck treatment | Running lights |
+| --- | --- | --- |
+| Klingon | Framed command pod ports and solid bands along the boom | Red-orange |
+| Romulan | Narrow and wide panes on curved courses | Green, with the warbird lamp above the aft grille |
+| Orion | Paired lookout panes and divided front glazing | Gold |
+| Andorian | Staggered blue-white rows under the bridge brow | Ice blue |
+| Vulcan | Groups of amber panes separated by solid sections | Warm white |
+| Tellarite | Paired groups of circular ports on the cruiser | Orange |
+
+The two navigation lights on each sampled ship share a phase derived from the vessel seed. This leaves the geometry random stream untouched. The same surface fitting and lens scaling apply to all six families. Housings disappear when the cloak suppresses the lamps. Shuttlecraft, stations and custom encounter designs keep their own layouts.
+
+Run `Slonk.Vessel.AlienRunningLights` to check both mounts, visibility under cloak and recovery on reveal. For visual checks use K’t’inga, D’deridex, Orion raider, Andorian cruiser, Vulcan cruiser and Tellarite cruiser with seeds 68 through 73 respectively.
 
 ## What a design controls
 

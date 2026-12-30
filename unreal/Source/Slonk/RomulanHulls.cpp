@@ -469,7 +469,9 @@ namespace SlonkDesign
 					const FVector P=FMath::Lerp(Point(A,Angle),Point(B,Angle),Blend);
 					const FVector Along=Point(A,Angle+.01)-Point(A,Angle-.01);
 					const FVector Up=Point(B,Angle)-Point(A,Angle);
-					Light(W,P,{.00135,.00165,.00088},FRotationMatrix::MakeFromYZ(Along,Up).Rotator());
+					// Vary the apertures along the curved course without advancing the design stream.
+					const bool Narrow = ((I+Phase+260)%5) < 2;
+					Light(W,P,{.00135,Narrow?.00084:.00148,Narrow?.00074:.00062},FRotationMatrix::MakeFromYZ(Along,Up).Rotator());
 				}
 			};
 			for (int I=0; I<3; ++I)
@@ -947,7 +949,7 @@ namespace SlonkDesign
 						const double At=-.24+.012*J;
 						const double Edge=At<-.182 ? FMath::Lerp(.038,.056,(At+.357)/.175) :
 							FMath::Lerp(.056,.047,(At+.182)/.224);
-						Light(W,{At,Rail+S*Edge,.15},{.004,.002,.002});
+						if (J%5!=4) { Light(W,{At,Rail+S*Edge,.15},{.0028,.002,.00125}); }
 					}
 					// The carrier ends in two separated drive housings at each
 					// wingtip. A swept saddle joins them to both structural foils.
@@ -1066,7 +1068,10 @@ namespace SlonkDesign
 				}
 				Body(1,B,{{.032,.016,.012,0},{.043,.012,.011,0},{.047,.007,.007,0}});
 				Light(G,{.047,B,0},FVector(.003,.024,.015));
-				Lamps.Emplace(FVector(-.29,B+S*.016,.006)*L,URunningLightsComponent::FormationAmber(),
+				// A small cast boss above the aft grille. The old lamp sat inside
+				// the later armored cheek and was invisible from outside.
+				Panel(2,{-.294,B+S*.0225,.0066},{.0015,.003,.0016});
+				Lamps.Emplace(FVector(-.294,B+S*.024,.0066)*L,URunningLightsComponent::FormationAmber(),
 					ERunningLightMode::Blink,2.7f,0.f,.001f*L);
 				auto Drive=[B](FVector P)
 				{

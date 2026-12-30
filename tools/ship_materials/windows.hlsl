@@ -11,6 +11,18 @@ float fadeZ = clamp((HullMaxZ-HullMinZ)*.045, 1., 75.);
 float inH = (1. - smoothstep(HullMaxY*.9, max(1.,HullMaxY), abs(Pp.y))) *
              (1. - smoothstep(HullMaxZ-fadeZ, HullMaxZ, Pp.z)) *
              smoothstep(HullMinZ,HullMinZ+fadeZ,Pp.z) * step(HullMinX,Pp.x) * step(Pp.x,HullMaxX);
+// The player overlay also spans the dorsal machinery and swept struts.
+// Limit the engineering projection to broadside plating and keep the
+// aft shoulder above the occupied decks clear of both light and glass.
+// Generated vessels have separate material slots for structural pieces.
+if (BridgeRadius > 0.)
+{
+    float aft = 1. - step(-.12 * SaucerRadius, Pp.x);
+    // Cut between two deck rows so the remaining pane is never sliced.
+    float aboveShoulder = step(-3. * Deck, Pp.z);
+    inH *= (1. - aft * aboveShoulder) * step(.60, abs(Nn.y)) * step(.30 * HullMaxY, abs(Pp.y));
+    inS *= step(.92 * SaucerRadius, r);
+}
 // Bridge module: a ring of small panes round the superstructure at the saucer's centre (BridgeRadius 0 = none).
 float inBr = step(1.0, BridgeRadius) * (1.0 - smoothstep(BridgeRadius, BridgeRadius * 1.06, r)) * step(BridgeMinZ, Pp.z) * step(Pp.z, BridgeMaxZ);
 inS *= 1.0 - inBr;

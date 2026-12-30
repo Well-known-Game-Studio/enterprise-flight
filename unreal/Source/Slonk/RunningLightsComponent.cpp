@@ -161,9 +161,9 @@ void URunningLightsComponent::SetHullLights(const TArray<FRunningLight>& InLight
 			}
 		}
 		if (Best >= Reach) { continue; }
-		Lamp.LocalPosition = Point + Normal * (.23 * Lamp.RadiusCm);
+		Lamp.LocalPosition = Point + Normal * (.30 * Lamp.RadiusCm);
 		const double Size = Lamp.RadiusCm / MeshRadiusCm;
-		Bases.Emplace(FRotationMatrix::MakeFromZ(Normal).ToQuat(), Point, FVector(1.62,1.62,.64) * Size);
+		Bases.Emplace(FRotationMatrix::MakeFromZ(Normal).ToQuat(), Point, FVector(1.105,1.105,.38) * Size);
 	}
 	MinAngularRadius = .00128f;
 	MaxRadiusCm = .005f * LengthCm;
@@ -179,10 +179,11 @@ void URunningLightsComponent::SetHullLights(const TArray<FRunningLight>& InLight
 	Housings->SetCastShadow(false);
 	Housings->SetReceivesDecals(false);
 	Housings->SetVisibility(IsVisible());
+	Housings->SetHiddenInGame(LightFade <= .01f);
 	if (UMaterialInterface* Base = GetStaticMesh()->GetMaterial(0))
 	{
 		UMaterialInstanceDynamic* Metal = UMaterialInstanceDynamic::Create(Base, Housings);
-		Metal->SetVectorParameterValue(TEXT("Color"), FLinearColor(.092f, .104f, .123f));
+		Metal->SetVectorParameterValue(TEXT("Color"), FLinearColor(.34f, .37f, .41f));
 		Housings->SetMaterial(0, Metal);
 	}
 	Housings->RegisterComponent();
@@ -239,6 +240,7 @@ void URunningLightsComponent::SetLightFade(float Fraction)
 	Fraction = FMath::Clamp(Fraction,0.f,1.f);
 	if (LightFade == Fraction) { return; }
 	LightFade = Fraction;
+	if (Housings) { Housings->SetHiddenInGame(Fraction <= .01f); }
 	if (MID) { MID->SetScalarParameterValue(TEXT("Intensity"), Intensity * Fraction); }
 	for (int32 I=0; I<Floods.Num(); ++I)
 	{
@@ -306,3 +308,40 @@ void URunningLightsComponent::TickComponent(float DeltaTime, ELevelTick TickType
 	}
 	ApplyScale(GetComponentTransform().InverseTransformPosition(PC->PlayerCameraManager->GetCameraLocation()));
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Tests/SlonkMeeting.h"
+#include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkAlienRunningLights, "Slonk.Vessel.AlienRunningLights",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FSlonkAlienRunningLights::RunTest(const FString&)
+{
+	SlonkTest::FMeeting Scene(TEXT("AlienRunningLights"));
+	int32 Seed = 68;
+	for (const auto Type : { EStarshipClass::Ktinga, EStarshipClass::Dderidex, EStarshipClass::OrionPirate,
+		EStarshipClass::AndorianCruiser, EStarshipClass::VulcanCruiser, EStarshipClass::TellariteCruiser })
+	{
+		const FString Label = SlonkDesign::ClassName(Type);
+		auto* Ship = Scene.Add(Type, *Label, FVector(Seed, 0., 0.), Seed);
+		++Seed;
+		Ship->Hull->bUseAsyncCooking = false;
+		Ship->Rebuild();
+		auto* Pair = Ship->RunningLights.Get();
+		TestEqual(Label + TEXT(" lens pair"), Pair->GetInstanceCount(), 2);
+		UInstancedStaticMeshComponent* Bases = nullptr;
+		for (USceneComponent* Child : Pair->GetAttachChildren())
+		{
+			if (auto* Mesh = Cast<UInstancedStaticMeshComponent>(Child)) { Bases = Mesh; }
+		}
+		if (!TestNotNull(Label + TEXT(" mounted lamps"), Bases)) { continue; }
+		TestEqual(Label + TEXT(" both seated"), Bases->GetInstanceCount(), 2);
+		Pair->SetLightFade(0.f);
+		TestTrue(Label + TEXT(" hidden fittings under cloak"), Bases->bHiddenInGame);
+		Pair->SetLightFade(1.f);
+		TestFalse(Label + TEXT(" visible after reveal"), Bases->bHiddenInGame);
+	}
+	return true;
+}
+#endif

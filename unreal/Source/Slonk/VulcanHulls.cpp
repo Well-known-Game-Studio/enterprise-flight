@@ -257,7 +257,7 @@ namespace SlonkDesign
 			{
 				const double A=.265+J*.01;
 				const double Wd=A<.314?.024+(A-.26)/6.:.033-(A-.314)*.18;
-				Lamp(W,{A,S*Wd*Width,Deck},{.005,.003,.004});
+				if (J%4!=3) { Lamp(W,{A,S*Wd*Width,Deck},{.004,.003,.0027}); }
 			}
 			// Paired copper cartouches with a central glyph and two smaller
 			// strokes on the raised command deck.
@@ -274,7 +274,7 @@ namespace SlonkDesign
 			Lathe(3,Rail,{{0,.173},{.011,.228},{.015,.274},{.012,.319},{0,.38}},1.25,.9);
 			for (int J=0; J<10; ++J)
 			{
-				Lamp(W,Rail+V*.013+X*(.238+.008*J),{.005,.003,.004});
+				if (J!=4 && J!=5) { Lamp(W,Rail+V*.013+X*(.238+.008*J),{.0038,.003,.0024}); }
 			}
 			if (Survey)
 			{
@@ -344,7 +344,7 @@ namespace SlonkDesign
 				{
 					const double A=(.21+.041*J)*PI;
 					const FVector P=C+X*(.337*FMath::Cos(A))+V*((Belt+.034)*FMath::Sin(A));
-					Lamp(W,P,{.005,.005,.003});
+					if (J%4!=3) { Lamp(W,P,{.0038,.004,.0022}); }
 				}
 			}
 			const FVector Nav=Survey ? X*(Axis+(Kit==1?.058:0.))+V*(R+(Kit==1?.023:.025))

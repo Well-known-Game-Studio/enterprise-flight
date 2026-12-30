@@ -379,8 +379,25 @@ void ASpaceVessel::Rebuild()
 	{
 		RunningLights->MaxRadiusCm = SizeCm * 0.012f;
 		RunningLights->MinAngularRadius = 0.002f;
-		if (const auto* Vessel = Cast<AProceduralStarship>(this); Vessel && SlonkDesign::IsFleetClass(Vessel->GetBuiltClass()))
+		if (const auto* Vessel = Cast<AProceduralStarship>(this); Vessel && SlonkDesign::UsesPlating(Vessel->GetBuiltClass()))
 		{
+			const auto Class = Vessel->GetBuiltClass();
+			if (!SlonkDesign::IsFleetClass(Class))
+			{
+				// A matched port/starboard pair, with each vessel on its own clock.
+				// Keep the authored fitting points and use no layout RNG.
+				const FLinearColor Tint = SlonkDesign::IsKlingon(Class) ? FLinearColor(1.f,.18f,.036f) :
+					SlonkDesign::IsRomulan(Class) ? FLinearColor(.39f,1.f,.45f) :
+					SlonkDesign::IsAndorian(Class) ? FLinearColor(.43f,.81f,1.f) :
+					SlonkDesign::IsVulcan(Class) ? FLinearColor(1.f,.68f,.37f) :
+					SlonkDesign::IsTellarite(Class) ? FLinearColor(1.f,.37f,.084f) : FLinearColor(1.f,.77f,.16f);
+				for (auto& Lamp : PendingLights)
+				{
+					Lamp.Color = Tint;
+					Lamp.Phase = float((uint32(Seed)*2654435761u) >> 16) / 65536.f;
+					if (SlonkDesign::IsKlingon(Class)) { Lamp.Mode = ERunningLightMode::Blink; Lamp.Period = 2.85f; }
+				}
+			}
 			RunningLights->SetHullLights(PendingLights, Hull, SizeCm);
 		}
 		else
@@ -1129,7 +1146,8 @@ namespace
 		const FVector N=FVector::CrossProduct(U,V);
 		const double Bury=FMath::Min(.9*Thick,.19*Len);
 		const double Heel=RootFwd-RootAft,Toe=TipFwd-TipAft;
-		TGuardValue<int32> Paint(CurrentMaterialID(),0);
+		// A structural foil uses the unglazed light alloy, including the root fillet.
+		TGuardValue<int32> Paint(CurrentMaterialID(),2);
 		// Spanwise sections form rounded root and tip fillets. The local
 		// sweep frame maps Y to fore/aft and Z to the blade thickness.
 		TArray<FTransform> Sections;
@@ -1289,6 +1307,9 @@ namespace
 		Mat->SetScalarParameterValue(TEXT("Specular"),Slot==2?.48f:.34f);
 		if (Slot)
 		{
+			// The window mask also adds albedo. Disable the projection itself on fittings.
+			Mat->SetScalarParameterValue(TEXT("WindowHullMinX"),1.e9f);
+			Mat->SetScalarParameterValue(TEXT("WindowHullMaxX"),-1.e9f);
 			Mat->SetScalarParameterValue(TEXT("PlateStrength"),0.f);
 			Mat->SetVectorParameterValue(TEXT("HullColor"),Slot==3?FLinearColor(.38f,.041f,.029f):Slot==1?
 				FLinearColor(.064f,.082f,.10f):FLinearColor(.41f,.466f,.51f));
@@ -2392,7 +2413,7 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 		HullMetallic=.62f;
 		HullRoughness=.355f;
 		GlowColor=FLinearColor(.058f,.61f,1.f);
-		WarmGlowColor=FLinearColor(1.f,.76f,.41f);
+		WarmGlowColor=FLinearColor(.69f,.89f,1.f);
 		GlowIntensity=20.f;
 		SlonkDesign::BuildAndorian(BuiltClass,Seed,L,HM,GM,WarmMesh,PendingLights);
 		return;
@@ -2413,7 +2434,7 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 		HullMetallic=.54f;
 		HullRoughness=Cargo?.52f:.39f;
 		GlowColor=FLinearColor(.47f,.22f,1.f);
-		WarmGlowColor=FLinearColor(1.f,.60f,.18f);
+		WarmGlowColor=FLinearColor(.86f,.49f,.135f);
 		GlowIntensity=22.f;
 		SlonkDesign::BuildOrion(BuiltClass,Seed,L,HM,GM,WarmMesh,PendingLights,PendingFloods);
 		return;
@@ -2484,7 +2505,7 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 		HullRoughness = Refit ? .46f : .53f;
 		GlowIntensity = Refit ? 26.f : 2.5f;
 		GlowColor = Refit ? FLinearColor(1.f,.045f,.013f) : FLinearColor(.27f,.33f,.36f);
-		WarmGlowColor = FLinearColor(1.f,.56f,.22f);
+		WarmGlowColor = Flagship ? FLinearColor(.91f,.62f,.30f) : FLinearColor(.93f,.38f,.115f);
 		SlonkDesign::BuildKlingon(BuiltClass,Seed,L,HM,GM,WarmMesh,PendingLights,PendingFloods,this);
 		return;
 	}
