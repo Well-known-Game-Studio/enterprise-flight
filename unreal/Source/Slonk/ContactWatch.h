@@ -16,6 +16,8 @@ namespace SlonkWatch
 	/** With whole sensors: how far off something is seen to be there, what it is can be made out, and its name read off its hull. */
 	constexpr double SeeCm = 5.0e9, KindCm = 3.0e8, ReadCm = 2.5e6;
 	/** With nothing threatening for this long, what the watch raised it lowers again; and after longer, it says so of a red alert. */
+	/** Seconds without a shot of ours before our next is news again: the banks take that long to fill, and longer when hurt. */
+	constexpr float FireSeconds = 30.f;
 	constexpr float QuietSeconds = 40.f, ClearSeconds = 60.f;
 	/** An order to stand down is not gone against for this long, whatever strikes the ship. */
 	constexpr float OrderSeconds = 10.f;

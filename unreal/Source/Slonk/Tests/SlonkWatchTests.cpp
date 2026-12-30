@@ -4,7 +4,10 @@
 #include "Misc/AutomationTest.h"
 #if WITH_DEV_AUTOMATION_TESTS
 #include "../ContactWatch.h"
+#include "../BorgCube.h"
 #include "../CrewRoster.h"
+#include "../ScienceScannerComponent.h"
+#include "../ShuttlecraftPawn.h"
 #include "../SpaceVessel.h"
 #include "../StarshipMovementComponent.h"
 #include "../StarshipPawn.h"
@@ -79,6 +82,11 @@ bool FSlonkWatchKnowing::RunTest(const FString&)
 	At(90000.0); B.Run(900.f); B.Seen[0].bScanned = false;
 	TestTrue(TEXT("and long after, only a contact"), At(45000.0) == EContactKnown::Contact);
 	TestTrue(TEXT("From twenty kilometres her name can be read"), At(20.0) == EContactKnown::Name);
+	// (Unscanned, and with another there the while: she has her own number yet, and is still what she was made out to be.)
+	FBridge Two; Two.Seen = { Stranger(1, 40000.0), Stranger(2, 2000.0, TEXT("Klingon D7")) }; Two.Run(10.f);
+	const FSeen Second = Two.Seen[1]; Two.Seen.SetNum(1); Two.Run(60.f); Two.Seen.Add(Second); Two.Seen.Add(Stranger(3, 45000.0)); Two.Seen[1].Local *= 20.0; Two.Run(1.f);
+	TestTrue(TEXT("Her own number, and what she is"), Two.Watch.Find(2) && Two.Watch.Find(2)->Number == 2 && Two.Watch.Find(2)->Known == EContactKnown::Kind);
+	TestTrue(TEXT("and the next is another"), Two.Watch.Find(3) && Two.Watch.Find(3)->Number == 3);
 	// One in the science log from another day is known again when she can be made out, and not before.
 	FBridge File; File.Seen = { Stranger(1, 20000.0) }; File.Seen[0].bOnFile = true; File.Run(10.f);
 	TestTrue(TEXT("On file, and too far off to tell"), File.Watch.Find(1)->Known == EContactKnown::Contact && File.Count(TEXT("Secret")) == 0);
@@ -153,6 +161,12 @@ bool FSlonkWatchStrangers::RunTest(const FString&)
 	FBridge Late; Late.Seen = { Stranger(1, 500.0, TEXT("Klingon D7")), Stranger(2, 9000.0) }; Late.Run(20.f); Late.Seen[1].Local *= 0.2; Late.Run(20.f);
 	TestTrue(TEXT("The other, in her turn"), Late.Said.Num() == 2 && Late.Count(TEXT("I can make out contact 2 now, and she's no design we have a record of.")) == 1);
 	if (HasAnyErrors()) { AddInfo(Late.All()); }
+	// A station's two patrols, made out together, and one of them away and back: told apart by her number.
+	FBridge Patrol; Patrol.Seen = { Stranger(1, 9000.0), Stranger(2, 9500.0) }; Patrol.Run(20.f); for (FSeen& S : Patrol.Seen) { S.Local *= 0.3; } Patrol.Run(20.f);
+	TestEqual(TEXT("Neither a design we know"), Patrol.Count(TEXT("I can make two of them out now, and they're no design we have a record of.")), 1);
+	Patrol.Seen[1].bHidden = true; Patrol.Run(20.f); Patrol.Seen[1].bHidden = false; Patrol.Run(20.f);
+	TestEqual(TEXT("Which of them is back"), Patrol.Count(TEXT("Contact 2 is back on the board")), 1);
+	if (HasAnyErrors()) { AddInfo(Patrol.All()); }
 
 	// At warp the board is not read out, nor low over a world; out of it, once.
 	FBridge W; W.Seen = { Stranger(1, 2000.0) }; W.Ship.bAtWarp = true; W.Run(60.f);
@@ -259,7 +273,9 @@ bool FSlonkWatchHits::RunTest(const FString&)
 	TestTrue(TEXT("Our own fire raises them"), G.Raised == 1 && G.Count(TEXT("we'll be shot at")) == 1);
 	G.Order(EAlertState::Green); G.Run(60.f);
 	TestTrue(TEXT("The captain's green stands while we fire"), G.Raised == 1 && G.Ship.Alert == EAlertState::Green);
-	G.Ship.bFiring = false; G.Run(20.f); G.Ship.bFiring = true; G.Step();
+	G.Ship.bFiring = false; G.Run(20.f); G.Ship.bFiring = true; G.Run(3.f);
+	TestEqual(TEXT("and between two bursts, while the banks fill"), G.Raised, 1);
+	G.Ship.bFiring = false; G.Run(FireSeconds + 5.f); G.Ship.bFiring = true; G.Step();
 	TestEqual(TEXT("and not when we begin again"), G.Raised, 2);
 
 	// The captain about the ship is sent for.
@@ -378,8 +394,11 @@ bool FSlonkWatchAboard::RunTest(const FString&)
 	TestEqual(TEXT("by a number"), UContactWatchComponent::Label(Ship, D7), FString(TEXT("Contact 1")));
 	D7->SetActorLocation(FVector(1.0e8, 0.0, 0.0)); Pass(1.f);
 	TestEqual(TEXT("Made out"), UContactWatchComponent::Label(Ship, D7), FString(TEXT("Contact 1, Klingon D7")));
-	D7->SetActorLocation(FVector(2.0e9, 0.0, 0.0)); Watch->NoteScan(D7); Pass(1.f);
-	TestEqual(TEXT("Scanned, from however far (a shuttle may have done it)"), UContactWatchComponent::Label(Ship, D7), FString(TEXT("IKS Secret")));
+	// (Scanned from a shuttle, whose own watch keeps no board: the scanner tells the Enterprise's.)
+	AShuttlecraftPawn* Boat = World->SpawnActor<AShuttlecraftPawn>(FVector(0.0, 5.0e6, 0.0), FRotator::ZeroRotator);
+	TestTrue(TEXT("A shuttle's scanner has the ship's watch"), Boat && Boat->Scanner && UContactWatchComponent::Of(Boat->Scanner) == Watch);
+	D7->SetActorLocation(FVector(2.0e9, 0.0, 0.0)); UContactWatchComponent::Of(Boat->Scanner)->NoteScan(D7); Pass(1.f);
+	TestEqual(TEXT("Scanned, from however far"), UContactWatchComponent::Label(Ship, D7), FString(TEXT("IKS Secret")));
 
 	// A hit of hers with the shields down goes to the hull, and the watch has them up; with them up it stops there.
 	D7->SetActorLocation(FVector(1.0e6, 0.0, 0.0)); Pass(1.f);
@@ -395,10 +414,35 @@ bool FSlonkWatchAboard::RunTest(const FString&)
 	TestTrue(TEXT("Now the shields have it"), FMath::IsNearlyEqual(Ship->HullIntegrity, Hull, 0.01f) && Ship->ShieldFacing[0] < Ship->ShieldFacing[1] - 9.f);
 	if (HasAnyErrors()) { for (const FBridgeLogEntry& L : Ship->Systems->GetLog()) { AddInfo(L.Text); } }
 
-	// With nobody at the board an enemy is still seen, late.
-	Ship->Systems->bCrewModel = true;
-	TestTrue(TEXT("Wits are wits"), Ship->Systems->WatchWits() >= 0.f && Ship->Systems->WatchWits() <= 1.f);
+	// What the end of a ship is to the crew: this one had been at us, and the next had done nothing; and a friend is a friend.
+	auto Lost = [&](EStarshipClass Class, bool bOurs) { AProceduralStarship* S = World->SpawnActor<AProceduralStarship>(FVector(5.0e7, 0.0, 0.0), FRotator::ZeroRotator); S->ShipClass = Class; S->VesselName = TEXT("Somebody"); Pass(0.4f); const FCrewExperience E = S->LossExperience(bOurs); S->Destroy(); return E; };
+	const FCrewExperience Foe = D7->LossExperience(true), Stray = Lost(EStarshipClass::D7, true), Friend = Lost(EStarshipClass::Miranda, false);
+	TestTrue(*Foe.Text, Foe.Tag == TEXT("Combat.EnemyDestroyed") && Foe.Group == TEXT("Klingon") && Foe.Text == TEXT("The IKS Secret destroyed by our hand"));
+	TestTrue(*Stray.Text, Stray.Tag == TEXT("Combat.StrangerLost") && Stray.Group == TEXT("Klingon") && Stray.Place.IsEmpty() && Stray.Text == TEXT("A Klingon D7 destroyed by our fire, and she had done us no harm"));
+	TestTrue(*Friend.Text, Friend.Tag == TEXT("Combat.FriendlyLost") && Friend.Group == TEXT("Federation") && Friend.Text == TEXT("The Somebody lost with all hands"));
+
+	// A bump: with the shields up they wear it; down, the plating does, by how hard it was; and a nudge at the dock is nothing.
+	auto Bump = [&](double MetresPerSecond) { const float Was = Ship->HullIntegrity; Ship->Movement->ImpactSpeed = MetresPerSecond * 100.0; Ship->HandleCollision(At); return Was - Ship->HullIntegrity; };
+	const float Grid = Ship->ShieldFacing[1];
+	TestTrue(TEXT("The shields wear it"), Bump(2000.0) == 0.f && Ship->ShieldFacing[1] < Grid - 3.f);
+	Ship->Systems->SetAlert(EAlertState::Green); Ship->TickShields(5.f, 0.f);
+	TestEqual(TEXT("A nudge"), Bump(20.0), 0.f);
+	TestEqual(TEXT("A collision"), Bump(2000.0), 2.f, 0.01f);
+	TestEqual(TEXT("and not again in the same moment"), Bump(2000.0), 0.f);
+
+	// Whoever is fit has the board; with neither, an enemy is still seen, and late.
+	FCrewMember Head, Mate; Head.Skills.Init(90.f, (int32)ECrewSkill::Count); Mate.Skills.Init(50.f, (int32)ECrewSkill::Count);
+	const float Best = UShipSystemsComponent::WitsOf(&Head, &Mate); Head.Condition = ECrewCondition::Injured; const float Next = UShipSystemsComponent::WitsOf(&Head, &Mate);
+	Mate.Condition = ECrewCondition::Injured;
+	TestTrue(*FString::Printf(TEXT("The head's wits %.2f, the second's %.2f"), Best, Next), Best > Next && Next > 0.f && UShipSystemsComponent::WitsOf(&Head, &Mate) == 0.f && UShipSystemsComponent::WitsOf(nullptr, nullptr) == 0.f);
 	TestTrue(TEXT("Nobody fit takes over two seconds"), Delay(0.f) > 2.f);
+
+	// The cube's weapons take their four seconds, once in a fight, and again when she has been left well behind.
+	ABorgCube* Borg = World->SpawnActor<ABorgCube>(FVector(0.0, 9.0e8, 0.0), FRotator::ZeroRotator);
+	auto Charges = [&](double Km) { float T = 0.f; while (T < 60.f && !Borg->ArmWeapons(Km * WatchKm, 0.1f)) { T += 0.1f; } return T; };
+	TestFalse(TEXT("Out of reach she has none up"), Borg->ArmWeapons(200.0 * WatchKm, 0.1f));
+	const float First = Charges(110.0), Again = Charges(130.0); Borg->ArmWeapons(150.0 * WatchKm, 0.1f); const float After = Charges(110.0);
+	TestTrue(*FString::Printf(TEXT("Charged in %.1f s, then %.1f, and after the chase %.1f"), First, Again, After), FMath::Abs(First - Borg->ChargeSeconds) < 0.3f && Again == 0.f && FMath::Abs(After - First) < 0.2f);
 	World->RemoveFromRoot(); World->DestroyWorld(false);
 	return true;
 }

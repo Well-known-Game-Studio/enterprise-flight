@@ -421,6 +421,26 @@ float ASpaceVessel::TakeDamage(float DamageAmount, const FDamageEvent& DamageEve
 	return Applied;
 }
 
+FCrewExperience ASpaceVessel::LossExperience(bool bOurs) const
+{
+	// Whose she was, and by what name if we had it. An enemy is one sworn to be, or that was at us, or had been; a friend is one
+	// that says who she is; and one that keeps to herself and did nothing is a stranger, whom it was no victory to destroy.
+	const AProceduralStarship* Ship = Cast<AProceduralStarship>(this);
+	const EStarshipClass Class = Ship ? Ship->GetBuiltClass() : EStarshipClass::Auto;
+	const bool bHostile = IsSwornFoe() || bHasHitUs || GetPosture() != EVesselPosture::Passive, bFriend = !bHostile && Declares();
+	const bool bNamed = UContactWatchComponent::KnownOf(this, this) == EContactKnown::Name;
+	FString Who = TEXT("The ") + GetDisplayName();
+	if (!bNamed && !IsSwornFoe()) { Who = SlonkWatch::WithArticle(SlonkWatch::KindOf(*this)); Who = Who.Left(1).ToUpper() + Who.Mid(1); }
+	FCrewExperience E;
+	E.Tag = bHostile ? TEXT("Combat.EnemyDestroyed") : bFriend ? TEXT("Combat.FriendlyLost") : TEXT("Combat.StrangerLost");
+	E.Intensity = bFriend ? 0.9f : 0.7f;
+	E.Group = IsA<ABorgCube>() ? FName(TEXT("Borg")) : SlonkDesign::IsKlingon(Class) ? FName(TEXT("Klingon")) : SlonkDesign::IsRomulan(Class) ? FName(TEXT("Romulan")) : SlonkDesign::IsOrion(Class) ? FName(TEXT("Orion")) : Declares() ? FName(TEXT("Federation")) : FName();
+	E.bCaptainsChoice = bOurs;
+	E.Text = Who + (bHostile ? (bOurs ? TEXT(" destroyed by our hand") : TEXT(" destroyed")) : !bOurs ? TEXT(" lost with all hands") : bFriend ? TEXT(" lost to our own fire") : TEXT(" destroyed by our fire, and she had done us no harm"));
+	if (bNamed) { E.Place = GetDisplayName(); }
+	return E;
+}
+
 void ASpaceVessel::BeginDying()
 {
 	bDying = true;
@@ -445,21 +465,9 @@ void ASpaceVessel::BeginDying()
 		if (const AShuttlecraftPawn* Sh = Cast<AShuttlecraftPawn>(Craft)) { Ship = Sh->Mothership.Get(); }
 		if (Ship && Ship->Systems && Ship->Systems->GetRoster() && Cast<AActor>(Ship) != Cast<AActor>(this))
 		{
-			// (Whose she was, and by what name if we had it; an enemy is one that was sworn to be, or was at us when she went.)
-			const EStarshipClass Class = Vessel ? Vessel->GetBuiltClass() : EStarshipClass::Auto;
-			const bool bHostile = IsSwornFoe() || GetPosture() != EVesselPosture::Passive;
-			const bool bNamed = UContactWatchComponent::KnownOf(this, this) == EContactKnown::Name;
-			const FString Who = bNamed || IsSwornFoe() ? TEXT("The ") + GetDisplayName() : [this]() { const FString K = SlonkWatch::WithArticle(SlonkWatch::KindOf(*this)); return K.Left(1).ToUpper() + K.Mid(1); }();
 			AActor* Causer = LastDamageCauser.Get();
 			const bool bOurs = Causer && (Causer == Cast<AActor>(Craft) || Causer->GetOwner() == Cast<AActor>(Craft) || Causer == Cast<AActor>(Ship) || Causer->GetOwner() == Cast<AActor>(Ship));
-			FCrewExperience E;
-			E.Tag = bHostile ? TEXT("Combat.EnemyDestroyed") : TEXT("Combat.FriendlyLost");
-			E.Intensity = bHostile ? 0.7f : 0.9f;
-			E.Group = IsA<ABorgCube>() ? FName(TEXT("Borg")) : SlonkDesign::IsKlingon(Class) ? FName(TEXT("Klingon")) : SlonkDesign::IsRomulan(Class) ? FName(TEXT("Romulan")) : SlonkDesign::IsOrion(Class) ? FName(TEXT("Orion")) : Declares() ? FName(TEXT("Federation")) : FName();
-			E.bCaptainsChoice = bOurs;
-			E.Text = bHostile ? FString::Printf(TEXT("%s destroyed%s"), *Who, bOurs ? TEXT(" by our hand") : TEXT("")) : FString::Printf(TEXT("%s lost%s"), *Who, bOurs ? TEXT(" to our own fire") : TEXT(" with all hands"));
-			if (bNamed) { E.Place = GetDisplayName(); }
-			Ship->Systems->GetRoster()->Experience(E);
+			Ship->Systems->GetRoster()->Experience(LossExperience(bOurs));
 		}
 	}
 	DeathFlashTimer = 0.f;

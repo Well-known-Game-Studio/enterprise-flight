@@ -220,6 +220,8 @@ public:
 	FString ConnName() const;
 	/** 0 to 1: how quick the officer at tactical is to see a thing for what it is (their junior, with them in sickbay). */
 	float WatchWits() const;
+	/** The head of the department's, else the second's, whichever is fit to stand it; 0 with neither. */
+	static float WitsOf(const struct FCrewMember* Head, const struct FCrewMember* Second);
 	UFUNCTION(BlueprintPure, Category = "Ship") const FShipSystemState& GetSystem(EShipSystem System) const { return Systems[(int32)System]; }
 	UFUNCTION(BlueprintPure, Category = "Ship") EShipSystem GetRepairPriority() const { return RepairPriority; }
 	const TArray<FOfficer>& GetOfficers() const { return Officers; }

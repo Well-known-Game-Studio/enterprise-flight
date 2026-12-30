@@ -754,9 +754,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Starship")
 	bool IsDebugThrusting() const { return DebugThrustTime > 0.f; }
 
-protected:
 	UFUNCTION()
 	void HandleCollision(const FHitResult& Hit);
+
+protected:
 	double LastScrape = -10.0;
 
 	/** Fittings a different hull lays out its own way (the shuttle overrides these). */

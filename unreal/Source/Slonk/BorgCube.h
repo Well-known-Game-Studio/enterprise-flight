@@ -63,6 +63,8 @@ public:
 
 	virtual EVesselPosture GetPosture() const override;
 	virtual bool IsSwornFoe() const override { return true; }
+	/** Her weapons, with us this far off, for this long: true once they are up and may fire. */
+	bool ArmWeapons(double Dist, float DeltaTime);
 
 protected:
 	virtual void BuildMeshes(UDynamicMesh* HullMesh, UDynamicMesh* GlowMesh, FRandomStream& Rng) override;

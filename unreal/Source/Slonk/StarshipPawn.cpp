@@ -1457,6 +1457,9 @@ float AStarshipPawn::TakeDamage(float DamageAmount, const FDamageEvent& DamageEv
 
 void AStarshipPawn::TakeHit(float Applied, const FDamageEvent& DamageEvent, AActor* DamageCauser)
 {
+	// Whoever fires on us is an enemy from then on, whatever she is about later. (A torpedo's owner fired it.)
+	AActor* From = DamageCauser && !DamageCauser->IsA<ASpaceVessel>() && DamageCauser->GetOwner() ? DamageCauser->GetOwner() : DamageCauser;
+	if (ASpaceVessel* Foe = Cast<ASpaceVessel>(From)) { Foe->bHasHitUs = true; }
 	FVector Point = GetActorLocation();
 	FVector Dir = FVector::ZeroVector;
 	bool bLocated = false;

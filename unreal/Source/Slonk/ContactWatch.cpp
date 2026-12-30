@@ -15,6 +15,9 @@
 
 namespace SlonkWatch
 {
+	/** A design nobody has a record of. */
+	static const TCHAR* const Unidentified = TEXT("unidentified vessel");
+
 	FString SayBearing(const FVector& Local)
 	{
 		const FVector D = Local.GetSafeNormal();
@@ -51,9 +54,6 @@ namespace SlonkWatch
 		const AProceduralStarship* Ship = Cast<AProceduralStarship>(&V);
 		return KindOf(Ship ? Ship->GetBuiltClass() : EStarshipClass::Auto);
 	}
-
-	/** A design nobody has a record of. */
-	static const TCHAR* const Unidentified = TEXT("unidentified vessel");
 
 	FString KindOf(EStarshipClass Class)
 	{
@@ -95,7 +95,8 @@ namespace SlonkWatch
 	FString FHeld::Subject() const
 	{
 		if (Known == EContactKnown::Name && !bFoe) { return Name; }
-		return Known >= EContactKnown::Kind ? TEXT("The ") + Kind : FString::Printf(TEXT("Contact %d"), Number);
+		// (Of a design nobody knows, her number tells her from the next one.)
+		return Known >= EContactKnown::Kind && Kind != Unidentified ? TEXT("The ") + Kind : FString::Printf(TEXT("Contact %d"), Number);
 	}
 
 	const FHeld* FWatch::Threat() const
@@ -112,7 +113,7 @@ namespace SlonkWatch
 	void FWatch::CaptainSets(EAlertState Alert)
 	{
 		bRaised = false; SinceOrder = 0.f; bGreenOrdered = Alert == EAlertState::Green;
-		bHadThreat = bSaidClear = false; Quiet = 0.f; bFireKnown = SinceFired < 10.f;
+		bHadThreat = bSaidClear = false; Quiet = 0.f; bFireKnown = SinceFired < FireSeconds;
 		for (FHeld& H : Held) { H.Answered = FMath::Max(H.Answered, H.Level()); H.Noticing = H.Since = 0.f; }
 	}
 
@@ -152,7 +153,7 @@ namespace SlonkWatch
 				{
 					const FString What = bVanished ? H->Subject() + TEXT(" has gone from the board, ") + SayBearing(S.Local) + TEXT(". She's cloaked, Captain.")
 						: TEXT("There's something out there, ") + SayBearing(S.Local) + TEXT(", close: a ripple, no more. I can't lock on to it.");
-					// (The same ripple as before is not worth going against an order just given.)
+					// (A ripple is told of, and is not worth going against an order just given.)
 					const FString More = !bVanished && bGreenOrdered && SinceOrder < OrderSeconds ? FString() : Raise(Ship);
 					Say(EStation::Tactical, What + More, 1);
 					SinceRipple = 0.f;
@@ -189,7 +190,7 @@ namespace SlonkWatch
 		Threats(Dt, Ship);
 		Strangers(Dt, Ship);
 		// (A captain who goes to green with the guns going knows that they are: it is only when they begin that it is news.)
-		if (Ship.bFiring) { SinceFired = 0.f; } else if (SinceFired >= 10.f) { bFireKnown = false; }
+		if (Ship.bFiring) { SinceFired = 0.f; } else if (SinceFired >= FireSeconds) { bFireKnown = false; }
 		if (Ship.bFiring)
 		{
 			Quiet = 0.f; bHadThreat = true; bSaidClear = false;
@@ -359,6 +360,10 @@ namespace SlonkWatch
 			Text = Named > 0 ? FString::Printf(TEXT("Contact %d is %s%s"), First.Number, *List, First.bOnFile ? TEXT(". We've met her before.") : TEXT(", by the name on her hull."))
 				: First.Kind == Unidentified ? FString::Printf(TEXT("I can make out contact %d now, and she's no design we have a record of."), First.Number)
 				: FString::Printf(TEXT("I can make out contact %d now: %s."), First.Number, *List);
+		}
+		else if (&Of == &Clearer && !Of.ContainsByPredicate([](const FHeld* H) { return H->Known != EContactKnown::Kind || H->Kind != Unidentified; }))
+		{
+			Text = FString::Printf(TEXT("I can make %s of them out now, and they're no design we have a record of."), *Count(N).ToLower());
 		}
 		else if (&Of == &Clearer) { Text = FString::Printf(TEXT("I can make %s of them out now: %s."), *Count(N).ToLower(), *List); }
 		else { Text = N == 1 ? FString::Printf(TEXT("%s is back on the board, %s."), *First.Subject(), *At) : FString::Printf(TEXT("%s of them are back on the board, the nearest %s."), *Count(N), *At); }

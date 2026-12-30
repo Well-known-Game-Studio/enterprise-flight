@@ -860,10 +860,14 @@ float UShipSystemsComponent::WatchWits() const
 {
 	const UCrewRosterSubsystem* R = Roster.Get();
 	const ECrewDepartment D = UCrewRosterSubsystem::DepartmentOf(EStation::Tactical);
-	const FCrewMember* M = R ? R->Head(D) : nullptr;
-	if (!M || !M->IsFit()) { M = R ? R->Second(D) : nullptr; }
+	return R ? WitsOf(R->Head(D), R->Second(D)) : 0.f;
+}
+
+float UShipSystemsComponent::WitsOf(const FCrewMember* Head, const FCrewMember* Second)
+{
 	// (With neither fit to stand it, somebody else has an eye on the board, and is slow.)
-	return M && M->IsFit() ? FMath::Clamp((UCrewRosterSubsystem::Able(*M, UCrewRosterSubsystem::SkillOf(D)) - 20.f) / 60.f, 0.f, 1.f) : 0.f;
+	const FCrewMember* M = Head && Head->IsFit() ? Head : Second && Second->IsFit() ? Second : nullptr;
+	return M ? FMath::Clamp((UCrewRosterSubsystem::Able(*M, UCrewRosterSubsystem::SkillOf(UCrewRosterSubsystem::DepartmentOf(EStation::Tactical))) - 20.f) / 60.f, 0.f, 1.f) : 0.f;
 }
 
 void UShipSystemsComponent::DivertPower(EShipSystem To)

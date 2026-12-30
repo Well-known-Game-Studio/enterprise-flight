@@ -383,7 +383,7 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category = "Events")
 	FOnStarshipCollision OnCollision;
-	/** How fast she was going into the last thing she hit (cm/s), before it stopped her. */
+	/** How fast she was going into the last thing she hit (cm/s), before it stopped her; along it does not count. */
 	double ImpactSpeed = 0.0;
 
 	// ---- API ----------------------------------------------------------------------------------

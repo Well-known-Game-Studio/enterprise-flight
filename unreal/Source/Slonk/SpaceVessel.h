@@ -58,6 +58,10 @@ public:
 	virtual EVesselPosture GetPosture() const { return EVesselPosture::Passive; }
 	/** An enemy of everybody's, whatever she is doing. */
 	virtual bool IsSwornFoe() const { return false; }
+	/** She has fired on the Enterprise and hit her. */
+	bool bHasHitUs = false;
+	/** What the end of her is to our crew: an enemy destroyed, a friend lost, or a stranger; and by our hand or not. */
+	struct FCrewExperience LossExperience(bool bOurs) const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vessel")
 	int32 Seed = 0;

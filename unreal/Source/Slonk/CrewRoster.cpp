@@ -1391,7 +1391,7 @@ void UCrewRosterSubsystem::Experience(const FCrewExperience& E)
 	// The event's plain valence for a neutral person, then what each person is makes of it.
 	struct FKind { const TCHAR* Tag; float Valence; float StressK; };
 	static const FKind Kinds[] = {
-		{ TEXT("Combat.EnemyDestroyed"), 0.08f, 0.05f }, { TEXT("Combat.ShipSpared"), 0.04f, 0.f }, { TEXT("Combat.FriendlyLost"), -0.3f, 0.2f },
+		{ TEXT("Combat.EnemyDestroyed"), 0.08f, 0.05f }, { TEXT("Combat.ShipSpared"), 0.04f, 0.f }, { TEXT("Combat.FriendlyLost"), -0.3f, 0.2f }, { TEXT("Combat.StrangerLost"), -0.15f, 0.08f },
 		{ TEXT("Contact.First"), 0.15f, 0.05f }, { TEXT("Contact.Friendly"), 0.08f, 0.f }, { TEXT("Contact.Hostile"), -0.08f, 0.15f },
 		{ TEXT("Rescue"), 0.2f, 0.05f }, { TEXT("Loss.Civilians"), -0.25f, 0.15f }, { TEXT("Parley.Held"), 0.12f, 0.f }, { TEXT("Parley.Failed"), -0.1f, 0.05f },
 		{ TEXT("Away.Danger"), -0.05f, 0.25f }, { TEXT("Away.Routine"), 0.06f, 0.f }, { TEXT("Order.Refused"), -0.12f, 0.1f },
@@ -1414,7 +1414,7 @@ void UCrewRosterSubsystem::Experience(const FCrewExperience& E)
 	const bool bKill = TagS == TEXT("Combat.EnemyDestroyed"), bSpared = TagS == TEXT("Combat.ShipSpared"), bFirst = TagS == TEXT("Contact.First"), bRescue = TagS == TEXT("Rescue");
 	const bool bBeastHarmed = TagS == TEXT("Beast.Harmed"), bWorldHarmed = TagS == TEXT("World.Broken") || TagS == TEXT("World.Lost");
 	const bool bCivilians = TagS == TEXT("Loss.Civilians"), bDanger = TagS == TEXT("Away.Danger"), bHostile = TagS == TEXT("Contact.Hostile"), bFriendlyContact = TagS == TEXT("Contact.Friendly") || TagS == TEXT("Parley.Held");
-	const bool bUnfair = TagS == TEXT("Captain.Unfair"), bFair = TagS == TEXT("Captain.Fair"), bFriendlyLost = TagS == TEXT("Combat.FriendlyLost");
+	const bool bUnfair = TagS == TEXT("Captain.Unfair"), bFair = TagS == TEXT("Captain.Fair"), bFriendlyLost = TagS == TEXT("Combat.FriendlyLost"), bStrangerLost = TagS == TEXT("Combat.StrangerLost");
 	const float I = FMath::Clamp(E.Intensity, 0.05f, 1.f);
 	int32 Reached = 0;
 	for (FCrewMember& M : Roster)
@@ -1438,6 +1438,8 @@ void UCrewRosterSubsystem::Experience(const FCrewExperience& E)
 		if (bHostile) { V -= FMath::Max(-Bias, 0.f) * 0.15f; }
 		if (bFriendlyContact) { V += FMath::Max(Bias, 0.f) * 0.1f; }
 		if (bFriendlyLost) { V *= 0.7f + Emp * 0.6f; }
+		// (A ship of strangers: harder on the kind, easier on those with no love for her people; and no fault of her people's.)
+		if (bStrangerLost) { V = V * (0.7f + Emp * 0.6f) + FMath::Max(-Bias, 0.f) * 0.15f; }
 		if (bUnfair || bFair) { V *= (E.Group.IsNone() || M.Species == E.Group.ToString()) ? 1.5f : 1.f; if (bUnfair && M.Facet(ECrewFacet::Empathy) < 35.f && Bias < -0.2f) { V = 0.03f; } }
 		// Their own people at the place live it twice; a fear of the group is a fear met.
 		bool bTied = false; for (const FCrewTie& T : M.Ties) { if (!E.Place.IsEmpty() && T.Place == E.Place) { bTied = true; } }
