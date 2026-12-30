@@ -693,8 +693,9 @@ void UShipConductComponent::GetUp()
 	SinceThought = 0.f; ThinkTimer = 0.f;
 }
 
-void UShipConductComponent::Spring(const FVector& Side)
+void UShipConductComponent::Spring(const FVector& Side, bool bSpeaks)
 {
+	bSpeaksForThem = bSpeaks;
 	AStarshipPawn* Us = TheEnterprise(this); if (!Us || !IsLying()) { return; }
 	APlanetBody* World = LieBy.Get(); const bool bRound = Lie == ELie::Behind && World;
 	GetUp(); SetFoe(Us); LookAbout();
@@ -704,8 +705,9 @@ void UShipConductComponent::Spring(const FVector& Side)
 	Mind.Spring(1.f); Mind.Says.Reset(); Ship()->bShieldsUp = true;
 }
 
-void UShipConductComponent::Caught(const FVector& Side)
+void UShipConductComponent::Caught(const FVector& Side, bool bSpeaks)
 {
+	bSpeaksForThem = bSpeaks;
 	AStarshipPawn* Us = TheEnterprise(this); if (!Us || !IsLying()) { return; }
 	APlanetBody* World = LieBy.Get(); const bool bRound = Lie == ELie::Behind && World;
 	GetUp(); SetFoe(Us); LookAbout();
@@ -719,11 +721,11 @@ void UShipConductComponent::Out(bool bStrikes)
 	if (bStrikes)
 	{
 		// (A great ship or a small one, the first salvo is laid already.)
-		Mind.Spring(0.6f); Follow(Was); TorpedoTimer = 0.2f;
+		Mind.Spring(0.6f); if (!bSpeaksForThem) { Mind.Says.Reset(); } Follow(Was); TorpedoTimer = 0.2f;
 	}
 	else
 	{
-		Mind.Caught(Look()); Follow(Was);
+		Mind.Caught(Look()); if (!bSpeaksForThem) { Mind.Says.Reset(); } Follow(Was);
 		// (Whoever goes unseen comes out to be spoken to.)
 		if (Ship()->IsCloakActive() && !Mind.WantsCloak()) { Ship()->SetCloaked(false); }
 	}

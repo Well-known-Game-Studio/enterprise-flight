@@ -106,9 +106,9 @@ public:
 	void LieInWait(ELie How, APlanetBody* World = nullptr, int32 Which = 0);
 	bool IsLying() const { return Lie != ELie::None; }
 	/** Now: she strikes. Round the world first, if there is one between us; Side is which way she comes. */
-	void Spring(const FVector& Side);
+	void Spring(const FVector& Side, bool bSpeaks = true);
 	/** She has been found, and has to say something: from where she is, or come round to where she can be seen. */
-	void Caught(const FVector& Side);
+	void Caught(const FVector& Side, bool bSpeaks = true);
 	/** Up from where she lay, whatever comes of it. */
 	void GetUp();
 	/** Seconds that it takes her to come round a world; and how far off us she ends (cm). */
@@ -170,6 +170,8 @@ private:
 	float RushFor = 0.f;
 	int32 LieAs = 0;
 	bool bRushStrikes = false;
+	/** (Of several, one does the talking.) */
+	bool bSpeaksForThem = true;
 	bool LieStill(float Dt);
 	/** She is where she can see us: what she came for. */
 	void Out(bool bStrikes);

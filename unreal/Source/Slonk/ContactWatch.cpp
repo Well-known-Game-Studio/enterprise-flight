@@ -175,7 +175,7 @@ namespace SlonkWatch
 			// (What a sweep of ours turns up is seen at once: we had all been waiting for it.)
 			if (bNewRipple) { H->bRipple = true; H->Noticing = S.bSwept ? 1000.f : 0.f; }
 			H->bBack = H->bBack || (bWasTrace && !S.bTrace && H->bKindTold);
-			H->Local = S.Local; H->bOnFile = S.bOnFile || S.bScanned; H->Name = S.Name; H->Kind = S.Kind; H->bDeclares = S.bDeclares; H->bFoe = S.bFoe; H->bTrace = S.bTrace; H->Posture = S.Posture;
+			H->Local = S.Local; H->bOnFile = S.bOnFile || S.bScanned; H->bFound = S.bFound; H->Name = S.Name; H->Kind = S.Kind; H->bDeclares = S.bDeclares; H->bFoe = S.bFoe; H->bTrace = S.bTrace; H->Posture = S.Posture;
 			// What was once made out is not forgotten while she is there to be seen.
 			const EContactKnown Now = S.bTrace ? EContactKnown::Contact : S.bDeclares || S.bScanned || Range <= ReadCm * Sensors ? EContactKnown::Name
 				: Range <= KindCm * Sensors ? (S.bOnFile ? EContactKnown::Name : EContactKnown::Kind) : EContactKnown::Contact;
@@ -371,7 +371,7 @@ namespace SlonkWatch
 		FString Text;
 		if (&Of == &New && N == 1)
 		{
-			Text = Named > 0 ? Capital(List) + TEXT(", ") + At + (First.bOnFile ? TEXT(". We've met her before.") : TEXT(", by the name on her hull."))
+			Text = Named > 0 ? Capital(List) + TEXT(", ") + At + (First.bFound ? TEXT(". There she is.") : First.bOnFile ? TEXT(". We've met her before.") : TEXT(", by the name on her hull."))
 				: MadeOut > 0 ? Capital(List) + TEXT(", ") + At + TEXT(". She gives no name.") : TEXT("A contact, ") + At + TEXT(". She gives no name, and she's too far off to make out.");
 		}
 		else if (&Of == &New)
@@ -383,7 +383,7 @@ namespace SlonkWatch
 		}
 		else if (&Of == &Clearer && N == 1)
 		{
-			Text = Named > 0 ? FString::Printf(TEXT("Contact %d is %s%s"), First.Number, *List, First.bOnFile ? TEXT(". We've met her before.") : TEXT(", by the name on her hull."))
+			Text = Named > 0 ? FString::Printf(TEXT("Contact %d is %s%s"), First.Number, *List, First.bFound ? TEXT(". There she is.") : First.bOnFile ? TEXT(". We've met her before.") : TEXT(", by the name on her hull."))
 				: First.Kind == Unidentified ? FString::Printf(TEXT("I can make out contact %d now, and she's no design we have a record of."), First.Number)
 				: FString::Printf(TEXT("I can make out contact %d now: %s."), First.Number, *List);
 		}
@@ -524,7 +524,7 @@ void UContactWatchComponent::Look(float Dt)
 		// (To her near side, as every range is given.)
 		S.Local = T.InverseTransformPositionNoScale(V->GetActorLocation()).GetSafeNormal() * RangeCm(Ship, V);
 		S.Name = V->GetDisplayName(); S.Kind = KindOf(*V);
-		S.bDeclares = V->Declares(); S.bFoe = V->IsSwornFoe(); S.bScanned = Known.bScanned; S.bOnFile = Known.bOnFile;
+		S.bDeclares = V->Declares(); S.bFoe = V->IsSwornFoe(); S.bScanned = Known.bScanned; S.bOnFile = Known.bOnFile; S.bFound = Known.bFound;
 		S.bTrace = Contact == SlonkCloak::EContact::Trace; S.bHidden = Contact == SlonkCloak::EContact::Lost;
 		if (const AProceduralStarship* Other = Cast<AProceduralStarship>(V)) { S.bSwept = Other->HasSweepReturn(Ship); }
 		// (One that we have not seen yet, and that has a world between her and us, we do not see now. Where she goes who is on the board

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Misc/AutomationTest.h"
 #if WITH_DEV_AUTOMATION_TESTS
+#include "../CloakContact.h"
 #include "../ContactWatch.h"
 #include "../GameClock.h"
 #include "../PhaserBeam.h"
@@ -101,7 +102,7 @@ bool FSlonkSnareCalls::RunTest(const FString&)
 	TestEqual(TEXT("and nobody honest is suspected, nor anything done before we come"), Wrong, 0); TestTrue(*FString::Printf(TEXT("%d of those who mean it repeat themselves too"), Repeats), Repeats > 40 && Repeats < 130);
 	// Asked, a crew may not be able to tell; but it is never wrong. And help half done is not begun again.
 	int32 Clear[2] = {}, Lies = 0;
-	for (int32 k = 0; k < 2; ++k) { for (int32 i = 0; i < 100; ++i) { FSnare S; S.Begin(EKind::Call, ETemper::Greedy, k == 1, i); const EProof P = S.Prove(i / 100.f, 0.5f); Clear[k] += P != EProof::Unclear; Lies += P == (k == 1 ? EProof::Honest : EProof::Hollow); TestTrue(TEXT("Not twice in a breath"), S.Prove(0.f, 1.f) == EProof::Unclear); } }
+	for (int32 k = 0; k < 2; ++k) { for (int32 i = 0; i < 100; ++i) { FSnare S; S.Begin(EKind::Call, ETemper::Greedy, k == 1, i); const EProof P = S.Prove(i / 100.f, 0.5f); Clear[k] += P != EProof::Unclear; Lies += P == (k == 1 ? EProof::Honest : EProof::Hollow); TestTrue(TEXT("Not twice in a breath"), S.Prove(0.f, 1.f) == EProof::Unclear); TestTrue(TEXT("and we know when we know"), S.HasAnswered() == (P != EProof::Unclear)); } }
 	TestTrue(*FString::Printf(TEXT("Asked: clear %d and %d times of 100, wrong %d"), Clear[0], Clear[1], Lies), Lies == 0 && Clear[0] > 40 && Clear[0] == Clear[1] && Clear[0] < 90);
 	{ FPlay P(EKind::Call, ETemper::Meek, false, 5, 0.5f); P.Now.RangeCm = 1.0e6; P.Run(15.f); const float Half = P.S.Aside(); P.Now.RangeCm = 1.0e9; P.Run(60.f); TestTrue(TEXT("What was done stays done"), Half > 0.5f && P.S.Aside() == Half); P.Now.RangeCm = 1.0e6; P.Run(11.f); TestTrue(TEXT("and is finished"), P.S.GetEnd() == EEnd::Helped); }
 	{ FSnare S; S.Begin(EKind::Call, ETemper::Meek, false, 1); TestTrue(TEXT("Accused for nothing she is still there"), !S.Accuse() && S.IsOn()); S.Begin(EKind::Call, ETemper::Greedy, true, 1); TestTrue(TEXT("and one that was a trap is one no more"), S.Accuse() && S.GetStage() == EStage::Found); }
@@ -245,8 +246,18 @@ bool FSlonkSnareShadow::RunTest(const FString&)
 	TestTrue(*FString::Printf(TEXT("The hull has lost %.0f with a poor watch, %.0f with a fair one, %.0f with the best: it hurts, and does not cripple"), Down[0], Down[1], Down[2]), Down[0] > Down[1] && Down[1] > Down[2] && Down[1] > 5.f && Down[0] < 70.f);
 	AddInfo(FString::Printf(TEXT("The hull has lost %.0f, %.0f and %.0f"), Down[0], Down[1], Down[2]));
 	TestTrue(TEXT("With them up she does not"), Play(TEXT("SlonkSnareShadowUp"), true, Up, 0.5f) == EStage::Over);
+	// In the game her hull is made some frames after she is: she is under her cloak before that, and still when it is there.
+	{
+		FSnareStage M(TEXT("SlonkSnareUnbuilt"), false); AProceduralStarship* S = M.World->SpawnActor<AProceduralStarship>(FVector(-9.0e5, 0.0, 0.0), FRotator::ZeroRotator), *K = M.World->SpawnActor<AProceduralStarship>(FVector(9.0e5, 0.0, 0.0), FRotator::ZeroRotator);
+		S->ShipClass = EStarshipClass::RomulanBirdOfPrey; S->SizeCm = SlonkDesign::WorkingLength(S->ShipClass); K->ShipClass = EStarshipClass::D7; K->SizeCm = SlonkDesign::WorkingLength(K->ShipClass);
+		TestTrue(TEXT("Cloaked with no hull yet"), S->BeginCloaked() && S->IsCloakActive() && S->GetCloakPhase() >= 1.f && !SlonkCloak::CanTrack(S)); TestFalse(TEXT("One that has no cloak"), K->BeginCloaked());
+		S->Rebuild(); S->FitOut(); TestTrue(TEXT("and with one"), S->IsCloakActive() && S->GetCloakPhase() >= 1.f && !SlonkCloak::CanTrack(S));
+		TestTrue(TEXT("Out of it like any other"), S->SetCloaked(false)); for (int32 i = 0; i < 80; ++i) { S->Tick(0.05f); } TestTrue(TEXT("she is there to be seen"), !S->IsCloakActive() && SlonkCloak::CanTrack(S));
+	}
 	// Swept, she is found.
-	{ FSnareStage M(TEXT("SlonkSnareSwept"), false); M.Set(EKind::Shadow, true); M.Go(2.f); AProceduralStarship* S = M.Ships[0]; M.Snares()->Swept(*S); M.Go(6.f); TestTrue(TEXT("Found, uncloaked, and with something to say"), M.Snares()->Get().GetStage() == EStage::Found && S->GetCloakPhase() < 0.1f && M.Mood(S) == EMood::Warning && M.Sees(S)); }
+	{ FSnareStage M(TEXT("SlonkSnareSwept"), false); M.Set(EKind::Shadow, true); M.Go(2.f); AProceduralStarship* S = M.Ships[0]; M.Snares()->Swept(*S); M.Go(6.f); TestTrue(TEXT("Found, uncloaked, and with something to say"), M.Snares()->Get().GetStage() == EStage::Found && S->GetCloakPhase() < 0.1f && M.Mood(S) == EMood::Warning && M.Sees(S));
+		int32 Ripples = 0, Before = 0, There = 0; for (const FBridgeLogEntry& L : M.Us->Systems->GetLog()) { Ripples += L.Text.Contains(TEXT("a ripple, no more")); Before += L.Text.Contains(TEXT("met her before")); There += L.Text.Contains(TEXT("There she is")); }
+		TestTrue(*FString::Printf(TEXT("Nobody is surprised at her, nor knows her of old: %d, %d, %d"), Ripples, Before, There), Ripples == 0 && Before == 0); }
 	return true;
 }
 
@@ -277,8 +288,26 @@ bool FSlonkSnareHelp::RunTest(const FString&)
 		}
 		const FShipMemory* Kept = St->Remembers(Ship->GetDisplayName()); TestTrue(TEXT("The freighter is free"), !M.Snares()->IsOn() && Kept && (EShipDeed)Kept->LastDeed == EShipDeed::Helped);
 	}
+	// Fired on by us, she has nothing to thank us for, whether she meant it or not; and one that we leave to them is theirs still.
+	auto Thanks = [](const FSnareStage& M) { int32 N = 0; for (const FBridgeLogEntry& L : M.Us->Systems->GetLog()) { N += L.Text.Contains(TEXT("hank you")) || L.Text.Contains(TEXT("Bless you")); } return N; };
+	{
+		FSnareStage M(TEXT("SlonkSnareWronged"), false); M.Set(EKind::Call, false); AProceduralStarship* Ship = M.Snares()->GetCaller(); M.Us->SetActorLocation(Ship->GetActorLocation() - FVector(1.0e6, 0.0, 0.0)); M.Go(3.f); M.Hit(Ship, 20.f); M.Go(40.f);
+		TestTrue(TEXT("Fired on, she is done with us"), !M.Snares()->IsOn() && Thanks(M) == 0 && !M.Snares()->IsCalling(Ship) && M.Snares()->Text().IsEmpty() && M.Snares()->ProbeText().IsEmpty());
+	}
+	{
+		FSnareStage M(TEXT("SlonkSnareFled"), false); M.Set(EKind::Call, true); AProceduralStarship* Ship = M.Snares()->GetCaller(); const FString Name = Ship->GetDisplayName(); M.Us->SetActorLocation(Ship->GetActorLocation() - FVector(1.0e6, 0.0, 0.0));
+		M.Snares()->Accuse(); TestTrue(TEXT("Out they come"), M.Snares()->Get().GetStage() == EStage::Found); M.Us->SetActorLocation(Ship->GetActorLocation() - FVector(9.0e9, 0.0, 0.0)); M.Go(90.f);
+		TestTrue(TEXT("Run from, they have her still"), !M.Snares()->IsOn() && Thanks(M) == 0);
+	}
+	{
+		FSnareStage M(TEXT("SlonkSnareBluff"), false); M.Set(EKind::Call, true); M.Go(1.f); TestTrue(TEXT("Told from far off that we know, they go"), M.Snares()->Accuse()); M.Go(12.f);
+		TestTrue(TEXT("and she is free, though we never went near her"), !M.Snares()->IsOn() && Thanks(M) == 1);
+	}
 	// A probe to a ship that calls sees what is behind her.
-	{ FSnareStage M(TEXT("SlonkSnareLook"), false); M.Set(EKind::Call, true); M.Go(1.f); TestTrue(TEXT("It goes to her"), M.Snares()->SendProbe()); M.Go(13.f); TestTrue(TEXT("and finds them"), M.Snares()->Get().GetStage() == EStage::Found && M.Snares()->Get().GetTold().Contains(ESign::Reactor)); }
+	{ FSnareStage M(TEXT("SlonkSnareLook"), false); M.Set(EKind::Call, true); M.Go(1.f); TestTrue(TEXT("It goes to her"), M.Snares()->SendProbe()); M.Go(13.f); TestTrue(TEXT("and finds them"), M.Snares()->Get().GetStage() == EStage::Found && M.Snares()->Get().GetTold().Contains(ESign::Reactor));
+		// Found from thousands of kilometres off, they go, and one of them has a word to say about it.
+		M.Go(0.2f); int32 Words = 0; for (const FBridgeLogEntry& L : M.Us->Systems->GetLog()) { Words += L.Text.Contains(SlonkMind::Speech(SlonkMind::EVoice::Orion, SlonkMind::ESay::Caught, 0)) || L.Text.Contains(SlonkMind::Speech(SlonkMind::EVoice::Orion, SlonkMind::ESay::Caught, 1)); }
+		TestEqual(TEXT("One speaks for them"), Words, 1); bool bGoing = true; for (const TWeakObjectPtr<AProceduralStarship>& S : M.Snares()->GetShips()) { bGoing = bGoing && (M.Mood(S.Get()) == EMood::Leaving || M.Mood(S.Get()) == EMood::Calm); } TestTrue(*(TEXT("and they go: ") + M.How()), bGoing); }
 	// Nobody comes: she is lost.
 	{ FSnareStage M(TEXT("SlonkSnareLate"), false); M.Set(EKind::Call, false); TWeakObjectPtr<AProceduralStarship> Ship = M.Snares()->GetCaller(); M.Ships.Reset(); for (float T = 0.f; T < CallSeconds + 5.f; T += 0.5f) { M.Snares()->Run(0.5f); } TestTrue(TEXT("Lost"), !M.Snares()->IsOn() && M.Snares()->Get().GetEnd() == EEnd::Late && (!Ship.IsValid() || Ship->IsActorBeingDestroyed())); }
 	UStandingSubsystem::StandIn = nullptr; St->RemoveFromRoot();

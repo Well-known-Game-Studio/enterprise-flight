@@ -38,7 +38,7 @@ public:
 	const TArray<TWeakObjectPtr<AProceduralStarship>>& GetShips() const { return Ships; }
 	AProceduralStarship* GetCaller() const { return Caller.Get(); }
 	/** A ship that calls for help, whom we can speak to from anywhere at this star. */
-	bool IsCalling(const AActor* A) const { return A && Caller.Get() == A && Snare.IsOn(); }
+	bool IsCalling(const AActor* A) const { return A && Caller.Get() == A && IsWaiting(); }
 	/** We have been told of enough to call into the dark for somebody. */
 	bool HasSuspicion() const;
 	/** What the bridge makes of it, for a board; empty with nothing. */
@@ -68,6 +68,8 @@ private:
 	FVector Heading = FVector::ZeroVector;
 	/** Seconds that nobody of them has had anything to do with us. */
 	float Done = 0.f;
+	/** How far off the ship that calls was when it came out what she was. */
+	double ShownFrom = 0.0;
 	int32 Pick = 0;
 	FRandomStream Rng;
 
@@ -84,6 +86,10 @@ private:
 	void Settle();
 	/** The ship that calls is out of her trouble, or lost. */
 	void Freed(const FString& Thanks);
+	/** We fired on her ourselves, and she wants no more of us. */
+	void Wronged();
+	/** One is set and nothing has come of it yet. */
+	bool IsWaiting() const { return bOn && Snare.IsOn(); }
 	void Lost();
 	/** She goes on her way, when she has been here for so long yet. */
 	void SeeOff(AProceduralStarship* Ship, float StaysFor) const;

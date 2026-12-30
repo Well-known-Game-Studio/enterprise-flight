@@ -40,7 +40,7 @@ void UHailPanel::BuildContent()
 	{
 		FLiveText L; L.Fn = [this]() { return With.IsValid() ? UContactWatchComponent::Label(this, With->GetOwner()).ToUpper() : FString(TEXT("NOBODY WITHIN HAIL")); }; L.Last = L.Fn();
 		L.Text = Lcars::MakeText(WidgetTree, L.Last, 26.f, Lcars::Orange, false, true); Put(Content, L.Text); Live.Add(MoveTemp(L));
-		FLiveText D; D.Fn = [this]() { const AStarshipPawn* Us = GetShip(); const UFleetCompanyComponent::FMember* Mate = nullptr; const UFleetCompanyComponent* Company = UFleetCompanyComponent::Of(Us); if (With.IsValid() && Company) { Mate = Company->Find(With->GetOwner()); } return Mate ? Capital(Company->StateText(*Mate)) + TEXT(".") : With.IsValid() ? With->StateText() : FString(bHad ? TEXT("She is out of hail. Next Ship looks for another.") : TEXT("A ship within three thousand kilometres can hear us.")); }; D.Last = D.Fn();
+		FLiveText D; D.Fn = [this]() { const AStarshipPawn* Us = GetShip(); const UFleetCompanyComponent::FMember* Mate = nullptr; const UFleetCompanyComponent* Company = UFleetCompanyComponent::Of(Us); if (With.IsValid() && Company) { Mate = Company->Find(With->GetOwner()); } return Mate ? Capital(Company->StateText(*Mate)) + TEXT(".") : With.IsValid() && USnareComponent::Of(Us) && USnareComponent::Of(Us)->IsCalling(With->GetOwner()) ? USnareComponent::Of(Us)->Text() : With.IsValid() ? With->StateText() : FString(bHad ? TEXT("She is out of hail. Next Ship looks for another.") : TEXT("A ship within three thousand kilometres can hear us.")); }; D.Last = D.Fn();
 		D.Text = Lcars::MakeText(WidgetTree, D.Last, 15.f, Lcars::Ink, false, false); Put(Content, D.Text, 0.f, 10.f); Live.Add(MoveTemp(D));
 	}
 	Words = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass()); Put(Content, Words, 0.f, 12.f);
@@ -128,6 +128,8 @@ void UHailPanel::Gather()
 		// (One that has just said no is still listed, dull, or the list would jump about under the hand.)
 		const float Skill = UShipConductComponent::SkillOf(*S); const EMood M = With->GetMind().GetMood();
 		const AProceduralStarship* V = CastChecked<AProceduralStarship>(With->GetOwner());
+		// (Whoever is calling for help is past being wished a good day.)
+		const USnareComponent* Calls = USnareComponent::Of(S); const bool bCalls = Calls && Calls->IsCalling(V);
 		const UFleetCompanyComponent::FMember* Mate = Company ? Company->Find(V) : nullptr;
 		if (Mate)
 		{
@@ -143,7 +145,7 @@ void UHailPanel::Gather()
 		}
 		else
 		{
-			for (int32 h = 0; h < (int32)EHail::Count; ++h) { const EHail H = (EHail)h; if (FMind::HasSense(H, M)) { FLine L; L.Hail = H; L.Odds = With->OddsOf(H, Skill); Replies.Add(L); } }
+			for (int32 h = 0; h < (int32)EHail::Count; ++h) { const EHail H = (EHail)h; if (FMind::HasSense(H, M) && !(H == EHail::Greet && bCalls)) { FLine L; L.Hail = H; L.Odds = With->OddsOf(H, Skill); Replies.Add(L); } }
 			if (Company && !With->IsAboutUs() && SlonkDesign::IsFleetClass(V->GetBuiltClass()) && !V->bStays) { FLine L; L.Kind = EKind::Ask; L.Sub = TEXT("She leaves what she is at, if she can, and keeps company with us"); Replies.Add(L); }
 		}
 	}
@@ -153,7 +155,7 @@ void UHailPanel::Gather()
 		const bool bDeaf = Snares->Get().DeafLeft() > 0.f;
 		if (With.IsValid() && Snares->IsCalling(With->GetOwner()))
 		{
-			FLine P; P.Kind = EKind::Prove; P.Sub = TEXT("Somebody of ours listens to how she answers"); P.bDull = bDeaf; Replies.Add(P);
+			if (!Snares->Get().HasAnswered()) { FLine P; P.Kind = EKind::Prove; P.Sub = TEXT("Somebody of ours listens to how she answers"); P.bDull = bDeaf; Replies.Add(P); }
 			FLine A; A.Kind = EKind::Accuse; A.Sub = TEXT("If it is a trap, that is the end of it; if it is not, it was a poor thing to say"); Replies.Add(A);
 		}
 		if (Snares->HasSuspicion()) { FLine D; D.Kind = EKind::Dark; D.Sub = Snares->Text(); D.Odds = Snares->Get().CallOdds(UShipConductComponent::SkillOf(*S)); D.Due = FString(UMissionPanel::OddsWord(D.Odds)); D.bDull = bDeaf; Replies.Add(D); }

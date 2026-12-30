@@ -17,6 +17,7 @@ ship camera [chase|bridge|cinematic|front|port|starboard|top|bottom|stern] | zoo
 ship warpvis [classic|real] | cscale <0..1> | systems | shipwarp [km] [far]
 ship meet <borg|stranger|klingon|romulan|orion|andorian|vulcan|tellarite|freighter|a class> [km] [degrees off the bow]  (another ship, whenever one is wanted; the Borg come for you from 200 km)
 ship company [call|with|attack|hold|cover|go]  (a Starfleet ship called to join us, and orders for those who are with us; alone it lists who could come)
+ship snare [shadow|lurk|call|off] [true|false]  (somebody lies in wait, or calls for help, at once; true and false: whether harm is meant; alone, how it stands) | ship snare <callout|ask|accuse>  (what we say to it) | ship probe  (one sent to look)
 ship visitors <on|off|now [class or people]|back>  (the ships of other peoples that come by of themselves; one at once; one that has met us before)
 ship standing [reset]  (what the peoples think of us, and the ships that remember us, in the log)
 ship hover <m> [canyon] | hover off | terrain goto <canyon|mesa|badlands|cliffs|city|mountain|dune|coast|river|stream|lake|lake:<pink, peat, algae...>|meeting|fall|delta|estuary|linea|green|forest|giants|geology|land|substellar|ring|nightcap|arch|monolith|greatring|reef|mound|shell|skyrock|landmark|geyser|spring|steam|mud|plume> <alt m> [across|sun|away|along|uphill|giant] [night] [off <m>|near|at] | terrain watch <geyser|spring|steam|mud|plume|dir:x,y,z> [m off] [m up] [degrees round] | terrain watch off | terrain rocks [on|off|density <x>|check]

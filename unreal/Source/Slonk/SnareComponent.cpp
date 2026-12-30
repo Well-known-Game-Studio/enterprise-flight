@@ -209,6 +209,7 @@ void USnareComponent::Run(float Dt)
 	// (Run right up to one that lies dark, and there is no more hiding for her.)
 	for (const TWeakObjectPtr<AProceduralStarship>& W : Ships) { if (W->bDark && FVector::Dist(W->GetActorLocation(), S->GetActorLocation()) < 4.0e5) { Snare.Show(); Found(); return; } }
 
+	if (Caller.IsValid() && Caller->bWeBegan) { Wronged(); return; }
 	const FNow N = Now(Dt);
 	Snare.Look(Dt, N);
 	Tell();
@@ -265,23 +266,23 @@ FString USnareComponent::Text() const
 void USnareComponent::Strike()
 {
 	bStruck = true; Done = 0.f;
-	const AStarshipPawn* S = Us(); if (S->Watch) { S->Watch->Uneasy(false); }
+	const AStarshipPawn* S = Us(); ShownFrom = Caller.IsValid() ? FVector::Dist(Caller->GetActorLocation(), S->GetActorLocation()) : 0.0; if (S->Watch) { S->Watch->Uneasy(false); }
 	if (Caller.IsValid())
 	{
 		// (Those aboard her had no choice about it.)
 		S->Systems->ReportAs(Caller->GetDisplayName(), TEXT("\u201c") + SlonkMind::Speech(SlonkMind::EVoice::Trader, SlonkMind::ESay::Ambush, Pick) + TEXT("\u201d"), FLinearColor(1.f, 0.6f, 0.4f));
 		Say(EStation::Tactical, Ships.Num() > 1 ? TEXT("Two ships, coming up out of nothing behind her! They were lying dark!") : TEXT("There's a ship behind her, coming up out of nothing! She was lying dark!"), 2);
 	}
-	int32 i = 0; for (const TWeakObjectPtr<AProceduralStarship>& W : Ships) { if (AProceduralStarship* V = W.Get()) { V->Conduct->Spring(SideOf(i)); } ++i; }
+	int32 i = 0; for (const TWeakObjectPtr<AProceduralStarship>& W : Ships) { if (AProceduralStarship* V = W.Get()) { V->Conduct->Spring(SideOf(i), i == 0); } ++i; }
 	UE_LOG(LogTemp, Log, TEXT("Snare: struck after %.0f s, shields %s, %.0f s after we could have known"), Snare.GetAge(), S->GetShieldsUp() > 0.5f ? TEXT("up") : TEXT("down"), Snare.SinceFirst());
 }
 
 void USnareComponent::Found()
 {
 	Done = 0.f;
-	const AStarshipPawn* S = Us(); if (S->Watch) { S->Watch->Uneasy(false); }
+	const AStarshipPawn* S = Us(); ShownFrom = Caller.IsValid() ? FVector::Dist(Caller->GetActorLocation(), S->GetActorLocation()) : 0.0; if (S->Watch) { S->Watch->Uneasy(false); }
 	if (Snare.GetKind() == EKind::Lurk && Ships.Num() > 0) { Say(EStation::Helm, (Ships.Num() > 1 ? TEXT("They're coming round ") : TEXT("She's coming round ")) + WorldName() + (Ships.Num() > 1 ? TEXT(", Captain, to where we can see them.") : TEXT(", Captain, to where we can see her."))); }
-	int32 i = 0; for (const TWeakObjectPtr<AProceduralStarship>& W : Ships) { if (AProceduralStarship* V = W.Get()) { if (S->Watch) { S->Watch->NoteScan(V); } V->Conduct->Caught(SideOf(i)); } ++i; }
+	int32 i = 0; for (const TWeakObjectPtr<AProceduralStarship>& W : Ships) { if (AProceduralStarship* V = W.Get()) { if (S->Watch) { S->Watch->NoteFound(V); } V->Conduct->Caught(SideOf(i), i == 0); } ++i; }
 	UE_LOG(LogTemp, Log, TEXT("Snare: found after %.0f s"), Snare.GetAge());
 }
 
@@ -337,10 +338,14 @@ void USnareComponent::Settle()
 	}
 	if (Done < 4.f) { return; }
 	const bool bBeaten = S->Systems && S->Systems->IsCrippled();
-	for (const TWeakObjectPtr<AProceduralStarship>& W : Ships) { if (W.IsValid() && !W->IsDying()) { SeeOff(W.Get(), 60.f); } }
+	for (const TWeakObjectPtr<AProceduralStarship>& W : Ships) { if (W.IsValid() && !W->IsDying()) { SeeOff(W.Get(), 20.f); } }
 	if (Caller.IsValid())
 	{
-		if (!bBeaten) { Freed(TEXT("They've gone! They took us off Rigel nine days ago, Captain. They made us call you. I don't know what to say to you. Thank you.")); }
+		// (Run from, they still have her.)
+		const bool bLeft = (S->WarpDrive && S->WarpDrive->IsWarpEngaged()) || FVector::Dist(Caller->GetActorLocation(), S->GetActorLocation()) > FMath::Max(1.0e8, ShownFrom * 2.0);
+		if (bLeft) { Say(EStation::Operations, FString::Printf(TEXT("The %s is under way again, Captain, with the others close on either side of her. She isn't calling any more."), *Caller->GetDisplayName())); SeeOff(Caller.Get(), 0.f); }
+		else if (Caller->bWeBegan) { SeeOff(Caller.Get(), 0.f); }
+		else if (!bBeaten) { Freed(TEXT("They've gone! They took us off Rigel nine days ago, Captain. They made us call you. I don't know what to say to you. Thank you.")); }
 		else { SeeOff(Caller.Get(), 0.f); }
 	}
 	Ships.Reset(); Caller = nullptr; World = nullptr; bOn = false;
@@ -361,6 +366,16 @@ void USnareComponent::Freed(const FString& Thanks)
 		R->Experience(E);
 	}
 	SeeOff(C, 25.f);
+}
+
+void USnareComponent::Wronged()
+{
+	AProceduralStarship* C = Caller.Get(); const AStarshipPawn* S = Us();
+	if (S->Watch) { S->Watch->Uneasy(false); }
+	// (Those who hold her have seen what we do to a ship that calls, and that there is no more to be waited for.)
+	if (Snare.MeansHarm()) { Snare.Show(); Found(); return; }
+	Say(EStation::Operations, FString::Printf(TEXT("The %s has stopped calling, Captain. We fired on her."), *C->GetDisplayName()), 2);
+	SeeOff(C, 0.f); Ships.Reset(); Caller = nullptr; World = nullptr; bOn = false; Snare = FSnare();
 }
 
 void USnareComponent::Lost()
@@ -394,9 +409,16 @@ bool USnareComponent::Prove()
 {
 	const AStarshipPawn* S = Us(); if (!S || !S->Systems || !Caller.IsValid() || !Snare.IsOn()) { return false; }
 	if (Snare.DeafLeft() > 0.f) { Say(EStation::Operations, TEXT("They're still thinking about the last question, Captain."), 0); return false; }
-	S->Systems->ReportAs(TEXT("Captain"), TEXT("\u201cBefore we come any nearer: who loaded you, and what is your cook's name?\u201d"), FLinearColor(0.75f, 0.9f, 1.f));
+	if (Snare.HasAnswered()) { Say(EStation::Medical, TEXT("I've heard enough to know, Captain."), 0); return false; }
+	// What she is asked, what her captain says to it, and what one says who has been told what to say.
+	static const TCHAR* Asks[][3] = {
+		{ TEXT("Before we come any nearer: who loaded you, and what is your cook's name?"), TEXT("Who - it was the yard at Vega, and Maro does the cooking, and she's down there with the pumps! What does it matter?"), TEXT("The - we don't - there's no time for that, Enterprise! Please hurry.") },
+		{ TEXT("What do your own people call that ship, when her owners aren't listening?"), TEXT("The Bathtub. We call her the Bathtub, all right? Because of the pumps. Are you coming or not?"), TEXT("Call her? She's called - she's called what she's called. Enterprise, how long till you are here?") },
+		{ TEXT("Tell me the last port that you were glad to see the back of, and why."), TEXT("Rigel! They charged us double for the pumps. The pumps, Enterprise! They're why I'm talking to you at all!"), TEXT("We're not - I was only to say that we've no engines. We have no engines. Please come.") } };
+	const TCHAR* const* Ask = Asks[Snare.GetAsked() % 3];
+	S->Systems->ReportAs(TEXT("Captain"), TEXT("\u201c") + FString(Ask[0]) + TEXT("\u201d"), FLinearColor(0.75f, 0.9f, 1.f));
 	const EProof P = Snare.Prove(FMath::FRand(), UShipConductComponent::SkillOf(*S));
-	const TCHAR* Answer = Snare.MeansHarm() ? TEXT("The - we don't - there's no time for that, Enterprise! Please hurry.") : TEXT("Who - it was the yard at Vega, and Maro does the cooking, and she's down there with the pumps! What does it matter?");
+	const TCHAR* Answer = Ask[Snare.MeansHarm() ? 2 : 1];
 	S->Systems->ReportAs(Caller->GetDisplayName(), TEXT("\u201c") + FString(Answer) + TEXT("\u201d"), FLinearColor(0.85f, 0.85f, 1.f));
 	if (P == EProof::Unclear) { Say(EStation::Medical, TEXT("I couldn't tell you, Captain. People sound like that for all sorts of reasons."), 0); }
 	Tell();
@@ -429,11 +451,11 @@ USnareComponent::EProbeTo USnareComponent::ProbeGoes(AProceduralStarship*& OutSh
 	const AStarshipPawn* S = Us(); if (!S) { return EProbeTo::Nowhere; }
 	// What we have our eye on, if it is a ship; whoever calls; where somebody may be lying; and otherwise round whatever is near.
 	AProceduralStarship* On = S->Weapons ? Cast<AProceduralStarship>(S->Weapons->LockedTarget.Get()) : nullptr;
-	if (!On && Snare.IsOn()) { On = Caller.Get(); }
-	const bool bWake = Snare.IsOn() && Snare.GetKind() == EKind::Shadow && Snare.Suspicion() > 0.f;
+	if (!On && IsWaiting()) { On = Caller.Get(); }
+	const bool bWake = IsWaiting() && Snare.GetKind() == EKind::Shadow && Snare.Suspicion() > 0.f;
 	if (On && FVector::Dist(On->GetActorLocation(), S->GetActorLocation()) < 5.0e9) { OutShip = On; return EProbeTo::Ship; }
 	if (bWake) { return EProbeTo::Wake; }
-	OutWorld = Snare.IsOn() && World.IsValid() ? World.Get() : WorldNear();
+	OutWorld = IsWaiting() && World.IsValid() ? World.Get() : WorldNear();
 	return OutWorld ? EProbeTo::World : EProbeTo::Nowhere;
 }
 
@@ -494,7 +516,7 @@ void USnareComponent::TickProbe(float Dt)
 void USnareComponent::ProbeLooks()
 {
 	const AStarshipPawn* S = Us();
-	const bool bSnare = bOn && Snare.IsOn();
+	const bool bSnare = IsWaiting();
 	auto Kinds = [this]() { const FString K = Ships.Num() > 0 && Ships[0].IsValid() ? SlonkWatch::WithArticle(SlonkWatch::KindOf(*Ships[0])) : FString(TEXT("a ship")); return Ships.Num() > 1 ? K + TEXT(" and another with her") : K; };
 	if (ProbeTo == EProbeTo::World && ProbeWorld.IsValid())
 	{

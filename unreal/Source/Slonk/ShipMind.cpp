@@ -147,7 +147,8 @@ void FMind::Caught(const FOther& Other)
 	// (A blow that found her has its own answer.)
 	if (Mood != EMood::Calm) { return; }
 	bCaught = true;
-	const bool bWould = Dares(Other), bStays = bWould || Nature.Temper == ETemper::Proud || Nature.Temper == ETemper::Sly || Nature.Temper == ETemper::Steady;
+	// (A long way off there is nothing to stay for: she is found, and she goes.)
+	const bool bWould = Dares(Other), bStays = Other.RangeCm < Nature.SpaceCm * 1.2 && (bWould || Nature.Temper == ETemper::Proud || Nature.Temper == ETemper::Sly || Nature.Temper == ETemper::Steady);
 	if (bStays) { Warn(ESay::Caught, bWould); bCaught = true; } else { Leave(ESay::Caught); }
 }
 

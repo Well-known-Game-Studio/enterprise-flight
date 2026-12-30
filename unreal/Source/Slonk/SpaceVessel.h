@@ -332,6 +332,7 @@ public:
 	void SetDark(bool bNow) { if (bDark != bNow) { bDark = bNow; ApplyHidden(); } }
 	/** Under her cloak from the first, as if she had always been there. Whether she is. */
 	bool BeginCloaked();
+	bool bCloakedUnbuilt = false;
 	/** She is only passing by, and will be gone again before the hour is out. */
 	bool bPassing = false;
 	/** What she can take, by her class: done as she comes into the world, unless whoever made her has said otherwise. */

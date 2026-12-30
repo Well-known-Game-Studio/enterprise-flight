@@ -60,6 +60,9 @@ namespace SlonkSnare
 		bool CallOut(float Roll, float Skill);
 		/** Asked of a ship that calls, something that only her captain would know. */
 		EProof Prove(float Roll, float Skill);
+		/** How often she has been asked, and whether we have heard enough. */
+		int32 GetAsked() const { return Asked; }
+		bool HasAnswered() const { return Told.Contains(ESign::Coached) || Told.Contains(ESign::Honest); }
 		/** Told to a ship that calls, that we know her for what she is. Whether she was. */
 		bool Accuse();
 		/** Seconds till there is any use in asking again. */

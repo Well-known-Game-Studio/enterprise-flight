@@ -37,6 +37,8 @@ namespace SlonkWatch
 		bool bFoe = false;
 		/** We have scanned her; or she is in the science log from another day, and is known again once she can be made out. */
 		bool bScanned = false, bOnFile = false;
+		/** We have just found her out, where she lay hidden. */
+		bool bFound = false;
 		/** Cloaked: no more than a distortion of space, or nothing. */
 		bool bTrace = false, bHidden = false;
 		/** It is the echo of a sweep of ours, and we were looking for it. */
@@ -69,7 +71,7 @@ namespace SlonkWatch
 		EContactKnown Known = EContactKnown::Nothing;
 		FVector Local = FVector::ZeroVector;
 		FString Name, Kind;
-		bool bDeclares = true, bFoe = false, bTrace = false, bOnFile = false;
+		bool bDeclares = true, bFoe = false, bTrace = false, bOnFile = false, bFound = false;
 		EVesselPosture Posture = EVesselPosture::Passive;
 		/** What has been said of her: that she is there, what she is, and the worst she was seen at. */
 		bool bTold = false, bKindTold = false;
@@ -111,6 +113,7 @@ namespace SlonkWatch
 		/** The captain's own order: the watch does not go against it for anything it has already seen. */
 		void CaptainSets(EAlertState Alert);
 		/** There is nobody to be seen, and all the same enough to be going on with (Snare.h): the shields go up, and stay up while it is so. */
+		void ExpectRipple() { SinceRipple = 0.f; }
 		void Uneasy(bool bNow) { bUneasy = bNow; if (!bNow) { bToldUneasy = false; } }
 
 		const FHeld* Find(uint32 Id) const { return Held.FindByPredicate([Id](const FHeld& H) { return H.Id == Id; }); }
@@ -182,6 +185,8 @@ public:
 
 	/** The scanner has done with her: there is no more doubt who she is. */
 	void NoteScan(const AActor* A) { if (A) { Note(A).bScanned = true; } }
+	/** She was hidden and is found: we know what she is, and that she shimmers on her way out of it is no news. */
+	void NoteFound(const AActor* A) { if (A) { FNote& N = Note(A); N.bScanned = N.bFound = true; Watch.ExpectRipple(); } }
 	void Struck(int32 Facing, const AActor* By, float Left, bool bShieldsUp);
 	void CaptainSets(EAlertState Alert) { Watch.CaptainSets(Alert); }
 	void Uneasy(bool bNow) { Watch.Uneasy(bNow); }
@@ -189,7 +194,7 @@ public:
 private:
 	SlonkWatch::FWatch Watch;
 	/** What each ship goes by in the watch (a number no other ever has), and whether we have scanned her or have her on file. */
-	struct FNote { uint32 Id = 0; bool bScanned = false, bOnFile = false; };
+	struct FNote { uint32 Id = 0; bool bScanned = false, bOnFile = false, bFound = false; };
 	TMap<TWeakObjectPtr<const AActor>, FNote> Notes;
 	uint32 LastId = 0;
 	FNote& Note(const AActor* A);
