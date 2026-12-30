@@ -193,6 +193,10 @@ protected:
 	virtual FString PanelTitle() const override { return TEXT("Tactical"); }
 	virtual FLinearColor FrameColor() const override { return Lcars::Red; }
 
+public:
+	/** Whom the bridge has within reach, and how far off each is, the nearest first. */
+	static void FindContacts(const AStarshipPawn& Us, TArray<TPair<AActor*, double>>& Out);
+
 private:
 	struct FContact { TWeakObjectPtr<AActor> Actor; double Distance = 0.0; };
 	TArray<FContact> Contacts;

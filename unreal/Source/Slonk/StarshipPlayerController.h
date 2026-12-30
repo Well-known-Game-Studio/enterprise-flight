@@ -142,7 +142,40 @@ public:
 
 	/** The CommonUI layer: LCARS menus and popups. */
 	class USlonkUIRoot* GetUIRoot() const { return UIRoot; }
+
+	// ---- The mouse as a pointer (PointerLayer.h sends what it does here; places are in the view's pixels)
+
+	/** The setting, for whoever flies a ship: on foot the mouse looks round, as ever. */
+	bool WantsPointer() const;
+	/** The left button picks: a thing, and what can be ordered of it opens beside it; empty space, and the helm turns there. Held,
+	 *  the right button steers (the left one then fires the phasers) and the middle one looks round (the wheel then zooms). */
+	void PointerPress(const FKey& Button, const FVector2D& At);
+	void PointerMove(const FVector2D& At, const FVector2D& By);
+	void PointerRelease(const FKey& Button, const FVector2D& At);
+	void PointerWheel(float Notches);
+	/** It has left the view; and it has been taken from us with a button held. */
+	void PointerGone() { Pointed = nullptr; bPointerIn = false; }
+	void PointerLetGo();
+	/** Held to steer or to look: it is not shown. */
+	bool IsPointerHeld() const { return bSteerHeld || bLookHeld; }
+	/** What is under it. */
+	AActor* GetPointed() const { return Pointed.Get(); }
+	/** What a click does (for the console and the tests as well): on a thing, or on the empty view. */
+	void PickAt(const FVector2D& At);
+	/** What can be ordered of it, opened at a place in the view; with none given, beside the corner display. */
+	void OpenListOf(AActor* Thing, const FVector2D* At = nullptr);
+	/** "pointer click 0.5 0.4 [right]", "pointer move 0.2 0.3", "pointer drag 0.5 0.5 200 0 right", "pointer pick Vulcan": the mouse's own
+	 *  events, at a place in the window (from 0 to 1), as if it had been moved and pressed. What there is to say against it. */
+	FString PointerCommand(const TArray<FString>& Args);
+	/** So far that a press is a drag and no click (pixels). */
+	static constexpr double ClickSlack = 8.0;
 	UPROPERTY() TObjectPtr<class USlonkUIRoot> UIRoot;
+	void TickPointer();
+	TWeakObjectPtr<AActor> Pointed;
+	FVector2D PointerAt = FVector2D::ZeroVector, PressedAt = FVector2D::ZeroVector;
+	bool bPointerIn = false, bPressed = false, bSteerHeld = false, bLookHeld = false, bMenuWas = false;
+	/** When the window was last come back to: the click that did it is no order. */
+	double CameBackAt = -1.0;
 
 	UFUNCTION(BlueprintPure, Category = "Starship|Input")
 	FVector2D GetVirtualStick() const { return MouseStick; }

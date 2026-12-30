@@ -5148,6 +5148,11 @@ void AStarshipPawn::ProcessDebugCommand()
 		FString Reply;
 		if (!Systems || !Systems->HandleOrder(OrderArgs, Reply)) { ScreenMessage(Reply.IsEmpty() ? TEXT("order: no ship systems") : Reply, FColor::Orange); }
 	}
+	else if (Op == TEXT("pointer"))
+	{
+		AStarshipPlayerController* PC = GetWorld() ? Cast<AStarshipPlayerController>(GetWorld()->GetFirstPlayerController()) : nullptr;
+		if (const FString No = PC ? PC->PointerCommand(Args) : FString(TEXT("pointer: there is nobody to hold it")); !No.IsEmpty()) { ScreenMessage(No, FColor::Orange); }
+	}
 	else if (Op == TEXT("say"))
 	{
 		// say hail the Long Haul | say twenty degrees to port | say ahead one quarter: an order in the captain's own words.
@@ -6567,6 +6572,7 @@ TConstArrayView<const TCHAR*> AStarshipPawn::ConsoleHelp()
 		TEXT("ship ui menu | chart | science | engineering | tactical | medical | crew | msd | controls | settings | close | click <button> | key <key>   (the LCARS panels)"),
 		TEXT("ship crew list [dept] | show <name> | trouble | promote|demote|commend|reprimand <name> [why] | watch <name> alpha|beta|gamma | post <name> <dept> | leave <name> [days] | talk <name> listen|encourage|order|promise | recruits | signon <n> | discharge <name> | memorial | check <skill> <difficulty> [group:<people>] [names] | experience <tag> [intensity] [group] [place:<name>] [choice] [names] | trust | time <hours> | stardate | reset [seed]"),
 		TEXT("ship say <an order in plain words>  (hail the Long Haul; twenty degrees to port; come to 213 mark 15; ahead one quarter; raise shields)"),
+		TEXT("ship pointer on|off | click <x> <y> [right|middle] | pick <name> | drag <x> <y> <dx> <dy> [right|middle]  (the mouse, at a place in the window from 0 to 1)"),
 		TEXT("ship order alert red|yellow|green | power <system>|balance | repair <system>|auto | shields fore|aft|port|starboard|even | triage critical|walking | resupply | report"),
 		TEXT("ship mission [list|log|inbox|read <n>|show <id>|accept <id>|act [<id>] <option>|party <id> <names>|abandon <id>|here <id>|reset]  (the missions, as their panel has them)"),
 		TEXT("ship fleet [list|show <ship>|transfer <name> <ship>|request <ship> <name>|reset] | fleet trouble <ship> [<kind>] | fleet work|mission|summon <ship>  (Starfleet's other ships; the last four for testing)"),

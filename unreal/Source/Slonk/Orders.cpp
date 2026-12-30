@@ -394,7 +394,7 @@ namespace SlonkOrders
 		Add(TEXT("view.next"), Ops, TEXT("Another view"), T(TEXT("Another view")), Free, [](const FAsk& K, FString&) { K.Us.CycleCameraMode(); return true; });
 		Add(TEXT("view.reset"), Ops, TEXT("The view ahead"), T(TEXT("The view ahead")), Free, [](const FAsk& K, FString&) { K.Us.ResetCamera(); return true; });
 		Add(TEXT("shuttle"), Ops, TEXT("The shuttle"), T(TEXT("The shuttle")), Free, [](const FAsk& K, FString&) { K.Us.ToggleShuttle(); return true; });
-		Add(TEXT("show"), Ops, TEXT("Show"), [](const FAsk& K) { return FString::Printf(TEXT("Show the %s"), *FString(SlonkCorner::TabName((ECornerTab)(int32)K.Order.A)).ToLower()); }, [](const FAsk& K) { return K.Hud ? FString() : FString(TEXT("There's no display here.")); },
+		Add(TEXT("show"), Ops, TEXT("Show"), [](const FAsk& K) { return FString(K.Order.A < 0.5 ? TEXT("Show the ") : TEXT("Show ")) + FString(SlonkCorner::TabName((ECornerTab)(int32)K.Order.A)).ToLower(); }, [](const FAsk& K) { return K.Hud ? FString() : FString(TEXT("There's no display here.")); },
 			[](const FAsk& K, FString&) { K.Hud->PickTab((ECornerTab)FMath::Clamp((int32)K.Order.A, 0, (int32)ECornerTab::Count - 1)); return true; });
 		Add(TEXT("board"), Ops, TEXT("Open"), [](const FAsk& K) { return FString::Printf(TEXT("Open the %s"), Boards[FMath::Clamp((int32)K.Order.A, 0, (int32)UE_ARRAY_COUNT(Boards) - 1)].Name); }, [](const FAsk& K) { return Interface(K.Us) ? FString() : FString(TEXT("There's no board here.")); },
 			[](const FAsk& K, FString&) { Interface(K.Us)->TogglePanel(Boards[FMath::Clamp((int32)K.Order.A, 0, (int32)UE_ARRAY_COUNT(Boards) - 1)].Class()); return true; });

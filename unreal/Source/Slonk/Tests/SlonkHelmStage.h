@@ -5,6 +5,7 @@
 #include "../GameClock.h"
 #include "../StarshipHUD.h"
 #include "../StarshipMovementComponent.h"
+#include "../StarshipPlayerController.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 
@@ -13,10 +14,10 @@ namespace SlonkTest
 	/** The Enterprise with somebody at her helm, a display with a mark on it, and the clock: her own autopilot, her own movement. */
 	struct FHelmStage : FMeeting
 	{
-		AStarshipHUD* Hud = nullptr; UGameClockSubsystem* Clock = nullptr; float Least = 1.0e9f, Seconds = 0.f;
+		AStarshipPlayerController* Captain = nullptr; AStarshipHUD* Hud = nullptr; UGameClockSubsystem* Clock = nullptr; float Least = 1.0e9f, Seconds = 0.f;
 		FHelmStage(const TCHAR* Name, float Asked = 60.f) : FMeeting(Name)
 		{
-			APlayerController* PC = World->SpawnActor<APlayerController>(); PC->PlayerState = World->SpawnActor<APlayerState>();
+			AStarshipPlayerController* PC = Captain = World->SpawnActor<AStarshipPlayerController>(); PC->PlayerState = World->SpawnActor<APlayerState>();
 			Hud = World->SpawnActor<AStarshipHUD>(); Hud->PlayerOwner = PC; PC->MyHUD = Hud; PC->Possess(Us);
 			Clock = UGameClockSubsystem::Get(Us); Clock->SetRequested(Asked);
 		}

@@ -57,7 +57,8 @@ struct FFlightReadout
 	/** Along the head at the right, when the key hints are on. */
 	FString Hints;
 	/** The map's frame and what stands in it. */
-	bool bMap = false; FString MapNote;
+	/** The corner: its head, here, with what is under it (the map, or a station's rows), and whether there are tabs beside it. */
+	bool bMap = false, bTabs = false; FString MapName = TEXT("System map"), MapNote;
 	/** 1 yellow, 2 red: the blocks take its colour. */
 	int32 Alert = 0;
 };
@@ -103,8 +104,13 @@ public:
 	/** What of the screen it covers, in its own units: the markers' names keep off it. */
 	void Covers(TArray<FSlateRect>& Out) const;
 	/** The map's place in the window, in Slate units from its bottom right corner. */
-	static constexpr float MapW = 320.f;
-	static constexpr float MapH = 226.f;
+	static constexpr float MapW = 344.f;
+	static constexpr float MapH = 240.f;
+	/** The tabs beside it, as broad as the blocks above them. */
+	static constexpr float TabsW = 78.f;
+	static constexpr float TabsGap = 5.f;
+	/** How far in from the right it stands, for the tabs. */
+	static constexpr float MapIn(bool bTabs) { return bTabs ? TabsW + TabsGap : 0.f; }
 	static constexpr float MapEdge = 28.f;
 	static constexpr float MapHead = 31.f;
 
@@ -123,7 +129,7 @@ public:
 	int32 LeftOut() const { return Hidden; }
 	int32 LinesShown() const;
 	const UWidget* CourseWidget() const { return CoursePart; }
-	const UWidget* MapWidget() const { return MapPart; }
+	const UWidget* MapWidget() const;
 	/** How often a side has been built anew. */
 	int32 TimesBuilt() const { return Built; }
 
@@ -164,8 +170,11 @@ private:
 	UPROPERTY() TObjectPtr<UTextBlock> CourseText;
 	UPROPERTY() TObjectPtr<USizeBox> ChargePart;
 	UPROPERTY() TObjectPtr<USizeBox> ChargeFill;
-	UPROPERTY() TObjectPtr<UWidget> MapPart;
+	UPROPERTY() TObjectPtr<USizeBox> MapPart;
+	UPROPERTY() TObjectPtr<USizeBox> MapCap;
+	UPROPERTY() TObjectPtr<UTextBlock> MapTitle;
 	UPROPERTY() TObjectPtr<UTextBlock> MapText;
+	bool bMapTabs = false;
 	UPROPERTY() TObjectPtr<USizeBox> MessageHold;
 	UPROPERTY() TObjectPtr<UVerticalBox> MessageBox;
 	UPROPERTY() TArray<TObjectPtr<UBorder>> Trim;
