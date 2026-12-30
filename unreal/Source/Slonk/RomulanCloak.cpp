@@ -27,7 +27,7 @@ namespace
 	}
 }
 
-bool AProceduralStarship::PrepareCloak()
+bool ASpaceVessel::PrepareCloak()
 {
 	if (CloakField) { return true; }
 	auto* Cut = LoadObject<UMaterialInterface>(nullptr,CutPath);
@@ -107,7 +107,7 @@ void AProceduralStarship::TickCloakAI(float DeltaTime)
 	}
 }
 
-void AProceduralStarship::ApplyCloak()
+void ASpaceVessel::ApplyCloak()
 {
 	if (!CloakField) { return; }
 	if (CloakPhase>0.f)
@@ -146,8 +146,13 @@ void AProceduralStarship::ResetCloak()
 	AmbushTarget.Reset();
 	EchoObserver.Reset();
 	ReturnMID = nullptr;
-	if (!CloakField) { return; }
 	bCloakRequested = false;
+	ReleaseCloakVisuals();
+}
+
+void ASpaceVessel::ReleaseCloakVisuals()
+{
+	if (!CloakField) { return; }
 	CloakPhase = 0.f;
 	RevealWeight = 0.f;
 	ApplyCloak();

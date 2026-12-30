@@ -1,7 +1,11 @@
 #include "SpaceTraffic.h"
+#include "StarfleetProbe.h"
+#include "AlienProbe.h"
 #include "Fleet.h"
 #include "Exploration.h"
 #include "SpaceCulture.h"
+#include "ImperialStations.h"
+#include "Civilization.h"
 #include "Engine/GameInstance.h"
 #include "VesselDesign.h"
 #include "StarSystem.h"
@@ -142,10 +146,12 @@ void ASpaceTraffic::SpawnPatrolShip(FRandomStream& Rng, const FVector& Loc, cons
 		// is her home, and all after her would be found at another's.)
 		PassedNames.Add(NextShipName());
 		Ship->CivilizationSeed=Orbital->CivilizationSeed;
-		Ship->ShipClass=EStarshipClass::Visitor;
+		Ship->ShipClass=SlonkYards::Patrol(Orbital->GetBuiltStyle(),Index,Orbital->Seed);
 		Ship->bDeclares=false;   // (a people of its own owes nobody its ships' names)
 		Ship->Seed=Rng.RandRange(1,1<<20);
-		Ship->SizeCm=Rng.FRandRange(23500.f,48500.f);
+		// Use the lengths from the individual hull studies for known patrols.
+		const float VisitorLength=Rng.FRandRange(23500.f,48500.f);
+		Ship->SizeCm=Ship->ShipClass==EStarshipClass::Visitor ? VisitorLength : SlonkDesign::WorkingLength(Ship->ShipClass);
 		Ship->VesselName=FString::Printf(TEXT("%s Patrol %d"),*Orbital->VesselName,Index+1);
 	}
 	else { ConfigurePatrol(*Ship, NextShipName(), Rng); }
@@ -216,7 +222,7 @@ ASpaceStation* ASpaceTraffic::SpawnStationAt(const FString& Name, const FString&
 	return SpawnStation(Name, Family, Loc, ShipsPerStation, StationSeed);
 }
 
-ASpaceStation* ASpaceTraffic::SpawnStation(const FString& Name, EStationStyle Style, const FVector& Loc, int32 Ships, int32 SeedValue)
+ASpaceStation* ASpaceTraffic::SpawnStation(const FString& Name, EStationStyle Style, const FVector& Loc, int32 Ships, int32 SeedValue, TOptional<int32> YardSeed)
 {
 	UWorld* World = GetWorld();
 	if (!World) { return nullptr; }
@@ -224,7 +230,7 @@ ASpaceStation* ASpaceTraffic::SpawnStation(const FString& Name, EStationStyle St
 	const FTransform StationXf(FRotator(Rng.FRandRange(-15.f, 15.f), Rng.FRandRange(0.f, 360.f), 0.f), Loc);
 	ASpaceStation* Station = World->SpawnActorDeferred<ASpaceStation>(ASpaceStation::StaticClass(), StationXf, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	if (!Station) { return nullptr; }
-	Station->Seed = Rng.RandRange(1, 1 << 20);
+	Station->Seed = SlonkYards::IsYard(Style) ? YardSeed.Get(SeedValue) : Rng.RandRange(1, 1 << 20);
 	Station->VesselName = Name;
 	Station->Style = Style;
 	if (Style==EStationStyle::NativeOrbital) { Station->CivilizationSeed=SeedValue?SeedValue:1; }
@@ -233,7 +239,7 @@ ASpaceStation* ASpaceTraffic::SpawnStation(const FString& Name, EStationStyle St
 	Station->FinishSpawning(StationXf);
 	Spawned.Add(Station);
 	const int32 PatrolSeed=Rng.RandRange(1,1<<20);
-	if (Style==EStationStyle::NativeOrbital)
+	if (Style==EStationStyle::NativeOrbital || SlonkYards::IsYard(Style))
 	{
 		FRandomStream Local(PatrolSeed);
 		for (int32 I=0; I<Ships; ++I)
@@ -281,8 +287,11 @@ void ASpaceTraffic::PopulateWith(const TArray<APlanetBody*>& Planets, FRandomStr
 			const int32 SystemDraw=Rng.RandRange(1,1<<20);
 			const int32 Key=SlonkCulture::WorldKey(Planet->GetPeople(),SystemDraw);
 			FRandomStream Design(SystemDraw);
-			const auto Family=Key?EStationStyle::NativeOrbital:SlonkDesign::ResolveStation(EStationStyle::Auto,Design);
-			SpawnStation(Name,Family,Loc,ShipsPerStation,Key?Key:SystemDraw);
+			auto Family=Key?EStationStyle::NativeOrbital:SlonkDesign::ResolveStation(EStationStyle::Auto,Design);
+			if (Key) { Family=SlonkYards::ForSpecies(Planet->GetPeople().Species,SystemDraw); }
+			// Vary the dedicated yard mesh per system while keeping the original
+			// culture key for native orbitals, sizes, orientations and patrols.
+			SpawnStation(Name,Family,Loc,ShipsPerStation,Key?Key:SystemDraw,SystemDraw);
 		}
 		else { SpawnStationAt(Name, Stock, Loc, Rng); }
 		UE_LOG(LogTemp, Log, TEXT("%s stands off a world of %.0f km, %.1f of its radii out at %.0f degrees"), *Name, Planet->RadiusKm, StationOrbitRadii, FMath::RadiansToDegrees(A));
@@ -362,6 +371,61 @@ void ASpaceTraffic::SpawnStartShips()
 	bStartShips = true;
 	FRandomStream Rng(Seed * 7 + 3);
 	const FVector Base = Player->GetActorLocation();
+	// Optional art review encounter. Isolate its seed from normal starting traffic.
+	int32 ProbeSeed=97;
+	if (FParse::Value(FCommandLine::Get(),TEXT("SlonkProbeSeed="),ProbeSeed))
+	{
+		const EProbeMission Types[]={EProbeMission::Reconnaissance,EProbeMission::PlanetarySurvey,EProbeMission::LongRangeScience};
+		for(int I=0;I<3;++I)
+		{
+			const FVector At=Base+Player->GetActorForwardVector()*36000.+Player->GetActorRightVector()*((I-1)*950.);
+			const FTransform Pose((-Player->GetActorForwardVector()).Rotation(),At);
+			if (auto* Probe=AStarfleetProbe::SpawnProbe(World,Pose,Types[I],ProbeSeed))
+			{
+				Spawned.Add(Probe);
+				if (Types[I]==EProbeMission::PlanetarySurvey)
+				{
+					Probe->SetArrayPhase(0.f);
+					Probe->DeployArrays(true);
+				}
+			}
+		}
+	}
+	int32 AlienSeed=0;
+	if (FParse::Value(FCommandLine::Get(),TEXT("SlonkAlienProbeSeed="),AlienSeed))
+	{
+		const EAlienProbeType Types[]={EAlienProbeType::KlingonScout,EAlienProbeType::KlingonSentry,
+			EAlienProbeType::RomulanGlider,EAlienProbeType::RomulanWatcher,
+			EAlienProbeType::OrionTalon,EAlienProbeType::OrionProspector,EAlienProbeType::AndorianLance,EAlienProbeType::AndorianArc,
+			EAlienProbeType::VulcanMeridian,EAlienProbeType::VulcanObservatory,EAlienProbeType::TellariteInspector,EAlienProbeType::TellariteCorer};
+		const int32 First=FParse::Param(FCommandLine::Get(),TEXT("SlonkVulcanTellariteProbes"))?8:
+			FParse::Param(FCommandLine::Get(),TEXT("SlonkOrionAndorianProbes"))?4:0;
+		for(int I=0;I<4;++I)
+		{
+			const FVector At=Base+Player->GetActorForwardVector()*39000.+Player->GetActorRightVector()*((I-1.5)*1050.);
+			const FTransform Pose((-Player->GetActorForwardVector()).Rotation(),At);
+			if(auto* Probe=AAlienProbe::SpawnProbe(World,Pose,Types[First+I],AlienSeed))
+			{
+				Probe->DeploySensors(true);
+				if(Probe->Design==EAlienProbeType::OrionTalon) { Probe->OpenSalvageJaws(true); }
+				Spawned.Add(Probe);
+			}
+		}
+	}
+	FString YardSpecies;
+	if (FParse::Value(FCommandLine::Get(),TEXT("SlonkYard="),YardSpecies))
+	{
+		int32 YardSeed=67;
+		FParse::Value(FCommandLine::Get(),TEXT("SlonkYardSeed="),YardSeed);
+		const EStationStyle Style=SlonkYards::ForSpecies(YardSpecies,YardSeed);
+		if (SlonkYards::IsYard(Style))
+		{
+			const TCHAR* Label=SlonkYards::YardName(Style);
+			const int32 PreviewShips=Style==EStationStyle::RomulanAerie?3:2;
+			SpawnStation(Label,Style,Base+Player->GetActorForwardVector()*650000.,PreviewShips,YardSeed);
+		}
+	}
+
 	for (int32 i = 0; i < ShipsNearStart; ++i)
 	{
 		const FVector Loc = Base + Rng.GetUnitVector() * StartSpreadCm * Rng.FRandRange(0.3f, 1.f);

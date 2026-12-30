@@ -514,3 +514,317 @@ The name hash is case-insensitive. Unnamed starfaring planets retain the traffic
 Build SlonkEditor and run `tools/run_tests.sh 'Slonk.Vessel+Slonk.Fleet+Slonk.Frontier+Slonk.Missions'`. The vessel tests cover stock assignments, legacy classes, saved recipes, numbered names, deterministic parameters, sampled mesh geometry, slots and caps. Gameplay tests do not validate a complete legacy save migration or a packaged game.
 
 For Mac Shipping builds, check the cook log for `Failed to compile Material` and `Unhandled FP64 usage` even when packaging succeeds. Metal SM6 can reject a ray hit shader and silently substitute the default material in the game. Keep the constants in nested HLSL conditionals explicitly single precision (for example, `0.28f`). After changing the plating code, regenerate both the plated hull and its masked cloak copy with `aztec.py` followed by `cloak.py`. Verify both Metal shader formats in the cook log and launch the packaged app.
+
+## R88 · Klingon and Romulan shipyards
+
+Select `KlingonFortress` or `RomulanAerie` on a station, or launch the normal game with one of these pairs of options.
+
+```text
+-SlonkYard=Klingon -SlonkYardSeed=67
+-SlonkYard=Romulan -SlonkYardSeed=81
+```
+
+The preview places a yard 6.5 km ahead of the start. It assigns two patrol ships at the Klingon fortress and three at the Romulan aerie. The layout seed is the station's own seed. Try 67, 73 and 81 with each family. Traffic varies size and orientation. A Klingon fortress has three to five radial repair forks, segmented blast doors and a stepped command tower. A Romulan aerie has two forward approaches between tapered crescents. Wider sweeps carry an observation arc and shallow crescents have a longer ventral spindle.
+
+Remote planets whose local starfaring species is named Klingon or Romulan use the corresponding style. Generated names usually follow the existing native orbital rules. The default Starfleet station pool and the settlement styles are unchanged.
+
+These are exterior berths with fixed doors. The Spacedock reservation system, scripted traffic and animated doors still apply only to Spacedock. The `Slonk.Vessel.ImperialYards` test checks patrol assignments, layout repeatability, hull and emissive geometry, material indices and sample approach clearances. The vertex check does not guarantee clearance for an entire ship.
+
+## R89 · Shipyard scale and detailing
+
+The Klingon repair arms carry lift towers, handling cranes, outside pipe runs and triangular braces. The Romulan wings have swept overlapping vanes with brass seams. The wing tips enclose luminous spindle mounts, and curved ribs connect the docking locks to the interior.
+
+Patrol assignments use the study lengths. Klingon yards receive a 214 m K’t’inga and a 228 m D7. Romulan yards rotate between a 246 m escort, a 96 m scout and a 340 m Stormwing as described in R121. The variation in size on other visitor hulls remains unchanged. The separate scale study places a 1,353 m D’deridex outside a 2 km station. The large warbird remains outside the smaller forward berths.
+
+The yard automation test traces three parallel approach lines against the hull triangles at each entrance. This checks for crosswalls up to the threshold. Clearance for the wings of an individual craft still depends on its size and attitude.
+
+## R90 · Orion facilities
+
+Use `-SlonkYard=Orion` with `-SlonkYardSeed=65` for an exchange, `66` for a storage depot with a concealed pirate berth or `67` for a salvage yard. Seeds 80, 81 and 82 show another example of each. The same styles are selectable on ASpaceStation as OrionExchange, OrionRefuge and OrionSalvage. A seed selects the layout, pier or tank count and the stacks of individually banded containers.
+
+The exchange has a central market with lit galleries and radial freight piers. The depot hides its lock behind a bank of cylindrical tanks when viewed from the negative X side. Approach on local positive X under the container shelf. Concealment comes from the layout and the storage depot name. There is no sensor masking. The open yard has a deep channel with lifting frames above and stripped drive rings on a cradle below. All three use the same container fittings and compatible dock widths, with different hull finishes, lighting and traffic.
+
+The preview spawns one interceptor and a merchant or pirate according to the site's role. The comparison captures stage all three ship classes at a nominal 1.8 km station. Cargo, cranes and lock doors are fixed geometry. The `Slonk.Vessel.OrionYards` automation test checks six seeds, station and patrol selection, repeatability, triangle areas, slot indices, bounds and six approach rays per berth. These sample lines are a geometry check, not a whole-ship collision simulation.
+
+## R91 · Andorian stations
+
+Launch with `-SlonkYard=Andorian` and one of the layout seeds below. For example, `-SlonkYard=Andorian -SlonkYardSeed=91` places the Forge in front of the starting ship. Explicit Andorian home systems also use this family. The normal station pool remains unchanged.
+
+| Site | Seeds | Exterior | Approach study |
+| --- | --- | --- | --- |
+| Rampart | 90, 105 | Two swept armor decks with paired projectors at each tip | 154 m escort |
+| Forge | 91, 106 | Open repair channel between a pair of gantries with outboard machinery | 324 m cruiser |
+| Watchtower | 92, 107 | Tall sensor spine with staggered wings and lateral braces | 92 m patrol ship |
+
+The stations share the ships' five hull finishes. Blue strips trace the defensive edges and mark the locks. White windows and work lamps pick out occupied decks and maintenance platforms. The patrol pair includes an escort and either a cruiser or a patrol ship. The review scenes stage all three ship classes around a station of 1.8 km nominal diameter.
+
+The geometry test `Slonk.Vessel.AndorianYards` traces nine longitudinal rays per berth through each of six generated sites. The test also checks bounds, repeatability, material indices and geometry in both light meshes. Projectors, cranes and pressure doors are fixed meshes. The staged approach does not engage automated docking.
+
+### R92 · Andorian station variants
+
+Each swept deck has 10–15 individually beveled armor shells per side. Twin projectors sit below armored turrets with blue traverse bearings. The lock uses a projecting brow, mirrored door ribs and illuminated rail ends. The Forge adds articulated-looking crane joints, jack sleeves and vented gantry ends.
+
+Family selection still cycles every three seeds. Even seeds select the standard structure and odd seeds select the reinforced version, so adding three to the seed changes the structure within the same family.
+
+| Family | Standard | Reinforced |
+| --- | --- | --- |
+| Rampart | 90 · clear upper shoulders | 105 · paired elevated fire-control decks |
+| Forge | 106 · four or five cranes per side | 91 · six or seven cranes per side, longer wings and external heat exchangers |
+| Watchtower | 92 · ventral sensor ring | 107 · flared trusses with two additional batteries |
+
+The geometry test now covers seeds 90–107 and extreme Rampart seed 8484. It checks physical features in the outer hull to distinguish the variants, repeats generation and checks nine approach lines per layout. The lines sample clearance up to the lock, without simulating a swept ship volume. All machinery and defensive fixtures are static.
+
+### R93 · Vulcan stations
+
+Use `-SlonkYard=Vulcan -SlonkYardSeed=121` to stage the shipyard with a 352 m cruiser and a 186 m survey ship. The stationary review scenes use a nominal 1.8 km diameter. Normal traffic scales these stations to 1.5–3 km. Copper plating, gold trim and dark recessed bands use the Vulcan ship material settings. Red annular lights mark the station rings, with amber windows along the rim.
+
+| Family | Standard seed | Extended seed | Approach study |
+| --- | --- | --- | --- |
+| Consulate | 120 · three pavilions | 135 · six pavilions and a lower gallery | Survey ship |
+| Shipyard | 136 · paired service hoops | 121 · four service hoops | Cruiser through the central channel |
+| Observatory | 122 · single tilted ring | 137 · nested rings on different axes | Auxiliary launch |
+
+The family follows the seed modulo three. Odd seeds select the extended structure. When generating planetary traffic, dedicated species yards use the system draw for the mesh while the original seed still controls scale, orientation and patrols. Generic native orbitals keep the shared civilization key.
+
+`Slonk.Vessel.VulcanYards` checks seeds 120–137 twice, including family selection, patrols, material slots, triangle area, bounds, structural changes and geometry hashes. It checks a continuous square approach channel extending from 0.044 diameters ahead of each port face to 0.61 diameters from the origin. Its width is 11% of the nominal diameter. The test rejects any triangle bounding box overlapping that channel. The ports are static and the staged flythrough does not exercise automatic docking.
+
+### R94 · Vulcan architecture and metal finishes
+
+The R93 review seeds retain their ring radii and camera positions. The consulate has a pointed entrance arch, eight door leaves, ribbed pavilion roofs and a central finial. The shipyard uses split industrial doors and six service arms with pistons, illuminated jaws and outboard cooling fins. The observatory uses a twelve-leaf hatch, an inner collar and six optical instruments at each pole.
+
+Both sides of each entrance carry a raised inscription based on the cruiser markings. The symbols identify the installation and side decoratively. They do not spell out Vulcan words. The entrance leaves and machinery remain fixed.
+
+The station seed sets the copper color, trim, recesses and surface roughness independently of the geometry stream. The roughness range is 0.29–0.52. The station material uses finer plate courses than the ship material. The Vulcan yard test also checks repeatable metal finishes, visible color variation across the sample and illuminated marks on both jambs.
+
+### R95 · Tellarite industrial stations
+
+Use `-SlonkYard=Tellarite -SlonkYardSeed=151` for a heavy cargo terminal. The dedicated yard selector cycles through three families. Adding three to a seed switches between standard and heavy machinery in the same family. The stations share the Tellarite ships’ satin armor, dark seals, steel frames, bronze and ceramic finishes. Green lamps trace the approach and amber lights mark occupied decks and machinery.
+
+| Family | Standard | Heavy | Review ship |
+| --- | --- | --- | --- |
+| Foundry | 150 · five furnace drums | 165 · eight furnace drums | 232 m cruiser |
+| Terminal | 166 · four racks per side and one crane | 151 · six racks per side and three cranes | 282 m freighter |
+| Mine | 152 · three ore claws | 167 · six claws and upper storage drums | 116 m tug |
+
+All three use the existing local traffic system. The foundry pairs a cruiser with a tug, the terminal a freighter with a tug, and the mine a cruiser with a freighter. The review places each of the three ships at each site for comparison. Machinery and doors are static. The scripted approaches stop short of the shutters.
+
+`Slonk.Vessel.TellariteYards` checks seeds 150–167 twice. It verifies the material slots, light meshes, triangle areas, bounds, guide lamps, patrol assignments and reproducibility. A 198 m square clearance check at the 1.8 km review scale rejects triangle bounds intruding into the approach up to 45 m ahead of the lock face.
+
+### R96 · Tellarite industrial detailing
+
+The same six R95 review seeds now have distinct approaches. The foundry uses a braced split blast door with a vented header. The cargo terminal uses vertical shutter panels, illuminated cross rails and piston-driven crane geometry. The mine has a circular ore hatch with a bronze rim and exposed rotary machinery on its processing drums. The doors, claws and cranes are fixed meshes.
+
+Adding six to a positive seed keeps the family and weight class while cycling among three equipment layouts. Foundries have two to four roof stacks and segmented furnace armor. Terminals alternate between rounded tanks, braced containers and empty upper rack positions. Mines vary the reach of the claws and the number of masts. In the review set, seeds 150–167 cover all 18 family, weight and equipment combinations.
+
+A sixth material slot adds dark heat scale to selected armor panels, hot fittings and working surfaces. The station seed varies the steel and bronze shades, plating contrast and roughness separately from the geometry stream. This treatment uses the existing plated hull material and leaves the ship finishes unchanged.
+
+The yard test checks geometry variation independently of lights and material assignments. It compares the heavy and standard triangle counts within each equipment layout and checks the range of the wear parameter. The R95 bounds, repeatability and continuous approach checks still apply.
+
+### R97 · Starfleet probe assets
+
+`AStarfleetProbe` is a reusable space vessel with a mission type and the inherited design seed. Set both before spawning, or call `Rebuild()` in a game world after changing them. C++ callers can use `AStarfleetProbe::SpawnProbe(World, Pose, Type, DesignSeed)`. The local forward axis is +X. The generator sets the following axial lengths at unit scale. These are art choices for this project.
+
+| Mission | Length | Equipment |
+| --- | --- | --- |
+| Reconnaissance | 2.4 m | Three, four or six swept vanes, a nose camera and flank optics |
+| Planetary survey | 3.6 m | Two to four deployed panel bays per side, downward sensors and a raised instrument boom |
+| Long-range science | 5.8 m | Parabolic collector, tripod feed, open truss and twin engine pods |
+
+Start the game with `-SlonkProbeSeed=96` to place a group of three 360 m ahead of the starting pawn, spaced 9.5 m apart. Try 97 and 98 for the other equipment layouts. The preview uses the normal traffic startup path, independent of the traffic random stream. Without the flag, no group is added. The assets stay deployed. The existing mission choices and outcomes are unchanged.
+
+`Slonk.Vessel.StarfleetProbes` builds all three families with six seeds twice. It checks mesh bounds, axial length, non-degenerate faces, six hull material slots, both emissive channels, variation and repeatability. The review uses seeds 96 and 98, with each camera distance scaled to the probe length.
+
+### R98 · Probe equipment and visual controls
+
+Starfleet probes carry raised red pennants and a three-digit equipment code derived from the seed modulo 1000 (interpreted as unsigned). The code is decorative and can repeat. The reconnaissance probe has flank cameras and small secondary optics. The survey probe has a downward filter wheel, lateral sensors and articulated solar arrays. Long-range science probes have a ribbed collector dish with separate instrument pairs on booms (96), antenna racks (97) or longer optical barrels (98).
+
+The actor exposes these controls to C++ and Blueprints.
+
+| Control | Behavior |
+| --- | --- |
+| `SetArrayPhase(0.f)` | Immediately stow the survey arrays. Values from 0 to 1 set intermediate poses and cancel any movement. |
+| `DeployArrays(true)` | Extend the survey arrays over two seconds by default. Pass false to retract. Reversing mid-cycle preserves the current pose. |
+| `SetEnginePower(0.8f)` | Set a sustained visual burn. Power is clamped to 0–1. Pass zero for shutdown. |
+
+Each solar leaf has a rigid mesh, its own hinge transform and query collision. Vessel clearance reserves the extended span. Rebuilding recreates leaves and resets the thruster nozzle list from the engine geometry. The existing RCS effect supplies ignition, core, envelope and flare without extra point lights. It does not accelerate the probe. The `-SlonkProbeSeed=` preview starts the survey probe folded and requests deployment. Mission logic is unchanged.
+
+`Slonk.Vessel.ProbeMechanisms` samples hinge continuity and span on both sides of all three panel lengths. `Slonk.Vessel.StarfleetProbes` checks the one or three exhaust ports as well as the static meshes.
+
+### R99 · Klingon and Romulan probes
+
+Use `-SlonkAlienProbeSeed=99` or `-SlonkAlienProbeSeed=101` to stage the four designs 390 m ahead of the starting pawn. The preview has an independent seed and does not add encounters during normal play. The lengths below are project design choices.
+
+| Design | Axial length | Equipment and variation |
+| --- | --- | --- |
+| Klingon scout | 2.95 m | Armored sensor head, extended boom with collar sets, angled outriggers and twin outboard drives |
+| Klingon sentry | 3.85 m | Three to five radial sensor pods with braced joints and forward aerials |
+| Romulan glider | 3.40 m | Low swept wings with raised feather ribs and paired tip sensors |
+| Romulan watcher | 4.65 m | Paired upper and lower arches with variable separation, a central sensor mast and wingtip drives |
+
+Spawn these instruments using `AAlienProbe::SpawnProbe(World, Pose, Type, DesignSeed)`. As with the Starfleet probes, `SetEnginePower` drives the visual exhaust. Once the mesh has built, `SetProbeCloaked(true)` starts a Romulan transition. Passing false reverses it. `GetProbeCloakPhase()` returns 0 for visible and 1 for concealed. The visual transition shares ship hull masking, refraction and light fade. Its field mesh is allocated on first use and released on rebuild. It leaves collision, targeting, physics and mission decisions to the caller. Klingon probes reject the cloak request.
+
+`Slonk.Vessel.AlienProbes` generates four designs with six seeds twice, including a negative seed. It checks geometry and material hashes, extents, triangle area, nozzle counts and exhaust directions. The shot review uses seeds 99 and 101 with a fixed 20 fps timestep.
+
+### R100 · Deployable sensor heads
+
+The scout varies outrigger span, height and sweep with its equipment kit. Glider kits range from a narrow swept planform to a broad wing with a longer row of inlaid feathers. For a direct comparison, use seeds 99 and 101.
+
+The `-SlonkAlienProbeSeed` preview raises all four sensors automatically. Call `DeploySensors(true)` on an alien probe to raise the paired optical head and start the lateral sweep. Calling `DeploySensors(false)` returns the head to center as it retracts. The animation reverses from the current position. `GetSensorDeployment()` reports linear progress between 0 and 1. The moving head shares the hull material slots through the cloak transition. Its travel and scan are cosmetic and add no collision or sensor detection.
+
+The alien probe test also checks the stowed orientation, deployed sweep, stroke and clearance within the moving bounds at five points in the motion.
+
+### R101 · Orion and Andorian probes
+
+Run with `-SlonkAlienProbeSeed=99 -SlonkOrionAndorianProbes` to preview this group with scanners raised. Repeat with seed 101 to compare the other end of the equipment range. Omitting the second flag keeps the Klingon and Romulan preview. These designs use the same spawn and sensor controls as R100 and have no cloak. Names, dimensions and roles are original project choices.
+
+| Design | Length | Visual features |
+| --- | --- | --- |
+| Orion Talon | 4.10 m | Twin salvage jaws with copper pivots, illuminated teeth and violet optics |
+| Orion Prospector | 4.85 m | Ringed sampling head and paired racks holding four, six or eight canisters |
+| Andorian Lance | 3.25 m | Forward or aft swept wings, raised stabilizers and blue-white tip drives |
+| Andorian Arc | 4.40 m | Curved receiver wings with raised tips and paired vertical antenna assemblies |
+
+The Orion mast carries a single optical barrel and offset aerial. The Andorian head has a flat scanning bar with two angled pickups. Salvage, sampling and reconnaissance are visual roles only. The alien probe test covers 48 seeded configurations across eight designs.
+
+### R102 · Salvage jaws, receivers and drive effects
+
+Call `OpenSalvageJaws(true)` on a Talon to swing both jaws out 46 degrees around their copper pivots. Passing false closes them. A command during motion reverses travel from the current position. `GetJawOpening()` returns linear progress from 0 to 1. The Orion and Andorian preview opens the jaws automatically. The Talon's nominal length describes its closed pose.
+
+The Arc's two receiver assemblies follow `DeploySensors`. They tilt out 25 degrees and sweep in opposite directions through 36 degrees to each side. The moving assemblies use the probe's hull and emissive material instances. They are cosmetic and have no collision or salvage logic.
+
+The Prospector has indexed sample racks with lid locks and retaining straps. The Lance uses a narrow central spike and paired illuminated rails. The Arc carries a three-aperture bow. Both use segmented wing plates. Orion plumes are broader and violet, Andorian plumes are longer and blue. Existing probe preview flags and power controls are unchanged.
+
+### R103 · Vulcan and Tellarite probes
+
+Use `-SlonkAlienProbeSeed=99 -SlonkVulcanTellariteProbes` to place the four probes ahead of the starting ship. Repeat with seed 101 for larger rings, wider tool spacing and additional fittings. The earlier preview groups remain available. These names, sizes and roles are original design choices for the game.
+
+| Design | Stowed length | Equipment |
+| --- | --- | --- |
+| Vulcan Meridian | 4.15 m | Lenticular survey hull, paired side optics and one drive with two counter-rotating copper rims |
+| Vulcan Observatory | 5.40 m | Two separated rings, a broad collector dish and tripod-supported forward sensor |
+| Tellarite Inspector | 3.65 m | Rounded pressure hull and paired inspection drums with six peripheral apertures each |
+| Tellarite Corer | 4.65 m | Armored sampling barrels with telescoping, counter-rotating toothed cutters |
+
+All four use `AAlienProbe::SpawnProbe`, `SetEnginePower` and `DeploySensors`. Engine power increases Vulcan ring speed. Deploying the Tellarite sensors sweeps the inspection heads or extends the coring tools by about 64 cm over two turns. Reversing deployment withdraws the tools. The mechanisms are visual only. They have no collision, mining, detection or warp behavior.
+
+The alien probe automation test covers twelve designs at six seeds each. It checks moving meshes at thirteen points through their travel, including Vulcan radial clearance and Tellarite lateral separation.
+
+### R104 · Vulcan and Tellarite refinements
+
+The R103 preview flags and animation controls are unchanged. The Meridian carries paired optics, while the observatory has a recessed single aperture and a ribbed dish. Both use original decorative glyphs on copper panels. The glyphs have no assigned translation. Each ring carries finned housings, braces and status lights that rotate with the liner.
+
+Tellarite pods vary in height as well as span. The tool head, shaft and drive share a common axis on each side. Compare seeds 99, 100 and 101 for low, level and high coring barrels. The inspection drones reverse this arrangement. Both types have a pressure deck, vented armor and striped guards. Coring tools pass through fixed hydraulic glands as they extend and spin.
+
+### R106 · Miranda and Excelsior profiles
+
+Both generators still use the saved class, seed and length. No third-party mesh is part of the game. Compare seeds 66, 67 and 68 to see the three outfits. The generation changes also apply to existing ships when rebuilt.
+
+- Miranda 66 has wide drop pylons, vertical engine intakes and an arched weapons bridge. The two nacelle axes are about 53% of ship length apart, with a small seeded variation. Seed 67 uses the broad sensor module. Seed 68 keeps its open dorsal deck and closer engines. The aft shoulders and tapered spine are common to all three.
+- Excelsior carries the drives above the saucer center on horizontal shelves with rising outer supports. Its shorter secondary hull has an overhanging lip and ribbed neck. The deflector material uses the same aperture and center height as the geometry. The ventral light tracks the broad part of the new hull.
+- The common hangar builder now places the two sill lights on opposite sides. This also affects the generated Constitution refit.
+
+Run `tools/run_tests.sh Slonk.Vessel.RefitGeometry` after rebuilding the editor. It checks the outboard engine spacing on armed Mirandas, drive elevation, hull bounds, visible glow surfaces and cradle clearance. For visual checks, use the Reliant approach in *The Wrath of Khan* and the Praxis sequence in *The Undiscovered Country*. Compare a level bow view as well as the film angles so that perspective does not mask the engine spacing.
+
+### R107 · Saucer profiles and film-angle checks
+
+The Miranda and Excelsior use independent radial profiles in `Disc`. Distances and heights are in units of the saucer radius. The upper and lower curves run outward from the center. Keep radius values strictly increasing in each curve. The same tables place the registry, deck plates, phaser banks, sensor collar and floodlight targets. The Constitution retains its existing profile.
+
+The Miranda has a raised center, thin outer shelf, curved lower bowl and staggered shoulder windows. A separate random stream controls lit panes so window changes do not move the running lights. The Excelsior has a wider upper crown, a dished underside and a rising fantail. Its deflector and recess follow the forward rake together. The local Y and Z values around the aperture are preserved for the radial material.
+
+Use seed 66 to compare the Miranda from just above the bow with [Reliant approaching in Star Trek II](https://movies.trekcore.com/gallery/albums/movie-02/screencaps/wrath-of-khan-2016/chapter10/st2-twok-dc-1200.jpg). Check the Excelsior from below against the [Praxis wave](https://movies.trekcore.com/gallery/albums/movie-06/screencaps/undiscovered-country-2022/chapter-01/st-tuc-remaster-bluray-0107.jpg) and the [engineering hull close-up](https://movies.trekcore.com/gallery/albums/movie-06/screencaps/undiscovered-country-2022/chapter-01/st-tuc-remaster-bluray-0049.jpg). These TrekCore frames are visual guides. The film camera settings are approximate.
+
+### R108 · Warp nacelles and upper works
+
+Miranda uses a swept exhaust and raked intake. Excelsior uses a tapered, raised exhaust and a deeper forward housing. The end transforms apply to the casing and glow vertices together, leaving the central grille span unchanged. Miranda's tail lights use the same axial inset as the exhaust.
+
+The shoulder section on Miranda is swept along the ship axis and sheared at the bow to follow the window plane. Excelsior's deflector center uses the existing warm mesh and shares the housing rake. The two classes share a stepped bridge collar and additional radial deck seams. Constitution retains its original section.
+
+Run `Slonk.Vessel.RefitGeometry` to check the lights and openings on both pods and the visible center and perimeter of the dish. For a visual check, compare seed 66 in profile and from below the bow. Use 67 and 68 to check the alternate pylon arrangements.
+
+### R109 · Stern fittings and plate finishes
+
+Miranda's twin bays use 14 door leaves per side, curved eyebrows, apron extensions and paired approach lights. The rollbar widens toward its supports. Seed 66 carries twin launchers, 67 uses the sensor module and 68 omits the arch. Inspect the launcher mouths from directly aft. The aft visibility test covers both tubes.
+
+Excelsior has broader pylon knees and a tapered saddle below each drive. The inner return of the deflector opening uses the dark trim slot on the existing hull triangles. Assign that slot before applying the hull rake, while the aperture still has a simple elliptical section.
+
+The hull material uses 11 plating courses on Miranda and 14 on Excelsior. Use the class argument to `PlatingFrame` for the flight, echo and station instances so all three paths agree. Run `Slonk.Vessel.HullPlating` and `Slonk.Vessel.RefitGeometry` when changing these settings or fittings.
+
+### R111 · Klingon wing and command geometry
+
+Use seed 66 on the D7, K’t’inga and K’t’inga flagship for matched top, bow and quarter views. Check the [D7 drawing](https://www.ex-astris-scientia.org/scans/factfiles/d7-views.jpg) and [K’t’inga miniature](https://www.ex-astris-scientia.org/scans/mechanics/ktinga-model2b.jpg) at equal length. The model photograph is a perspective guide. Use the [Kronos One close-up](https://www.ex-astris-scientia.org/scans/christies/ktinga-christies2.jpg) to check the upper deck and round lower pod.
+
+In `KlingonHulls.cpp`, longitudinal positions increase toward the bow and dimensions are fractions of nominal length. `SweepOffset` and `Rise` locate the wing rails and surface fittings relative to the existing engine saddles. `BoomWidth` controls the neck and side ports. The upper deck and rim lights follow the same fan stations. Keep the rounded lower pod separate from the fan.
+
+Run `Slonk.Vessel.KlingonCruisers` after changing these sections. It checks the occupied and empty areas on each side of the plan, including the shoulder cutback and the taper behind the command deck.
+
+### R112 · Klingon engineering hulls and warp drives
+
+Compare seed 66 from the stern, side and above. The [D7 drawing](https://www.ex-astris-scientia.org/scans/factfiles/d7-views.jpg), [K’t’inga plan photograph](https://www.ex-astris-scientia.org/scans/mechanics/ktinga-model2b.jpg) and [Kronos One aft view](https://www.ex-astris-scientia.org/scans/caps/ktinga-2-stvi.jpg) show the relationship between the long drive housings and the shorter central hull.
+
+In `KlingonHulls.cpp`, `DrivePoint` shortens the casing, luminous strips and rail fittings about the stern datum. Use it for the formation lamps as well. `EngineeringPoint` moves the center hull, impulse bank, service bay and their lights together. Its influence fades toward the outer wing and forward boom.
+
+Run `Slonk.Vessel.KlingonCruisers` to check the occupied drive saddles and stern, nose clearance, inset center hull and lamp placement. Check the R111 shoulder and boom measurements at the same seeds when changing the aft profile.
+
+### R113 · Klingon wing edges, finishes and drive lighting
+
+Inspect seed 66 from above and from the bow. The D7 has its leading corner farther outboard than the refits. The rear point and bend above each nacelle track the seeded drive spacing. The reference views are the [D7 drawing](https://www.ex-astris-scientia.org/scans/factfiles/d7-views.jpg), [K’t’inga model](https://www.ex-astris-scientia.org/scans/mechanics/ktinga-model2b.jpg) and [Kronos One stern](https://www.ex-astris-scientia.org/scans/caps/ktinga-2-stvi.jpg).
+
+The D7 uses a light satin shell with minimal wear. The standard K’t’inga uses seeded green armor and the soot and joint wear in plating style 3. The flagship uses style 4 on the armor, lighter cheek plates and a dedicated sixth hull material for lacquer. Keep the lacquer and brass separate from the weathered surfaces.
+
+Glow slot 0 carries impulse lighting and the standard K’t’inga emitter. Slot 1 carries the nacelle strips and end faces. The flagship uses cyan in slot 1 while the two impulse banks remain red. The D7 and flagship use a dark, fixed torpedo aperture. This pass does not animate a firing state.
+
+Run `Slonk.Vessel.KlingonCruisers` to check the shoulder points, trailing edges and material assignments on the generated meshes. Verify the drive and impulse colors in a lit Unreal capture.
+
+## R115 D’deridex proportions
+
+Spawn `Dderidex` at 135300 cm with seed 66. Compare the [plan and side elevations](https://www.ex-astris-scientia.org/scans/shipcollection/dderidex-views.jpg) with the [studio and episode views](https://www.ex-astris-scientia.org/scans/romulans1.htm). Use the second [filming miniature](https://www.ex-astris-scientia.org/articles/warbird.htm) for the illuminated forehead. Width and height are approximately 63% and 27% of length. In profile, look for the narrow throat, descending beak and a long opening behind each engine.
+
+The standard ship fits the shared command loft, stern and drives in separate vertex ranges. Keep the window meshes, hull fittings, flood targets and formation lights in the corresponding frames. The wing and its cover strips use the same span curve. See R118 for the later heavy warbird arch and command deck changes.
+
+Run `Slonk.Vessel.RomulanHulls` for the envelope, prow, deck rows, fixture ranges and clearance through the central opening. Check both warbirds from the front, side and above using the same seed.
+
+## R116 D’deridex interior surfaces and engines
+
+Use seed 66 under fixed lighting, then inspect the stern and engine ends in flight. The [second filming miniature](https://www.ex-astris-scientia.org/articles/warbird.htm) guides the engine details. Compare the [aft view](https://www.ex-astris-scientia.org/articles/warbird/08-tinman-b.jpg), [side channel](https://www.ex-astris-scientia.org/articles/warbird/10-datasday-e-2.jpg) and [window and emitter layout](https://www.ex-astris-scientia.org/articles/warbird/14-faceoftheenemy-d.jpg).
+
+The standard warbird adds thickness towards the inner surface where the arch permits. The housing, cover strips and shafts share the curved cross section. Keep the flight clearance box in Slonk.Vessel.RomulanHulls clear of every mesh, including luminous trim. The inner aft gallery uses the stern loft for its window positions.
+
+The standard ship uses a brighter yellow-green emissive material on the engine ends and short side strips. Check the dark center louvers at close range. The R118 heavy warbird has segmented side grilles on four separate drives.
+
+## R117 D’deridex angular detailing and distance rendering
+
+Inspect seed 66 at a low forward quarter to see the ridge, brow plates and swept jaw. In profile, the long nacelle rails terminate in slanted apertures. Four additive engine halos use the existing thruster flare material. They follow the engine spacing and share the main glow component’s visibility during cloak and warp.
+
+The standard warbird records the triangle ranges for its secondary feather sweeps. At a projected length below 20% of horizontal view width the hull renderer omits those ranges. Above 25% the full mesh returns. These thresholds use the first player's camera distance and field of view, so zoom can restore the detail. The underlying collision mesh, engine meshes and windows remain intact. R118 extends this filter to the heavy warbird.
+
+Compare the hull component's GetRenderMesh triangle count with GetDynamicMesh while approaching and receding. The render count should drop in the far view and recover on approach. The source count should stay fixed. Run Slonk.Vessel.RomulanHulls to verify the range boundaries, central clearance, aft gallery and downturned tip.
+
+## R118 Heavy warbird
+
+Spawn `RomulanHeavyWarbird` with SizeCm 158000 and seed 66. This original command ship uses a wide, faceted flag bridge, gold-trimmed brow plates, paired communications arrays and two engine housings at each wingtip. Seed controls the wing span, armor courses and longitudinal stagger of the upper and lower drives. Inspect from the bow and side to see all four apertures and the clear passage between the wing roots.
+
+Both large warbirds use the R117 render filter. The heavy retains the structural foil and broad armor courses at distance, dropping raised shafts and inner ribs. Run `Slonk.Vessel.RomulanHulls` for engine placement, clearance, light positions, window coverage, symmetry and detail ranges. Compare with a `Dderidex` using the same seed at 135300 cm.
+
+## R119 Classic Romulan Bird-of-Prey
+
+Spawn `RomulanBirdOfPrey` at SizeCm 13100 with seed 66. From the bow, check that the central disk sits below both nacelles. In plan, the engine bells end well forward of the concave trailing edge. The low aft angle in *Balance of Terror* shows the gap between the bells and tail particularly well. Check the swept fin from above and the spread bird from below.
+
+Five inner and six outer feathers on each side use thin plates in the hull's accent material slots. The outer feathers and wing share a transform so the pattern follows changes in span and rise. Keep the central bird above the innermost feather layers to avoid coplanar surfaces. The small blue collectors use the glow mesh, separate from the amber running lights.
+
+Run `Slonk.Vessel.RomulanHulls` to check the raised collector positions, feather coverage on both wings and aft extent. For visual comparison, use the [episode stills and illustrated views](https://www.ex-astris-scientia.org/scans/romulans1.htm). The drawings are a proportion guide. The episode frames are perspective views.
+
+## R120 Classic hull finish
+
+Use the R119 setup for a direct comparison. Look along the underside from aft to check the pale breast, three-part tail and two rows of shorter feathers over the primaries. The fan tapers from 3.6% of nominal length at the wing to 1.8% at the trailing corners (2.36 m at 131 m). The underside stays fixed so the markings meet across the bend. The Romulan hull test also checks the thickness and width of the trailing corners.
+
+From above, the sixth hull material (slot 5) tints groups of existing disk faces without adding another surface. From behind, look for silver lips around dark exhaust cavities. The aft ends stay unlit. The forward collectors retain their separate blue emission.
+
+## R121 · Romulan patrols
+
+Launch with `-SlonkYard=Romulan -SlonkYardSeed=67` to place all three patrol classes at one aerie. Normal traffic keeps the configured ship count. At the default count of two, seeds 66, 67 and 68 select escort and scout, scout and Stormwing, and Stormwing and escort respectively. The rotation uses the station seed and preserves the existing traffic random stream. The ships start as undeclared contacts.
+
+![Stormwing, scout and escort from the front quarter, aft quarter and above](media/romulan_patrols.jpg)
+
+Each row is framed independently. The Stormwing has a forked stern with two splayed fins. The scout carries a single long survey wing with short drive pods drooping below the body. The escort has forward emitter fairings and two compact armor arches. The hull seed varies the Stormwing fin height and rake, the scout sweep and rise, and the escort's emitter reach and lower arch depth.
+
+After building the editor, use `Automation RunTests Slonk.Vessel.AeriePatrol+Slonk.Vessel.ImperialYards+Slonk.Vessel.RomulanHulls+Slonk.Watch` in the Unreal console. The patrol test spawns the station and checks vessel classes, lengths and declaration status. The hull test checks emitter placement, fins, survey pod lights, symmetry, materials and repeatability.
