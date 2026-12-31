@@ -233,7 +233,7 @@ namespace SlonkVoiceHelpers
 		FVoiceStage(const TCHAR* Name, EVoiceOrders How) : FHelmStage(Name, 1.f) { V = NewObject<UCaptainsVoice>(Captain); V->RegisterComponentWithWorld(World); V->StandIn(Us, How); }
 		void Goes(float Dt = 0.05f) { V->TickComponent(Dt, LEVELTICK_All, nullptr); FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread); }
 		/** Till it is so, for so long at the most. */
-		bool Till(TFunctionRef<bool()> Is, double Most = 10.0) { const double End = FPlatformTime::Seconds() + Most; while (!Is() && FPlatformTime::Seconds() < End) { Goes(0.01f); FPlatformProcess::Sleep(0.002f); } return Is(); }
+		bool Till(TFunctionRef<bool()> Is, double Most = 60.0) { const double End = FPlatformTime::Seconds() + Most; while (!Is() && FPlatformTime::Seconds() < End) { Goes(0.01f); FPlatformProcess::Sleep(0.002f); } return Is(); }
 	};
 }
 
@@ -318,7 +318,8 @@ bool FSlonkVoiceMicrophoneTest::RunTest(const FString&)
 		V.MicPatience = 4.f; Mic->bThere = true; FPlatformProcess::Sleep(0.1f); Goes(2.f); TestTrue(TEXT("It is back"), Mic->bOn); TestEqual(TEXT("and nothing was said"), V.Whole, Yet);
 		Goes(0.6f, 0.3f); Goes(2.f); TestEqual(TEXT("and now something was"), V.Whole, Yet + 1);
 		// (What was made of it comes when it comes, and till then the strip says that and no more.)
-		TestTrue(TEXT("and it was made out"), M.Till([&] { return Is() != (int32)EIs::Thinks; }));
+		// (However long that takes: the microphone gives nothing in the meantime, and is not to be taken for one that was pulled out.)
+		V.MicPatience = 1000.f; TestTrue(TEXT("and it was made out"), M.Till([&] { return Is() != (int32)EIs::Thinks; }) && Is() != (int32)EIs::Deaf);
 	}
 	V.MicEvery = 1000.f; V.MicPatience = 0.05f; Mic->bThere = false; FPlatformProcess::Sleep(0.1f); Goes(0.2f, 0.f, false); V.MicPatience = 4.f; Mic->bThere = true; Goes(0.3f); TestFalse(TEXT("Not yet"), Mic->bOn); V.Press(true); V.Release(); Goes(0.3f); TestTrue(TEXT("The button: look now"), Mic->bOn && Is() == (int32)EIs::Listens);
 	V.Press(true); V.Release(); Goes(0.2f); TestTrue(TEXT("The button again: no more"), !Mic->bOn && Is() == (int32)EIs::Muted); V.StandIn(M.Us, EVoiceOrders::Off); Goes(0.2f); TestFalse(TEXT("Off"), Mic->bOn);

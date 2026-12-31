@@ -61,6 +61,8 @@ AShuttlecraftPawn::AShuttlecraftPawn()
 	ShipLengthMeters = 7.2f;
 	ShipWidthMeters = 4.0f;
 	ShipHeightMeters = 2.8f;
+	// Her rooms are laid out as the Enterprise's are, at her own size: so the place of the tubes, which she has not, is to be at it too.
+	TorpedoTubeCentre *= GetShipLengthCm() / 30500.0;
 	bAutoScaleMesh = false;
 	ShuttleMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Slonk/Rooms/VI/SM_RoomBayShuttle_VI.SM_RoomBayShuttle_VI")));
 	if (ShipMesh)

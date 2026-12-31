@@ -15,6 +15,7 @@
 #include "CrewRoster.h"
 #include "SlonkLoadSubsystem.h"
 #include "SlonkUIRoot.h"
+#include "CornerParts.h"
 #include "FlightDisplay.h"
 #include "VoiceStrip.h"
 #include "LcarsTheme.h"
@@ -188,12 +189,22 @@ void AStarshipHUD::TurnCorner(const AStarshipPawn& Ship, float Dt)
 
 void AStarshipHUD::ReadCorner(FCornerReadout& Out)
 {
-	AStarshipPawn* Ship = PlayerOwner ? Cast<AStarshipPawn>(PlayerOwner->GetPawn()) : nullptr;
-	Out.bUp = bShowMinimap; Out.bTabs = Ship != nullptr; Out.Tab = Ship ? Corner.Now() : ECornerTab::Map;
+	AStarshipPawn* Ship = PlayerOwner ? Cast<AStarshipPawn>(PlayerOwner->GetPawn()) : nullptr; const APersonPawn* Person = Ship || !PlayerOwner ? nullptr : Cast<APersonPawn>(PlayerOwner->GetPawn());
+	Out.bUp = bShowMinimap && !(Person && Person->IsAboard()); Out.bTabs = Ship != nullptr; Out.Tab = Ship ? Corner.Now() : ECornerTab::Map; Out.bDrawn = IsCornerDrawn() && (Ship || Person);
+	if (Out.bUp && Out.bDrawn && Out.Tab == ECornerTab::Map) { SlonkCorner::DrawMap(*this, Ship, Out); }
 	if (!Out.bUp || !Ship) { return; }
 	for (int32 t = 0; t < (int32)ECornerTab::Count; ++t) { if (Corner.Calls((ECornerTab)t)) { Out.Calls |= FCornerTurn::Bit((ECornerTab)t); } }
-	CornerPlaces.Turn(Out.Tab); SlonkCorner::Read(*Ship, Out.Tab, Out);
+	CornerPlaces.Turn(Out.Tab); if (Out.bDrawn) { SlonkCorner::Draw(*Ship, Out.Tab, Out); } else { SlonkCorner::Read(*Ship, Out.Tab, Out); }
 }
+
+bool AStarshipHUD::IsCornerDrawn() const
+{
+	if (CornerDrawnForTest) { return *CornerDrawnForTest; }
+	const UGameInstance* GI = GetGameInstance(); const USlonkSettingsSubsystem* Set = GI ? GI->GetSubsystem<USlonkSettingsSubsystem>() : nullptr; return !Set || Set->IsCornerDrawn();
+}
+
+const AActor* AStarshipHUD::CornerFrom() const { return PlayerOwner ? PlayerOwner->GetPawn() : nullptr; }
+double AStarshipHUD::RangeOfTarget(const AActor* From) { FNavObject O; return From && GetNavTargetInfo(O) ? RangeTo(O, From) : 0.0; }
 
 double AStarshipHUD::UnitScale() const { return ViewForTest ? 1.0 : FMath::Max(UWidgetLayoutLibrary::GetViewportScale(this), 0.3f); }
 
@@ -376,7 +387,7 @@ void AStarshipHUD::Read(FFlightReadout& Out)
 	Out.bTabs = Ship != nullptr;
 	if (Out.bMap)
 	{
-		const ECornerTab Tab = Ship ? Corner.Now() : ECornerTab::Map;
+		const ECornerTab Tab = Ship ? Corner.Now() : ECornerTab::Map; Out.MapColor = SlonkCorner::TabColor(Tab);
 		if (Tab == ECornerTab::Map) { Out.MapNote = FormatDistance(MapReachCm(Pawn)); } else { Out.MapName = SlonkCorner::TabName(Tab); Out.MapNote = SlonkCorner::Note(*const_cast<AStarshipPawn*>(Ship), Tab); }
 	}
 	if (!(Person && Person->IsAboard()) && bShowNavMarkers) { Out.Course = CourseLine(Pawn); Out.CourseColor = NavTargetColor(); }
@@ -1423,14 +1434,39 @@ void AStarshipHUD::DrawNavMarkers(const AActor* Ship, float UIScale)
 	}
 }
 
-FVector2D AStarshipHUD::MinimapProject(const FVector& Relative, double Scale, float CX, float CY, float YawDeg) const
+FVector2D AStarshipHUD::MinimapProject(const FVector& Relative, double Scale, const FVector2D& Mid, float YawDeg) const
 {
 	// Rotate the orbital plane so "up" on the map is north (or the ship's heading), then tilt it.
 	const FVector R = FRotator(0.f, -YawDeg, 0.f).RotateVector(Relative);
 	const float Tilt = FMath::DegreesToRadians(MinimapTilt);
 	const double X = R.Y * Scale;                                   // east to the right
 	const double Y = -R.X * Scale * FMath::Cos(Tilt) - R.Z * Scale * FMath::Sin(Tilt); // north up, height lifts the dot
-	return FVector2D(CX + X, CY + Y);
+	return Mid + FVector2D(X, Y);
+}
+
+const FCornerMap& AStarshipHUD::LayMap(const AActor* From, const FVector2D& At, float UIScale)
+{
+	if (!Map) { Map = MakeShared<FCornerMap>(); }
+	FCornerMap& M = *Map; M = FCornerMap(); MapAt = GFrameCounter; if (!From) { return M; }
+	constexpr double W = UFlightDisplay::MapW, H = UFlightDisplay::MapH; const FVector2D Mid(W * 0.5, H * 0.52); const double MaxR = MapReachCm(From), Scale = (W * 0.46) / MaxR; const float Yaw = bMinimapHeadingUp ? From->GetActorRotation().Yaw : 0.f;
+	M.Mid = FVector2f(Mid); M.Flat = FMath::Cos(FMath::DegreesToRadians(MinimapTilt)); M.Belt = (float)(BeltRadiusCm * Scale);
+	// Orbit rings: one for each distinct radius of a world's orbit.
+	for (const FNavObject& O : NavObjects) { if (O.Kind == ENavObjectKind::Planet) { const float R = (float)(FVector::Dist2D(O.Location, StarLocation) * Scale); if (R < W && !M.Orbits.ContainsByPredicate([R](float E) { return FMath::Abs(E - R) < R * 0.05f; })) { M.Orbits.Add(R); } } }
+	auto Put = [&](const FVector& Where, FVector2f& P, FVector2f& Foot) { const FVector Rel = Where - StarLocation; P = FVector2f(MinimapProject(Rel, Scale, Mid, Yaw)); Foot = FVector2f(MinimapProject(FVector(Rel.X, Rel.Y, 0.0), Scale, Mid, Yaw)); };
+	for (const FNavObject& O : NavObjects)
+	{
+		if (O.Kind == ENavObjectKind::Belt) { continue; }
+		FCornerMap::FBody B; Put(O.Location, B.At, B.Foot); if (B.At.X < 0.f || B.At.X > W || B.At.Y < 0.f || B.At.Y > H) { continue; }   // off the map (another system's sun)
+		B.bTo = NavTarget.IsValid() && O.Actor == NavTarget.Get(); B.bPointed = Pointed.IsValid() && O.Actor == Pointed.Get();
+		// The filter applies here too; the suns stay as the map's frame.
+		if (!B.bTo && O.Kind != ENavObjectKind::Star && !PassesNavFilter(O.Kind)) { continue; }
+		// An uncharted sun of the catalogue is a fainter thing on the display until the ship has been there.
+		B.Of = O.Actor; B.Kind = O.Kind; B.Name = O.Label; B.Color = KindColor(O.Kind); if (IsUnchartedStar(O)) { B.bFaint = true; B.Color = FLinearColor(B.Color.R * 0.6f, B.Color.G * 0.6f, B.Color.B * 0.6f, B.Color.A * 0.75f); }
+		B.Orbit = O.Kind == ENavObjectKind::Planet ? (float)(FVector::Dist2D(O.Location, StarLocation) * Scale) : 0.f; B.bScanned = IsScanned(O);
+		Marks.Add({ O.Actor, At + FVector2D(B.At) * UIScale, 9.f * UIScale }); M.Bodies.Add(MoveTemp(B));
+	}
+	Put(From->GetActorLocation(), M.Ship, M.Foot); M.Tip = FVector2f(MinimapProject(From->GetActorLocation() - StarLocation + From->GetActorForwardVector() * (MaxR * 0.08), Scale, Mid, Yaw)); M.bThere = true;
+	return M;
 }
 
 void AStarshipHUD::DrawMinimap(const AActor* Ship, float UIScale)
@@ -1446,7 +1482,10 @@ void AStarshipHUD::DrawMinimap(const AActor* Ship, float UIScale)
 	// (Under its head, which the flight display draws.)
 	const float W = UFlightDisplay::MapW * UIScale, H = UFlightDisplay::MapH * UIScale;
 	const float X0 = Canvas->ClipX - W - (UFlightDisplay::MapEdge + UFlightDisplay::MapIn(Cast<AStarshipPawn>(Ship) != nullptr)) * UIScale, Y0 = Canvas->ClipY - H - UFlightDisplay::MapEdge * UIScale;
-	const float CX = X0 + W * 0.5f, CY = Y0 + H * 0.52f;
+	const FCornerMap& M = LayMap(Ship, FVector2D(X0, Y0), UIScale);
+	// (Drawn, it is the corner display's, as every tab is.)
+	if (IsCornerDrawn()) { return; }
+	auto On = [&](const FVector2f& P) { return FVector2D(X0, Y0) + FVector2D(P) * UIScale; };
 	{
 		FCanvasTileItem Bg(FVector2D(X0, Y0), FVector2D(W, H), FLinearColor(0.f, 0.004f, 0.018f, 0.72f));
 		Bg.BlendMode = SE_BLEND_Translucent;
@@ -1457,96 +1496,44 @@ void AStarshipHUD::DrawMinimap(const AActor* Ship, float UIScale)
 	struct FMapName { FString Text; FLinearColor Color; FVector2D At; float Off; int32 Rank; };
 	TArray<FMapName> Names;
 
-	const FVector ShipLoc = Ship->GetActorLocation();
-	const double MaxR = MapReachCm(Ship);
-	const double Scale = (W * 0.46) / MaxR;
-	const float YawDeg = bMinimapHeadingUp ? Ship->GetActorRotation().Yaw : 0.f;
-	const float Tilt = FMath::DegreesToRadians(MinimapTilt);
-
-	// Orbit rings: one per distinct planet orbit radius, plus the belt.
-	TArray<double> Orbits;
-	for (const FNavObject& O : NavObjects)
-	{
-		if (O.Kind != ENavObjectKind::Planet)
-		{
-			continue;
-		}
-		const double R = FVector::Dist2D(O.Location, StarLocation);
-		bool bDup = false;
-		for (double E : Orbits)
-		{
-			if (FMath::Abs(E - R) < R * 0.05)
-			{
-				bDup = true;
-				break;
-			}
-		}
-		if (!bDup)
-		{
-			Orbits.Add(R);
-		}
-	}
+	const FVector2D Mid = On(M.Mid);
 	const FLinearColor OrbitColor(0.4f, 0.6f, 0.8f, 0.35f);
-	for (double R : Orbits)
-	{
-		DrawEllipse(CX, CY, R * Scale, R * Scale * FMath::Cos(Tilt), OrbitColor, 64, 1.f);
-	}
-	if (BeltRadiusCm > 0.0)
+	for (const float R : M.Orbits) { DrawEllipse(Mid.X, Mid.Y, R * UIScale, R * UIScale * M.Flat, OrbitColor, 64, 1.f); }
+	if (M.Belt > 0.f)
 	{
 		const FLinearColor BeltColor(0.7f, 0.6f, 0.5f, 0.5f);
 		// Dashed: draw every other segment.
-		const int32 Segments = 72;
+		const int32 Segments = 72; const float R = M.Belt * UIScale;
 		for (int32 i = 0; i < Segments; i += 2)
 		{
 			const float A0 = 2.f * PI * i / Segments, A1 = 2.f * PI * (i + 1) / Segments;
-			DrawLine(CX + BeltRadiusCm * Scale * FMath::Cos(A0), CY + BeltRadiusCm * Scale * FMath::Cos(Tilt) * FMath::Sin(A0),
-				CX + BeltRadiusCm * Scale * FMath::Cos(A1), CY + BeltRadiusCm * Scale * FMath::Cos(Tilt) * FMath::Sin(A1), BeltColor, 2.f);
+			DrawLine(Mid.X + R * FMath::Cos(A0), Mid.Y + R * M.Flat * FMath::Sin(A0), Mid.X + R * FMath::Cos(A1), Mid.Y + R * M.Flat * FMath::Sin(A1), BeltColor, 2.f);
 		}
 	}
 
 	// Bodies: a vertical stem from the orbital plane shows height; dot size follows radius.
-	for (const FNavObject& O : NavObjects)
+	for (const FCornerMap::FBody& B : M.Bodies)
 	{
-		if (O.Kind == ENavObjectKind::Belt)
-		{
-			continue;
-		}
-		const FVector Rel = O.Location - StarLocation;
-		const FVector2D P = MinimapProject(Rel, Scale, CX, CY, YawDeg);
-		const FVector2D Base = MinimapProject(FVector(Rel.X, Rel.Y, 0.0), Scale, CX, CY, YawDeg);
-		if (P.X < X0 || P.X > X0 + W || P.Y < Y0 || P.Y > Y0 + H) { continue; }   // off the map (another system's sun)
-		const bool bIsNavTarget = NavTarget.IsValid() && O.Actor == NavTarget.Get();
-		// The filter applies here too; the suns stay as the map's frame.
-		if (!bIsNavTarget && O.Kind != ENavObjectKind::Star && !PassesNavFilter(O.Kind)) { continue; }
-		FLinearColor Color = KindColor(O.Kind);
-		// An uncharted sun of the catalogue is a fainter thing on the display until the ship has been there.
-		if (IsUnchartedStar(O)) { Color = FLinearColor(Color.R * 0.6f, Color.G * 0.6f, Color.B * 0.6f, Color.A * 0.75f); }
-		float Dot = O.Kind == ENavObjectKind::Star ? 5.f : O.Kind == ENavObjectKind::Moon ? 1.5f : 3.f;
-		Dot *= UIScale;
+		const FVector2D P = On(B.At), Base = On(B.Foot); const FLinearColor& Color = B.Color; const float Dot = (B.Kind == ENavObjectKind::Star ? 5.f : B.Kind == ENavObjectKind::Moon ? 1.5f : 3.f) * UIScale;
 		if (FMath::Abs(P.Y - Base.Y) > 1.f)
 		{
 			DrawLine(Base.X, Base.Y, P.X, P.Y, FLinearColor(Color.R, Color.G, Color.B, 0.3f), 1.f);
 		}
-		if (bIsNavTarget)
+		if (B.bTo)
 		{
 			DrawCircle(P.X, P.Y, Dot + 5.f * UIScale, NavTargetColor(), 16, 2.f);
 		}
-		else if (Pointed.IsValid() && O.Actor == Pointed.Get()) { DrawCircle(P.X, P.Y, Dot + 4.f * UIScale, FLinearColor::White, 16, 1.5f); }
-		Marks.Add({ O.Actor, P, 9.f * UIScale });
+		else if (B.bPointed) { DrawCircle(P.X, P.Y, Dot + 4.f * UIScale, FLinearColor::White, 16, 1.5f); }
 		Canvas->K2_DrawPolygon(nullptr, P, FVector2D(Dot, Dot), 12, Color);
-		if (bIsNavTarget || O.Kind == ENavObjectKind::Star || O.Kind == ENavObjectKind::Planet)
+		if (B.bTo || B.Kind == ENavObjectKind::Star || B.Kind == ENavObjectKind::Planet)
 		{
-			Names.Add({ O.Label, bIsNavTarget ? NavTargetColor() : FLinearColor(Color.R, Color.G, Color.B, 0.85f), P, Dot + (bIsNavTarget ? 8.f : 3.f) * UIScale, bIsNavTarget ? 0 : O.Kind == ENavObjectKind::Star ? 2 : 3 });
+			Names.Add({ B.Name, B.bTo ? NavTargetColor() : FLinearColor(Color.R, Color.G, Color.B, 0.85f), P, Dot + (B.bTo ? 8.f : 3.f) * UIScale, B.bTo ? 0 : B.Kind == ENavObjectKind::Star ? 2 : 3 });
 		}
 	}
 
 	// The ship: blinking dot with a heading tick and its own stem.
 	{
-		const FVector Rel = ShipLoc - StarLocation;
-		const FVector2D P = MinimapProject(Rel, Scale, CX, CY, YawDeg);
-		const FVector2D Base = MinimapProject(FVector(Rel.X, Rel.Y, 0.0), Scale, CX, CY, YawDeg);
-		const FVector Fwd = Ship->GetActorForwardVector();
-		const FVector2D Tip = MinimapProject(Rel + Fwd * (MaxR * 0.08), Scale, CX, CY, YawDeg);
+		const FVector2D P = On(M.Ship), Base = On(M.Foot), Tip = On(M.Tip);
 		const float Blink = 0.6f + 0.4f * FMath::Sin(NavTime * 8.f);
 		const FLinearColor ShipColor(Accent.R, Accent.G, Accent.B, Blink);
 		DrawLine(Base.X, Base.Y, P.X, P.Y, FLinearColor(Accent.R, Accent.G, Accent.B, 0.35f), 1.f);
@@ -1585,7 +1572,7 @@ bool AStarshipHUD::GetNavTargetInfo(FNavObject& Out)
 UScienceLogSubsystem* AStarshipHUD::ScienceLog() const
 {
 	const UWorld* World = GetWorld();
-	return World && World->GetGameInstance() ? World->GetGameInstance()->GetSubsystem<UScienceLogSubsystem>() : nullptr;
+	return World && World->GetGameInstance() ? World->GetGameInstance()->GetSubsystem<UScienceLogSubsystem>() : UScienceLogSubsystem::StandIn.Get();
 }
 
 bool AStarshipHUD::IsScanned(const FNavObject& O) const

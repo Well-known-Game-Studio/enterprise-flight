@@ -37,6 +37,11 @@ namespace SlonkCorner
 	}
 }
 
+FLinearColor SlonkCorner::TabColor(ECornerTab T)
+{
+	static const FLinearColor C[] = { Lcars::Tan, Lcars::Salmon, Lcars::Peach, Lcars::Sky, Lcars::Lilac, Lcars::Gold }; return C[FMath::Clamp((int32)T, 0, (int32)ECornerTab::Count - 1)];
+}
+
 void FCornerTurn::Tick(float Dt, uint32 Needs, bool bByItself, uint32 Fresh)
 {
 	const uint32 New = Needs & (~Last | Fresh); Last = Needs;
@@ -81,7 +86,7 @@ TArray<AActor*> FCornerPlaces::Settle(ECornerTab For, const TArray<FWho>& Likeli
 
 FString FCornerReadout::Shape() const
 {
-	FString S = FString::Printf(TEXT("%d%d%d"), bUp ? 1 : 0, bTabs ? 1 : 0, (int32)Tab);
+	FString S = FString::Printf(TEXT("%d%d%d%d"), bUp ? 1 : 0, bTabs ? 1 : 0, (int32)Tab, bDrawn ? 1 : 0);
 	for (const FCornerRow& R : Rows)
 	{
 		S += FString::Printf(TEXT("|%d%s"), R.Lines, R.bProse ? TEXT("p") : TEXT(""));
@@ -95,7 +100,7 @@ namespace CornerFace
 {
 	static constexpr float Between = 3.f, TextSize = 12.f;
 	static constexpr float RowH = (UFlightDisplay::MapH - Between * (SlonkCorner::Rows - 1)) / SlonkCorner::Rows;
-	static const FLinearColor& TabColor(int32 t) { static const FLinearColor C[] = { Lcars::Tan, Lcars::Salmon, Lcars::Peach, Lcars::Sky, Lcars::Lilac, Lcars::Gold }; return C[FMath::Clamp(t, 0, 5)]; }
+	static FLinearColor TabColor(int32 t) { return SlonkCorner::TabColor((ECornerTab)t); }
 	static void Say(UTextBlock* T, const FString& Text) { if (T && T->GetText().ToString() != Text) { T->SetText(FText::FromString(Text)); } }
 	static FLinearColor Clear(const FLinearColor& C, float A) { return FLinearColor(C.R, C.G, C.B, A); }
 }
@@ -132,7 +137,12 @@ bool UCornerDisplay::Initialize()
 	}
 	Rail = Sized(Side, UFlightDisplay::TabsW, UFlightDisplay::MapH); Place(Rail, UFlightDisplay::MapEdge);
 	Body = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
-	Face = Sized(Body, UFlightDisplay::MapW, UFlightDisplay::MapH); Place(Face, UFlightDisplay::MapEdge + UFlightDisplay::TabsW + UFlightDisplay::TabsGap);
+	// (The one or the other: what is drawn takes the mouse where it is, and does itself what is clicked on it.)
+	Picture = WidgetTree->ConstructWidget<UOkudaPicture>(UOkudaPicture::StaticClass()); Picture->SetVisibility(ESlateVisibility::Collapsed);
+	Picture->OnTouch = [this](int32 i) { const TSharedPtr<const FCornerReadout> On = Painted; if (On && On->Things.IsValidIndex(i)) { Touched(On->Things[i]); } };
+	Picture->Draw([this](FOkudaInk& On) { Painted = Up; if (Up) { SlonkCorner::Paint(On, *Up, Ship()); } });
+	UOverlay* Both = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass()); for (UWidget* W : { (UWidget*)Body, (UWidget*)Picture }) { if (UOverlaySlot* S = Both->AddChildToOverlay(W)) { S->SetHorizontalAlignment(HAlign_Fill); S->SetVerticalAlignment(VAlign_Fill); } }
+	Face = Sized(Both, UFlightDisplay::MapW, UFlightDisplay::MapH); Place(Face, UFlightDisplay::MapEdge + UFlightDisplay::TabsW + UFlightDisplay::TabsGap);
 	Diagram=WidgetTree->ConstructWidget<USectorSchematic>();
 	Diagram->SetVisibility(ESlateVisibility::Collapsed);
 	if (auto* SlotOnCanvas=Root->AddChildToCanvas(Diagram))
@@ -149,15 +159,22 @@ bool UCornerDisplay::IsShown() const { return Root && Root->GetVisibility() != E
 const UWidget* UCornerDisplay::RailWidget() const { return Rail; }
 const UWidget* UCornerDisplay::FaceWidget() const { return Face; }
 
-bool UCornerDisplay::IsHeld() const { bool bHeld = false; EachButton([&bHeld](ULcarsButton& B, const FString&) { bHeld |= B.IsPressed(); }); return bHeld; }
+bool UCornerDisplay::IsHeld() const { bool bHeld = false; EachButton([&bHeld](ULcarsButton& B, const FString&) { bHeld |= B.IsPressed(); }); return bHeld || (Picture && Picture->IsHeld()); }
+
+void UCornerDisplay::Touched(const FCornerCell& C)
+{
+	AStarshipPawn* S = Ship(); if (!S || C.bDull) { return; }
+	if (!C.Order.Id.IsNone()) { SlonkOrders::Give(*S, C.Order); } else if (AStarshipPlayerController* PC = Player()) { PC->OpenListOf(C.Thing.Get()); }
+	Renew();
+}
 
 void UCornerDisplay::Show(const FCornerReadout& Now)
 {
-	const ESlateVisibility Vis = Now.bUp && Now.bTabs ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed;
+	const ESlateVisibility Vis = Now.bUp && (Now.bTabs || Now.bDrawn) ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed;
 	if (Root->GetVisibility() != Vis) { Root->SetVisibility(Vis); }
 	Diagram->Observe(Now.bUp && Now.bTabs && Now.Tab==ECornerTab::Tactical ? Cast<AStarshipPawn>(GetOwningPlayerPawn()) : nullptr);
 	Calls = Now.Calls;
-	if (Vis == ESlateVisibility::Collapsed) { return; }
+	if (Vis == ESlateVisibility::Collapsed) { Picture->Forget(); Up.Reset(); return; }
 	const FString Its = Now.Shape();
 	if (Its != Shape)
 	{
@@ -166,7 +183,7 @@ void UCornerDisplay::Show(const FCornerReadout& Now)
 		if (Now.Tab != Tab) { Age = 0.f; }
 		Shape = Its; Tab = Now.Tab; Build(Now);
 	}
-	Dress(Now);
+	if (!Now.bDrawn) { Up.Reset(); Dress(Now); } else if (!Picture->IsHeld()) { Up = MakeShared<FCornerReadout>(Now); }
 	for (int32 t = 0; t < TabButtons.Num(); ++t)
 	{
 		// The one that is up is lit, and the others are dull beside it.
@@ -181,7 +198,11 @@ void UCornerDisplay::Build(const FCornerReadout& Now)
 	// (The plain face is broader than the others, and is set smaller for it: the cells are as wide as they are.)
 	const float Type = GetTypeface() == ELcarsTypeface::Standard ? 10.f : TextSize;
 	++Built; Body->ClearChildren(); Cells.Reset(); DropButtons();
-	Face->SetVisibility(Now.Tab == ECornerTab::Map ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
+	Face->SetVisibility(Now.Tab == ECornerTab::Map && !Now.bDrawn ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
+	// (The map is clicked through: what is on it is among the marks of the view.)
+	Picture->Forget(); Picture->SetVisibility(!Now.bDrawn ? ESlateVisibility::Collapsed : Now.Tab == ECornerTab::Map ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Visible);
+	Rail->SetVisibility(Now.bTabs ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed); if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(Face->Slot)) { S->SetPosition(FVector2D(-(UFlightDisplay::MapEdge + UFlightDisplay::MapIn(Now.bTabs)), -UFlightDisplay::MapEdge)); }
+	if (Now.bDrawn) { return; }
 	AStarshipPawn* Us = Ship(); int32 Used = 0;
 	for (const FCornerRow& R : Now.Rows)
 	{

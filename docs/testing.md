@@ -214,7 +214,9 @@ of metres, wandering some tenths of its height aside, branched, nothing below th
 `Slonk.Orders.*` (Tests/SlonkOrdersTests.cpp) cover the named orders: numbers and sentences as they are said, what can be
 ordered of a ship and of a world, and turns flown to a heading by the ship's own movement. `Slonk.Pointer.*`
 (Tests/SlonkPointerTests.cpp) cover what is under the pointer, clicks and drags, the list of orders, and the corner display's
-tabs at three window sizes and in three typefaces, with every button looked for where the mouse would be.
+tabs at three window sizes and in three typefaces, with every button looked for where the mouse would be. `Slonk.Pointer.Drawn` holds the drawn
+tabs to the ones in words: the same orders, no word cut or over another, each thing met where it is drawn. `Slonk.Lcars.Ink` measures the pen: as much ink as there
+is shape, at every scale of the screen.
 
 `Slonk.Voice.*` (Tests/SlonkVoiceTests.cpp) cover orders by voice: the sound against numbers from the net's makers, the search,
 sentences of every kind heard and read, turns cut out of quiet and loud rooms, what is done, asked or left with each answer, when
