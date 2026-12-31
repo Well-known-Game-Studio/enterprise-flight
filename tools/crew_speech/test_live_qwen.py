@@ -282,6 +282,15 @@ class LiveSpeech(unittest.TestCase):
         self.assertEqual(alert.voice, confirmed.voice)
         self.assertEqual(alert.delivery.tone, 'calm')
 
+    def test_truncated_cache_does_not_suppress_regeneration(self):
+        for size in (0, 2, 9598, 9601, 1152002):
+            self.target.write_bytes(b'\x01' * size)
+            process(self.job, self.cache, lambda _: [BLOCK])
+            self.assertEqual(self.target.read_bytes(), BLOCK)
+        for size in (9600, 1152000):
+            self.target.write_bytes(b'\x01' * size)
+            process(self.job, self.cache, lambda _: self.fail('valid boundary clip regenerated'))
+
     def test_failed_generation_cannot_poison_cache(self):
         for invalid in ([BLOCK*2, b'x'], [b'\0'*60000], [BLOCK*110]):
             with self.assertRaises(ValueError):

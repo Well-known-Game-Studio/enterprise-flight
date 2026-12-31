@@ -81,6 +81,11 @@ class Adapter(Protocol):
         ...
 
 
+def valid_clip_size(size):
+    """Mono PCM16, 200 ms to 24 s. Keep in sync with BridgeSpeech::ValidSize."""
+    return RATE * 2 // 5 <= size <= RATE * 48 and size % 2 == 0
+
+
 def registry():
     config = ConfigParser(interpolation=None)
     config.read(Path(__file__).with_name('models.ini'), encoding='utf-8')

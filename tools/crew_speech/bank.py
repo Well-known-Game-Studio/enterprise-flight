@@ -9,7 +9,7 @@ import time
 
 import numpy as np
 
-from speech import RATE, load_adapter, plan, registry, unpack
+from speech import RATE, load_adapter, plan, registry, unpack, valid_clip_size
 
 
 def bank_directory(root, engine, name):
@@ -39,7 +39,7 @@ def requests(source):
 
 
 def valid_clip(data):
-    if not 9600 <= len(data) <= 48*RATE or len(data) % 2:
+    if not valid_clip_size(len(data)):
         return False
     return bool(np.any(np.abs(np.frombuffer(data, dtype='<i2').astype('i')) > 200))
 

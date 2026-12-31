@@ -10,7 +10,7 @@ import numpy as np
 
 if __name__ == '__main__':
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from speech import RATE, load_adapter, plan, unpack
+from speech import RATE, load_adapter, plan, unpack, valid_clip_size
 
 # An 800 ms model prefix may be shorter after an officer's cadence adjustment.
 # Avoid waiting another inference step for officers who speak quickly.
@@ -33,7 +33,7 @@ def process(job, cache, render):
     if key != job.stem[2:34]:
         raise ValueError('payload mismatch')
     target = cache / (key + '.pcm')
-    if target.is_file() and 0 < target.stat().st_size <= RATE * 48 and not target.stat().st_size % 2:
+    if target.is_file() and valid_clip_size(target.stat().st_size):
         return
     speculative = job.name.startswith('3-')
     warm = speculative or job.name.startswith('2-')
@@ -78,7 +78,7 @@ def process(job, cache, render):
                         # The open descriptor keeps appending to the renamed file on macOS.
                         os.replace(temp, live)
                         active = live
-        if size < 9600 or not audible:
+        if not valid_clip_size(size) or not audible:
             raise ValueError('short or silent clip')
         if job.exists():
             os.replace(active, target)

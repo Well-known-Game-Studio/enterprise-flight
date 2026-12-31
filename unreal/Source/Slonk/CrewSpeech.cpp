@@ -15,7 +15,13 @@
 namespace BridgeSpeech
 {
 	constexpr int32 Rate = 24000;
+	constexpr int32 MinBytes = Rate * 2 / 5; // same 200 ms minimum as the worker and bank builder
 	constexpr int32 MaxBytes = 24 * Rate * 2;
+
+	bool ValidSize(int64 Size)
+	{
+		return Size >= MinBytes && Size <= MaxBytes && Size % 2 == 0;
+	}
 
 	struct FLine
 	{
@@ -41,8 +47,7 @@ namespace BridgeSpeech
 
 	bool HasClip(const FString& Path)
 	{
-		const int64 Size = IFileManager::Get().FileSize(*Path);
-		return Size > 0 && Size <= MaxBytes && Size % 2 == 0;
+		return ValidSize(IFileManager::Get().FileSize(*Path));
 	}
 }
 
@@ -149,7 +154,7 @@ struct FBridgeSpeechState
 
 	TFuture<TArray<uint8>> Read;
 	FString Reading, LastLine;
-	double LastAt = -10., End = 0., Pulse = 0., Resume = 0.;
+	double LastAt = -10., End = 0., Pulse = 0., Probe = 0., Resume = 0.;
 	bool bPlayingAlert = false;
 
 	void Cancel(int32 Index)
@@ -302,7 +307,7 @@ void UCrewSpeech::Initialize(FSubsystemCollectionBase& Collection)
 	const FString Base = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() /
 		TEXT("CrewSpeech") / Model / Revision);
 	const FString Queue = Base / FGuid::NewGuid().ToString();
-	if (!FPaths::FileExists(Python) || !FPaths::FileExists(Script) || !IFileManager::Get().MakeDirectory(*Queue, true) ||
+	if (!IFileManager::Get().MakeDirectory(*Queue, true) ||
 		!FFileHelper::SaveStringToFile(TEXT("1"), *(Queue / TEXT("alive"))))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("CrewSpeech unavailable. Check the voice environment and Saved directory."));
@@ -336,6 +341,11 @@ void UCrewSpeech::Initialize(FSubsystemCollectionBase& Collection)
 			UE_LOG(LogTemp, Error, TEXT("CrewSpeech could not create rehearsal directory"));
 		}
 		UE_LOG(LogTemp, Log, TEXT("CrewSpeech silent rehearsal %s"), *State->Collect);
+	}
+	if (!FPaths::FileExists(Python) || !FPaths::FileExists(Script))
+	{
+		State->bLaunchFailed = true;
+		UE_LOG(LogTemp, Warning, TEXT("CrewSpeech interpreter or worker missing. Using prepared clips and text."));
 	}
 	State->Interpreter = Python;
 	State->Arguments = Args;
@@ -382,7 +392,7 @@ void UCrewSpeech::Deinitialize()
 
 void UCrewSpeech::PrepareWatch(TFunctionRef<void()> Gather)
 {
-	if (!State || !State->Collect.IsEmpty() || FParse::Param(FCommandLine::Get(), TEXT("CrewVoiceOnDemand"))) { return; }
+	if (!State || State->bLaunchFailed || !State->Collect.IsEmpty() || FParse::Param(FCommandLine::Get(), TEXT("CrewVoiceOnDemand"))) { return; }
 	auto& S = *State;
 	if (!S.Bank.IsEmpty() && !FParse::Param(FCommandLine::Get(), TEXT("CrewVoicePrepare"))) { return; }
 	S.Watch.Reset();
@@ -661,20 +671,37 @@ bool UCrewSpeech::Pump(float DeltaTime)
 			}
 		}
 	}
-	if (S.Worker.IsValid() && Now >= S.Pulse)
+	// If the worker dies, a missing line must not hold up prepared speech.
+	// Poll more often while waiting for synthesis than on an idle bridge.
+	const bool bWaiting = !S.Stream.Live.IsEmpty() || (!S.Pending.IsEmpty() && !S.Pending[0].bCached);
+	if (S.Worker.IsValid() && (Now >= S.Pulse || (bWaiting && Now >= S.Probe)))
 	{
+		S.Probe = Now + .5;
 		if (!FPlatformProcess::IsProcRunning(S.Worker))
 		{
-			UE_LOG(LogTemp, Warning, TEXT("CrewSpeech worker exited. Continuing with bridge text."));
-			StopVoice();
-			StopAside(0.f);
+			UE_LOG(LogTemp, Warning, TEXT("CrewSpeech worker exited. Using prepared clips and text."));
 			if (S.Worker.IsValid()) { FPlatformProcess::CloseProc(S.Worker); }
+			S.bLaunchFailed = true;
+			S.ForecastJobs.Reset();
+			S.Watch.Reset();
+			S.Read.Reset();
+			if (!S.Stream.Live.IsEmpty() && !BridgeSpeech::HasClip(S.Stream.File))
+			{
+				StopVoice();
+				S.ForegroundTurn = 0;
+				S.Finished = Now;
+			}
+			for (int32 I = S.Pending.Num() - 1; I >= 0; --I)
+			{
+				if (!BridgeSpeech::HasClip(S.Pending[I].File)) { S.Cancel(I); }
+			}
 			IFileManager::Get().DeleteDirectory(*S.Queue, false, true);
-			State.Reset();
-			return false;
 		}
-		FFileHelper::SaveStringToFile(TEXT("1"), *(S.Queue / TEXT("alive")));
-		S.Pulse = Now + 10.;
+		else if (Now >= S.Pulse)
+		{
+			FFileHelper::SaveStringToFile(TEXT("1"), *(S.Queue / TEXT("alive")));
+			S.Pulse = Now + 10.;
+		}
 	}
 	const auto* Prefs = GetGameInstance()->GetSubsystem<USlonkSettingsSubsystem>();
 	const ECrewReports Mode = Prefs ? Prefs->GetReports() : ECrewReports::All;
@@ -770,7 +797,7 @@ bool UCrewSpeech::Pump(float DeltaTime)
 	if (S.Reading != Request) { return true; }
 	// Publication may have renamed the live file during this read. Retry from cache.
 	if (S.bReadLive && PCM.IsEmpty()) { return true; }
-	if (PCM.Num() > 0 && PCM.Num() <= BridgeSpeech::MaxBytes && PCM.Num() % 2 == 0)
+	if (BridgeSpeech::ValidSize(PCM.Num()))
 	{
 		// An aside can overlap a live report. Never reset that report's stretch state.
 		FCrewTempo Local;
