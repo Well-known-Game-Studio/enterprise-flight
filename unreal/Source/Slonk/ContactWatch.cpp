@@ -500,7 +500,7 @@ void UContactWatchComponent::Look(float Dt)
 	Us.Sensors = Ship->Scanner ? Ship->Scanner->RangeScale : 1.f;
 	if (const UStarshipWeaponsComponent* Guns = Ship->Weapons)
 	{
-		const ASpaceVessel* At = Cast<ASpaceVessel>(Guns->LockedTarget);
+		const ASpaceVessel* At = Cast<ASpaceVessel>(Guns->IsFiringPhasers() ? Guns->PhaserTarget() : Guns->LockedTarget.Get());
 		Us.bFiring = At && !At->IsDying() && (Guns->IsFiringPhasers() || Guns->GetTorpedoesFired() > TorpedoesSeen);
 		TorpedoesSeen = Guns->GetTorpedoesFired();
 	}

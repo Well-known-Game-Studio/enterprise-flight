@@ -183,7 +183,8 @@ namespace SlonkOrders
 				Add(TEXT("target.next"), TEXT("next target; target next [ship|one|contact|enemy]; switch|change target|targets"));
 				Add(TEXT("target.nearest"), TEXT("nearest target; target|lock [weapons|phasers|on|onto|on_to|weapons_on|phasers_on] nearest|closest [target|ship|contact|one]"));
 				Add(TEXT("target.this"), TEXT("target <thing>; lock|get|aim|train [target] [weapons|phasers|torpedoes] [lock] on|onto|at|on_to|in_on <thing>"));
-				Add(TEXT("target.nearest"), TEXT("lock [weapons|phasers|torpedoes|target] [on]"));
+				// (On whomever we have, and only if that is nobody on the nearest: the 1 says so.)
+				Add(TEXT("target.nearest"), TEXT("lock [weapons|phasers|torpedoes|target] [on]"), 1.0);
 
 				// Other ships, and the sensors.
 				Add(TEXT("help.call"), TEXT("call|send|signal|ask|radio for help|assistance|support|backup|reinforcements; send [out] distress call|signal; distress call; request help|assistance|support|backup|reinforcements; mayday; call|signal starfleet [for help|assistance]"));
@@ -483,7 +484,7 @@ namespace SlonkOrders
 				// ("Our ship" is no other.)
 				if (IsPronoun(Is)) { return Among(Is, TEXT("ship|vessel")) && Has(TEXT("our"), i, End) ? nullptr : Her(); }
 				// "The Klingon": the one that we are about, if she is one, or the nearest that is known to be. ("Vulcan" by itself is a world.)
-				for (const TCHAR* Kind : { TEXT(" ship"), TEXT(" vessel") }) { Is.RemoveFromEnd(Kind); } if (!Among(Is, Peoples) || !(bWhose || Has(TEXT("the"), i, End))) { return nullptr; }
+				bool bShip = false; for (const TCHAR* Kind : { TEXT(" ship"), TEXT(" vessel") }) { bShip |= Is.RemoveFromEnd(Kind); } if (!Among(Is, Peoples) || !(bWhose || bShip || Has(TEXT("the"), i, End))) { return nullptr; }
 				for (AActor* A : { Lately, Us.Weapons ? Us.Weapons->LockedTarget.Get() : nullptr }) { if (A && PeopleOf(Us, A) == Is) { return A; } }
 				AActor* Best = nullptr; double Least = TNumericLimits<double>::Max(); if (Hud) { for (const FNavObject& O : Hud->GetNavObjects()) { const double Off = FVector::DistSquared(O.Location, Us.GetActorLocation()); if (O.Actor && Off < Least && PeopleOf(Us, O.Actor) == Is) { Best = O.Actor; Least = Off; } } }
 				return Best;
@@ -534,7 +535,7 @@ namespace SlonkOrders
 					return false;
 				}
 				// Whose it is: hers, or somebody's by name, with the "'s" or without. (To fire at a part of "her" is as it is to fire on her. "Our
-				// ship's" is not hers, and "the ship's weapons" may be ours as well: nobody fires on that.)
+				// ship's" is not hers, and "the ship's weapons" or "this ship's" may be ours as well: nobody fires on that.)
 				if (Slot == TEXT("whose") || Slot == TEXT("hers"))
 				{
 					const bool bFoe = Slot == TEXT("hers");
@@ -545,7 +546,7 @@ namespace SlonkOrders
 						{
 							if (bCut && !bHas) { continue; } if (bCut) { W[To - 1] = Was.LeftChop(1); }
 							const FString Its = Text(i, To); const bool bHers = IsPronoun(Its) || Among(Its, TEXT("their|his|its|hers"));
-							if (Parted(i, To) || (Among(Its, TEXT("ship|vessel")) && (bFoe || Has(TEXT("our"), i, To)))) { W[To - 1] = Was; continue; }
+							if (Parted(i, To) || (bFoe && Its == TEXT("this ship")) || (Among(Its, TEXT("ship|vessel")) && (bFoe || Has(TEXT("our"), i, To)))) { W[To - 1] = Was; continue; }
 							G.Of = !bHers ? Among(Its, TEXT("enemy|enemy ship|enemy vessel")) ? Enemys(Thing(i, To, true)) : Thing(i, To, true) : bFoe ? Lately ? Lately : Us.Weapons ? Us.Weapons->LockedTarget.Get() : nullptr : Her(true); W[To - 1] = Was;
 							if (bHers && bLost) { bWhich = true; continue; }
 							if ((G.Of || (bHers && bFoe)) && Then(To, G)) { return true; }
@@ -558,7 +559,7 @@ namespace SlonkOrders
 				if (Slot == TEXT("part"))
 				{
 					using namespace SlonkSectors; G.bA = true;
-					auto Kinds = [&](int32 At, EWhere Where) { At = Skip(At, End); for (int32 To = FMath::Min(End, At + 3); To > At; --To) { const FString S = Text(At, To); if (Parted(i, To) || Has(TEXT("our"), i, To) || (S == TEXT("torpedoes") && !F.bOf)) { continue; } for (int32 k = 0; k < (int32)EPart::Count; ++k) { if (Among(S, PartWords((EPart)k))) { G.A = k + 1; G.B = (int32)Where; if (Then(To, G)) { return true; } } } } return false; };
+					auto Kinds = [&](int32 At, EWhere Where) { At = Skip(At, End); for (int32 To = FMath::Min(End, At + 3); To > At; --To) { const FString S = Text(At, To); if (Parted(i, To) || Has(TEXT("our"), i, To) || (S == TEXT("torpedoes") && (F.bOf ? Back(i) > 0 && W[Back(i) - 1] == TEXT("enemy") : To >= End || W[To] != TEXT("of")))) { continue; } for (int32 k = 0; k < (int32)EPart::Count; ++k) { if (Among(S, PartWords((EPart)k))) { G.A = k + 1; G.B = (int32)Where; if (Then(To, G)) { return true; } } } } return false; };
 					for (int32 To = FMath::Min(End, i + 2); To > i; --To) { for (int32 k = 1; k < (int32)EWhere::Count; ++k) { if (Among(Text(i, To), WhereWords((EWhere)k)) && Kinds(To, (EWhere)k)) { return true; } } }
 					return Kinds(i, EWhere::Anywhere);
 				}
@@ -717,6 +718,8 @@ namespace SlonkOrders
 
 			/** "Belay that", and what was said before it is as good as not said. */
 			static bool TakesBack(const FOrder& O) { return O.Is(TEXT("helm.belay")) && O.A != 0.0; }
+			/** "Lock phasers": it is not said on whom. */
+			static bool IsBareLock(const FOrder& O) { return O.Is(TEXT("target.nearest")) && O.A > 0.0; }
 			/** The last of a kind that has been read out of these words so far. */
 			const FOrder* Before(const TCHAR* Id) const { if (Sofar) { for (int32 i = Sofar->Num() - 1; i >= 0 && !TakesBack((*Sofar)[i]); --i) { if ((*Sofar)[i].Is(Id)) { return &(*Sofar)[i]; } } } return nullptr; }
 
@@ -727,9 +730,12 @@ namespace SlonkOrders
 				FAim Aim; Aim.On = Us.Weapons ? Us.Weapons->LockedTarget.Get() : nullptr;
 				for (const FOrder& O : All)
 				{
-					const bool bNext = O.Is(TEXT("target.next")), bPart = O.Is(TEXT("target.part"));
+					const bool bNext = O.Is(TEXT("target.next")), bPart = O.Is(TEXT("target.part")), bShot = O.Is(TEXT("weapons.phasers")) || O.Is(TEXT("weapons.torpedo"));
 					if (TakesBack(O)) { Aim = FAim(); Aim.On = Us.Weapons ? Us.Weapons->LockedTarget.Get() : nullptr; }
 					else if (O.Is(TEXT("target.this")) || bPart) { Aim = { O.Of.Get(), bPart ? O.A : 0.0, bPart ? O.B : 0.0, true }; }
+					// (To fire on somebody is to lock on to her; and what was aimed at stays so, unless that is somebody else.)
+					else if (bShot && (O.Of.IsValid() || O.A > 0.0)) { AActor* On = O.Of.IsValid() ? O.Of.Get() : Aim.On; const bool bKeeps = On == Aim.On && O.A <= 0.0; Aim = { On, bKeeps ? Aim.A : O.A, bKeeps ? Aim.B : O.B, true }; }
+					else if (IsBareLock(O) && Aim.On) {}
 					else if (Us.Weapons && (bNext || O.Is(TEXT("target.nearest")))) { Aim = { bNext ? Us.Weapons->NextAfter(Aim.On) : Us.Weapons->Nearest(), 0.0, 0.0, true }; }
 					else if (O.Is(TEXT("target.sector"))) { Aim.A = Aim.B = 0.0; }
 					else if (O.Is(TEXT("target.clear"))) { Aim = FAim(); }
@@ -943,7 +949,7 @@ namespace SlonkOrders
 					FOrder O; if (!One(i, End, O) || (bHeld && Fires(O)) || (bTill && Lowers(O)) || ForThem(O, i, End, Out)) { continue; }
 					Out.Add(O); if (O.Of.IsValid()) { Lately = O.Of.Get(); bLost = false; }
 					// ("Next target. Fire on her": on that one.)
-					else if (O.Is(TEXT("target.next")) || O.Is(TEXT("target.nearest"))) { Lately = Aimed(Out).On; bLost = Lately == nullptr; }
+					else if (O.Is(TEXT("target.next")) || (O.Is(TEXT("target.nearest")) && !IsBareLock(O))) { Lately = Aimed(Out).On; bLost = Lately == nullptr; }
 					else if (TakesBack(O) && Out.Num() > 1) { bLost |= Lately != nullptr; Lately = nullptr; }
 					if (Go(End, Out)) { bRest |= IsTill(O) && Trails(i, End); return true; }
 					Out.Pop(); Lately = Was; bLost = bWasLost;

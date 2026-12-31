@@ -286,7 +286,8 @@ namespace SlonkOrders
 			},
 			[](const FAsk& K, FString& Reply) { if (K.Of) { K.Us.Weapons->SetLockedTarget(K.Of); } return TakeAim(K, Reply); });
 		Add(TEXT("target.next"), Tac, TEXT("Next target"), T(TEXT("Next target")), Armed, [Locked](const FAsk& K, FString& Reply) { K.Us.Weapons->CycleTarget(); return Locked(K, Reply); });
-		Add(TEXT("target.nearest"), Tac, TEXT("Lock on the nearest"), T(TEXT("Lock on the nearest")), Armed, [Locked](const FAsk& K, FString& Reply) { K.Us.Weapons->LockNearest(); return Locked(K, Reply); });
+		Add(TEXT("target.nearest"), Tac, TEXT("Lock on the nearest"), [](const FAsk& K) { return FString(K.Order.A > 0.0 ? TEXT("Lock weapons") : TEXT("Lock on the nearest")); }, Armed,
+			[Locked](const FAsk& K, FString& Reply) { if (K.Order.A <= 0.0 || !K.Us.Weapons->LockedTarget) { K.Us.Weapons->LockNearest(); } return Locked(K, Reply); });
 		Add(TEXT("target.clear"), Tac, TEXT("Release the lock"), T(TEXT("Release the lock")), [](const FAsk& K) { return K.Us.Weapons && K.Us.Weapons->LockedTarget ? FString() : FString(TEXT("Nothing is locked, Captain.")); },
 			[](const FAsk& K, FString& Reply) { K.Us.Weapons->ClearTarget(); Reply = TEXT("Weapons released."); return true; });
 		Add(TEXT("weapons.phasers"), Tac, TEXT("Fire phasers"), [](const FAsk& K) { return K.Of || K.Order.A > 0.0 ? FString::Printf(TEXT("Fire phasers at %s"), *ThePart(K)) : FString(TEXT("Fire phasers")); },

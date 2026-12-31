@@ -113,8 +113,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Starship|Weapons")
 	void StopPhasers();
 
-	/** Fire by order: for so many seconds, with nobody's hand on the trigger. */
+	/** Fire by order: for so many seconds, with nobody's hand on the trigger. Whoever is locked on to meanwhile, the burst is finished
+	 *  on the ship that it was meant for. */
 	void FirePhasersFor(float Seconds);
+	/** Whom the beams are for: the ship of a burst that is being finished, or the one we are locked on to. */
+	AActor* PhaserTarget() const { return BurstOn.IsValid() ? BurstOn.Get() : LockedTarget.Get(); }
 
 	UFUNCTION(BlueprintCallable, Category = "Starship|Weapons")
 	bool FireTorpedo();
@@ -195,6 +198,9 @@ private:
 	bool bPhasersFiring = false;
 	/** Seconds left of an ordered burst (none: the trigger is held). */
 	float Burst = 0.f;
+	/** Whom that is for, once somebody else has been locked on to, and where on her. */
+	TWeakObjectPtr<AActor> BurstOn;
+	FVector BurstAim = FVector::ZeroVector;
 	float PhaserEnergy = 1.f;
 	/** Seconds of reload left per tube. */
 	TArray<float> TubeTimers;

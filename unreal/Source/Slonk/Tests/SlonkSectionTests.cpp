@@ -5,11 +5,14 @@
 #include "../ContactWatch.h"
 #include "../CornerDisplay.h"
 #include "../Orders.h"
+#include "../PhaserBeam.h"
 #include "../ScienceScannerComponent.h"
 #include "../SectorNames.h"
 #include "../StarshipHUD.h"
 #include "../StarshipWeaponsComponent.h"
 #include "Components/DynamicMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "EngineUtils.h"
 
 using namespace SlonkOrders;
 
@@ -83,7 +86,7 @@ bool FSlonkSectionWordsTest::RunTest(const FString&)
 	auto Is = [&](const TCHAR* Said, std::initializer_list<const TCHAR*> Ids) { Two.Reset(); const bool bRead = ReadAll(Us, Said, Two); FString Got; bool bSame = bRead && Two.Num() == (int32)Ids.size(); int32 i = 0; for (const FOrder& O : Two) { Got += O.Id.ToString() + FString::Printf(TEXT(":%.0f "), O.A); bSame = bSame && O.Is(Ids.begin()[i++]) && (O.A == 0.0 || O.Is(TEXT("power.to"))); } TestTrue(*FString::Printf(TEXT("\"%s\" has no part of her in it (%s)"), Said, *Got), bSame); };
 	Is(TEXT("Fire on her and lower the shields"), { TEXT("weapons.phasers"), TEXT("shields.down") }); Is(TEXT("Target the Hood, and lower our shields"), { TEXT("target.this"), TEXT("shields.down") }); Is(TEXT("Fire phasers at her and torpedoes"), { TEXT("weapons.phasers"), TEXT("weapons.torpedo") });
 	Is(TEXT("Fire torpedoes at the Hood and phasers"), { TEXT("weapons.torpedo"), TEXT("weapons.phasers") }); Is(TEXT("Fire on her, weapons!"), { TEXT("weapons.phasers") }); Is(TEXT("Lock on the Hood, weapons"), { TEXT("target.this") });
-	for (const TCHAR* Not : { TEXT("Disable our ship's weapons"), TEXT("Disable the ship's weapons"), TEXT("Take our ship's shields out"), TEXT("Put torpedoes in the ship's torpedo tubes"), TEXT("Target our engines"), TEXT("Target our port nacelle"), TEXT("Fire on our ship"), TEXT("Fire at the torpedoes!"), TEXT("Shoot at the torpedoes"), TEXT("Fire phasers at the torpedoes"), TEXT("Set a course for Klingon") }) { Two.Reset(); TestFalse(*FString::Printf(TEXT("\"%s\" is no order"), Not), ReadAll(Us, Not, Two)); }
+	for (const TCHAR* Not : { TEXT("Disable our ship's weapons"), TEXT("Disable the ship's weapons"), TEXT("Disable this ship's weapons"), TEXT("Fire at the enemy torpedoes!"), TEXT("Take our ship's shields out"), TEXT("Put torpedoes in the ship's torpedo tubes"), TEXT("Target our engines"), TEXT("Target our port nacelle"), TEXT("Fire on our ship"), TEXT("Fire at the torpedoes!"), TEXT("Shoot at the torpedoes"), TEXT("Fire phasers at the torpedoes"), TEXT("Set a course for Klingon") }) { Two.Reset(); TestFalse(*FString::Printf(TEXT("\"%s\" is no order"), Not), ReadAll(Us, Not, Two)); }
 	TestTrue(TEXT("Her torpedoes are a part of her"), Reads(TEXT("Take out her torpedoes")) && Two.Num() == 1 && Two[0].A == 3.0);
 	// What was aimed at is what is fired at, however it is said; till something else is aimed at.
 	TestTrue(TEXT("Her engines, and fire on her"), Reads(TEXT("Target the Hood's engines and fire on her")) && Two.Num() == 2 && Two[1].Of == Hood && Two[1].A == 1.0); TestTrue(TEXT("Somebody else is the whole of her"), Reads(TEXT("Target the Hood's engines. Fire on the Klingon")) && Two.Num() == 2 && Two[1].Of == Foe && Two[1].A == 0.0);
@@ -93,6 +96,15 @@ bool FSlonkSectionWordsTest::RunTest(const FString&)
 	AActor* Near = M.Add(EStarshipClass::Miranda, TEXT("Long Haul"), FVector(5.0, 5.0, 0.0)); TestTrue(TEXT("Who is next"), Us.Weapons->Nearest() == Near && Us.Weapons->NextAfter(Foe) != Foe && Us.Weapons->NextAfter(Foe) != nullptr);
 	TestTrue(TEXT("The nearest, and her engines"), Reads(TEXT("Lock on the nearest ship and fire at her engines")) && Two.Num() == 2 && Two[1].Of == Near && Two[1].A == 1.0); TestTrue(TEXT("The next, and her engines"), Reads(TEXT("Next target. Target her engines.")) && Two.Num() == 2 && Two[1].Of == Us.Weapons->NextAfter(Foe));
 	TestTrue(TEXT("and to fire on her"), Reads(TEXT("Next target and fire on her")) && Two.Num() == 2 && Two[1].Of == Us.Weapons->NextAfter(Foe) && Two[1].A == 0.0); TestTrue(TEXT("The one after the next"), Reads(TEXT("Next target, next target, fire")) && Two.Num() == 3 && Two[2].Of == Us.Weapons->NextAfter(Us.Weapons->NextAfter(Foe)));
+	// To fire on a ship is to lock on to her, and what comes after is said of that.
+	TestTrue(TEXT("The one after her"), Reads(TEXT("Fire on the Hood. Next target. Fire.")) && Two.Num() == 3 && Two[0].Of == Hood && Two[2].Of == Us.Weapons->NextAfter(Hood)); TestTrue(TEXT("A torpedo as well"), Reads(TEXT("Target the Hood. Fire on the Klingon. Fire torpedoes.")) && Two.Num() == 3 && Two[2].Of == Foe);
+	TestTrue(TEXT("and at the same part of her"), Reads(TEXT("Fire phasers at her engines and fire torpedoes")) && Two.Num() == 2 && Two[1].Of == Foe && Two[1].A == 1.0); TestTrue(TEXT("but of nobody else"), Reads(TEXT("Fire on her engines. Fire torpedoes at the Hood")) && Two.Num() == 2 && Two[1].Of == Hood && Two[1].A == 0.0);
+	// "Lock phasers" is on whom we have. The nearest is somebody else here.
+	const struct { const TCHAR* Said; AActor* At; double Part; } Bare[] = { { TEXT("Target the Hood. Lock weapons. Fire!"), Hood, 0.0 }, { TEXT("Lock phasers and fire on her"), Foe, 0.0 }, { TEXT("Target the Klingon, lock phasers and fire"), Foe, 0.0 }, { TEXT("Target her engines, lock phasers, fire"), Foe, 1.0 } };
+	for (const auto& X : Bare) { TestTrue(X.Said, Reads(X.Said) && Two.Last().Is(TEXT("weapons.phasers")) && Two.Last().Of == X.At && Two.Last().A == X.Part); }
+	TestTrue(TEXT("and it stays so"), Hear(Us, TEXT("Lock phasers")) && Us.Weapons->LockedTarget == Foe); TestTrue(TEXT("\"Lock phasers. Fire.\""), Reads(TEXT("Lock phasers. Fire.")) && Two.Num() == 2 && (!Two[1].Of.IsValid() || Two[1].Of == Foe));
+	Us.Weapons->ClearTarget(); TestTrue(TEXT("Of nobody it is the nearest"), Reads(TEXT("Lock phasers. Fire.")) && Two[1].Of == Near && Hear(Us, TEXT("Lock phasers")) && Us.Weapons->LockedTarget == Near); Us.Weapons->SetLockedTarget(Foe); TestTrue(TEXT("and said outright it is always"), Reads(TEXT("Lock on the nearest ship and fire")) && Two.Last().Of == Near);
+	TestTrue(TEXT("Her torpedoes, the other way round"), Reads(TEXT("Target the torpedoes of the Hood")) && Two[0].Of == Hood && Two[0].A == 3.0); TestTrue(TEXT("A Klingon ship"), Reads(TEXT("Fire on Klingon ship")) && Two[0].Of == Foe);
 	// (Said without "her" it may be meant for our own; and nobody shoots at a ship's part for a question.)
 	for (const TCHAR* Not : { TEXT("take out the engines"), TEXT("disable shields"), TEXT("destroy the phasers"), TEXT("Are her engines out?"), TEXT("her port nacelle"), TEXT("target her port"), TEXT("target the Nimrod's engines"), TEXT("do not target her engines") }) { Two.Reset(); TestFalse(*FString::Printf(TEXT("\"%s\" is no order"), Not), ReadAll(Us, Not, Two)); }
 	FString Answer; ReadAll(Us, TEXT("target the Nimrod's engines"), Two, &Answer); TestTrue(TEXT("Whom we do not know we say so of"), Answer.Contains(TEXT("Nimrod")));
@@ -118,7 +130,13 @@ bool FSlonkSectionAimTest::RunTest(const FString&)
 	TestTrue(TEXT("Told again, we fire"), Hear(Us, TEXT("Fire phasers"))); TestTrue(TEXT("at that"), Arms.IsFiringPhasers() && Id() == TEXT("Port drive")); Arms.StopPhasers();
 	// A burst goes on for no part that has yet to be found, nor on to another ship.
 	Us.Weapons->SetLockedTarget(Other); TestTrue(TEXT("Fire on her"), Hear(Us, TEXT("Fire phasers")) && Arms.IsFiringPhasers()); Hear(Us, TEXT("Fire on her port nacelle")); TestTrue(TEXT("Held is held"), Last(Us).Contains(TEXT("Holding fire")) && !Arms.IsFiringPhasers()); Eyes.Cancel();
-	Hear(Us, TEXT("Fire phasers")); TestTrue(TEXT("Again"), Arms.IsFiringPhasers()); Arms.SetLockedTarget(Foe); TestFalse(TEXT("It was not meant for the next one"), Arms.IsFiringPhasers());
+	Hear(Us, TEXT("Fire phasers")); TestTrue(TEXT("Again"), Arms.IsFiringPhasers()); Arms.SetLockedTarget(Foe); TestTrue(TEXT("It was not meant for the next one, and is finished on her"), Arms.IsFiringPhasers() && Arms.PhaserTarget() == Other && Arms.LockedTarget == Foe);
+	// (A bank that looks ahead: the ship of this stage has been fitted with none.)
+	FPhaserBank Bank; Bank.Offset = FVector(20000.0, 0.0, 0.0); Bank.Normal = FVector::ForwardVector; Arms.PhaserBanks = { Bank };
+	auto Fires = [&](float For) { for (float T = 0.f; T < For; T += 0.05f) { Arms.TickComponent(0.05f, LEVELTICK_All, nullptr); } };
+	auto BeamsOn = [&](const AActor* At) { int32 n = 0; for (TActorIterator<APhaserBeam> It(M.World); It; ++It) { if (It->GetOwner() != &Us || It->IsHidden()) { continue; } if (FVector::DotProduct(It->Beam->GetUpVector(), (At->GetActorLocation() - It->GetActorLocation()).GetSafeNormal()) < 0.999) { return false; } ++n; } return n > 0; };
+	Fires(1.f); TestTrue(TEXT("The beams are on her, not on him"), Arms.IsFiringPhasers() && BeamsOn(Other) && !BeamsOn(Foe));
+	Fires(2.5f); TestTrue(TEXT("and then it is over"), !Arms.IsFiringPhasers() && Arms.PhaserTarget() == Foe); Arms.SetLockedTarget(Other); Hear(Us, TEXT("Fire phasers")); Arms.ClearTarget(); TestFalse(TEXT("With the lock given up it is over at once"), Arms.IsFiringPhasers()); Arms.SetLockedTarget(Foe);
 	// Known now, it is done at once.
 	TestTrue(TEXT("The other one"), Hear(Us, TEXT("Target her starboard nacelle"))); TestEqual(TEXT("at once"), Id(), FString(TEXT("Stbd drive"))); TestEqual(TEXT("and said so"), Last(Us), FString(TEXT("Aiming at her starboard drive.")));
 	TestTrue(TEXT("By number it is what it always was"), Give(Us, FOrder(TEXT("target.sector"), Foe, 1))); TestEqual(TEXT("said in words"), Last(Us), FString(TEXT("Aiming at her port drive."))); TestTrue(TEXT("The middle of her"), Hear(Us, TEXT("Target center mass")) && Arms.SectorNumber() == 0);

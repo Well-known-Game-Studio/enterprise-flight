@@ -187,14 +187,14 @@ FVector UStarshipWeaponsComponent::GetAimPoint() const
 
 void UStarshipWeaponsComponent::StartPhasers()
 {
-	bPhasersFiring = SlonkCloak::WeaponsFree(GetOwner()) && SlonkCloak::CanTrack(LockedTarget); Burst = 0.f;
+	bPhasersFiring = SlonkCloak::WeaponsFree(GetOwner()) && SlonkCloak::CanTrack(LockedTarget); Burst = 0.f; BurstOn.Reset();
 }
 
 void UStarshipWeaponsComponent::FirePhasersFor(float Seconds) { StartPhasers(); Burst = bPhasersFiring ? Seconds : 0.f; }
 
 void UStarshipWeaponsComponent::StopPhasers()
 {
-	bPhasersFiring = false; Burst = 0.f;
+	bPhasersFiring = false; Burst = 0.f; BurstOn.Reset();
 	DestroyBeams();
 }
 
@@ -232,7 +232,7 @@ void UStarshipWeaponsComponent::UpdatePhasers(float DeltaTime)
 		return;
 	}
 
-	const FVector AimPoint = GetAimPoint();
+	const FVector AimPoint = BurstOn.IsValid() ? BurstOn->GetActorTransform().TransformPosition(BurstAim) : GetAimPoint();
 	const FTransform ShipTransform = Owner->GetActorTransform();
 
 	// Rank the banks by how squarely they face the aim point. A bank looking the other way cannot bear at all,
@@ -304,7 +304,7 @@ void UStarshipWeaponsComponent::UpdatePhasers(float DeltaTime)
 		FHitResult Hit;
 		FCollisionQueryParams Params(SCENE_QUERY_STAT(PhaserBeam), false);
 		Params.AddIgnoredActor(Owner);
-		for (AActor* A : Side) { if (A != LockedTarget) { Params.AddIgnoredActor(A); } }
+		for (AActor* A : Side) { if (A != PhaserTarget()) { Params.AddIgnoredActor(A); } }
 		const FVector TraceEnd = C.Start + C.Dir * PhaserRange;
 		const bool bHit = World->LineTraceSingleByChannel(Hit, C.Start, TraceEnd, ECC_Visibility, Params);
 		const FVector End = bHit ? SlonkImpact::BeamFrom(C.Start, Hit.GetActor(), Hit.ImpactPoint, C.Dir) : TraceEnd;
@@ -488,13 +488,24 @@ void UStarshipWeaponsComponent::CycleTarget()
 	SetLockedTarget(NextAfter(LockedTarget));
 }
 
+/** She is still there to be fired at: not gone, dying, hidden, or off at warp. */
+static bool CanHold(const AActor* A)
+{
+	const AProceduralStarship* Craft = Cast<AProceduralStarship>(A);
+	return IsValid(A) && A->ActorHasTag(ASpaceTarget::TargetableTag) && SlonkCloak::CanTrack(A) && !(Craft && Craft->IsInWarp());
+}
+
 void UStarshipWeaponsComponent::SetLockedTarget(AActor* NewTarget)
 {
 	// Several orders may run in a single frame. Invalidate immediately,
 	// even when the final order returns to the first contact.
+	// A burst that was ordered at one ship is not for another: it is finished where it was aimed. (With the lock given up, it is over.)
+	if (NewTarget!=LockedTarget && Burst>0.f && BurstOn.IsExplicitlyNull())
+	{
+		if (NewTarget && CanHold(LockedTarget)) { BurstAim=LockedTarget->GetActorTransform().InverseTransformPosition(GetAimPoint()); BurstOn=LockedTarget; } else { StopPhasers(); }
+	}
+	else if (!NewTarget && Burst>0.f) { StopPhasers(); }
 	if (!NewTarget || NewTarget!=LockedTarget) { SelectSector(0); }
-	// A burst that was ordered at one ship is not for another.
-	if (NewTarget!=LockedTarget && Burst>0.f) { StopPhasers(); }
 	LockedTarget = NewTarget;
 }
 
@@ -541,7 +552,7 @@ void UStarshipWeaponsComponent::LockNearest()
 void UStarshipWeaponsComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
-	if (Burst > 0.f && (Burst -= DeltaTime) <= 0.f) { StopPhasers(); }
+	if (Burst > 0.f && ((Burst -= DeltaTime) <= 0.f || (!BurstOn.IsExplicitlyNull() && !CanHold(BurstOn.Get())))) { StopPhasers(); }
 
 	// Drop the held trigger too. Blind fire needs a fresh command after loss of lock.
 	if ((IsValid(LockedTarget) && !SlonkCloak::CanTrack(LockedTarget)) || !SlonkCloak::WeaponsFree(GetOwner()))
