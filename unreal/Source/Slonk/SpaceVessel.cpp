@@ -79,7 +79,7 @@ namespace
 	/** Moves a finished scratch mesh into the component. The hulls are built in detached UDynamicMesh objects:
 	 *  every GeometryScript append on a component's own mesh broadcasts a change and the component rebuilds its
 	 *  render data, which made a few thousand boxes (the Borg cube) take half a minute. */
-	void Finish(UDynamicMeshComponent* C, UDynamicMesh* Scratch, bool HardSurface=false)
+	void Finish(UDynamicMeshComponent* C, UDynamicMesh* Scratch, bool HardSurface=false, bool SuppliedNormals=false)
 	{
 		if (!C || !Scratch) { return; }
 		FGeometryScriptCalculateNormalsOptions NO;
@@ -89,7 +89,7 @@ namespace
 			Split.OpeningAngleDeg=24.f;
 			UGeometryScriptLibrary_MeshNormalsFunctions::ComputeSplitNormals(Scratch,Split,NO);
 		}
-		else { UGeometryScriptLibrary_MeshNormalsFunctions::RecomputeNormals(Scratch, NO); }
+		else if (!SuppliedNormals) { UGeometryScriptLibrary_MeshNormalsFunctions::RecomputeNormals(Scratch, NO); }
 		C->GetDynamicMesh()->SetMesh(MoveTemp(Scratch->GetMeshRef()));
 		C->NotifyMeshUpdated();
 		C->UpdateCollision(false);
@@ -169,9 +169,14 @@ void ASpaceVessel::BeginPlay()
 {
 	Super::BeginPlay();
 	Health = MaxHealth;
+	QueueBuild();
+	SlonkMaterials::KeepDecalsOff(*this);
+}
+
+void ASpaceVessel::QueueBuild()
+{
 	// Built through the load queue so the first seconds of a level show progress instead of one long frame.
 	USlonkLoadSubsystem::Enqueue(this, FString::Printf(TEXT("Building %s"), *GetDisplayName()), [this]() { Rebuild(); }, LoadWeight);
-	SlonkMaterials::KeepDecalsOff(*this);
 }
 
 namespace
@@ -386,9 +391,9 @@ void ASpaceVessel::Rebuild()
 	const auto* Orbital=Cast<ASpaceStation>(this);
 	const bool Crystalline=Orbital && Orbital->GetBuiltStyle()==EStationStyle::NativeOrbital &&
 		SlonkCulture::FamilyIndex(CivilizationSeed)==3;
-	Finish(Hull, HM, IsA<AProceduralStarship>() || Crystalline);
-	Finish(Glow, GM);
-	if (GlowWarm) { Finish(GlowWarm, WarmMesh); }
+	Finish(Hull, HM, IsA<AProceduralStarship>() || Crystalline, bSuppliesNormals);
+	Finish(Glow, GM, false, bSuppliesNormals);
+	if (GlowWarm) { Finish(GlowWarm, WarmMesh, false, bSuppliesNormals); }
 	WarmMesh = nullptr;
 	bBuilt = true;
 	ApplyMaterials();

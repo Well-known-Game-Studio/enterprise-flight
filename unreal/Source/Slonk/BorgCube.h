@@ -8,6 +8,7 @@
 #include "BorgCube.generated.h"
 
 class APhaserBeam;
+namespace SlonkBorg { struct FStructure; }
 
 UCLASS()
 class SLONK_API ABorgCube : public ASpaceVessel
@@ -67,11 +68,13 @@ public:
 	bool ArmWeapons(double Dist, float DeltaTime);
 
 protected:
+	virtual void QueueBuild() override;
 	virtual void BuildMeshes(UDynamicMesh* HullMesh, UDynamicMesh* GlowMesh, FRandomStream& Rng) override;
 	virtual void OnMeshesBuilt() override;
 
 private:
 	void StopBeam();
+	TSharedPtr<SlonkBorg::FStructure> Prepared;
 
 	UPROPERTY() TObjectPtr<APhaserBeam> CuttingBeam;
 	bool bHostile = false;

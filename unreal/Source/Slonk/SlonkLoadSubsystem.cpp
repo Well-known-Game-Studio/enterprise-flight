@@ -20,7 +20,7 @@ USlonkLoadSubsystem* USlonkLoadSubsystem::Get(const UObject* WorldContext)
 	return World ? World->GetSubsystem<USlonkLoadSubsystem>() : nullptr;
 }
 
-void USlonkLoadSubsystem::Enqueue(UObject* Owner, const FString& Label, TFunction<void()> Work, float Weight)
+void USlonkLoadSubsystem::Enqueue(UObject* Owner, const FString& Label, TFunction<void()> Work, float Weight, TFunction<bool()> Ready)
 {
 	if (USlonkLoadSubsystem* Self = Get(Owner))
 	{
@@ -28,6 +28,7 @@ void USlonkLoadSubsystem::Enqueue(UObject* Owner, const FString& Label, TFunctio
 		Task.Label = Label;
 		Task.Owner = Owner;
 		Task.Work = MoveTemp(Work);
+		Task.Ready = MoveTemp(Ready);
 		Task.Weight = FMath::Max(Weight, 0.01f);
 		Self->Add(MoveTemp(Task));
 	}
@@ -74,8 +75,15 @@ void USlonkLoadSubsystem::Tick(float DeltaTime)
 		{
 			break;
 		}
-		FSlonkLoadTask Task = MoveTemp(Queue[0]);
-		Queue.RemoveAt(0);
+		// An unfinished worker must neither block the next ship nor spin
+		// the queue. Expired owners can always be retired immediately.
+		const int32 Index = Queue.IndexOfByPredicate([](const FSlonkLoadTask& Entry)
+		{
+			return !Entry.Ready || !Entry.Owner.IsValid() || Entry.Ready();
+		});
+		if (Index == INDEX_NONE) { break; }
+		FSlonkLoadTask Task = MoveTemp(Queue[Index]);
+		Queue.RemoveAt(Index);
 		CurrentLabel = Task.Label;
 		if (Task.Owner.IsValid() && Task.Work)
 		{
@@ -109,3 +117,41 @@ void USlonkLoadSubsystem::Tick(float DeltaTime)
 		UE_LOG(LogTemp, Log, TEXT("Slonk load: %d tasks, %.2f s of work over %.2f s; slowest '%s' %.2f s"), TasksDone, WorkSeconds, GetElapsedSeconds(), *SlowestLabel, SlowestSeconds);
 	}
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkPendingVesselTest,"Slonk.Vessel.LoadQueue",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FSlonkPendingVesselTest::RunTest(const FString&)
+{
+	UWorld* World=UWorld::CreateWorld(EWorldType::Game,false,TEXT("SlonkPendingVessel"));
+	World->AddToRoot();
+	auto* Load=USlonkLoadSubsystem::Get(World);
+	if (TestNotNull(TEXT("game world load queue"),Load))
+	{
+		World->SetBegunPlay(true);
+		Load->LoadingFrameBudget=1.f;
+		Load->MinLoadSeconds=0.f;
+		const int32 Initial=Load->GetTasksDone();
+		bool Ready=false;
+		FString Order;
+		USlonkLoadSubsystem::Enqueue(World,TEXT("Pending"),[&Order]() { Order+=TEXT("A"); },4.f,[&Ready]() { return Ready; });
+		USlonkLoadSubsystem::Enqueue(World,TEXT("Ready"),[&Order]() { Order+=TEXT("B"); });
+		Load->Tick(0.f);
+		TestEqual(TEXT("ready vessel can proceed"),Order,FString(TEXT("B")));
+		TestEqual(TEXT("pending work still counted"),Load->GetTasksDone(),Initial+1);
+		TestFalse(TEXT("cannot finish early"),Load->IsInitialLoadDone());
+		Ready=true;
+		Load->Tick(0.f);
+		Load->Tick(0.f);
+		TestEqual(TEXT("completed once"),Order,FString(TEXT("BA")));
+		TestTrue(TEXT("initial load drains"),Load->IsInitialLoadDone());
+		World->SetBegunPlay(false);
+	}
+	World->RemoveFromRoot();
+	World->DestroyWorld(false);
+	return true;
+}
+#endif

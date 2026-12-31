@@ -169,6 +169,9 @@ private:
 	float MeshRadiusCm = 0.f;
 
 protected:
+	virtual void QueueBuild();
+	/** The builder supplies a complete normal overlay on every mesh. */
+	bool bSuppliesNormals = false;
 	virtual void BuildMeshes(UDynamicMesh* HullMesh, UDynamicMesh* GlowMesh, FRandomStream& Rng) {}
 	void ApplyMaterials();
 

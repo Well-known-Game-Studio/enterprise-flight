@@ -5,7 +5,9 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
-#include "MeshPrims.h"
+#include "DynamicMesh/DynamicMeshAttributeSet.h"
+#include "SlonkLoadSubsystem.h"
+#include "Tasks/Task.h"
 #include "PhysicsEngine/AggregateGeom.h"
 #include "Kismet/GameplayStatics.h"
 #include "PhaserBeam.h"
@@ -21,6 +23,7 @@ ABorgCube::ABorgCube()
 	SizeCm = 300000.f;
 	DeathSeconds = 3.f;
 	LoadWeight = 4.f;
+	bSuppliesNormals = true;
 	// Recesses get their green spill from the depth of the geometry.
 	HullMaterial=TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_BorgStructure.M_BorgStructure")));
 	HullColor=FLinearColor(.054f,.068f,.062f);
@@ -52,37 +55,148 @@ namespace SlonkBorg
 		FFrame Turn() const { return {V,-U,N}; }
 	};
 
+	using UE::Geometry::FDynamicMesh3;
+	using UE::Geometry::FIndex3i;
+
+	// Worker-owned geometry. No component, material instance, global slot
+	// state or GeometryScript calls are needed while laying out a face.
+	struct FStructure
+	{
+		FDynamicMesh3 Hull,Green,Pilot;
+	};
+
+	struct FWriter
+	{
+		FDynamicMesh3& Mesh;
+
+		explicit FWriter(FDynamicMesh3& Target) : Mesh(Target)
+		{
+			Mesh.EnableAttributes();
+			Mesh.Attributes()->EnableMaterialID();
+		}
+
+		void Triangle(int Slot,int A,int B,int C,int NA,int NB,int NC)
+		{
+			// The local frames below describe a right-handed surface.
+			// Unreal takes the opposite winding for the outward normal.
+			const int T=Mesh.AppendTriangle(A,C,B);
+			Mesh.Attributes()->GetMaterialID()->SetValue(T,FMath::Max(Slot,0));
+			Mesh.Attributes()->PrimaryNormals()->SetTriangle(T,FIndex3i(NA,NC,NB));
+		}
+
+		void Quad(int Slot,int A,int B,int C,int D)
+		{
+			const FVector3f N((Mesh.GetVertex(B)-Mesh.GetVertex(A)).Cross(Mesh.GetVertex(D)-Mesh.GetVertex(A)).GetSafeNormal());
+			auto* Normals=Mesh.Attributes()->PrimaryNormals();
+			const int NA=Normals->AppendElement(N);
+			const int NB=Normals->AppendElement(N);
+			const int NC=Normals->AppendElement(N);
+			const int ND=Normals->AppendElement(N);
+			Triangle(Slot,A,B,C,NA,NB,NC);
+			Triangle(Slot,A,C,D,NA,NC,ND);
+		}
+
+		// An extruded convex outline. Axes are half-extents. An optional
+		// clipped corner gives the larger armour leaves a scarf joint.
+		void Slab(int Slot,FVector Center,FVector X,FVector Y,FVector Z,double Cut=0.)
+		{
+			const int Count=Cut>0. ? 5 : 4;
+			const FVector Ring[]={Center-X-Y,Center+X-Y,Center+X+Y*(1.-Cut),Center+X*(1.-Cut)+Y,Center-X+Y};
+			const int Base=Mesh.MaxVertexID();
+			for (double Sign : {-1.,1.})
+			{
+				for (int I=0; I<Count; ++I)
+				{
+					Mesh.AppendVertex(Ring[I==3 && Count==4 ? 4 : I]+Sign*Z);
+				}
+			}
+			const int Top=Base+Count;
+			for (int I=0; I<Count; ++I)
+			{
+				const int J=(I+1)%Count;
+				Quad(Slot,Base+I,Base+J,Top+J,Top+I);
+			}
+			if (Count==4)
+			{
+				Quad(Slot,Base,Base+3,Base+2,Base+1);
+				Quad(Slot,Top,Top+1,Top+2,Top+3);
+			}
+			else { Caps(Slot,Base,Count,Z.GetSafeNormal()); }
+		}
+
+		void Caps(int Slot,int Base,int Count,const FVector& Axis)
+		{
+			for (int End=0; End<2; ++End)
+			{
+				const int Start=Base+End*Count;
+				const FVector3f N(End ? Axis : -Axis);
+				auto* Normals=Mesh.Attributes()->PrimaryNormals();
+				const int First=Normals->AppendElement(N);
+				for (int I=1; I<Count; ++I) { Normals->AppendElement(N); }
+				for (int I=1; I<Count-1; ++I)
+				{
+					const int B=End ? I : I+1;
+					const int C=End ? I+1 : I;
+					Triangle(Slot,Start,Start+B,Start+C,First,First+B,First+C);
+				}
+			}
+		}
+
+		void Tube(int Slot,FVector A,FVector B,double Radius,int Count)
+		{
+			const FVector Axis=(B-A).GetSafeNormal();
+			if (Axis.IsNearlyZero()) { return; }
+			FVector U,V;
+			Axis.FindBestAxisVectors(U,V);
+			V=Axis.Cross(U);
+			const int Base=Mesh.MaxVertexID();
+			auto* Normals=Mesh.Attributes()->PrimaryNormals();
+			const int First=Normals->MaxElementID();
+			for (int End=0; End<2; ++End)
+			{
+				for (int I=0; I<Count; ++I)
+				{
+					const double Angle=2.*PI*I/Count;
+					const FVector Out=U*FMath::Cos(Angle)+V*FMath::Sin(Angle);
+					Mesh.AppendVertex((End ? B : A)+Out*Radius);
+					Normals->AppendElement(FVector3f(Out));
+				}
+			}
+			for (int I=0; I<Count; ++I)
+			{
+				const int J=(I+1)%Count;
+				Triangle(Slot,Base+I,Base+J,Base+J+Count,First+I,First+J,First+J+Count);
+				Triangle(Slot,Base+I,Base+J+Count,Base+I+Count,First+I,First+J+Count,First+I+Count);
+			}
+			Caps(Slot,Base,Count,Axis);
+		}
+	};
+
 	struct FSurface
 	{
-		UDynamicMesh *Hull,*Green,*Pilot;
+		FWriter Hull,Green,Pilot;
 		FRandomStream& Stream;
 		double Unit;
 
 		double Pick(double Low,double High) { return Low+Stream.FRand()*(High-Low); }
+		FWriter& Part(int Slot) { return Slot==-1 ? Green : Slot==-2 ? Pilot : Hull; }
 
-		// Negative slots select the two emissive meshes. Their single slot
-		// retains the vessel's existing power and damage behaviour.
-		UDynamicMesh* Part(int32 Slot) const
+		void Block(const FFrame& F,int32 Slot,double X,double Y,double Bottom,double W,double H,double Thick,double Cut=0.)
 		{
-			SlonkMesh::CurrentMaterialID()=FMath::Max(0,Slot);
-			return Slot==-1 ? Green : Slot==-2 ? Pilot : Hull;
-		}
-
-		void Block(const FFrame& F,int32 Slot,double X,double Y,double Bottom,double W,double H,double Thick)
-		{
-			const FVector D=F.U.GetAbs()*W+F.V.GetAbs()*H+F.N.GetAbs()*Thick;
-			SlonkMesh::Box(Part(Slot),F.At(X,Y,Bottom+Thick*.5)*Unit,D*Unit);
+			Part(Slot).Slab(Slot,F.At(X,Y,Bottom+Thick*.5)*Unit,
+				F.U*(W*Unit*.5),F.V*(H*Unit*.5),F.N*(Thick*Unit*.5),Cut);
 		}
 
 		void Pipe(int32 Slot,FVector A,FVector B,double Radius,int Sides=6)
 		{
-			SlonkMesh::CylinderBetween(Part(Slot),A*Unit,B*Unit,float(Radius*Unit),Sides);
+			Part(Slot).Tube(Slot,A*Unit,B*Unit,Radius*Unit,Sides);
 		}
 
 		// The core is visible through the gaps. Conduits sit below the
 		// armour, with alternating cross ties and service bridges above.
 		void Trench(const FFrame& F,double X,double Y,double Run,double Width)
 		{
+			Block(F,0,X,Y,405.,Run,Width,39.);
 			const double Start=X-Run*.5, End=X+Run*.5;
 			const int Count=Width>26. ? 3 : 2;
 			for (int I=0; I<Count; ++I)
@@ -166,7 +280,8 @@ namespace SlonkBorg
 
 		void Plate(const FFrame& F,double X,double Y,double W,double H)
 		{
-			const double Top=Pick(464.,486.);
+			Block(F,0,X,Y,405.,W,H,38.5);
+			const double Top=Pick(461.,485.);
 			const double Kind=Stream.FRand();
 			if (Kind<.16 && H>52.)
 			{
@@ -181,8 +296,15 @@ namespace SlonkBorg
 			const double Step=H*Pick(.22,.53);
 			const double Join=Y-H*.5+Step;
 			const double Offset=Pick(-9.,7.);
-			Block(F,Stream.RandRange(0,1),X,Y+(Step+2.)*.5,443.,W,H-Step-2.,Top-443.);
-			Block(F,3,X,Y-(H-Step+2.)*.5,443.,W*.96,Step-2.,Top+Offset-443.);
+			const double Cut=Pick(.22,.87);
+			Block(F,Stream.RandRange(0,1),X,Y+(Step+2.)*.5,443.,W,H-Step-2.,Top-443.,Cut);
+			Block(F,3,X,Y-(H-Step+2.)*.5,443.,W*.96,Step-2.,Top+Offset-443.,Cut*.46);
+			if (Kind>.67)
+			{
+				const double Cap=Pick(.21,.52)*W;
+				Block(F,1,X+(W-Cap)*.5,Y+H*.37,442.,Cap,H*.24,Top-437.,.63);
+				Block(F,2,X+W*.36,Y+H*.32,Top+4.6,W*.16,2.3,1.6);
+			}
 
 			// Offset a pair of trunk lines around a raised manifold.
 			const double Run=Top+Offset+2.;
@@ -244,6 +366,174 @@ namespace SlonkBorg
 					}
 				}
 			}
+			if (Cut>.62 && H>60.) { Leaf(F,X,Y,W,H,Top,Cut); }
+		}
+
+		// Tie together offset clusters of plates with an oblique, stepped
+		// armour leaf. Both ends stand on brackets in the underlying panel.
+		void Leaf(const FFrame& F,double X,double Y,double W,double H,double Top,double Cut)
+		{
+			const double Tilt=(Cut-.53)*1.27;
+			const double C=FMath::Cos(Tilt),S=FMath::Sin(Tilt);
+			const FFrame R{C*F.U+S*F.V,C*F.V-S*F.U,F.N};
+			const double A=X*C+Y*S;
+			const double B=Y*C-X*S;
+			const double Length=FMath::Min(W*.88,H*1.32);
+			const double Width=H*(.14+.09*Cut);
+			for (double Sign : {-1.,1.})
+			{
+				Block(R,3,A+Sign*Length*.32,B,442.,8.,Width*.76,Top-431.);
+			}
+			Block(R,0,A,B,Top+9.,Length,Width,5.,.68);
+			Block(R,1,A-Length*.075,B,Top+13.,Length*.81,Width*.75,2.6,.52);
+			Block(R,3,A-Length*.232,B,Top+15.,Length*.31,Width*.6,1.9,.4);
+			Pipe(2,R.At(A-Length*.48,B-Width*.49,Top+12.),R.At(A+Length*.46,B-Width*.49,Top+12.),1.55);
+		}
+
+		// A deep machinery well occupies a whole branch of the layout.
+		// The bottom is part of the sealed core, not an opening in collision.
+		void Well(const FFrame& F,double X,double Y,double W,double H)
+		{
+			const double Half=W*.5;
+			const double Span=H*.5;
+			const double Throat=Pick(.142,.215)*H;
+			const bool Circular=Stream.FRand()<.48f;
+			const double Side=Stream.FRand()<.5f ? -1. : 1.;
+			const double Center=X+Side*W*.204;
+			// Split and stagger the upper lip. The opposing halves overlap
+			// the wall beneath, with access gaps around the raised buttresses.
+			for (double Sign : {-1.,1.})
+			{
+				const double Back=Y+Sign*(Span-6.);
+				Block(F,0,X,Back,405.,W,12.,48.);
+				Block(F,3,X+Sign*(Half-7.),Y,405.,14.,H-23.,56.);
+				Block(F,1,X+Sign*(Half-9.),Y,457.,20.,H*.76,15.,.47);
+				const int Segments=Stream.RandRange(4,7);
+				const double Pitch=(W-32.)/Segments;
+				for (int I=0; I<Segments; ++I)
+				{
+					const double At=X+Pitch*(I-.5*(Segments-1));
+					const double Shelf=Pick(13.,Span*.44);
+					const double Level=Pick(462.,484.);
+					Block(F,1,At,Back,411.,Pitch*.41,18.,Level-417.);
+					Block(F,I%2 ? 0 : 3,At,Y+Sign*(Span-Shelf*.5),Level-8.,Pitch*.95,Shelf,9.,.51);
+					Pipe(2,F.At(At,Back,427.),F.At(At,Y+Sign*(Span-Shelf*.68),Level-6.),2.8);
+					if (I%2==0) { Block(F,-2,At,Back,Level+1.1,Pitch*.32,1.6,.7); }
+				}
+
+				const double Lane=Y+Sign*Span*.62;
+				Pipe(3,F.At(X-Half+8.,Lane,425.),F.At(X+Half-8.,Lane,425.),6.5,10);
+				for (int J=-3; J<=3; ++J)
+				{
+					const double Tap=X+W*.114*J;
+					Pipe(2,F.At(Tap-2.,Lane,425.),F.At(Tap+2.,Lane,425.),8.3,10);
+					Pipe(1,F.At(Tap,Lane,425.),F.At(Tap,Back,442.),2.3);
+				}
+				Block(F,-1,X,Y+Sign*Span*.76,407.2,W*.81,3.4,1.);
+			}
+
+			if (Circular)
+			{
+				// Concentric steps behind an interrupted outer crown.
+				const FVector Base=F.At(Center,Y,406.);
+				const double R=Throat*1.32;
+				Pipe(0,Base,Base+F.N*19.,R,24);
+				Pipe(2,Base+F.N*18.,Base+F.N*23.,R*.86,24);
+				Pipe(-1,Base+F.N*22.,Base+F.N*24.,R*.715,24);
+				Pipe(0,Base+F.N*23.,Base+F.N*28.,R*.64,18);
+				Pipe(3,Base+F.N*27.,Base+F.N*31.,R*.39,18);
+				for (int K=0; K<18; ++K)
+				{
+					if (K%6==4) { continue; }
+					const double Angle=K*PI/9.;
+					const FVector Out=F.U*FMath::Cos(Angle)+F.V*FMath::Sin(Angle);
+					const FVector Start=Base+Out*(R*.9)+F.N*15.;
+					Pipe(K%3 ? 3 : 1,Start,Start+F.N*Pick(12.,28.),R*.105);
+					Pipe(0,Start+F.N*16.,Base+Out*(R*.49)+F.N*27.,1.8);
+				}
+			}
+			else
+			{
+				// A bank of unequal vertical accumulators under the catwalk.
+				for (int J=-2; J<=2; ++J)
+				{
+					const double At=Center+J*W*.067;
+					const double R=W*.029;
+					const double Level=Pick(431.,454.);
+					Pipe(1,F.At(At,Y,405.),F.At(At,Y,Level),R,10);
+					Pipe(-1,F.At(At,Y,Level-.4),F.At(At,Y,Level+2.1),R*.87,10);
+					Pipe(3,F.At(At,Y,Level+2.),F.At(At,Y,Level+6.),R,10);
+					Pipe(2,F.At(At,Y,Level+5.),F.At(At,Y+Span*.61,425.),2.1);
+				}
+			}
+
+			// A pair of offset cantilevered service arms reaches into the
+			// recess. Keep the space between the two arms open to the core.
+			for (double S : {-1.,1.})
+			{
+				const double Angle=Side*(S>0. ? .37 : -.61);
+				const double C=FMath::Cos(Angle),T=FMath::Sin(Angle);
+				const FFrame Arm{C*F.U+T*F.V,C*F.V-T*F.U,F.N};
+				const double Root=X+Side*(Half-11.);
+				const double Across=Y+S*H*.31;
+				const double A=Root*C+Across*T;
+				const double B=Across*C-Root*T;
+				const double Reach=FMath::Min(H*.52,W*(S>0. ? .35 : .225));
+				const double Z=S>0. ? 456. : 444.;
+				const double Tip=A-Side*Reach;
+				Block(Arm,0,A-Side*Reach*.5,B,Z,Reach+4.,15.,8.,.48);
+				Block(Arm,3,A-Side*Reach*.45,B,Z+7.,Reach*.91,9.,3.,.75);
+				Pipe(2,Arm.At(A,B-6.,Z+8.),Arm.At(Tip,B-6.,Z+8.),2.);
+				Pipe(1,Arm.At(A,B,Z-24.),Arm.At(Tip+Side*8.,B,Z+3.),3.);
+				Pipe(3,Arm.At(Tip,B,Z-4.),Arm.At(Tip,B,Z+11.),7.5,10);
+				Pipe(0,Arm.At(Tip,B,Z+10.),Arm.At(Tip,B,Z+13.),5.,10);
+				Pipe(-2,Arm.At(Tip,B,Z+12.7),Arm.At(Tip,B,Z+14.),2.4,8);
+			}
+
+			const double Bridge=X-Side*W*.134;
+			for (double S : {-1.,1.})
+			{
+				const double Rail=Bridge+S*13.;
+				Block(F,0,Rail,Y,451.,5.,H-5.,14.);
+				Pipe(2,F.At(Rail,Y-Span,467.),F.At(Rail,Y+Span,467.),2.5);
+				Pipe(3,F.At(Rail,Y-Span+10.,452.),F.At(X-Side*(Half-10.),Y+S*Span*.36,423.),3.);
+			}
+			for (double T=-Span+14.; T<Span-6.; T+=8.5)
+			{
+				Block(F,1,Bridge,Y+T,459.,26.,3.4,4.);
+			}
+			for (int J=0; J<5; ++J)
+			{
+				const double Lane=Y+(J-2)*7.;
+				const double Level=422.+J*.71;
+				const FVector Elbow=F.At(Bridge,Lane,Level);
+				Pipe(J%2 ? 3 : 2,F.At(X-Side*(Half-7.),Lane,Level),Elbow,2.7);
+				Pipe(1,Elbow,F.At(Bridge,Lane,461.),2.6);
+			}
+		}
+
+		void Layout(FFrame F)
+		{
+			const int Turns=Stream.RandRange(0,3);
+			for (int I=0; I<Turns; ++I) { F=F.Turn(); }
+			const double X=Pick(-114.,114.);
+			const double Y=Pick(-122.,122.);
+			const double W=Pick(243.,355.);
+			const double H=Pick(141.,211.);
+			Well(F,X,Y,W,H);
+			// Reserve space around the aperture before splitting the four
+			// unequal surrounding fields. The longest races follow its rim.
+			for (double S : {-1.,1.})
+			{
+				const double Side=X+S*(W*.5+10.);
+				const double End=Y+S*(H*.5+7.);
+				Trench(F.Turn(),0.,-Side,928.,20.);
+				Trench(F,X,End,W,14.);
+				const double Inner=Side+S*10.;
+				const double Outer=End+S*7.;
+				Divide(F,(Inner+S*464.)*.5,0.,464.-S*Inner,928.);
+				Divide(F,X,(Outer+S*464.)*.5,W,464.-S*Outer);
+			}
 		}
 
 		// Split the longer dimension. A large split reserves a deep trunk
@@ -257,13 +547,13 @@ namespace SlonkBorg
 				X=Y; Y=-OldX;
 				Swap(W,H);
 			}
-			if (W<Pick(119.,164.))
+			if (W<Pick(118.,180.))
 			{
 				Plate(F,X,Y,W,H);
 				return;
 			}
 			const double Gap=W>330. ? Pick(24.,43.) : Pick(9.,18.);
-			const double Left=(W-Gap)*Pick(.415,.585);
+			const double Left=(W-Gap)*Pick(.391,.609);
 			const double Right=W-Gap-Left;
 			const double Cut=X+.5*(Left-Right);
 			Trench(F.Turn(),Y,-Cut,H,Gap);
@@ -273,15 +563,15 @@ namespace SlonkBorg
 
 		void Face(const FFrame& F)
 		{
-			Divide(F,0.,0.,928.,928.);
+			Layout(F);
 			// Interrupted runs at two elevations. Each has feet that descend
 			// into the substructure, including where it spans a service gap.
 			for (int I=0; I<16; ++I)
 			{
 				const FFrame Frame=I%2 ? F.Turn() : F;
-				const double Length=Pick(145.,418.);
+				const double Length=Pick(96.,415.);
 				const double X=Pick(-452.+Length*.5,452.-Length*.5);
-				const double Y=(I/2-3.5)*110.+Pick(-31.,31.);
+				const double Y=(I/2-3.5)*110.+Pick(-43.,43.);
 				const double Level=I%2 ? 498. : 490.;
 				const double Dia=Pick(2.3,4.);
 				const double Start=X-Length*.5,End=X+Length*.5;
@@ -294,7 +584,7 @@ namespace SlonkBorg
 				for (int J=0; J<=Steps; ++J)
 				{
 					const double At=FMath::Lerp(Start,End,double(J)/Steps);
-					Block(Frame,0,At,Y,443.,5.,Dia*4.4,Level-443.+3.1);
+					Block(Frame,0,At,Y,406.,5.,Dia*4.4,Level-406.+3.1);
 					Block(Frame,1,At,Y,Level+2.7,6.3,Dia*5.,1.8);
 					if (J==0 || J==Steps)
 					{
@@ -326,19 +616,19 @@ namespace SlonkBorg
 				const double W=FMath::Min(Pick(19.,61.),464.-At);
 				const double C=At+W*.5;
 				const double Ridge=Pick(483.,499.);
-				Block(F,1,C,471.,448.,W,16.,Ridge-448.);
+				Block(F,1,C,471.,448.,W,16.,Ridge-448.,.42);
 				Block(F,3,C,485.,448.,W*.84,13.,Ridge-456.);
-				Block(F,0,C,479.,Ridge-9.,W*.42,34.,8.);
+				Block(F,0,C,479.,Ridge-9.,W*Pick(.32,.71),34.,8.,.55);
 				At+=W+Pick(3.,15.);
 			}
 		}
 	};
 
-	void Build(UDynamicMesh* Hull,UDynamicMesh* Green,UDynamicMesh* Pilot,FRandomStream& Stream,double Size)
+	void Build(FStructure& Geometry,FRandomStream& Stream,double Size)
 	{
-		TGuardValue<int32> Slot(SlonkMesh::CurrentMaterialID(),0);
-		FSurface Surface{Hull,Green,Pilot,Stream,Size*.001};
-		SlonkMesh::Box(Hull,FVector::ZeroVector,FVector(Size*.888));
+		FSurface Surface{FWriter(Geometry.Hull),FWriter(Geometry.Green),FWriter(Geometry.Pilot),Stream,Size*.001};
+		const FFrame World{FVector::ForwardVector,FVector::RightVector,FVector::UpVector};
+		Surface.Block(World,0,0.,0.,-407.,814.,814.,814.);
 		const FVector Axes[]={FVector::ForwardVector,FVector::RightVector,FVector::UpVector};
 		for (int Axis=0; Axis<3; ++Axis)
 		{
@@ -354,14 +644,51 @@ namespace SlonkBorg
 		for (int K=0; K<8; ++K)
 		{
 			const FVector Corner(K&1 ? 1. : -1.,K&2 ? 1. : -1.,K&4 ? 1. : -1.);
-			SlonkMesh::Box(Hull,Corner*(Size*.463),FVector(Size*.052));
+			Surface.Block(World,0,Corner.X*463.,Corner.Y*463.,Corner.Z*463.-26.,52.,52.,52.);
 		}
 	}
 }
 
+void ABorgCube::QueueBuild()
+{
+	if (!USlonkLoadSubsystem::Get(this) || !FPlatformProcess::SupportsMultithreading())
+	{
+		Super::QueueBuild();
+		return;
+	}
+	const int32 Layout=Seed;
+	const float Length=SizeCm;
+	auto Result=MakeShared<SlonkBorg::FStructure>();
+	// The worker only sees numerical inputs and its own mesh buffers. The
+	// load queue checks the weak owner before committing on the game thread.
+	const auto Task=UE::Tasks::Launch(UE_SOURCE_LOCATION,[Result,Layout,Length]()
+	{
+		FRandomStream Stream(Layout);
+		SlonkBorg::Build(*Result,Stream,Length);
+	},UE::Tasks::ETaskPriority::BackgroundNormal);
+	USlonkLoadSubsystem::Enqueue(this,FString::Printf(TEXT("Building %s"),*GetDisplayName()),
+		[this,Result,Layout,Length]()
+		{
+			if (bBuilt || IsActorBeingDestroyed()) { return; }
+			if (Seed!=Layout || SizeCm!=Length) { QueueBuild(); return; }
+			Prepared=Result;
+			Rebuild();
+			Prepared.Reset();
+		},LoadWeight,[Task]() { return Task.IsCompleted(); });
+}
+
 void ABorgCube::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRandomStream& Rng)
 {
-	SlonkBorg::Build(HM,GM,WarmMesh ? WarmMesh : GM,Rng,SizeCm);
+	// Explicit rebuilds remain synchronous, even if a spawn is pending.
+	auto Result=Prepared;
+	if (!Result)
+	{
+		Result=MakeShared<SlonkBorg::FStructure>();
+		SlonkBorg::Build(*Result,Rng,SizeCm);
+	}
+	HM->SetMesh(MoveTemp(Result->Hull));
+	GM->SetMesh(MoveTemp(Result->Green));
+	if (WarmMesh) { WarmMesh->SetMesh(MoveTemp(Result->Pilot)); }
 }
 
 void ABorgCube::OnMeshesBuilt()
@@ -524,7 +851,6 @@ void ABorgCube::Tick(float DeltaTime)
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "DynamicMesh/DynamicMeshAABBTree3.h"
-#include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "Misc/AutomationTest.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBorgStructureTest,"Slonk.Vessel.BorgStructure",
@@ -537,17 +863,20 @@ bool FBorgStructureTest::RunTest(const FString&)
 	auto BuildSignature=[&](int32 LayoutSeed)
 	{
 		FRandomStream Stream(LayoutSeed);
-		auto* Structure=NewObject<UDynamicMesh>();
-		auto* Power=NewObject<UDynamicMesh>();
-		auto* Indicators=NewObject<UDynamicMesh>();
-		SlonkBorg::Build(Structure,Power,Indicators,Stream,Size);
+		SlonkBorg::FStructure Geometry;
+		SlonkBorg::Build(Geometry,Stream,Size);
+		auto* Structure=&Geometry.Hull;
+		auto* Power=&Geometry.Green;
+		auto* Indicators=&Geometry.Pilot;
 		uint32 Signature=0;
 		int32 Cost=0;
 		for (auto* Part : {Structure,Power,Indicators})
 		{
-			const auto& Mesh=Part->GetMeshRef();
+			const auto& Mesh=*Part;
 			Cost+=Mesh.TriangleCount();
 			FBox Bounds(ForceInit);
+			TestTrue(TEXT("closed machinery"),Mesh.IsClosed());
+			const auto* Normals=Mesh.Attributes()->PrimaryNormals();
 			int32 Mask=0;
 			for (int32 Vertex : Mesh.VertexIndicesItr())
 			{
@@ -563,6 +892,21 @@ bool FBorgStructureTest::RunTest(const FString&)
 					AddError(TEXT("Invalid Borg triangle or material slot"));
 					return 0u;
 				}
+				if (!Normals->IsSetTriangle(Tri))
+				{
+					AddError(TEXT("Borg triangle missing normals"));
+					return 0u;
+				}
+				const auto IDs=Normals->GetTriangle(Tri);
+				const FVector FaceNormal=Mesh.GetTriNormal(Tri);
+				for (int J=0; J<3; ++J)
+				{
+					if (!(FVector(Normals->GetElement(IDs[J])).Dot(FaceNormal)>.8))
+					{
+						AddError(TEXT("Borg vertex normal disagrees with winding"));
+						return 0u;
+					}
+				}
 				Mask|=1<<Slot;
 			}
 			TestEqual(TEXT("material coverage"),Mask,Part==Structure ? 15 : 1);
@@ -573,8 +917,8 @@ bool FBorgStructureTest::RunTest(const FString&)
 
 		// Sample rays from recessed emitters out through the shell. Looking
 		// for green triangles alone used to count lamps buried in solid plates.
-		const FDynamicMeshAABBTree3 Skin(&Structure->GetMeshRef());
-		const auto& Lights=Power->GetMeshRef();
+		const FDynamicMeshAABBTree3 Skin(Structure);
+		const auto& Lights=*Power;
 		int32 VisibleFaces=0;
 		for (int32 Tri : Lights.TriangleIndicesItr())
 		{
@@ -591,6 +935,30 @@ bool FBorgStructureTest::RunTest(const FString&)
 			}
 		}
 		TestEqual(TEXT("recessed power visible through all six faces"),VisibleFaces,63);
+
+		// A well should expose more than a narrow slot into the deep layer.
+		for (int Axis=0; Axis<3; ++Axis)
+		{
+			for (double Sign : {-1.,1.})
+			{
+				FVector Out=FVector::ZeroVector;
+				Out[Axis]=Sign;
+				int Samples=0;
+				for (int J=-16; J<=16; ++J)
+				{
+					for (int K=-16; K<=16; ++K)
+					{
+						FVector Start=Out*.52;
+						Start[(Axis+1)%3]=J*.018;
+						Start[(Axis+2)%3]=K*.018;
+						double Distance=0.;
+						int32 Hit=INDEX_NONE;
+						if (Skin.FindNearestHitTriangle(FRay3d(Start*Size,-Out),Distance,Hit) && Distance>Size*.093) { ++Samples; }
+					}
+				}
+				TestTrue(TEXT("exposed deep machinery on each side"),Samples>=3);
+			}
+		}
 		return Signature;
 	};
 	const uint32 First=BuildSignature(68);

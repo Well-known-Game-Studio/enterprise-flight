@@ -88,13 +88,21 @@ The cargo is fixed geometry and does not represent inventory. Visitors with a no
 
 The cube keeps its three-kilometer collision box. The geometry inside the outer shell is decorative. Gaps in the armor reveal service galleries, but they do not admit ships or let shots bypass the collision surface.
 
-![Three seed variations of the Borg cube](media/r139_borg.jpg)
+![R140 machinery wells, service arms and armor](media/r140_wells.jpg)
 
-[BorgCube.cpp](../unreal/Source/Slonk/BorgCube.cpp) builds each face in a local coordinate frame with 1,000 units per side. The generator splits the longer side of each region, reserving wider channels at the first few splits. Pipe bundles, braces and bridges span these channels. Smaller regions contain raised plates, shuttered vents, valve housings or pressure drums. A separate pass wraps the twelve edges. The same seed reproduces the division pattern and equipment.
+[BorgCube.cpp](../unreal/Source/Slonk/BorgCube.cpp) builds each face in a local coordinate frame with 1,000 units per side. Each face reserves an offset machinery well before splitting the surrounding armor into unequal regions. The floor sits 93 units below the collision surface. Stepped circular housings or cylinder banks share the well with a slatted bridge, cantilevered arms and feeder pipes. The surrounding panels have clipped corners and occasional angled covers.
+
+The generator splits the longer side of each remaining region, reserving wider channels at the first few splits. Pipe bundles, braces and bridges span these channels. Smaller regions contain raised plates, shuttered vents, valve housings or pressure drums. A separate pass wraps the twelve edges. The same seed reproduces the division pattern and equipment.
 
 The green and warm emitters have separate meshes. The [surface shader](../tools/ship_materials/borg.hlsl) adds smaller details in hull space, projects them along the dominant normal of each triangle and fades out fine lines at a distance. Deeper surfaces receive more green spill. This approximates reflected light without spawning a light for each opening. Run [borg.py](../tools/ship_materials/borg.py) through the Unreal Python commandlet to regenerate `M_BorgStructure` with the local power mask.
 
-Run `Slonk.Vessel.BorgStructure` for repeatability, seed variation, triangle quality, geometry cost and material coverage. It also traces rays outward from recessed power strips and requires an unobstructed sample on each face. For visual checks compare seeds 68, 12345 and 978 from a corner, then move in along a channel to check surface projection and parallax.
+### Loading and testing the cube
+
+On spawn a background task builds the triangles and normals directly in three private dynamic meshes using only the size and seed. The load queue can process other ready work while it waits. The game thread checks the owner and layout, moves the finished meshes onto the actor and sets up materials, collision and shields. A changed seed or size triggers a replacement build. Removing the actor discards its result. Explicit `Rebuild()` calls remain synchronous and take precedence over a pending spawn. Worlds without a load queue or multithreading use the synchronous path.
+
+In a UE 5.8 Mac development run, the first seed 68 build spent 37.7 ms generating geometry on a worker and 7.4 ms in the game-thread rebuild, including material setup. The R139 game-thread rebuild took 258 ms on the same machine. These single samples measure CPU work and exclude queue latency and rendering. The three R140 layouts tested ranged from 261,964 to 268,492 triangles including emitters.
+
+Run `Slonk.Vessel.LoadQueue` to check that a pending cube allows ready work through while keeping the loading screen active. Run `Slonk.Vessel.BorgStructure` for repeatability, seed variation, closed surfaces, normal orientation, geometry cost and material coverage. It traces rays outward from the recessed power strips and inward through the six machinery wells. For visual checks compare seeds 68, 12345 and 978 from a corner, then move in along a channel to check surface projection and parallax. [R139 seed comparisons](media/r139_borg.jpg) show the previous layout.
 
 ## Geometry contracts
 
