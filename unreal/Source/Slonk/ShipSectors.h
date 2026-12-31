@@ -36,11 +36,17 @@ namespace SlonkSectors
 		// bank bears. The returned muzzle is in ship coordinates.
 		float BeamSolution(const FVector& LocalDirection, FVector& Muzzle) const;
 		void RoutePower(float Seconds);
+		int32 CrossfeedBank() const { return ReceivingBank; }
+		int32 DonorDrive() const { return ReceivingBank==INDEX_NONE ? INDEX_NONE : 1-FailedDrive; }
 		void Regenerate(float Seconds);
 		void Repair(float Share);
 		void Save(TMap<FName,float>& Out) const;
 		void Restore(const TMap<FName,float>& Saved);
 	private:
 		bool bDistributed = false;
+		int32 ReceivingBank = INDEX_NONE;
+		int32 FailedDrive = INDEX_NONE;
+		float IsolatedSeconds = 0.f;
+		void Distribute(float Seconds,bool bAdvance);
 	};
 }

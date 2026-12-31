@@ -436,6 +436,7 @@ void ASpaceVessel::Rebuild()
 		RunningLights->SetFloodlights(PendingFloods);
 	}
 	OnMeshesBuilt();
+	Secondaries.Reset();
 	Sectors.Build(*this);
 	RefreshSectorPower(true);
 	if (Shield)
@@ -492,6 +493,8 @@ void ASpaceVessel::Tick(float DeltaTime)
 	SinceStruck += DeltaTime;
 	Sectors.Regenerate(FMath::Max(0.f,SinceStruck-FMath::Max(Quiet,8.f)));
 	Sectors.RoutePower(DeltaTime);
+	RepairDisplay=FMath::Max(0.f,RepairDisplay-DeltaTime);
+	if (!Secondaries.IsEmpty()) { TickSecondaries(DeltaTime); }
 	RefreshSectorPower();
 	if (Shields < MaxShields && SinceStruck > 8.f) { Shields = FMath::Min(MaxShields, Shields + Sectors.Output(SlonkSectors::ESystem::Shields) * MaxShields * DeltaTime / 150.f); }
 }
@@ -548,7 +551,17 @@ void ASpaceVessel::TakeHit(float Applied, const FDamageEvent& DamageEvent, AActo
 		// same drive as the existing circuit damage, including either endcap.
 		const int32 DriveIndex = LastPenetration.Drive;
 		const FVector& Contact = Sectors.Sites.IsValidIndex(DriveIndex) ? Sectors.Sites[DriveIndex].Aim : LastHullHit;
-		Sectors.Strike(Contact, Applied - Stopped, MaxHealth);
+		uint32 Live=0;
+		for (int32 I=0; I<Sectors.Sites.Num(); ++I)
+		{
+			if (Sectors.Sites[I].LocalPower()>0.f) { Live|=1u<<I; }
+		}
+		const int32 Site=Sectors.Strike(Contact, Applied - Stopped, MaxHealth);
+		if (Health>0.f && Site!=INDEX_NONE && (Live & (1u<<Site)) && Sectors.Sites[Site].LocalPower()==0.f)
+		{
+			Secondaries.Add({Site,LastHullHit});
+		}
+		RepairDisplay=0.f;
 		RefreshSectorPower();
 		bHasHullHit = true;
 		// A direct, lethal path through the engineering compartment can

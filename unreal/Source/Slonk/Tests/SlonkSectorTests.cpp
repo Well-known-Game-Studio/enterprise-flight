@@ -220,14 +220,46 @@ bool FSlonkSectorTest::RunTest(const FString&)
 			TestEqual(TEXT("independent starboard supply"),Sites.Last().Power(),1.f);
 			TestTrue(TEXT("reduced shield recharge"),FMath::IsNearlyEqual(Layout.Output(ESystem::Shields),.6f));
 		}
+		Layout.RoutePower(1.7f);
+		TestEqual(TEXT("no early transfer"),Layout.CrossfeedBank(),INDEX_NONE);
+		Layout.RoutePower(.6f);
+		if (Cube)
+		{
+			TestEqual(TEXT("distributed cube does not crossfeed"),Layout.CrossfeedBank(),INDEX_NONE);
+		}
+		else
+		{
+			const int32 Receiver=Sites.Num()-2;
+			TestEqual(TEXT("port receives emergency feed"),Layout.CrossfeedBank(),Receiver);
+			TestEqual(TEXT("healthy drive supplies power"),Layout.DonorDrive(),1-Port);
+			TestTrue(TEXT("conserves available output"),FMath::IsNearlyEqual(Sites[Receiver].Power(),.35f) &&
+				FMath::IsNearlyEqual(Sites.Last().Power(),.65f) && FMath::IsNearlyEqual(Target->BeamOutput(),.5f));
+			auto Wounded=Layout;
+			Wounded.Sites[Receiver].Integrity=.22f;
+			Wounded.RoutePower(1.f);
+			TestTrue(TEXT("only divert usable power"),FMath::IsNearlyEqual(Wounded.Sites.Last().Power(),.78f));
+			Wounded.Sites[Receiver].Integrity=.1f;
+			Wounded.RoutePower(1.f);
+			TestTrue(TEXT("broken bank cannot be bypassed"),Wounded.CrossfeedBank()==INDEX_NONE &&
+				Wounded.Sites[Receiver].Power()==0.f && Wounded.Sites.Last().Power()==1.f);
+			Wounded=Layout;
+			Wounded.Sites[1-Port].Integrity=.35f;
+			Wounded.RoutePower(1.f);
+			TestEqual(TEXT("weak donor isolates"),Wounded.CrossfeedBank(),INDEX_NONE);
+			Wounded=Layout;
+			Wounded.Repair(.5f);
+			TestEqual(TEXT("local power ends transfer"),Wounded.CrossfeedBank(),INDEX_NONE);
+		}
 		TMap<FName,float> Faults;
 		Layout.Save(Faults);
 		TestEqual(TEXT("only one physical fault"),Faults.Num(),1);
 		Layout.Strike(Sites[1-Port].Aim,Amount,Target->MaxHealth);
 		Layout.RoutePower(3.f);
+		TestEqual(TEXT("second loss disconnects"),Layout.CrossfeedBank(),INDEX_NONE);
 		TestEqual(TEXT("complete beam blackout"),Target->BeamOutput(),0.f);
 		TestEqual(TEXT("complete launcher blackout"),Target->LauncherOutput(),0.f);
 		Layout.Restore(Faults);
+		TestEqual(TEXT("restored faults start isolated"),Layout.CrossfeedBank(),INDEX_NONE);
 		TestTrue(TEXT("restored network"),FMath::IsNearlyEqual(Target->BeamOutput(),Cube ? .8f : .5f));
 		if (!Cube)
 		{
@@ -250,6 +282,13 @@ bool FSlonkSectorTest::RunTest(const FString&)
 		Blast.Origin=Hit.ImpactPoint;
 		Target->TakeHit(Amount,Blast,nullptr);
 		TestTrue(TEXT("actual blast location wins over lock"),Sites[0].Integrity==0.f && Sites[Battery].Integrity==1.f);
+		const float BeforeService=Target->Health;
+		Target->ApplyYardRepair(.04f);
+		TestTrue(TEXT("partial yard work restores hardware and hull"),Target->Health>BeforeService &&
+			Target->IsUnderRepair() && Sites[0].Integrity>0.f && Sites[0].Integrity<1.f);
+		Target->ApplyYardRepair(1.f);
+		TestTrue(TEXT("service ends at full hull"),Target->Health==Target->MaxHealth &&
+			!Target->IsUnderRepair() && Sites[0].Power()==1.f);
 		if (auto* Craft=Cast<AProceduralStarship>(Target))
 		{
 			Craft->bDark=true;

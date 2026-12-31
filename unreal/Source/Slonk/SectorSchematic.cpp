@@ -214,6 +214,8 @@ int32 USectorSchematic::NativePaint(const FPaintArgs& Args,const FGeometry& Geo,
 	const int32 Pick=Us->Weapons->SectorNumber()-1;
 	const bool Borg=Ship->IsA<ABorgCube>();
 	const bool Healing=Ship->IsRegenerating();
+	const int32 Transfer=Ship->Sectors.CrossfeedBank();
+	const FLinearColor Crossfeed(.14f,.96f,.72f);
 	auto Rect=[&](double X,double Y,double W,double H,FLinearColor Color,int32 Z,const FSlateBrush* Brush=nullptr)
 	{
 		FSlateDrawElement::MakeBox(Out,Base+Z,Geo.ToPaintGeometry(FVector2f(float(W),float(H)),
@@ -289,9 +291,11 @@ int32 USectorSchematic::NativePaint(const FPaintArgs& Args,const FGeometry& Geo,
 			}
 			for (int32 Feed=0; Feed<2 && Feed<Anchors.Num(); ++Feed)
 			{
-				if (!(Site.Feeds & (1<<Feed)) || Sites[Feed].LocalPower()>=.5f) { continue; }
+				const bool Bridged=I==Transfer;
+				if (Bridged ? Feed!=Ship->Sectors.DonorDrive() :
+					!(Site.Feeds & (1<<Feed)) || Sites[Feed].LocalPower()>=.5f) { continue; }
 				const FVector2D From=Pins[Feed],To=Pins[I];
-				const auto Tint=Site.Power()<=0.f ? Red : Gold;
+				const auto Tint=Bridged ? Crossfeed : Site.Power()<=0.f ? Red : Gold;
 				const double T=FMath::Frac(GetWorld()->GetTimeSeconds()*1.25);
 				// Keep active circuits clear of the row of elevation markers.
 				const double Lane=From.Y<141. ? 1. : -1.;
@@ -310,7 +314,7 @@ int32 USectorSchematic::NativePaint(const FPaintArgs& Args,const FGeometry& Geo,
 	{
 		const FVector2D P=Pins[I];
 		const auto& Site=Sites[I];
-		const auto Hue=Site.Power()==0.f ? Red : Site.Power()<.99f ? Gold : Sky;
+		const auto Hue=I==Transfer ? Crossfeed : Site.Power()==0.f ? Red : Site.Power()<.99f ? Gold : Sky;
 		if (I==Pick || I==Hover) { Rect(P.X-19,P.Y-19,38,38,I==Hover ? Peach : Orange,5); }
 		Rect(P.X-16,P.Y-16,32,32,Black,6);
 		Rect(P.X-13,P.Y-13,26,22,Hue,7);
@@ -324,8 +328,13 @@ int32 USectorSchematic::NativePaint(const FPaintArgs& Args,const FGeometry& Geo,
 	Label(102,258,Sites.IsValidIndex(Focus) ? Sites[Focus].Readout() : FString(TEXT("Center mass")),Peach);
 	const bool Limited=Sites.ContainsByPredicate([](const auto& S){ return S.IsStarved(); });
 	const bool Isolated=Sites.ContainsByPredicate([](const auto& S){ return S.IsStarved() && S.Power()==0.f; });
-	Rect(297,257,130,31,Healing ? Green : Isolated || Fault ? Red : Limited ? Gold : Periwinkle,3);
-	Label(308,258,Healing ? TEXT("Regenerating") : Isolated ? TEXT("Bus failure") :
-		Limited ? TEXT("Load shed") : Fault ? TEXT("Emergency") : TEXT("Select site"),Black,14.f);
+	const bool Yard=Ship->IsUnderRepair();
+	const bool Bridging=Transfer!=INDEX_NONE;
+	Rect(297,257,130,31,Yard || Healing ? Green : Bridging ? Crossfeed :
+		Isolated || Fault ? Red : Limited ? Gold : Periwinkle,3);
+	const FString Status=Yard ? FString::Printf(TEXT("Yard  %d%%"),FMath::FloorToInt(100.f*Ship->Health/Ship->MaxHealth)) :
+		Healing ? TEXT("Regenerating") : Bridging ? TEXT("Crossfeed") : Isolated ? TEXT("Bus failure") :
+		Limited ? TEXT("Load shed") : Fault ? TEXT("Emergency") : TEXT("Select site");
+	Label(308,258,Status,Black,14.f);
 	return Base+9;
 }

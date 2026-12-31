@@ -22,7 +22,9 @@ namespace SlonkSectors
 		TMap<FName,float> Previous;
 		const uint32 Key=HashCombineFast(HashCombineFast(GetTypeHash(Ship.Seed),GetTypeHash(Ship.SizeCm)),
 			HashCombineFast(GetTypeHash(Ship.CivilizationSeed),Craft ? uint32(Craft->GetBuiltClass()) : 255u));
-		if (Revision==Key) { Save(Previous); }
+		const bool Same=Revision==Key;
+		const float Elapsed=Same ? IsolatedSeconds : 0.f;
+		if (Same) { Save(Previous); }
 		Revision=Key;
 		Sites.Reset();
 		bDistributed=Cube!=nullptr;
@@ -167,6 +169,11 @@ namespace SlonkSectors
 			}
 		}
 		Restore(Previous);
+		if (Same && Elapsed>0.f && FailedDrive!=INDEX_NONE)
+		{
+			IsolatedSeconds=Elapsed;
+			Distribute(3.f,false);
+		}
 	}
 
 	int32 FLayout::Strike(const FVector& Local,float Penetration,float Capacity)
@@ -220,18 +227,43 @@ namespace SlonkSectors
 
 	void FLayout::RoutePower(float Seconds)
 	{
+		Distribute(Seconds,true);
+	}
+
+	void FLayout::Distribute(float Seconds,bool bAdvance)
+	{
 		if (Sites.Num()<2 || Seconds<=0.f) { return; }
 		// Converters have headroom down to half integrity. An isolated bus
 		// runs down first, then shared loads discharge their longer reserves.
 		const float A=FMath::Min(1.f,2.f*Sites[0].LocalPower());
 		const float B=FMath::Min(1.f,2.f*Sites[1].LocalPower());
 		const float Shared=FMath::Min(1.f,(A+B)*(bDistributed ? .8f : .6f));
+		// An intact opposing converter can lend power after isolation.
+		// Count only simulation time, never a restore or a yard step.
+		const int32 Lost=bDistributed ? INDEX_NONE : A==0.f && B==1.f ? 0 : B==0.f && A==1.f ? 1 : INDEX_NONE;
+		const int32 Bank=Lost==INDEX_NONE ? INDEX_NONE : Sites.IndexOfByPredicate([Lost](const FSector& S)
+		{
+			return S.System==ESystem::Beam && S.Feeds==(1<<Lost) && S.LocalPower()>0.f;
+		});
+		if (Lost!=FailedDrive || Bank==INDEX_NONE) { IsolatedSeconds=0.f; }
+		FailedDrive=Lost;
+		const float Before=IsolatedSeconds;
+		if (bAdvance && Bank!=INDEX_NONE) { IsolatedSeconds=FMath::Min(5.f,IsolatedSeconds+Seconds); }
+		ReceivingBank=IsolatedSeconds>=4.f ? Bank : INDEX_NONE;
+		const float Transfer=ReceivingBank==INDEX_NONE ? 0.f : FMath::Min(.35f,Sites[ReceivingBank].LocalPower());
 		for (auto& Site : Sites)
 		{
 			if (!Site.Feeds) { continue; }
-			const float Goal=Site.Feeds==3 ? Shared : Site.Feeds==1 ? A : B;
-			if (Site.Supply==Goal) { continue; }
-			Site.Supply=FMath::FInterpConstantTo(Site.Supply,Goal,Seconds,Site.Feeds==3 ? .48f : 1.25f);
+			const float Direct=Site.Feeds==3 ? Shared : Site.Feeds==1 ? A : B;
+			const float Speed=Site.Feeds==3 ? .48f : 1.25f;
+			const float Delay=bAdvance ? FMath::Clamp(4.f-Before,0.f,Seconds) : 0.f;
+			if (Delay>0.f) { Site.Supply=FMath::FInterpConstantTo(Site.Supply,Direct,Delay,Speed); }
+			float Goal=Direct;
+			if (Transfer>0.f && Site.Feeds!=3)
+			{
+				Goal=Direct==0.f ? Transfer : 1.f-Transfer;
+			}
+			Site.Supply=FMath::FInterpConstantTo(Site.Supply,Goal,Seconds-Delay,Speed);
 		}
 	}
 
@@ -246,7 +278,7 @@ namespace SlonkSectors
 	void FLayout::Repair(float Share)
 	{
 		for (auto& Site : Sites) { Site.Integrity=FMath::Lerp(Site.Integrity,1.f,FMath::Clamp(Share,0.f,1.f)); }
-		RoutePower(3.f);
+		Distribute(3.f,false);
 	}
 
 	void FLayout::Save(TMap<FName,float>& Out) const
@@ -268,7 +300,8 @@ namespace SlonkSectors
 			}
 			Site.Integrity=Value && FMath::IsFinite(*Value) ? FMath::Clamp(*Value,0.f,1.f) : 1.f;
 		}
-		RoutePower(3.f);
+		IsolatedSeconds=0.f;
+		Distribute(3.f,false);
 	}
 }
 
@@ -299,6 +332,16 @@ void ASpaceVessel::RefreshSectorPower(bool bRebuilt)
 	FLinearColor Loss[2]={FLinearColor::Black,FLinearColor::Black};
 	FLinearColor Reach[2]={FLinearColor::Black,FLinearColor::Black};
 	FLinearColor Center[6];
+	FLinearColor Span=FLinearColor::Black;
+	if (const auto* Craft=Cast<AProceduralStarship>(this); Craft && Craft->DriveZones.Num()==2)
+	{
+		for (int32 I=0; I<2; ++I)
+		{
+			const auto& Zone=Craft->DriveZones[I];
+			Span.Component(I)=float(FMath::Abs(Zone.B.X-Zone.A.X)*.5);
+		}
+		Span.B=float(1./FMath::Max(1.,Craft->DriveZones[0].Radius*1.1));
+	}
 	for (int32 I=0; I<Count; ++I)
 	{
 		const auto& Site=Sectors.Sites[I];
@@ -315,6 +358,7 @@ void ASpaceVessel::RefreshSectorPower(bool bRebuilt)
 			auto* Mat=Cast<UMaterialInstanceDynamic>(Part->GetMaterial(Slot));
 			if (!Mat) { continue; }
 			for (int32 I=0; I<Count; ++I) { Mat->SetVectorParameterValue(Hub[I],Center[I]); }
+			if (Part==Glow.Get()) { Mat->SetVectorParameterValue(TEXT("SectorDriveSpan"),Span); }
 			Mat->SetVectorParameterValue(TEXT("SectorLossA"),Loss[0]);
 			Mat->SetVectorParameterValue(TEXT("SectorLossB"),Loss[1]);
 			Mat->SetVectorParameterValue(TEXT("SectorReachA"),Reach[0]);

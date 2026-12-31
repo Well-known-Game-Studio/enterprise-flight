@@ -270,7 +270,7 @@ void UHullScarComponent::PlateAtSea(AActor* Ship, float RepairPoints)
 		if (!Scar->Finish || Scar->Coverage<=SealedPlate) { continue; }
 		Scar->Coverage = FMath::Max(SealedPlate,Scar->Coverage-RepairPoints/5.f);
 		Scar->Finish->SetScalarParameterValue(TEXT("Coverage"),Scar->Coverage);
-		Scar->UpdateDetail();
+		Scar->FitPlates();
 	}
 }
 
@@ -289,6 +289,21 @@ void UHullScarComponent::SizeProjector()
 	MarkRenderStateDirty();
 }
 
+// Only live plate changes run the weld. Restored scars load cold.
+void UHullScarComponent::FitPlates()
+{
+	const int32 Previous = Stage;
+	UpdateDetail();
+	if (Stage<=0 || Stage==Previous || !Detail) { return; }
+	if (!RepairMetal) { RepairMetal = UMaterialInstanceDynamic::Create(Detail->GetMaterial(0),this); }
+	if (RepairMetal)
+	{
+		Detail->SetMaterial(0,RepairMetal);
+		WeldAge = 0.f;
+		RepairMetal->SetScalarParameterValue(TEXT("WeldAge"), WeldAge);
+	}
+}
+
 void UHullScarComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
@@ -302,11 +317,16 @@ void UHullScarComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 		return;
 	}
 	PreviousLoss = Loss;
+	if (RepairMetal && WeldAge<3.f)
+	{
+		WeldAge += DeltaTime;
+		RepairMetal->SetScalarParameterValue(TEXT("WeldAge"), WeldAge);
+	}
 	if (Remaining != Coverage)
 	{
 		Coverage = Remaining;
 		Finish->SetScalarParameterValue(TEXT("Coverage"), Coverage);
-		UpdateDetail();
+		FitPlates();
 	}
 	const AProceduralStarship* Vessel = Cast<AProceduralStarship>(GetOwner());
 	const bool Show = Surface->IsVisible() && (!Vessel || Vessel->GetCloakPhase() <= 0.f);

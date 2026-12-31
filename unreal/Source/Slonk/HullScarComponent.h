@@ -85,6 +85,9 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Plasma;
 	void OpenVent();
 	void ClearVent();
+	void FitPlates();
+	float WeldAge = 3.f;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> RepairMetal;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Well;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Discharge;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Gas;

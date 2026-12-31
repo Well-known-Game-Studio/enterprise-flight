@@ -458,9 +458,7 @@ void UFleetSubsystem::LiveHour(FFleetShip& S)
 					FVector::DistSquared(Yard->GetActorLocation(), Hull->GetActorLocation()) <= FMath::Square(2.e7)))
 				{
 					S.Condition = FMath::Min(1.f, S.Condition + 0.04f);
-					const float Missing = Hull->MaxHealth - Hull->Health;
-					if (Missing > 0.f) { Hull->Sectors.Repair(.04f * Hull->MaxHealth / Missing); Hull->RefreshSectorPower(); }
-					Hull->Health = FMath::Min(Hull->MaxHealth, Hull->Health + .04f * Hull->MaxHealth);
+					Hull->ApplyYardRepair(.04f);
 					break;
 				}
 			}
