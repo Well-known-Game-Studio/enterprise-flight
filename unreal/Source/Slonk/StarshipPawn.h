@@ -790,8 +790,8 @@ public:
 		FVector Offset = FVector::ZeroVector; double Asked = 0.0, Set = 0.0;
 		/** Where that was a moment ago, in the world: it goes round with her when she turns. */
 		FVector Was = FVector::ZeroVector;
-		/** The captain has said how far off. */
-		bool bNamed = false;
+		/** The captain has said how far off; and has had a hand on the throttle since: then it is not the helm's to give. */
+		bool bNamed = false, bHand = false;
 		/** She has been told that we are there; something is in the way; we run with her; and we go round her as fast as we can. */
 		bool bThere = false, bWaits = false, bRuns = false, bMost = false;
 	};
@@ -809,6 +809,10 @@ public:
 	static double PlaceBaseCm(const AActor* By);
 	/** The way that it has on it, for us to go by: none, of one that is at us and goes as we do. */
 	FVector PlaceWay(const AActor* By) const;
+	/** How near to a distance is near enough to be there. */
+	static double PlaceNearCm(double RangeCm) { return 0.05 * FMath::Max(RangeCm, 0.0) + 2.0e4; }
+	/** At rest, and to go to a distance that was named: she gets under way for it. */
+	static void GetUnderWay(FHelmPlace& Its, double Left, double Base);
 	/** She is to move after us from now on: then we do not wait for her, by whom we keep our place. */
 	void MovesBefore(AActor* Her);
 	void AskSpeed(double Throttle);

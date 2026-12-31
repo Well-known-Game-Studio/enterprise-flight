@@ -484,7 +484,7 @@ void AStarshipHUD::ReadShip(const AStarshipPawn& Ship, FFlightReadout& Out)
 		else if (Movement->Harbour.IsValid()) { Speed.With(FString::Printf(TEXT("the drive is held to %s/s in harbour. The arrow keys move her sideways and back."), *FormatDistance(Movement->HarbourMaxSpeed))); }
 		const double Throttle = Movement->Throttle;
 		const FString Says = Warp && Warp->IsWarpEngaged() ? FString(Warp->WarpFactor > Warp->TranswarpStart + 0.001f ? TEXT("TRANSWARP") : TEXT("WARP"))
-			: FMath::IsNearlyZero(Throttle, 0.01) ? FString(TEXT("ALL STOP")) : Throttle < 0.0 ? FString(TEXT("REVERSE")) : Throttle >= 0.99 ? FString(TEXT("FULL IMPULSE")) : FString::Printf(TEXT("IMPULSE %d%%"), FMath::RoundToInt(Throttle * 100.0));
+			: FMath::IsNearlyZero(Throttle, 0.01) ? FString(Throttle == 0.0 ? TEXT("ALL STOP") : Throttle > 0.0 ? TEXT("DEAD SLOW") : TEXT("DEAD SLOW ASTERN")) : Throttle < 0.0 ? FString(TEXT("REVERSE")) : Throttle >= 0.99 ? FString(TEXT("FULL IMPULSE")) : FString::Printf(TEXT("IMPULSE %d%%"), FMath::RoundToInt(Throttle * 100.0));
 		Helm.Add(TEXT("Throttle"), Says).Bar((float)FMath::Abs(Throttle), Throttle < 0 ? Salmon : Peach);
 		if (!FMath::IsNearlyZero(Movement->LastVerticalInput)) { Helm.Add(TEXT("Vertical"), Movement->LastVerticalInput > 0.f ? TEXT("UP") : TEXT("DOWN"), 1); }
 		if (Movement->bOrbitHold)

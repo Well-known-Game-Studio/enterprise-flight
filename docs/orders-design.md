@@ -103,7 +103,7 @@ Orders for the helm are the kind given on a bridge, never movements of a stick.
   - "Keep her to starboard", "keep them off our port bow", "circle her": one that lies still is gone round, as far off as
     she was and as fast as the captain has set, but never faster than the ship can turn. One that is under way is run with,
     and is on that side of us all the way; the speed is then the helm's to find.
-    A distance that is named is held on every side of us. At rest, she goes ahead one quarter to get there, and says so.
+    A distance that is named is held on every side of us. At rest, she gets under way for it at a quarter, and says so.
   - "Match course and speed": where we are by her now, on her course and at her speed. "Come alongside": abeam of her, on
     the side that we are on, about a kilometre off. Alongside a station means going there.
   - "Close to five kilometres", "stay ten kilometres off": the same place, nearer or farther.

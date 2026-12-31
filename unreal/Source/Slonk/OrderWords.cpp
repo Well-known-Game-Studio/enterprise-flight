@@ -801,6 +801,9 @@ namespace SlonkOrders
 			bool IsTalk(const FName& Id, int32 i, int32 End) const
 			{
 				if (i >= End) { return false; }
+				// ("That contact" is somebody, and behind it is a place.)
+				if (Id == TEXT("helm.follow") && (Has(TEXT("behind"), i, End) || (End - 2 >= i && W[End - 1] == TEXT("contact") && Among(W[End - 2], TEXT("that|this"))))) { return false; }
+				if (Id == TEXT("helm.keep") && W[i] == TEXT("keep") && W[End - 1] == TEXT("us")) { return false; }
 				if (Id == TEXT("helm.follow")) { return Among(W[i], TEXT("stay|keep|stick|dont|do")) && Among(W[End - 1], TEXT("it|that|this|target|contact|station")); }
 				const int32 k = Skip(i + 1, End), Next = Skip(k + 1, End);
 				return Id == TEXT("helm.keep") && Next < End && Among(W[k], TEXT("it|that|this")) && Among(W[Next], TEXT("right|left|behind|ahead|in|aft"));
@@ -816,16 +819,16 @@ namespace SlonkOrders
 				for (const FRule& R : Rules())
 				{
 					bHelm = R.Id.ToString().StartsWith(TEXT("helm.")); bFollows = R.Id == TEXT("helm.follow") || R.Id == TEXT("helm.nose");
-					bQuiet = bHelm && First < End && Among(W[First], TEXT("stay|keep|stick|hold|put|dont|do"));
+					bQuiet = bHelm && First < End && Among(W[First], TEXT("stay|keep|stick|hold|put|dont|do")) && !Has(TEXT("behind"), First, End) && !Has(TEXT("close"), First, End);
 					FFound F; if (!Whole(R.Ways, i, End, F)) { continue; }
 					// ("Stop the fire on deck six" is for those with the water.)
 					if (R.Id == TEXT("weapons.cease")) { bool bBurns = false; for (int32 k = i + 2; k < End; ++k) { bBurns |= W[k] == TEXT("fire") && Among(W[k - 1], TEXT("the|a|that|this")) && W[k - 2] == TEXT("stop"); } if (bBurns) { bBurns = false; for (int32 k = i; k < End; ++k) { bBurns |= Among(W[k], TEXT("deck|decks|section|engineering|sickbay|bay|corridor|galley|quarters|engine|room|hangar|aboard")); } } if (bBurns) { return false; } }
 					if (bHelm && IsTalk(R.Id, First, End)) { continue; }
 					Out = FOrder(); Out.Id = R.Id; Out.Of = F.Of; Out.A = F.bA ? F.A : R.A; Out.B = F.B;
-					// ("Hold at 500 metres", low over the ground, is how high; and "come to ten kilometres", out in space and by somebody, is how near.)
+					// ("Hold at 500 metres", low over the ground, is how high; and "come to ten kilometres", out in space or high in orbit, and by somebody, is how near.)
 					const bool bByHer = Us.GetPlace().Kind != AStarshipPawn::EHelmPlace::None; const double Up = Us.Movement ? Us.Movement->AltitudeAGLCm : -1.0;
 					if (Out.Is(TEXT("helm.range")) && !F.bOf && (Us.KeepsHeight() || (!bByHer && Up >= 0.0 && Up < AStarshipPawn::MostHeightCm)) && First + 1 < End && Among(W[First], TEXT("hold|keep|stay")) && W[First + 1] == TEXT("at")) { Out.Id = TEXT("helm.height"); return true; }
-					if (Out.Is(TEXT("helm.height")) && F.bA && bByHer && Up < 0.0 && First + 1 < End && Among(W[First], TEXT("come|go")) && W[First + 1] == TEXT("to")) { Out.Id = TEXT("helm.range"); Out.Of = Us.GetNoseOn(); return true; }
+					if (Out.Is(TEXT("helm.height")) && F.bA && bByHer && (Up < 0.0 || Up >= AStarshipPawn::MostHeightCm) && First + 1 < End && Among(W[First], TEXT("come|go")) && W[First + 1] == TEXT("to")) { Out.Id = TEXT("helm.range"); Out.Of = Us.GetNoseOn(); return true; }
 					if (R.bHer && !F.bOf && bLost) { bWhich = true; return false; }
 					if (R.bHer && !F.bOf) { const bool bScan = Out.Is(TEXT("scan.this")); Out.Of = bScan && Us.Movement && Us.Movement->bLanded ? nullptr : Her(!bScan); }
 					if (bHelm && R.bHer && !F.bOf && !Out.Of.IsValid() && bWhich) { return false; }
