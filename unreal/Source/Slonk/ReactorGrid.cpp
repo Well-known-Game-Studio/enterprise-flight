@@ -8,9 +8,9 @@ namespace
 	constexpr float CoolingSeconds = 40.f;
 	constexpr float MaxInjection = .75f;
 	constexpr float MaxOverload = 1.25f;
-	constexpr int32 Air = int32(EShipSystem::LifeSupport);
+	constexpr int32 AirBus = int32(EShipSystem::LifeSupport);
 
-	float Condition(float Value)
+	float Within(float Value)
 	{
 		return FMath::IsFinite(Value) ? FMath::Clamp(Value,0.f,1.f) : 0.f;
 	}
@@ -18,10 +18,10 @@ namespace
 
 void UShipSystemsComponent::RestoreGrid(const FGridCondition& Saved)
 {
-	Grid.Reactor=Condition(Saved.Reactor);
-	Grid.Port=Condition(Saved.Port);
-	Grid.Starboard=Condition(Saved.Starboard);
-	Grid.Heat=FMath::IsFinite(Saved.Heat) ? Condition(Saved.Heat) : 1.f;
+	Grid.Reactor=Within(Saved.Reactor);
+	Grid.Port=Within(Saved.Port);
+	Grid.Starboard=Within(Saved.Starboard);
+	Grid.Heat=FMath::IsFinite(Saved.Heat) ? Within(Saved.Heat) : 1.f;
 	Pushed=EShipSystem::Count;
 	UpdatePower(0.f);
 }
@@ -40,12 +40,12 @@ void UShipSystemsComponent::SupplyGrid()
 	auto Limit=[&](int32 Side,float Need,float Rating)
 	{
 		if (Need<=Rating) { return; }
-		const float Keep=Side<0 || Lines[Air].Active==Side ? FMath::Min3(.75f,Local[Air],Rating) : 0.f;
+		const float Keep=Side<0 || Lines[AirBus].Active==Side ? FMath::Min3(.75f,Local[AirBus],Rating) : 0.f;
 		const float Scale=(Rating-Keep)/(Need-Keep);
 		for (int32 I=0; I<Systems.Num(); ++I)
 		{
 			if (Side>=0 && Lines[I].Active!=Side) { continue; }
-			const float Held=I==Air ? Keep : 0.f;
+			const float Held=I==AirBus ? Keep : 0.f;
 			Local[I]=Held+(Local[I]-Held)*Scale;
 		}
 	};
