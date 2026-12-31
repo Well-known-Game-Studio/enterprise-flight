@@ -7,7 +7,10 @@ import numpy as np
 
 from speech import RATE, Cadence, Performance
 
-PREBUFFER = 23040
+# Ten 80 ms Qwen codec frames. Level and publish the first decoder result
+# immediately instead of waiting for two six-frame blocks.
+STREAM_INTERVAL = .80
+PREBUFFER = int(RATE * STREAM_INTERVAL)
 DIRECTION = {
     'calm': 'Calm and matter of fact. Give a concise routine status report.',
     'tense': 'You sense danger. Speak more quickly, guarded and alert, keeping your voice controlled.',
@@ -49,6 +52,12 @@ def direction(line: Performance):
     d = line.delivery
     actor = speaker(line.voice.seed, line.voice.bank)
     if d.act == 'acknowledgement':
+        if d.tone == 'relieved' or (d.tone == 'calm' and line.spoken.startswith('Good. ')):
+            return ('Speak in English. Calm reassurance. A quick approving word, '
+                    'then a quiet but firm instruction.')
+        if d.tone == 'anxious' and re.search(r"\b(give me|help me|need more time)\b", line.spoken, re.I):
+            return ('Speak in English. Your voice is strained. Shout back a short, desperate reply '
+                    'across the room. You need help now.')
         if d.tone == 'anxious':
             return 'Speak in English. Urgent and afraid. You are losing control. Fast but clear.'
         if d.tone in ('tense', 'urgent'):
@@ -74,12 +83,30 @@ def direction(line: Performance):
         if actor == 'Uncle_Fu':
             return ('Speak in English. A professional officer. Deliver a short urgent command '
                     'quickly and clearly. Firm, controlled voice.')
+        # Keep the bearing attached to the hazard. A separate brace order
+        # needs a stronger break between the two beats.
+        if re.search(r"\b(port|starboard|aft|astern|dead ahead)\b", line.spoken, re.I) and not re.search(
+                r"\b(brace|impact)\b", line.spoken, re.I):
+            return ('Speak in English. Alarmed! Call out the threat and immediately give its direction. '
+                    'Project clearly across a noisy room.')
         # Preserve the tested impact call, including the style prefix and seed.
         return 'Speak in English. ' + STYLE[d.style] + ' ' + DIRECTION['urgent']
     if d.act == 'report' and d.tone == 'urgent':
         return 'Speak in English. An urgent update for your team. Project clearly, quick and confident, with a decisive finish.'
+    if d.act == 'recovery' and actor == 'Sohee':
+        return ('Speak in English. The danger is over. Relieved but still on duty. '
+                'Speak clearly, then let your voice settle.')
     if d.act == 'recovery':
         return 'Speak in English. The emergency has passed. Give the all clear with quiet relief. Still on duty, composed and clearly audible.'
+    if d.act == 'order' and d.tone == 'frustrated' and '!' in line.spoken:
+        return ('Speak in English. A short, sharp order under fire. Angry but controlled. '
+                'Stress the first verb and project clearly.')
+    if d.act == 'order' and d.tone in ('tense', 'urgent'):
+        if re.match(r'(helm|tactical|engineering|science|operations|communications),', line.spoken, re.I):
+            return ('Speak in English. A senior officer giving a precise order under pressure. '
+                    'Stress the action, then finish low and firm.')
+        return ('Speak in English. Issue a direct urgent order to your team. '
+                'Stress the action. Clipped, clear and firm.')
     if d.act == 'order' and d.tone == 'frustrated':
         return 'Speak in English. Frustrated but professional. Fast, firm and clear. No shouting, speak in one breath.'
     if d.act == 'order':
@@ -189,7 +216,7 @@ def load(root):
         parts = model.generate_custom_voice(text=text, language='English',
                     speaker=speaker(line.voice.seed, line.voice.bank), instruct=direction(line),
                     temperature=.73, max_tokens=min(250, 26+len(text)*2),
-                    verbose=False, stream=True, streaming_interval=.48)
+                    verbose=False, stream=True, streaming_interval=STREAM_INTERVAL)
         for part in parts:
             y = np.asarray(part.audio, dtype='f').ravel()
             if part.sample_rate != RATE or not np.isfinite(y).all():
@@ -202,5 +229,8 @@ def load(root):
         habit = line.voice.cadence(line.delivery.act)
         if line.delivery.act == 'acknowledgement':
             habit = replace(habit, spacing=max(.68, min(.9, line.delivery.pause)))
+        elif line.delivery.act == 'recovery' and speaker(line.voice.seed, line.voice.bank) == 'Sohee':
+            # Keep the breath, shorten the unusually long silence after it.
+            habit = replace(habit, spacing=.56)
         return shape(parts, habit)
     return synth

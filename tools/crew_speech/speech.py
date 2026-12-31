@@ -117,14 +117,20 @@ def unpack(payload):
 def interpret(text, tone):
     if text.endswith('?'):
         return 'question'
-    if tone == 'urgent' and re.search(r'\b(brace|torpedoes|incoming|collision|impact|red alert|overload)\b', text, re.I):
+    if tone == 'urgent' and re.search(r'\b(?:brace|incoming|collision|impact|red alert)\b', text, re.I):
         return 'warning'
     if re.search(r'\b(bearing|heading|course)\s+\d', text, re.I):
         return 'readout'
     if tone == 'relieved':
         return 'recovery'
-    if re.match(r'(?:I need |Raise |Lower |Divert |Route |Engage |Disengage |Hold |Fire\b)', text, re.I):
+    # Don't mistake a tactical status ("Fire on deck ...") for a firing order.
+    command = re.sub(r'^(?:helm|tactical|engineering|science|operations|communications),\s*', '', text, flags=re.I)
+    if re.match(r'(?:I need |Raise |Lower |Divert |Route |Engage |Disengage |Hold |Cut |Switch |'
+                r'Reverse |Stand by\b|Hard (?:to )?(?:port|starboard)\b|Fire(?:[.!]|$| (?:phasers|torpedo(?:es)?|at|when)\b))',
+                command, re.I):
         return 'order'
+    if tone == 'urgent' and re.search(r'\b(torpedo(?:es)?|overload)\b', text, re.I):
+        return 'warning'
     return 'report'
 
 

@@ -49,6 +49,23 @@ struct FBridgeSpeechState
 {
 	FProcHandle Worker;
 	FString Queue, Cache, Bank;
+	FString Interpreter, Arguments, WorkingDirectory;
+	bool bLaunchFailed = false;
+
+	// Shared by the startup prediction and later misses. A silent bridge needs no process.
+	bool EnsureWorker()
+	{
+		if (Worker.IsValid()) { return true; }
+		if (bLaunchFailed) { return false; }
+		if (FFileHelper::SaveStringToFile(TEXT("1"), *(Queue / TEXT("alive"))))
+		{
+			Worker = FPlatformProcess::CreateProc(*Interpreter, *Arguments, false, true, true, nullptr, -1, *WorkingDirectory, nullptr);
+		}
+		bLaunchFailed = !Worker.IsValid();
+		if (bLaunchFailed) { UE_LOG(LogTemp, Warning, TEXT("CrewSpeech could not start synthesis. Keeping cached speech and text.")); }
+		else { UE_LOG(LogTemp, Log, TEXT("CrewSpeech started synthesis worker.")); }
+		return !bLaunchFailed;
+	}
 	FString Model;
 	bool bReadLive = false;
 	BridgeSpeech::FLine Stream;
@@ -233,7 +250,9 @@ void UCrewSpeech::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		State->Bank = Root / TEXT("Banks") / Bank;
 	}
-	State->Worker = FPlatformProcess::CreateProc(*Python, *Args, false, true, true, nullptr, -1, *Root, nullptr);
+	State->Interpreter = Python;
+	State->Arguments = Args;
+	State->WorkingDirectory = Root;
 	Ticker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UCrewSpeech::Pump), .03f);
 	UE_LOG(LogTemp, Log, TEXT("CrewSpeech enabled. Cache %s"), *State->Cache);
 #endif
@@ -286,7 +305,7 @@ uint64 UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool b
 	{
 		return bWarm ? 0 : S.NextTurn++;
 	}
-	const FString Tone = Delivery(Member, Text, bEmergency);
+	const FString Tone = !bEmergency && Act == ECrewSpeechAct::Recovery ? TEXT("relieved") : Delivery(Member, Text, bEmergency);
 	const TCHAR* Bank = Member.Pronoun == TEXT("he") ? TEXT("m") : Member.Pronoun == TEXT("she") ? TEXT("f") : TEXT("x");
 	FString Phrase = Text.Replace(TEXT("\n"), TEXT(" ")).Replace(TEXT("\r"), TEXT(" ")).TrimStartAndEnd();
 	if (Phrase.IsEmpty()) { return 0; }
@@ -377,8 +396,15 @@ uint64 UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool b
 		S.LastAt = Now;
 		if (!bEmergency) { Take = (Take + 1) % 4; }
 	}
+	// Even when the alert is cached, load the model during bridge setup so
+	// a new order will not wait for the Python interpreter and Metal weights.
+	if (bWarm && Line.bCached && !S.Worker.IsValid() && !FParse::Param(FCommandLine::Get(), TEXT("CrewVoiceOnDemand")))
+	{
+		S.EnsureWorker();
+	}
 	if (!Line.bCached)
 	{
+		if (!S.EnsureWorker()) { return 0; }
 		const FString Suffix = FString(TEXT("-")) + FGuid::NewGuid().ToString();
 		const FString Stem = S.Queue / ((bWarm ? TEXT("2-") : bEmergency ? TEXT("0-") : TEXT("1-")) + Line.Key + Suffix);
 		if (!bWarm && !Line.bAside) { Line.Live = Stem + TEXT(".live"); }
@@ -474,9 +500,9 @@ bool UCrewSpeech::Pump(float DeltaTime)
 {
 	auto& S = *State;
 	const double Now = FApp::GetCurrentTime();
-	if (Now >= S.Pulse)
+	if (S.Worker.IsValid() && Now >= S.Pulse)
 	{
-		if (!S.Worker.IsValid() || !FPlatformProcess::IsProcRunning(S.Worker))
+		if (!FPlatformProcess::IsProcRunning(S.Worker))
 		{
 			UE_LOG(LogTemp, Warning, TEXT("CrewSpeech worker exited. Continuing with bridge text."));
 			StopVoice();

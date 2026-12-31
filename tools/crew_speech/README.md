@@ -1,6 +1,6 @@
 # Local bridge speech
 
-R160 is an opt-in source-build experiment for a trusted checkout. It uses the game's existing crew and bridge messages. It does not replace the captain's speech recognition, send dialogue to a service or bundle Python or model weights with the game. Shipping, dedicated servers, commandlets and runs with `-NoSound` skip the worker.
+R161 is an opt-in source-build experiment for a trusted checkout. It uses the game's existing crew and bridge messages. It does not replace the captain's speech recognition, send dialogue to a service or bundle Python or model weights with the game. Shipping, dedicated servers, commandlets and runs with `-NoSound` skip the worker.
 
 ## Set up
 
@@ -19,6 +19,30 @@ cp SHA256SUMS "$root/"
 ```
 
 Add `-CrewVoiceRoot="$HOME/SlonkVoices"` to the Development editor's `-game` command. This runs the environment's interpreter with the repository worker. Use only a directory you trust. To disable it, remove the flag. Windows uses `.venv/Scripts/python.exe` and still needs native validation. Check frontend, voice and model distribution rights before packaging.
+
+## R161 commands and battle reports
+
+The shared speech planner recognizes station addresses, maneuver orders and damage reports. A request to fire torpedoes and an incoming torpedo call have different delivery. Explicit speech acts still take precedence. The planner changes how a line sounds. The game continues to decide which lines are emergencies and when a reply is allowed.
+
+Qwen separates a location warning from an impact order. A sharp instruction, a strained request for help and a relieved report have distinct directions. These are original performances using the stock voices. The reference listening informed the phrasing and pauses only. Both model caches move to revision 4 because the shared planner changed. Existing audio is left in its original folder.
+
+Qwen decodes ten codec frames in one 800 ms block. The worker can publish this first block after gain and cadence processing if at least 690 ms is available. R160 needed two six-frame blocks before playback. A longer block reduces decoder invocations and can delay cancellation of ongoing model work until the next block. Unreal still interrupts the playing audio immediately.
+
+The normal startup alert prediction prepares synthesis even when the alert itself is cached. **Off** suppresses this prediction. Enabling speech later can incur a cold start. For an already populated cache, add `-CrewVoiceOnDemand` to skip launching Python until the first uncached request or prediction. This saves loading model weights during a fully cached session. A miss can take several seconds to load the model, so use the default for live play with unfamiliar lines. Once started, the worker stays available until shutdown.
+
+### Reproduce the command drill
+
+Use the R159 Mac device setup below with an isolated save directory, `command.txt` and `-CrewMixTest=35`. Choose **All** at **110%**. Run once with a fresh cache and again in the same directory with `-CrewVoiceOnDemand`. The second pass should have ten cache hits and no `CrewSpeech started synthesis worker` line. A different crew or an unrelated new report can require new synthesis.
+
+The six scripted triggers use copies of the current officers. Their four replies are linked to their initiating turns. The test exercises spoken commands, a warning, a power failure and recovery without issuing flight orders. For a comparison that changes actual power and alert state, use `exchanges.txt` with `-CrewMixTest=49`.
+
+### R161 measurements
+
+The 14-line Mac reference run at 110% used an empty cache, 1280 × 720 rendering at 85% screen percentage, and a 30 FPS cap. Across the seven uncached lines initiating exchanges or alerts, median request-to-play time was 668 ms versus 793 ms in R160. The five reply gaps measured in the recorded mix had a median of 221 ms versus 266 ms. The render averaged 14.6 FPS versus 13.5 FPS. The game mixer reported two underrun warnings versus one. Neither run exhausted a crew speech stream. These are individual runs with variable system load.
+
+A fully cached command drill with on-demand loading played ten lines without launching the model. The six opening calls had a median delay of 64 ms. With only the startup alert cached, on-demand loading delayed the first order by 4.24 seconds and a warning interrupted the exchange. That is why the startup prediction still loads the worker by default.
+
+One mixed-cache run exhausted the speech buffer during a frame stall. A repeat with the same setup and only the alert cached played all ten new lines, with a median delay of 768 ms for the six opening calls. The speech stream stayed fed, but the mixer reported three underrun warnings and the render averaged 8.9 FPS. The game-only recordings measure the engine mix, not physical speaker output. Faster startup does not guarantee smooth rendering or uninterrupted audio under load.
 
 ## R160 player preferences
 
@@ -64,7 +88,7 @@ In isolated Mac editor runs at 1280 × 720, the five audible reply gaps had a me
 The officer seed sets a small, repeatable variation in pace, clause spacing and consonant brightness. Species set the baseline. A change of station, mood or take keeps those habits. Warning and readout delivery bypasses the extra variation to protect the timing of urgent calls and groups of digits. The game still chooses the officer and urgency. All model-specific casting and direction stay inside the adapters.
 
 - Kokoro has eight base pairs in each voice pool, with a continuous blend per officer. The shared tempo and pause adjustments feed its phoneme controls. Its existing pitch, presence and resonance settings remain separate.
-- Qwen offers Vivian, Sohee, Ryan, Aiden, Dylan and Uncle Fu. It uses natural-language direction plus continuous processing of the audio. Playback rate also shifts pitch slightly. An 80 ms guard keeps the spacing adjustment away from brief consonant closures. The first prefix uses 960 ms of model output, and the worker accepts 840 ms of processed audio so a faster speaker can begin without waiting another generation step.
+- Qwen offers Vivian, Sohee, Ryan, Aiden, Dylan and Uncle Fu. It uses natural-language direction plus continuous processing of the audio. Playback rate also shifts pitch slightly. An 80 ms guard keeps the spacing adjustment away from brief consonant closures. The first prefix uses 800 ms of model output, and the worker accepts 690 ms of processed audio so a faster speaker can begin without waiting another generation step.
 - The four reference officers keep their base voices. Expanding the pools recasts about half the Qwen male pool and a quarter of Kokoro assignments once. There is no change to save data. Model revisions isolate generated clips. Manually selected audio banks still use exact request keys, so rebuild them to match the new voices.
 
 ### Audition and verify
@@ -125,7 +149,7 @@ Use the editor recording setup below with `delivery.txt`, `-CrewMixTest=49` and 
 - Human, Vulcan, Klingon, Andorian, Tellarite, Orion, Romulan and Caitian profiles alter resonance, pace or articulation. Unlisted species use the neutral treatment. Presets do not change roster generation or assign an accent to a species.
 - Each routine line rotates through four takes per person and mood. The sequence restarts on launch. A single urgent reading permits preparing the tactical officer's red alert at startup. Priority stops routine playback and removes stale requests. An inference already running may finish before an uncached warning can be rendered.
 - A local process writes 24 kHz mono PCM atomically. Unreal reads audio on a background thread and plays it through the game mixer. The queue holds up to three lines. Stale replies expire after eight seconds, alerts after twelve. Push-to-talk has priority over playback. During automatic listening, microphone input is silenced while crew speak. This is half duplex and has no acoustic echo cancellation.
-- Local request files contain dialogue. The persistent clip cache under `Saved/CrewSpeech/kokoro/3/clips` is bounded to 96 MiB by creation time. Delete the cache with the game closed to forget the audio. Bump the cache version when replacing weights or changing the render recipe.
+- Local request files contain dialogue. The persistent clip cache under `Saved/CrewSpeech/kokoro/4/clips` is bounded to 96 MiB by creation time. Delete the cache with the game closed to forget the audio. Bump the cache version when replacing weights or changing the render recipe.
 
 ## R155 crew timing and a second voice model
 
@@ -161,10 +185,10 @@ Use the separate MLX environment and model from the offline comparison above. Ru
 
 The officer seed and voice bank choose one of six stock speakers. Reassignment and promotion keep that speaker. Stress, phrasing and take number can change delivery or sampling. The drill’s four officers have distinct voices. Other rosters can share speakers. These are model presets with no actor recordings. Qwen has its own intonation and does not apply Kokoro’s species filters.
 
-- The worker estimates one gain from the first 960 ms of speech. It processes that prefix and appends later audio from 480 ms model chunks while Unreal plays. Short lines and background remarks can use completed clips. A chunk is a transport unit, never a new utterance.
+- The worker estimates one gain from the first 800 ms of speech. It processes that prefix and appends later audio from 800 ms model chunks while Unreal plays. Short lines and background remarks can use completed clips. A chunk is a transport unit, never a new utterance.
 - A private job ID keeps an interrupted take separate from a later request. Unreal reads only new samples from the active file and continues at the same byte offset when the worker publishes the completed clip. A cancelled or failed generation leaves no partial cache entry.
 - Startup prepares the head of tactical’s red alert. Calling red alert predicts the same officer’s next all-clear. Predictions do not change captions, issue orders or advance take rotation. Unrelated speech can preempt a prediction between chunks. Different duty officers or changes in delivery can miss the prediction.
-- Completed clips occupy up to 96 MiB under `Saved/CrewSpeech/qwen/3/clips`. They contain dialogue and survive restarts. Clear this folder with the game closed after changing models or voice settings. Change the cache namespace when changing the render recipe.
+- Completed clips occupy up to 96 MiB under `Saved/CrewSpeech/qwen/4/clips`. They contain dialogue and survive restarts. Clear this folder with the game closed after changing models or voice settings. Change the cache namespace when changing the render recipe.
 
 ### Reproducing the live and restart comparison
 

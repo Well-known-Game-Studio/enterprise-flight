@@ -4,7 +4,7 @@ import unittest
 
 import numpy as np
 
-from live_qwen import shape, speaker
+from live_qwen import PREBUFFER as GAIN_WINDOW, STREAM_INTERVAL, level, shape, speaker
 from speech import DIALECTS, RATE, Voice, plan
 from worker import PREBUFFER
 
@@ -43,12 +43,13 @@ class TestCadence(unittest.TestCase):
         self.assertEqual(len(results), len(DIALECTS))
 
     def test_first_prefix_ready_without_extra_inference_step(self):
+        self.assertEqual(GAIN_WINDOW, int(STREAM_INTERVAL * RATE))
         def parts():
-            yield b'\x44\x20' * 23040
+            yield np.sin(np.arange(GAIN_WINDOW) * .07) * .06
             self.fail('Waited for another block')
         for species in DIALECTS:
             habit = Voice(0xffffffff, 'm', species).cadence('report')
-            self.assertGreaterEqual(len(next(shape(parts(), habit))), PREBUFFER * 2)
+            self.assertGreaterEqual(len(next(shape(level(parts(), 'tense'), habit))), PREBUFFER * 2)
 
     def test_quiet_gaps_only(self):
         audio = np.full(RATE, 4200, '<i2')

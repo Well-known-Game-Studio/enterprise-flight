@@ -79,6 +79,35 @@ class TestDelivery(unittest.TestCase):
                      'Confirmed. We have an object on our port side just beyond the inner marker.'):
             self.assertIsNone(linked_reply(self.line(text, act='acknowledgement')))
 
+    def test_orders_and_alerts_with_similar_words(self):
+        for words, act in (
+            ('Helm, reverse engines!', 'order'), ('Cut the power!', 'order'),
+            ('Fire torpedoes!', 'order'), ('Tactical, fire phasers.', 'order'),
+            ('Fire on deck four.', 'report'), ('Torpedo! Starboard!', 'warning'),
+            ('Incoming, bearing 123!', 'warning'), ('Helm, course 092.', 'readout'),
+            ('Holding course.', 'report'), ('Switch to manual?', 'question')):
+            with self.subTest(words=words):
+                cue = self.line(words, tone='urgent')
+                self.assertEqual(cue.delivery.act, act)
+                self.assertEqual(cue.text, words)
+
+    def test_hazard_location_and_impact_have_different_accents(self):
+        alert = self.line('Incoming torpedoes! Starboard quarter!', tone='urgent')
+        impact = self.line('Port shields down! Brace for impact!', tone='urgent')
+        self.assertIn('direction', direction(alert))
+        self.assertIn('Shout', direction(impact))
+        self.assertEqual(alert.voice, impact.voice)
+        self.assertEqual(self.line('Incoming!', tone='urgent', act='report').delivery.act, 'report')
+
+    def test_direction_distinguishes_assignment_and_stress(self):
+        def direct(words, tone):
+            return direction(self.line(words, tone=tone))
+        self.assertNotEqual(direct('Helm, hold your course.', 'tense'), direct('Hold your course.', 'tense'))
+        self.assertNotEqual(direct('Cut the power!', 'frustrated'), direct('Cut the power!', 'tense'))
+        def reply(words):
+            return direction(self.line(words, act='acknowledgement', tone='anxious'))
+        self.assertNotEqual(reply("I've lost the controls!"), reply('Give me a second!'))
+
     def test_readout_is_precise_even_under_pressure(self):
         line = self.line('Bearing 014. Shields 53%.', tone='anxious')
         self.assertEqual(line.spoken, 'Bearing zero one four. Shields 53 percent.')

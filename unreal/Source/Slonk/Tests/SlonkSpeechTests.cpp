@@ -233,7 +233,16 @@ void RunBridgeCue(UShipSystemsComponent* Systems, int32 Index)
 		{ D::Engineering, .50f, .55f, false, TEXT("Helm, do you still have steering?"), false, ECrewSpeechAct::Question },
 		{ D::Helm, .75f, .4f, false, TEXT("Barely. She's pulling hard to port."), false, ECrewSpeechAct::Acknowledgement },
 		{ D::Tactical, .48f, .53f, false, TEXT("Can you hold that course?"), false, ECrewSpeechAct::Question },
-		{ D::Helm, .34f, .6f, false, TEXT("I can hold it."), false, ECrewSpeechAct::Acknowledgement }
+		{ D::Helm, .34f, .6f, false, TEXT("I can hold it."), false, ECrewSpeechAct::Acknowledgement },
+		{ D::Tactical, .54f, .6f, false, TEXT("Helm, hold your course. Wait for my mark."), false, ECrewSpeechAct::Order },
+		{ D::Helm, .52f, .6f, false, TEXT("Holding course."), false, ECrewSpeechAct::Acknowledgement },
+		{ D::Tactical, .8f, .4f, true, TEXT("Incoming torpedoes! Starboard quarter!"), false, ECrewSpeechAct::Warning },
+		{ D::Engineering, .44f, .12f, false, TEXT("Cut the power! That relay is still live."), false, ECrewSpeechAct::Order },
+		{ D::Helm, .92f, .4f, false, TEXT("I can't! I've lost the controls!"), false, ECrewSpeechAct::Acknowledgement },
+		{ D::Engineering, .54f, .5f, false, TEXT("Switch to the manual bypass. Now."), false, ECrewSpeechAct::Order },
+		{ D::Helm, .92f, .4f, false, TEXT("It's jammed. Give me a second!"), false, ECrewSpeechAct::Acknowledgement },
+		{ D::Helm, .38f, .7f, false, TEXT("I've got the helm back. We're clear."), false, ECrewSpeechAct::Recovery },
+		{ D::Engineering, .24f, .7f, false, TEXT("Good. Keep her steady."), false, ECrewSpeechAct::Acknowledgement }
 	};
 	if (Index < 0 || Index >= int32(UE_ARRAY_COUNT(Cues))) { return; }
 	const auto& Cue = Cues[Index];
@@ -250,7 +259,7 @@ void RunBridgeCue(UShipSystemsComponent* Systems, int32 Index)
 	UE_LOG(LogTemp, Log, TEXT("BridgeCue %d %s %s"), Index, *Officer.FullName(), *UCrewSpeech::Style(Officer));
 	Systems->ReportAs(Officer.Styled(), Cue.Words, FLinearColor::White);
 	const uint64 Turn = Speech->Speak(Officer, Cue.Words, Cue.bAlarm, false, nullptr, Cue.bAside, Cue.Act);
-	if (Turn && Index >= 19 && Cue.Act == ECrewSpeechAct::Question && Index + 1 < int32(UE_ARRAY_COUNT(Cues)))
+	if (Turn && Index + 1 < int32(UE_ARRAY_COUNT(Cues)) && Cues[Index + 1].Act == ECrewSpeechAct::Acknowledgement)
 	{
 		const auto& Answer = Cues[Index + 1];
 		if (const auto* Respondent = Roster->Head(Answer.Post))

@@ -12,9 +12,9 @@ if __name__ == '__main__':
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from speech import RATE, load_adapter, plan, unpack
 
-# A 960 ms model prefix may be shorter after an officer's cadence adjustment.
+# An 800 ms model prefix may be shorter after an officer's cadence adjustment.
 # Avoid waiting another inference step for officers who speak quickly.
-PREBUFFER = RATE * 84 // 100
+PREBUFFER = RATE * 69 // 100
 LIMIT = 96 * 1024 * 1024
 
 
