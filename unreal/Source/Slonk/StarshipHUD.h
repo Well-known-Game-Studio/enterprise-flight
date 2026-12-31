@@ -103,10 +103,21 @@ public:
 	TArray<TWeakObjectPtr<AActor>> HungUp;
 	/** Who stands where on the corner display's lists. */
 	FCornerPlaces CornerPlaces;
+	/** What the scanners were last on, and when they were still at it (seconds of the world's). */
+	TWeakObjectPtr<AActor> LastRead;
+	double LastReadAt = -1.0e9;
 	/** The corner display: the captain picks a tab. */
 	void PickTab(ECornerTab To) { bShowMinimap = true; Corner.Pick(To); }
 	/** What stands on the corner display now. */
 	void ReadCorner(FCornerReadout& Out);
+	/** Whether the corner is drawn (the settings'), or in words alone. */
+	bool IsCornerDrawn() const;
+	TOptional<bool> CornerDrawnForTest;
+	/** The map as it was last laid out, in the display's units; none, when it is not up. */
+	const struct FCornerMap* GetMap() const { return GFrameCounter <= MapAt + 2 ? Map.Get() : nullptr; }
+	void LayMapForTest() { GatherNavObjects(true); LayMap(CornerFrom(), FVector2D::ZeroVector, 1.f); }
+	/** What of all this the course is laid for: how far off, and to its surface. */
+	double RangeOfTarget(const AActor* From);
 	const FCornerTurn& GetCorner() const { return Corner; }
 	class UScienceLogSubsystem* ScienceLog() const;
 
@@ -203,6 +214,10 @@ private:
 	TArray<FBox2D> Taken;
 	int32 Reserved = 0;
 	void DrawMinimap(const AActor* Ship, float UIScale);
+	/** Where everything on it is; and the marks of what can be pointed at, for a map whose corner is there in the view. */
+	const FCornerMap& LayMap(const AActor* From, const FVector2D& At, float UIScale);
+	const AActor* CornerFrom() const;
+	TSharedPtr<FCornerMap> Map; uint64 MapAt = 0;
 	/** Whether a nav object is in the science log already. */
 	bool IsScanned(const FNavObject& O) const;
 	/** A small tick mark: the object is catalogued. */
@@ -212,7 +227,7 @@ private:
 	void DrawArc(float CX, float CY, float R, float FromDeg, float ToDeg, const FLinearColor& Color, int32 Segments = 12, float Thickness = 1.f);
 	/** The nav target's colour this frame: white pulsing toward the accent, apart from the kind colours. */
 	FLinearColor NavTargetColor() const;
-	FVector2D MinimapProject(const FVector& Relative, double Scale, float CX, float CY, float YawDeg) const;
+	FVector2D MinimapProject(const FVector& Relative, double Scale, const FVector2D& Mid, float YawDeg) const;
 
 	UPROPERTY() TObjectPtr<class UFont> CanvasFace;
 	TArray<FNavObject> NavObjects;

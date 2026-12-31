@@ -366,7 +366,7 @@ void UShipConductComponent::Utter(AStarshipPawn& Us, const FString& Words, bool 
 {
 	if (Words.IsEmpty() || !Us.Systems) { return; }
 	const AProceduralStarship* S = Ship();
-	LastWords = Words;
+	LastWords = Words; SaidAt = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 	// (Whatever she keeps from the board, a captain on the screen can be seen to be a Klingon.)
 	const FString Kind = SlonkWatch::KindOf(*S), Who = S->Declares() || UContactWatchComponent::KnownOf(this, S) == EContactKnown::Name ? S->GetDisplayName() : Kind.Left(1).ToUpper() + Kind.Mid(1);
 	Us.Systems->ReportAs(Who, TEXT("\u201c") + Words + TEXT("\u201d"), bHard ? FLinearColor(1.f, 0.6f, 0.4f) : FLinearColor(0.85f, 0.85f, 1.f));
@@ -451,6 +451,8 @@ TArray<UShipConductComponent*> UShipConductComponent::InHail(const AStarshipPawn
 	TArray<UShipConductComponent*> Out; for (const TPair<double, UShipConductComponent*>& F : Found) { Out.Add(F.Value); }
 	return Out;
 }
+
+double UShipConductComponent::SinceSaid() const { return GetWorld() ? GetWorld()->GetTimeSeconds() - SaidAt : 1.0e6; }
 
 FString UShipConductComponent::StateText() const
 {
