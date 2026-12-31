@@ -131,7 +131,15 @@ protected:
 	virtual FLinearColor FrameColor() const override { return Lcars::Tan; }
 
 private:
-	struct FSystemRow { ULcarsButton* PowerButton = nullptr; ULcarsButton* RepairButton = nullptr; };
+	struct FSystemRow
+	{
+		ULcarsButton* PowerButton = nullptr;
+		ULcarsButton* RepairButton = nullptr;
+		ULcarsButton* Source = nullptr;
+		ULcarsButton* Reserve = nullptr;
+		ULcarsButton* Second = nullptr;
+	};
+	int32 PendingSource = INDEX_NONE;
 	TArray<FSystemRow> Rows;
 	UPROPERTY() TObjectPtr<UVerticalBox> LogBox;
 	int32 LastLogCount = -1;

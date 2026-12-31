@@ -173,7 +173,22 @@ public:
 	/** "Divert power to shields": that system to 150 %, the others share what is left of the budget. */
 	UFUNCTION(BlueprintCallable, Category = "Ship|Orders") void DivertPower(EShipSystem To);
 	UFUNCTION(BlueprintCallable, Category = "Ship|Orders") void BalancePower();
-	/** Put the damage-control team on one system; "auto" (Count) lets the chief engineer pick the worst. */
+	// One switchable tie between two buses, plus an independent battery.
+	float FeedCapacity(EShipSystem System) const;
+	float ReserveCharge() const { return Battery; }
+	EShipSystem Donor() const { return FeedFrom; }
+	EShipSystem Recipient() const { return FeedTo; }
+	EShipSystem EmergencyLoad() const { return Auxiliary; }
+	FString CheckTransfer(EShipSystem From, EShipSystem To) const;
+	FString CheckReserve(EShipSystem To) const;
+	bool TransferPower(EShipSystem From, EShipSystem To);
+	bool UseReserve(EShipSystem To);
+	void SecureReserve();
+	FString PowerReport() const;
+	void SetSecondPriority(EShipSystem System);
+	EShipSystem SecondPriority() const { return TeamTwo; }
+	int32 WorkingTeam(EShipSystem System) const;
+	/** Count releases both assignments to the chief engineer. */
 	UFUNCTION(BlueprintCallable, Category = "Ship|Orders") void SetRepairPriority(EShipSystem System);
 	/** Sickbay works the critical first (default) or returns the walking wounded to duty first. */
 	UFUNCTION(BlueprintCallable, Category = "Ship|Orders") void SetTriage(ETriage NewTriage);
@@ -190,7 +205,7 @@ public:
 	int32 GetReinforcedFacing() const { return ReinforcedFacing; }
 	static FString FacingName(int32 Facing);
 	/** Dev: set a system's integrity outright. */
-	void DevSetIntegrity(EShipSystem System, float Integrity) { Systems[(int32)System].Integrity = FMath::Clamp(Integrity, 0.f, 1.f); }
+	void DevSetIntegrity(EShipSystem System, float Integrity) { Systems[(int32)System].Integrity = FMath::Clamp(Integrity, 0.f, 1.f); UpdatePower(0.f); }
 
 	// ---- what happens to the ship ----
 	/** Called by the pawn when a hit lands: some of what got through the shields breaks something. */
@@ -236,7 +251,7 @@ public:
 	 *  it came to that, and only what they wanted is gone. */
 	void Beaten(const class ASpaceVessel& By, bool bStruck);
 	bool IsCrippled() const { return bCrippled; }
-	void RestoreDamage(bool bDisabled, TConstArrayView<float> Values);
+	void RestoreDamage(bool bDisabled, TConstArrayView<float> Values, float Charge = 1.f);
 	/** Something from a ship that has cause to be grateful, for what we did (At: "at Sirius"). */
 	void TakeGift(const class ASpaceVessel& From, const FString& At);
 	/** As far as her own people can mend a system: all the way, unless she is crippled. */
@@ -280,7 +295,7 @@ public:
 	/** The senior staff. Edit here to rename the crew. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|Crew")
 	TArray<FOfficer> Officers;
-	/** Repair rate per second for the team's priority system; others heal at a third of it. */
+	/** First team rate. Second team works at two thirds, local crews at one third. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship") float RepairPerSecond = 0.008f;
 	/** How much integrity one point of hull damage takes from a system it hits. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship") float DamagePerHullPoint = 0.004f;
@@ -300,6 +315,12 @@ private:
 	EAlertState Alert = EAlertState::Green;
 	EStation Conn = EStation::Count;
 	EShipSystem RepairPriority = EShipSystem::Count;		// Count = the chief picks
+	EShipSystem TeamTwo = EShipSystem::Count;
+	EShipSystem Working[2] = { EShipSystem::Count, EShipSystem::Count };
+	EShipSystem FeedFrom = EShipSystem::Count, FeedTo = EShipSystem::Count;
+	EShipSystem Auxiliary = EShipSystem::Count;
+	float Battery = 1.f;
+	void UpdatePower(float Seconds);
 	TArray<FBridgeLogEntry> Log;
 	int32 LogRevision = 0;
 	float ReportCooldown[(int32)EShipSystem::Count] = { 0 };
@@ -342,6 +363,7 @@ private:
 	bool bBaseCached = false;
 	void CacheBase();
 	void ApplyEffects();
+	void AssignTeams();
 	void TickRepairs(float DeltaTime);
 	bool bCrippled = false;
 	/** What By takes off us, in words. */

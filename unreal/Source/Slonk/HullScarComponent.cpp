@@ -434,11 +434,13 @@ void UHullScarComponent::Capture(AActor* Ship, FHullDamage& Data)
 {
 	Data.Wounds.Reset();
 	Data.SystemIntegrity.Reset();
+	Data.ReserveCharge = 1.f;
 	Data.SectorIntegrity.Reset();
 	Data.bCrippled = false;
 	if (const auto* Pilot = Cast<AStarshipPawn>(Ship); Pilot && Pilot->Systems)
 	{
 		Data.bCrippled = Pilot->Systems->IsCrippled();
+		Data.ReserveCharge = Pilot->Systems->ReserveCharge();
 		for (int32 I = 0; I < static_cast<int32>(EShipSystem::Count); ++I)
 		{
 			Data.SystemIntegrity.Add(Pilot->Systems->GetSystem(static_cast<EShipSystem>(I)).Integrity);
@@ -482,9 +484,9 @@ void UHullScarComponent::Restore(AActor* Ship, const FHullDamage& Data)
 	}
 	else if (auto* Player = Cast<AStarshipPawn>(Ship))
 	{
-		if (Player->Systems && (Data.bCrippled || !Data.SystemIntegrity.IsEmpty()))
+		if (Player->Systems && (Data.bCrippled || !Data.SystemIntegrity.IsEmpty() || Data.ReserveCharge<1.f))
 		{
-			Player->Systems->RestoreDamage(Data.bCrippled, Data.SystemIntegrity);
+			Player->Systems->RestoreDamage(Data.bCrippled, Data.SystemIntegrity, Data.ReserveCharge);
 		}
 		Hull = Player->ShipMesh;
 		Player->HullIntegrity = FMath::Max(1.f, 100.f * Data.Integrity);

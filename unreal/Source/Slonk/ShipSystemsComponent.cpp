@@ -416,8 +416,9 @@ void UShipSystemsComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	// cooldowns below are the player's and keep the frame's.
 	const float Sim = UGameClockSubsystem::Sim(this, DeltaTime);
 	TickRepairs(Sim);
-	if (bCrewModel) { TickLifeSupport(Sim); TickCrew(Sim); TickRoster(Sim, DeltaTime); }
 	TickResupply(Sim);
+	UpdatePower(Sim);
+	if (bCrewModel) { TickLifeSupport(Sim); TickCrew(Sim); TickRoster(Sim, DeltaTime); }
 	ApplyEffects();
 	for (float& C : ReportCooldown) { C = FMath::Max(0.f, C - DeltaTime); }
 	MedicalReportCooldown = FMath::Max(0.f, MedicalReportCooldown - DeltaTime);
@@ -674,7 +675,7 @@ FString UShipSystemsComponent::Plunder(const ASpaceVessel& By)
 	}
 }
 
-void UShipSystemsComponent::RestoreDamage(bool bDisabled, TConstArrayView<float> Values)
+void UShipSystemsComponent::RestoreDamage(bool bDisabled, TConstArrayView<float> Values, float Charge)
 {
 	bCrippled = bDisabled;
 	for (int32 Index = 0; Index < Systems.Num(); ++Index)
@@ -682,6 +683,11 @@ void UShipSystemsComponent::RestoreDamage(bool bDisabled, TConstArrayView<float>
 		const float Value = Values.IsValidIndex(Index) && FMath::IsFinite(Values[Index]) ? Values[Index] : 1.f;
 		Systems[Index].Integrity = FMath::Clamp(Value, 0.f, MendsTo(static_cast<EShipSystem>(Index)));
 	}
+	Battery = FMath::IsFinite(Charge) ? FMath::Clamp(Charge,0.f,1.f) : 0.f;
+	FeedFrom = FeedTo = Auxiliary = EShipSystem::Count;
+	RepairPriority = TeamTwo = EShipSystem::Count;
+	AssignTeams();
+	UpdatePower(0.f);
 }
 
 void UShipSystemsComponent::Beaten(const ASpaceVessel& By, bool bStruck)
@@ -724,21 +730,38 @@ void UShipSystemsComponent::TakeGift(const ASpaceVessel& From, const FString& At
 	}
 }
 
+void UShipSystemsComponent::AssignTeams()
+{
+	// Reserve both valid assignments first. An idle team helps the
+	// worst remaining casualty, without displacing the other team.
+	auto NeedsWork = [this](EShipSystem Sys)
+	{
+		return Sys<EShipSystem::Count && Systems[int32(Sys)].Integrity<MendsTo(Sys);
+	};
+	Working[0] = NeedsWork(RepairPriority) ? RepairPriority : EShipSystem::Count;
+	Working[1] = NeedsWork(TeamTwo) ? TeamTwo : EShipSystem::Count;
+	for (EShipSystem& Job : Working)
+	{
+		if (Job!=EShipSystem::Count) { continue; }
+		float Worst = 1.f;
+		for (int32 i=0; i<Systems.Num(); ++i)
+		{
+			const auto Sys = EShipSystem(i);
+			if (Sys!=Working[0] && Sys!=Working[1] && NeedsWork(Sys) && Systems[i].Integrity<Worst)
+			{
+				Worst = Systems[i].Integrity;
+				Job = Sys;
+			}
+		}
+	}
+}
+
 void UShipSystemsComponent::TickRepairs(float DeltaTime)
 {
 	for (FCompartment& K : Compartments) { K.Damage = FMath::Max(0.f, K.Damage - RepairPerSecond * 0.6f * CrewFactor() * DeltaTime); }
-	// The chief's pick: the worst system, shields and warp first when tied.
-	EShipSystem Target = RepairPriority;
-	if (Target == EShipSystem::Count || Systems[(int32)Target].Integrity >= MendsTo(Target))
-	{
-		float Worst = 1.f; Target = EShipSystem::Count;
-		for (int32 i = 0; i < (int32)EShipSystem::Count; ++i)
-		{
-			if (Systems[i].Integrity < Worst - 1e-3f && Systems[i].Integrity < MendsTo((EShipSystem)i)) { Worst = Systems[i].Integrity; Target = (EShipSystem)i; }
-		}
-	}
+	AssignTeams();
 	// Nothing broken: the team patches the hull, slowly.
-	if (Target == EShipSystem::Count)
+	if (Working[0]==EShipSystem::Count && Working[1]==EShipSystem::Count)
 	{
 		if (AStarshipPawn* S = Ship())
 		{
@@ -762,17 +785,18 @@ void UShipSystemsComponent::TickRepairs(float DeltaTime)
 	for (int32 i = 0; i < (int32)EShipSystem::Count; ++i)
 	{
 		FShipSystemState& St = Systems[i];
-		const bool bTeam = (EShipSystem)i == Target;
+		const int32 Team = WorkingTeam(EShipSystem(i));
 		const float Best = MendsTo((EShipSystem)i);
-		St.bRepairing = bTeam && St.Integrity < Best;
+		St.bRepairing = Team!=0 && St.Integrity < Best;
 		if (St.Integrity < Best)
 		{
 			const float Before = St.Integrity;
 			// Repairs use spare parts; with the lockers empty the team cannibalises, at a quarter of the pace.
 			const float PartsK = Stores.SpareParts > 0.f ? 1.f : 0.25f;
-			St.Integrity = FMath::Min(Best, St.Integrity + RepairPerSecond * (bTeam ? 1.f : 0.33f) * CrewFactor() * PartsK * DeltaTime);
+			St.Integrity = FMath::Min(Best, St.Integrity + RepairPerSecond * (Team==1 ? 1.f : Team==2 ? .67f : .33f) * CrewFactor() * PartsK * DeltaTime);
 			Stores.SpareParts = FMath::Max(0.f, Stores.SpareParts - (St.Integrity - Before) * 0.12f);
 			if (Stores.SpareParts <= 0.f && !bPartsOutReported) { bPartsOutReported = true; Report(EStation::Engineering, TEXT("We're out of spare parts. I'm stripping what I can from the shuttles and the lounge."), FLinearColor(1.f, 0.6f, 0.4f)); }
+			if (St.Integrity>=Best && Team) { St.bRepairing=false; Working[Team-1]=EShipSystem::Count; }
 			if (Hurts[i].Mended(St.Integrity))
 			{
 				Report(EStation::Engineering, FString::Printf(TEXT("%s back to full."), *SystemName((EShipSystem)i)), FLinearColor(0.6f, 1.f, 0.6f));
@@ -797,6 +821,8 @@ void UShipSystemsComponent::DamageSystem(int32 Hit, float Loss, const FString& W
 	FShipSystemState& St = Systems[Hit];
 	const float Before = St.Integrity;
 	St.Integrity = FMath::Max(0.f, St.Integrity - Loss);
+	AssignTeams();
+	UpdatePower(0.f);
 	if (Hurts[Hit].IsNews(Before, St.Integrity) && ReportCooldown[Hit] <= 0.f)
 	{
 		ReportCooldown[Hit] = 6.f; Hurts[Hit].Tell(St.Integrity);
@@ -975,24 +1001,29 @@ float UShipSystemsComponent::WitsOf(const FCrewMember* Head, const FCrewMember* 
 
 void UShipSystemsComponent::DivertPower(EShipSystem To)
 {
-	// 150 % to the one, the rest share the remainder of the budget (Count systems at 100 % each).
-	const int32 N = (int32)EShipSystem::Count;
-	const float Rest = (N - 1.5f) / (N - 1);
-	for (int32 i = 0; i < N; ++i) { Systems[i].Power = (EShipSystem)i == To ? 1.5f : Rest; }
+	if (To>=EShipSystem::Count) { return; }
+	FeedFrom = EShipSystem::Count;
+	FeedTo = To;
+	UpdatePower(0.f);
 	Report(EStation::Engineering, FString::Printf(TEXT("Diverting power to %s."), *SystemName(To).ToLower()));
 }
 
 void UShipSystemsComponent::BalancePower()
 {
-	for (FShipSystemState& St : Systems) { St.Power = 1.f; }
+	FeedFrom = FeedTo = Auxiliary = EShipSystem::Count;
+	UpdatePower(0.f);
 	Report(EStation::Engineering, TEXT("Power balanced across all systems."));
 }
 
 void UShipSystemsComponent::SetRepairPriority(EShipSystem System)
 {
+	if (System>EShipSystem::Count) { return; }
+	if (System==EShipSystem::Count) { TeamTwo=EShipSystem::Count; }
+	else if (System==TeamTwo) { TeamTwo=RepairPriority; }
 	RepairPriority = System;
+	AssignTeams();
 	if (System == EShipSystem::Count) { Report(EStation::Engineering, TEXT("Damage control on the worst of it, as I see fit.")); }
-	else { Report(EStation::Engineering, FString::Printf(TEXT("Damage control team to %s."), *SystemName(System).ToLower())); }
+	else { Report(EStation::Engineering, FString::Printf(TEXT("Team one to %s."), *SystemName(System).ToLower())); }
 }
 
 bool UShipSystemsComponent::HandleOrder(const TArray<FString>& Args, FString& OutReply)

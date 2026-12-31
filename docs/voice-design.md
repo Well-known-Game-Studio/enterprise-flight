@@ -13,6 +13,8 @@ It is off until it is chosen in the settings (*Orders by voice*):
 
 The strip with that button is there whenever somebody may be listened to, also under a panel, and says whether it listens.
 
+Try “Transfer power from phasers to shields”, then “Power report”. See [Engineering](engineering.md) for battery and repair team orders.
+
 ## 1. What happens to a sound
 
 1. **The microphone** (`CaptainsVoice`) is the system's own. It is open only while somebody is listened to, and never while

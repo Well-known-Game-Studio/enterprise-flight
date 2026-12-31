@@ -331,6 +331,25 @@ bool FSlonkUIOddsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkUIEngineeringTest, "Slonk.UI.Engineering", UITestFlags)
+bool FSlonkUIEngineeringTest::RunTest(const FString&)
+{
+	if (!FSlateApplication::IsInitialized()) { return true; }
+	FUIStage S;
+	AStarshipPawn* Us=S.World->SpawnActor<AStarshipPawn>();
+	ULcarsPanel::StandInShip=Us;
+	auto* Panel=S.Open<UEngineeringPanel>();
+	auto* Sys=Us->Systems.Get();
+	TestTrue(TEXT("select source and load"),Panel->ClickButton(TEXT("Power from Phasers")) &&
+		Panel->ClickButton(TEXT("Power to Shields")) && Sys->Donor()==EShipSystem::Phasers && Sys->Recipient()==EShipSystem::Shields);
+	TestTrue(TEXT("reserve"),Panel->ClickButton(TEXT("Emergency power to Sensors")) && Sys->EmergencyLoad()==EShipSystem::Sensors);
+	TestTrue(TEXT("second team"),Panel->ClickButton(TEXT("Team two to Warp drive")) && Sys->SecondPriority()==EShipSystem::Warp);
+	TestTrue(TEXT("restore defaults"),Panel->ClickButton(TEXT("Balance Power")) && Panel->ClickButton(TEXT("Auto Repair")) &&
+		Sys->Recipient()==EShipSystem::Count && Sys->EmergencyLoad()==EShipSystem::Count && Sys->SecondPriority()==EShipSystem::Count);
+	ULcarsPanel::StandInShip=nullptr;
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkUIPanelsTest, "Slonk.UI.Panels", UITestFlags)
 bool FSlonkUIPanelsTest::RunTest(const FString& Parameters)
 {
@@ -693,8 +712,8 @@ bool FSlonkUIListTest::RunTest(const FString& Parameters)
 	// (Where it is on the screen, not where it should be.)
 	auto Seen = [&](int32 Index, const TCHAR* What)
 	{
-		const UWidget* W = L->RowWidget(Index); const FSlateRect View = S.Rect(L->GetScroll()), R = W ? S.Rect(W) : FSlateRect();
-		TestTrue(*FString::Printf(TEXT("%s: row %d %s is in the list %s"), What, Index, *S.Said(R), *S.Said(View)), W && S.Within(R, View) && R.GetSize().Y > 10.0);
+		const UWidget* W = L->RowWidget(Index); const FSlateRect ListBounds = S.Rect(L->GetScroll()), R = W ? S.Rect(W) : FSlateRect();
+		TestTrue(*FString::Printf(TEXT("%s: row %d %s is in the list %s"), What, Index, *S.Said(R), *S.Said(ListBounds)), W && S.Within(R, ListBounds) && R.GetSize().Y > 10.0);
 	};
 	Seen(Row, TEXT("its cap is in sight"));
 	S.Reachable(*this, TEXT("A crew file"));
@@ -1010,7 +1029,7 @@ bool FSlonkUIFlightTest::RunTest(const FString& Parameters)
 				TestTrue(*FString::Printf(TEXT("%s, %s: the course %s is in the window, between the two"), *On, *What, *FUIStage::Said(C)), FUIStage::Within(C, Window) && Apart(C, L) && Apart(C, R));
 				TestTrue(*FString::Printf(TEXT("%s, %s: the map's head %s is in the window, under the view's part"), *On, *What, *FUIStage::Said(Map)), FUIStage::Within(Map, Window) && Apart(Map, R) && Apart(Map, L));
 				TArray<FSlateRect> Covers; D->Covers(Covers);
-				auto Told = [&](const FSlateRect& Is) { for (const FSlateRect& C : Covers) { if (FUIStage::Within(Is, C, 2.f)) { return true; } } return false; };
+				auto Told = [&](const FSlateRect& Is) { for (const FSlateRect& Cover : Covers) { if (FUIStage::Within(Is, Cover, 2.f)) { return true; } } return false; };
 				TestTrue(*FString::Printf(TEXT("%s, %s: the markers are told of the column, of the view's part and of the course"), *On, *What), Told(L) && Told(R) && Told(C));
 			};
 			auto Whole = [&](const FString& What, const TCHAR* Label)

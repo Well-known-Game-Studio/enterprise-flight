@@ -122,11 +122,15 @@ bool FSlonkVoiceSayingsTest::RunTest(const FString&)
 	}
 	// Grammar and numeric argument both matter. An incorrect number can still
 	// resolve to the same order ID and hit the wrong piece of equipment.
-	for (const auto& Phrase : { TEXT("target sector three"), TEXT("aim at sector six"), TEXT("target center mass") })
+	for (const auto& Phrase : { TEXT("target sector three"), TEXT("aim at sector six"), TEXT("target center mass"),
+		TEXT("transfer power from phasers to shields"), TEXT("reroute power from shields to phasers"),
+		TEXT("emergency power to life support"), TEXT("secure emergency power"), TEXT("power report"),
+		TEXT("send repair team one to sensors"), TEXT("send repair team two to warp drive"),
+		TEXT("repair report"), TEXT("automatic repairs") })
 	{
 		const SlonkEar::FHeard H = SlonkEar::Listen(S, Clear(P, Phrase), P.Its.Num());
 		FOrder Spoken, Expected;
-		TestTrue(Phrase, Read(Us, Phrase, Expected) && Expected.Is(TEXT("target.sector")) &&
+		TestTrue(Phrase, Read(Us, Phrase, Expected) &&
 			Read(Us, H.Text(), Spoken) && Spoken==Expected);
 	}
 	for (const TCHAR* Same : { TEXT("target her"), TEXT("scan that ship"), TEXT("could you raise the shields"), TEXT("i want you to hail the enemy") }) { const SlonkEar::FHeard H = SlonkEar::Listen(S, Clear(P, Same), P.Its.Num()); TestEqual(*FString::Printf(TEXT("Heard as it was said (off by %.1f)"), H.Off()), H.Text(), FString(Same)); TestTrue(TEXT("and surely enough"), H.Off() < 7.f); }
