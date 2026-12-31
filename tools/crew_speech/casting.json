@@ -1,0 +1,14 @@
+[
+  {"seed": 3402795419, "bank": "f", "species": "Human", "style": "steady", "tone": "calm", "text": "Captain, we've picked up a distress call.", "speaker": "Imani Okonkwo", "voice": "Sohee"},
+  {"seed": 2291139593, "bank": "f", "species": "Vulcan", "style": "precise", "tone": "calm", "text": "Captain, we've picked up a distress call.", "speaker": "T'Lara", "voice": "Vivian"},
+  {"seed": 1053093759, "bank": "m", "species": "Human", "style": "steady", "tone": "calm", "text": "Captain, we've picked up a distress call.", "speaker": "Rhys Dahl", "voice": "Ryan"},
+  {"seed": 3856566712, "bank": "m", "species": "Vulcan", "style": "precise", "tone": "calm", "text": "Captain, we've picked up a distress call.", "speaker": "Sorek", "voice": "Aiden"},
+  {"seed": 834518482, "bank": "m", "species": "Andorian", "style": "brisk", "tone": "calm", "text": "Captain, we've picked up a distress call.", "speaker": "Test pilot", "voice": "Dylan"},
+  {"seed": 2258215376, "bank": "m", "species": "Klingon", "style": "steady", "tone": "calm", "text": "Captain, we've picked up a distress call.", "speaker": "Test commander", "voice": "Uncle_Fu"},
+  {"seed": 3402795419, "bank": "f", "species": "Human", "style": "steady", "tone": "urgent", "text": "Incoming fire! Brace for impact!", "speaker": "Imani Okonkwo", "voice": "Sohee"},
+  {"seed": 2291139593, "bank": "f", "species": "Vulcan", "style": "precise", "tone": "urgent", "text": "Incoming fire! Brace for impact!", "speaker": "T'Lara", "voice": "Vivian"},
+  {"seed": 1053093759, "bank": "m", "species": "Human", "style": "steady", "tone": "urgent", "text": "Incoming fire! Brace for impact!", "speaker": "Rhys Dahl", "voice": "Ryan"},
+  {"seed": 3856566712, "bank": "m", "species": "Vulcan", "style": "precise", "tone": "urgent", "text": "Incoming fire! Brace for impact!", "speaker": "Sorek", "voice": "Aiden"},
+  {"seed": 834518482, "bank": "m", "species": "Andorian", "style": "brisk", "tone": "urgent", "text": "Incoming fire! Brace for impact!", "speaker": "Test pilot", "voice": "Dylan"},
+  {"seed": 2258215376, "bank": "m", "species": "Klingon", "style": "steady", "tone": "urgent", "text": "Incoming fire! Brace for impact!", "speaker": "Test commander", "voice": "Uncle_Fu"}
+]

@@ -12,9 +12,11 @@ onnxruntime.disable_telemetry_events()
 
 BANKS = {
     'm': [('am_michael', 'am_echo'), ('am_fenrir', 'am_onyx'), ('bm_george', 'bm_daniel'),
-          ('am_liam', 'am_michael'), ('bm_lewis', 'bm_fable'), ('am_echo', 'am_liam')],
+          ('am_liam', 'am_michael'), ('bm_lewis', 'bm_fable'), ('am_echo', 'am_liam'),
+          ('am_puck', 'am_michael'), ('am_onyx', 'am_eric')],
     'f': [('af_heart', 'af_kore'), ('bf_emma', 'bf_alice'), ('af_sarah', 'af_nova'),
-          ('af_kore', 'af_jessica'), ('bf_lily', 'bf_emma'), ('af_bella', 'af_heart')],
+          ('af_kore', 'af_jessica'), ('bf_lily', 'bf_emma'), ('af_bella', 'af_heart'),
+          ('bf_isabella', 'bf_lily'), ('af_aoede', 'af_sarah')],
 }
 # Playback ratio, articulation speed, presence, secondary resonance depth and delay (ms).
 SPECIES = {
@@ -29,11 +31,18 @@ SPECIES = {
 }
 
 
+def blend(seed, bank):
+    # Six original pairs and two new pairs per pool. One quarter of seeds
+    # select a new pair. Other assignments retain their previous voices.
+    slot = (seed >> 1) % 6 if seed & 0b1100 else 6 + ((seed >> 1) & 1)
+    a, b = BANKS[bank][slot]
+    return a, b, .16 + .26 * ((seed >> 8) & 255) / 255
+
+
 def render(model, seed, bank, species, tone, take, text, style='steady', delivery=None):
     """The seed belongs to a person. Neither emotional state nor text changes the blend."""
     bank = bank if bank in BANKS else ('f' if seed & 1 else 'm')
-    a, b = BANKS[bank][(seed >> 1) % len(BANKS[bank])]
-    share = .16 + .26 * ((seed >> 8) & 255) / 255
+    a, b, share = blend(seed, bank)
     voice = (1 - share) * model.get_voice_style(a) + share * model.get_voice_style(b)
     pitch, pace, presence, double, delay = SPECIES.get(species, SPECIES['Human'])
     pitch *= .968 + .064 * ((seed >> 16) & 255) / 255

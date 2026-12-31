@@ -14,10 +14,43 @@ ACTS = {'report', 'warning', 'order', 'question', 'readout', 'recovery'}
 
 
 @dataclass(frozen=True)
+class Cadence:
+    pace: float
+    spacing: float
+    presence: float
+
+
+# Relative to the actor's normal speaking voice. Temperament and emotional
+# state are separate, so two officers of the same species need not sound alike.
+DIALECTS = {
+    'Human': Cadence(1., 1., 0.),
+    'Vulcan': Cadence(.976, 1.16, .08),
+    'Klingon': Cadence(.944, .88, -.18),
+    'Andorian': Cadence(1.032, .94, .15),
+    'Tellarite': Cadence(.963, .82, -.12),
+    'Orion': Cadence(.985, 1.08, -.05),
+    'Romulan': Cadence(.99, 1.13, .13),
+    'Caitian': Cadence(1.021, 1.08, .06),
+}
+
+
+@dataclass(frozen=True)
 class Voice:
     seed: int
     bank: str
     species: str
+
+    def cadence(self, act: str) -> Cadence:
+        # Keep the emergency call immediate and digit groups evenly spaced.
+        if act in ('warning', 'readout'):
+            return DIALECTS['Human']
+        base = DIALECTS.get(self.species, DIALECTS['Human'])
+        # Different seed bits for each habit, independent of the casting bits.
+        def offset(shift):
+            return ((self.seed >> shift) & 255) / 127.5 - 1.
+        return Cadence(base.pace * (1. + .031 * offset(12)),
+                       base.spacing * (1. + .22 * offset(20)),
+                       base.presence + .09 * offset(4))
 
 
 @dataclass(frozen=True)
@@ -125,7 +158,8 @@ def plan(row) -> Performance:
         intensity = min(intensity, .45)
     elif act == 'report' and tone == 'calm':
         intensity = .30
-    delivery = Delivery(act, tone, style, ending, tempo, intensity, pause)
+    habit = voice.cadence(act)
+    delivery = Delivery(act, tone, style, ending, tempo * habit.pace, intensity, pause * habit.spacing)
     spoken = normalize(text).strip()
     if act == 'question':
         spoken = spoken.rstrip('.!')

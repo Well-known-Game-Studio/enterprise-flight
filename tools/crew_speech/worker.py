@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import re
+import signal
 import sys
 import time
 
@@ -11,7 +12,9 @@ if __name__ == '__main__':
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from speech import RATE, load_adapter, plan, unpack
 
-PREBUFFER = 23040
+# A 960 ms model prefix may be shorter after an officer's cadence adjustment.
+# Avoid waiting another inference step for officers who speak quickly.
+PREBUFFER = RATE * 84 // 100
 LIMIT = 96 * 1024 * 1024
 
 
@@ -93,4 +96,11 @@ def serve(root, queue, model):
 
 
 if __name__ == '__main__':
+    # Unreal sends SIGTERM at shutdown. Unwind active jobs and let Python
+    # release the model runtime's multiprocessing resources before exit.
+    def shutdown(signum, frame):
+        raise SystemExit(0)
+
+    if os.name == 'posix':
+        signal.signal(signal.SIGTERM, shutdown)
     serve(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3])

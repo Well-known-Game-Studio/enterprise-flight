@@ -3,7 +3,7 @@ import os
 
 import numpy as np
 
-from speech import RATE, Performance
+from speech import RATE, Cadence, Performance
 
 PREBUFFER = 23040
 DIRECTION = {
@@ -21,16 +21,24 @@ STYLE = {'steady': 'Experienced professional.', 'precise': 'Precise and restrain
 def speaker(seed, bank):
     # Never use rank, station, mood, text or take to choose the speaker.
     female = bank == 'f' or (bank == 'x' and seed & 1)
-    return (('Vivian', 'Sohee') if female else ('Aiden', 'Ryan'))[(seed >> 1) & 1]
+    if female:
+        return ('Vivian', 'Sohee')[(seed >> 1) & 1]
+    pair = ('Aiden', 'Ryan') if seed & 8 else ('Uncle_Fu', 'Dylan')
+    return pair[(seed >> 1) & 1]
 
 
 def direction(line: Performance):
     d = line.delivery
+    actor = speaker(line.voice.seed, line.voice.bank)
     if d.act == 'question':
         if d.ending == 'rise':
             return 'Speak in English. A genuine question. Check what you heard, with a small upward inflection at the end.'
         return 'Speak in English. Ask for information directly. Finish with a falling tone.'
     if d.act == 'warning' and d.intensity >= .95:
+        # Asking this preset to shout can sustain the first word for seconds.
+        if actor == 'Uncle_Fu':
+            return ('Speak in English. A professional officer. Deliver a short urgent command '
+                    'quickly and clearly. Firm, controlled voice.')
         # Preserve the tested impact call, including the style prefix and seed.
         return 'Speak in English. ' + STYLE[d.style] + ' ' + DIRECTION['urgent']
     if d.act == 'report' and d.tone == 'urgent':
@@ -46,12 +54,18 @@ def direction(line: Performance):
             return 'Speak in English. ' + STYLE['precise'] + ' ' + DIRECTION['tense']
         return 'Speak in English. Even tempo, measured and precise. Read every digit clearly.'
     if d.tone == 'tense' and d.style == 'steady':
-        if speaker(line.voice.seed, line.voice.bank) == 'Sohee':
+        if actor == 'Sohee':
             return 'Speak in English. ' + STYLE['precise'] + ' ' + DIRECTION['tense']
         return 'Speak in English. A seasoned officer under pressure. Alert, controlled and clear. Articulate the whole report, even the final consonants.'
     if d.tone == 'anxious':
         return 'Speak in English. Urgent and afraid. You are losing control. Fast but clear.'
+    if d.tone == 'calm' and d.style == 'steady' and actor == 'Ryan':
+        return ('Speak in English. A professional officer giving a concise, matter-of-fact '
+                'report to the captain. Natural conversational pace.')
     if d.tone == 'calm' and d.style == 'precise':
+        if actor == 'Vivian' and line.spoken.count('.') == 1:
+            return ('Speak in English. Report to the captain in one smooth sentence. '
+                    'Calm and conversational, with a firm falling finish.')
         return 'Speak in English. Professional and calm. Lower your voice slightly at the end of the statement.'
     return 'Speak in English. ' + STYLE[d.style] + ' ' + DIRECTION[d.tone]
 
@@ -81,6 +95,50 @@ def level(parts, tone):
         yield (29000 * np.tanh(block * gain)).astype('<i2').tobytes()
 
 
+def shape(parts, habit: Cadence):
+    """Apply the officer's cadence to a continuous stream of levelled PCM."""
+    if habit == Cadence(1., 1., 0.):
+        yield from parts
+        return
+    # Use fixed analysis frames regardless of the model's chunk boundaries.
+    # Only expand or contract sustained gaps. Keep breaths and stop consonants.
+    frame = RATE // 50
+    rest = np.empty(0, dtype='<i2')
+    previous = filtered = phase = quiet = 0
+    started = False
+
+    def render(samples):
+        nonlocal previous, filtered, phase, quiet, started
+        x = samples.astype(float)
+        if np.max(np.abs(x)) >= 150:
+            quiet = 0
+            started = True
+        elif started:
+            quiet += 1
+        step = habit.pace if quiet <= 4 else 1. / habit.spacing
+        # Interpolate from the last real sample. Carry fractional position
+        # across every frame, even at a change of speed.
+        positions = np.arange(phase, len(x), step)
+        phase += len(positions) * step - len(x)
+        wave = np.concatenate(([previous], x))
+        previous = x[-1]
+        wave[1:] += habit.presence * np.diff(wave)
+        wave[0], filtered = filtered, wave[-1]
+        y = np.interp(positions, np.arange(len(wave)), wave)
+        return np.clip(y, -32767, 32767).astype('<i2').tobytes()
+
+    for block in parts:
+        data = np.concatenate((rest, np.frombuffer(block, '<i2')))
+        end = len(data) // frame * frame
+        rest = data[end:].copy()
+        if end:
+            yield b''.join(render(data[i:i+frame]) for i in range(0, end, frame))
+    if len(rest):
+        tail = render(rest)
+        if tail:
+            yield tail
+
+
 def load(root):
     os.environ['HF_HUB_OFFLINE'] = '1'
     os.environ['TOKENIZERS_PARALLELISM'] = 'false'
@@ -103,4 +161,8 @@ def load(root):
                 raise ValueError('invalid audio')
             if len(y):
                 yield y.copy()
-    return lambda line: level(chunks(line), line.delivery.tone)
+
+    def synth(line):
+        parts = level(chunks(line), line.delivery.tone)
+        return shape(parts, line.voice.cadence(line.delivery.act))
+    return synth

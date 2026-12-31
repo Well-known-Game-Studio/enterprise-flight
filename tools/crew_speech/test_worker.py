@@ -15,6 +15,13 @@ from audition import officer
 
 
 class TestBridgeRenderer(unittest.TestCase):
+    def test_blend_coverage(self):
+        for bank, pairs in kokoro.BANKS.items():
+            # Include all combinations of the old six-way and new bit selections.
+            seen = [kokoro.blend(i, bank)[:2] for i in range(48)]
+            self.assertEqual(set(seen), set(pairs))
+            self.assertEqual({seen.count(pair) for pair in pairs}, {6})
+
     def test_blend_is_stable(self):
         class TestModel:
             def get_voice_style(self, name):

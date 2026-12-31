@@ -7,7 +7,7 @@ import unittest
 
 import numpy as np
 
-from live_qwen import level, direction, speaker
+from live_qwen import PREBUFFER as GAIN_WINDOW, level, direction, speaker
 from speech import key_for, plan, unpack
 from worker import PREBUFFER, process
 
@@ -39,8 +39,18 @@ class LiveSpeech(unittest.TestCase):
         self.assertIn('relief', direction(plan(rows[14])))
         self.assertNotEqual(direction(plan(rows[4])), direction(plan(rows[14])))
 
+    def test_casting_drill_and_restrained_warnings(self):
+        rows = json.loads(Path(__file__).with_name('casting.json').read_text())
+        for calm, urgent in zip(rows[:6], rows[6:]):
+            self.assertEqual(plan(calm).voice, plan(urgent).voice)
+            self.assertEqual(speaker(calm['seed'], calm['bank']), calm['voice'])
+            self.assertEqual(plan(urgent).delivery.act, 'warning')
+            if urgent['voice'] == 'Uncle_Fu':
+                self.assertNotIn('Shout', direction(plan(urgent)))
+                self.assertIn('controlled', direction(plan(urgent)))
+
     def test_gain_does_not_pump_or_boost_pauses(self):
-        y = np.tile([-.08, .08], PREBUFFER//4)
+        y = np.tile([-.08, .08], GAIN_WINDOW//4)
         result = list(level([y, y, y*.001, y], 'urgent'))
         self.assertEqual(result[0], result[-1]*2)
         self.assertLess(np.std(np.frombuffer(result[1], '<i2')), 8.)
@@ -59,6 +69,17 @@ class LiveSpeech(unittest.TestCase):
         self.assertFalse(self.live.exists())
         self.assertEqual(self.target.read_bytes(), BLOCK * 3)
         process(self.job, self.cache, lambda r: self.fail('repeated inference'))
+
+    def test_shutdown_discards_an_unfinished_stream(self):
+        def chunks(line):
+            yield BLOCK * 2
+            raise SystemExit(0)
+
+        with self.assertRaises(SystemExit):
+            process(self.job, self.cache, chunks)
+        self.assertFalse(self.live.exists())
+        self.assertFalse(self.job.with_suffix('.part').exists())
+        self.assertFalse(self.target.exists())
 
     def test_cancel_during_speech(self):
         def chunks(row):
