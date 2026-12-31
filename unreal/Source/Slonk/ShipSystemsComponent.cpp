@@ -130,6 +130,8 @@ bool UShipSystemsComponent::IsUnderFire() const
 	return RecentHits.Num() > 0 && GetWorld() && GetWorld()->GetTimeSeconds() - RecentHits.Last().Time < 8.f;
 }
 
+void UShipSystemsComponent::UseRosterForTest(UCrewRosterSubsystem* R) { Roster = R; bCrewModel = R != nullptr; }
+
 void UShipSystemsComponent::SyncOfficersFromRoster()
 {
 	UCrewRosterSubsystem* R = Roster.Get();

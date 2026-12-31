@@ -792,6 +792,8 @@ public:
 		FVector Was = FVector::ZeroVector;
 		/** The captain has said how far off; and has had a hand on the throttle since: then it is not the helm's to give. */
 		bool bNamed = false, bHand = false;
+		/** She goes too fast to be gone round, as it was when the order was given. (That we run with her, bRuns, is found when the helm has her: till then a speed that is ordered in the same breath does not end it.) */
+		bool bGoes = false;
 		/** She has been told that we are there; something is in the way; we run with her; and we go round her as fast as we can. */
 		bool bThere = false, bWaits = false, bRuns = false, bMost = false;
 	};

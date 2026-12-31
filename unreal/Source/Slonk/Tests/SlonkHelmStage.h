@@ -17,7 +17,7 @@ namespace SlonkTest
 	{
 		/** (What one tells another by the engine's own events is heard, as in a game: that she has run into something, that a torpedo has.) */
 		FEditorScriptExecutionGuard Events;
-		AStarshipPlayerController* Captain = nullptr; AStarshipHUD* Hud = nullptr; UGameClockSubsystem* Clock = nullptr; float Least = 1.0e9f, Seconds = 0.f;
+		AStarshipPlayerController* Captain = nullptr; AStarshipHUD* Hud = nullptr; UGameClockSubsystem* Clock = nullptr; float Least = 1.0e9f, Fastest = 0.f, Seconds = 0.f;
 		FHelmStage(const TCHAR* Name, float Asked = 60.f) : FMeeting(Name)
 		{
 			AStarshipPlayerController* PC = Captain = World->SpawnActor<AStarshipPlayerController>(); PC->PlayerState = World->SpawnActor<APlayerState>();
@@ -31,7 +31,7 @@ namespace SlonkTest
 		{
 			World->DeltaTimeSeconds = Dt; ++GFrameCounter; const float Sim = UGameClockSubsystem::Sim(Us, Dt);
 			for (AProceduralStarship* S : Ships) { S->SetActorLocation(S->GetActorLocation() + S->Velocity * Sim); }
-			Us->Movement->TickComponent(Dt, LEVELTICK_All, nullptr); Us->HelmForTest(Dt); Seconds += Dt; Least = FMath::Min(Least, Clock->GetScale());
+			Us->Movement->TickComponent(Dt, LEVELTICK_All, nullptr); Us->HelmForTest(Dt); Seconds += Dt; Least = FMath::Min(Least, Clock->GetScale()); Fastest = FMath::Max(Fastest, Clock->GetScale());
 		}
 		/** To the mark on impulse. How many seconds it took her, or -1. */
 		float Leg(AActor* Mark, double StandoffKm, float Most = 200.f)

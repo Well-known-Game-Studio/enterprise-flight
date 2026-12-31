@@ -27,6 +27,7 @@ public:
 
 	/** Torpedoes in flight anywhere (anyone's): they fly in real seconds, so the clock holds x1 while any is out. */
 	static int32 NumInFlight() { return InFlight; }
+	static void NoneInFlightForTest() { InFlight = 0; }
 
 	/**
 	 * Launch along the tube's direction. The torpedo runs straight for StraightRunSeconds, then turns toward the

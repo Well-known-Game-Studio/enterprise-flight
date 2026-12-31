@@ -530,7 +530,9 @@ namespace SlonkOrders
 			/** It is taken for a name that we do not know: a word or a few, and none of them one that a sentence is made with. */
 			void NotFound(int32 i, int32 End)
 			{
-				if (End - i > 4 || bQuiet) { return; }
+				// (Behind "the Potemkin", or close to her, is a place by somebody, though "stay behind cover" is none.)
+				const int32 The = Back(i); const bool bPlace = The > 0 && The < i && (W[The - 1] == TEXT("behind") || (The > 1 && W[The - 1] == TEXT("to") && W[The - 2] == TEXT("close")));
+				if (End - i > 4 || (bQuiet && !bPlace)) { return; }
 				FString S; for (int32 k = i; k < End; ++k) { if (Among(W[k], NoName) || Among(W[k], TEXT("to|at|on|of|for|with|and|then|as"))) { return; } S += (S.IsEmpty() ? TEXT("") : TEXT(" ")) + AsSaid[k]; }
 				if (!S.IsEmpty() && (Unknown.IsEmpty() || S.Len() < Unknown.Len())) { Unknown = S; }
 			}
@@ -800,7 +802,7 @@ namespace SlonkOrders
 			/** "Stay on target", "don't lose it", "put that right": said of all sorts of things, and seldom of a ship. */
 			bool IsTalk(const FName& Id, int32 i, int32 End) const
 			{
-				if (i >= End) { return false; }
+				while (End > i && Among(W[End - 1], Filler) && W[End - 1] != TEXT("us")) { --End; } if (i >= End) { return false; }
 				// ("That contact" is somebody, and behind it is a place.)
 				if (Id == TEXT("helm.follow") && (Has(TEXT("behind"), i, End) || (End - 2 >= i && W[End - 1] == TEXT("contact") && Among(W[End - 2], TEXT("that|this"))))) { return false; }
 				if (Id == TEXT("helm.keep") && W[i] == TEXT("keep") && W[End - 1] == TEXT("us")) { return false; }
@@ -819,7 +821,7 @@ namespace SlonkOrders
 				for (const FRule& R : Rules())
 				{
 					bHelm = R.Id.ToString().StartsWith(TEXT("helm.")); bFollows = R.Id == TEXT("helm.follow") || R.Id == TEXT("helm.nose");
-					bQuiet = bHelm && First < End && Among(W[First], TEXT("stay|keep|stick|hold|put|dont|do")) && !Has(TEXT("behind"), First, End) && !Has(TEXT("close"), First, End);
+					bQuiet = bHelm && First < End && Among(W[First], TEXT("stay|keep|stick|hold|put|dont|do"));
 					FFound F; if (!Whole(R.Ways, i, End, F)) { continue; }
 					// ("Stop the fire on deck six" is for those with the water.)
 					if (R.Id == TEXT("weapons.cease")) { bool bBurns = false; for (int32 k = i + 2; k < End; ++k) { bBurns |= W[k] == TEXT("fire") && Among(W[k - 1], TEXT("the|a|that|this")) && W[k - 2] == TEXT("stop"); } if (bBurns) { bBurns = false; for (int32 k = i; k < End; ++k) { bBurns |= Among(W[k], TEXT("deck|decks|section|engineering|sickbay|bay|corridor|galley|quarters|engine|room|hangar|aboard")); } } if (bBurns) { return false; } }
