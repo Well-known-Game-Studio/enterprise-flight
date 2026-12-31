@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "GridCondition.h"
 #include "ShipSystemsComponent.generated.h"
 
 UENUM(BlueprintType)
@@ -18,6 +19,18 @@ enum class EShipSystem : uint8
 	LifeSupport,
 	Count UMETA(Hidden)
 };
+
+// A break on one side does not change the other line or repair the load.
+struct FShipConduits
+{
+	float Health[2] = { 1.f, 1.f }; // port, starboard
+	int32 Active = 0;
+	float Worst() const { return FMath::Min(Health[0], Health[1]); }
+	int32 BestSide() const { return Health[1-Active] > Health[Active] ? 1-Active : Active; }
+};
+
+/** How much of a line, or of the reactor, is gone, in the steps it is spoken of in: whole enough, worn, failing, dead. */
+inline int32 DamageStep(float Is) { return Is<=0.f ? 3 : Is<=.25f ? 2 : Is<=.75f ? 1 : 0; }
 
 UENUM(BlueprintType)
 enum class EAlertState : uint8 { Green, Yellow, Red };
@@ -43,7 +56,7 @@ struct FShipSystemState
 	UPROPERTY(BlueprintReadOnly) float Integrity = 1.f;
 	/** Power share, 1 = its normal draw. Diverting raises one and lowers the rest. */
 	UPROPERTY(BlueprintReadOnly) float Power = 1.f;
-	/** Set while the damage-control team is on it. */
+	/** A repair team is working on this system or its conduits. */
 	UPROPERTY(BlueprintReadOnly) bool bRepairing = false;
 };
 
@@ -173,7 +186,45 @@ public:
 	/** "Divert power to shields": that system to 150 %, the others share what is left of the budget. */
 	UFUNCTION(BlueprintCallable, Category = "Ship|Orders") void DivertPower(EShipSystem To);
 	UFUNCTION(BlueprintCallable, Category = "Ship|Orders") void BalancePower();
-	/** Put the damage-control team on one system; "auto" (Count) lets the chief engineer pick the worst. */
+	// One switchable tie between two buses, plus an independent battery.
+	const FShipConduits& Conduits(EShipSystem System) const { return Lines[int32(System)]; }
+	void DamageConduit(EShipSystem System, int32 Side, float Loss);
+	FString CheckConduit(EShipSystem System, int32 Side) const;
+	bool SwitchConduit(EShipSystem System, int32 Side);
+	void BypassDamage();
+	FString ConduitReport() const;
+	void RestoreConduits(TConstArrayView<float> Values, uint8 Starboard, uint8 ByChief = 0);
+	uint8 MovedFeeds() const { return Moved; }
+	const FGridCondition& GridState() const { return Grid; }
+	void RestoreGrid(const FGridCondition& Saved);
+	float ReactorRating() const { return Grid.Reactor * float(EShipSystem::Count); }
+	float TrunkRating(int32 Side) const { return 4.25f * (Side==0 ? Grid.Port : Grid.Starboard); }
+	float TrunkDraw(int32 Side) const { return Draw[Side]; }
+	float Output() const { return Draw[0]+Draw[1]; }
+	float HailScale() const;
+	EShipSystem PushedSystem() const { return Pushed; }
+	FString CheckOverdrive(EShipSystem System) const;
+	bool BeginOverdrive(EShipSystem System, float Roll);
+	void StopOverdrive();
+	FString ReactorReport() const;
+	FString LimitStatus() const;
+	float TripChance() const;
+	float FeedCapacity(EShipSystem System) const;
+	float ReserveCharge() const { return Battery; }
+	EShipSystem Donor() const { return FeedFrom; }
+	EShipSystem Recipient() const { return FeedTo; }
+	EShipSystem EmergencyLoad() const { return Auxiliary; }
+	FString CheckTransfer(EShipSystem From, EShipSystem To) const;
+	FString CheckDivert(EShipSystem To) const;
+	FString CheckReserve(EShipSystem To) const;
+	bool TransferPower(EShipSystem From, EShipSystem To);
+	bool UseReserve(EShipSystem To);
+	void SecureReserve();
+	FString PowerReport() const;
+	void SetSecondPriority(EShipSystem System);
+	EShipSystem SecondPriority() const { return TeamTwo; }
+	int32 WorkingTeam(EShipSystem System) const;
+	/** Count releases both assignments to the chief engineer. */
 	UFUNCTION(BlueprintCallable, Category = "Ship|Orders") void SetRepairPriority(EShipSystem System);
 	/** Sickbay works the critical first (default) or returns the walking wounded to duty first. */
 	UFUNCTION(BlueprintCallable, Category = "Ship|Orders") void SetTriage(ETriage NewTriage);
@@ -190,7 +241,7 @@ public:
 	int32 GetReinforcedFacing() const { return ReinforcedFacing; }
 	static FString FacingName(int32 Facing);
 	/** Dev: set a system's integrity outright. */
-	void DevSetIntegrity(EShipSystem System, float Integrity) { Systems[(int32)System].Integrity = FMath::Clamp(Integrity, 0.f, 1.f); }
+	void DevSetIntegrity(EShipSystem System, float Integrity) { Systems[(int32)System].Integrity = FMath::Clamp(Integrity, 0.f, 1.f); UpdatePower(0.f); }
 
 	// ---- what happens to the ship ----
 	/** Called by the pawn when a hit lands: some of what got through the shields breaks something. */
@@ -236,7 +287,7 @@ public:
 	 *  it came to that, and only what they wanted is gone. */
 	void Beaten(const class ASpaceVessel& By, bool bStruck);
 	bool IsCrippled() const { return bCrippled; }
-	void RestoreDamage(bool bDisabled, TConstArrayView<float> Values);
+	void RestoreDamage(bool bDisabled, TConstArrayView<float> Values, float Charge = 1.f);
 	/** Something from a ship that has cause to be grateful, for what we did (At: "at Sirius"). */
 	void TakeGift(const class ASpaceVessel& From, const FString& At);
 	/** As far as her own people can mend a system: all the way, unless she is crippled. */
@@ -280,7 +331,7 @@ public:
 	/** The senior staff. Edit here to rename the crew. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|Crew")
 	TArray<FOfficer> Officers;
-	/** Repair rate per second for the team's priority system; others heal at a third of it. */
+	/** First team rate. Second team works at two thirds, local crews at one third. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship") float RepairPerSecond = 0.008f;
 	/** How much integrity one point of hull damage takes from a system it hits. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship") float DamagePerHullPoint = 0.004f;
@@ -300,6 +351,38 @@ private:
 	EAlertState Alert = EAlertState::Green;
 	EStation Conn = EStation::Count;
 	EShipSystem RepairPriority = EShipSystem::Count;		// Count = the chief picks
+	EShipSystem TeamTwo = EShipSystem::Count;
+	EShipSystem Working[2] = { EShipSystem::Count, EShipSystem::Count };
+	EShipSystem FeedFrom = EShipSystem::Count, FeedTo = EShipSystem::Count;
+	EShipSystem Auxiliary = EShipSystem::Count;
+	float Battery = 1.f;
+	FShipConduits Lines[int32(EShipSystem::Count)];
+	/** How bad each line and the reactor were when last spoken of. A beam strikes every frame, and a team mends a hair
+	 *  of a cut line between two frames: only what is worse than was told is told. */
+	int32 LineTold[int32(EShipSystem::Count)][2] = {};
+	int32 ReactorTold = 0;
+	/** How long each system has sat on a dead line with a sound one beside it, in the ship's seconds. */
+	float DeadLine[int32(EShipSystem::Count)] = {};
+	/** Which systems were put on their other line by the chief, or by a breaker, and not by the captain: a bit each. */
+	uint8 Moved = 0;
+	void WatchBreakers(float Seconds);
+	float Urgency(int32 Index) const;
+	float RepairConduits(int32 Index, float Work);
+	FGridCondition Grid;
+	EShipSystem Pushed = EShipSystem::Count;
+	float Draw[2] = {4.f,3.f};
+	float Local[int32(EShipSystem::Count)] = {1.f,1.f,1.f,1.f,1.f,1.f,1.f};
+	float ExposureLeft = 0.f;
+	float AddedPower = 0.f;
+	bool bLimited = false;
+	void SupplyGrid();
+	void TickGrid(float DeltaTime, float Sim);
+	void DrawExtra();
+	float StressRate() const;
+	float Exposure(float Seconds) const;
+	float PushRoom(EShipSystem System) const;
+	void UpdateBasePower(float Seconds);
+	void UpdatePower(float Seconds);
 	TArray<FBridgeLogEntry> Log;
 	int32 LogRevision = 0;
 	float ReportCooldown[(int32)EShipSystem::Count] = { 0 };
@@ -338,10 +421,15 @@ private:
 	void FinishResupply();
 	// the pawn's own numbers before any system scales them
 	float BaseMaxShield = 100.f, BaseShieldRecharge = 5.f, BasePhaserDps = 30.f, BasePhaserRecharge = 8.f, BaseTorpedoCooldown = 2.5f, BaseMaxWarp = 9.99f;
+	double BaseWarpOne = 2.99792458e10;
 	double BaseImpulse = 7.4948e9;
 	bool bBaseCached = false;
 	void CacheBase();
-	void ApplyEffects();
+	void ApplyEffects(float Seconds = 0.f);
+	float EffectAt(EShipSystem System, float Power) const;
+	/** What of her shields' reach the generators still hold: it follows their power up at once, and down slowly. */
+	float ShieldHeld = 0.f;
+	void AssignTeams();
 	void TickRepairs(float DeltaTime);
 	bool bCrippled = false;
 	/** What By takes off us, in words. */

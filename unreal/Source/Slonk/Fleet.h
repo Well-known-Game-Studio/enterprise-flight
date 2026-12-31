@@ -242,7 +242,8 @@ public:
 private:
 	friend class FSlonkRegistryPersistence;
 	void Load();
-	void SampleDamage();
+	/** (Exactly, when it is about to be written anyway: otherwise what only drifts does not ask for a write.) */
+	void SampleDamage(bool bExact = false);
 	void OnWorldClosing(UWorld* World);
 	TWeakObjectPtr<AStarshipPawn> Flagship;
 	FHullDamage FlagshipDamage;

@@ -141,9 +141,22 @@ namespace SlonkOrders
 				Add(TEXT("shields.up"), TEXT("raise|activate|hoist [all] shields; shields up|on; [bring|put|get] shields [back] up|on; bring|put|get up shields"));
 				Add(TEXT("shields.down"), TEXT("lower|drop|deactivate [all] shields; shields down|off; bring|put|take shields down; bring|put|take down shields"));
 				Add(TEXT("power.even"), TEXT("balance|even|equalize|equalise [out|up] [all] power; [put|set|return|back] power [back] to normal; normal power"));
-				Add(TEXT("power.to"), TEXT("[divert|transfer|route|reroute|shift|send|put|give] [more|all|full|maximum|extra|emergency|auxiliary|all_available|available|main] power [from <from>] to|into <sys>; increase|boost|raise power to|in <sys>; boost <sys>; divert everything to <sys>"));
-				Add(TEXT("repair.auto"), TEXT("repair as you see fit; repair what|whatever you can|like|see_fit; repair everything"));
-				Add(TEXT("repair.first"), TEXT("repair|fix|mend|see_to <sys> [first]; repair|fix|mend first <sys>; repairs to <sys> [first]; get <sys> [back] working|online|running|up [first|again]"));
+				Add(TEXT("power.push"), TEXT("[engage|start] overdrive [on|for] <sys>; push <sys> past|beyond [safe] limits; put <sys> in|into overdrive"));
+				Add(TEXT("power.safe"), TEXT("end|stop|disengage|cancel overdrive; restore [safe] limits; return to safe limits"));
+				Add(TEXT("power.grid"), TEXT("reactor report|status; report on reactor; overdrive report|status; grid status"));
+				Add(TEXT("power.port"), TEXT("switch|route|reroute [power to] <sys> to|through|via port [conduit|feed|line]; use port conduit|feed|line for <sys>"));
+				Add(TEXT("power.starboard"), TEXT("switch|route|reroute [power to] <sys> to|through|via starboard [conduit|feed|line]; use starboard conduit|feed|line for <sys>"));
+				Add(TEXT("power.bypass"), TEXT("bypass [damaged|broken] conduits|feeds|lines; reroute [power] around [damaged|broken] conduits|feeds|lines; bypass damage"));
+				Add(TEXT("power.faults"), TEXT("conduit report|status; report [on] conduit damage; report [on] damaged conduits; engineering casualty report"));
+				Add(TEXT("power.route"), TEXT("[divert|transfer|route|reroute|shift|send|put|give] [more|all|full|maximum|extra|all_available|available|main] power from <from> to|into <sys>; reroute|transfer|divert power to <sys> from <from>"));
+				Add(TEXT("power.reserve"), TEXT("[divert|transfer|route|reroute|send|put|give|engage] emergency|auxiliary|reserve power to|into <sys>; put <sys> on emergency|auxiliary|reserve power"));
+				Add(TEXT("power.secure"), TEXT("secure|disengage|disconnect|cancel emergency|auxiliary|reserve power; emergency|auxiliary|reserve power off"));
+				Add(TEXT("power.report"), TEXT("power report; power status; report power [distribution]; report [on] emergency power; battery status"));
+				Add(TEXT("power.to"), TEXT("[divert|transfer|route|reroute|shift|send|put|give] [more|all|full|maximum|extra|all_available|available|main] power to|into <sys>; increase|boost|raise power to|in <sys>; boost <sys>; divert everything to <sys>"));
+				Add(TEXT("repair.auto"), TEXT("automatic repairs; release repair teams; repair as you see fit; repair what|whatever you can|like|see_fit; repair everything"));
+				Add(TEXT("repair.second"), TEXT("[send|assign|dispatch] [repair|damage_control] team two|2 to <sys> [conduit|conduits|feed|feeds]; [send|assign|dispatch] second repair team to <sys>"));
+				Add(TEXT("repair.report"), TEXT("repair report; repair status; report [on] repairs; damage control report"));
+				Add(TEXT("repair.first"), TEXT("[send|assign|dispatch] [repair|damage_control] team one|1 to <sys> [conduit|conduits|feed|feeds]; [send|assign|dispatch] repair team to <sys>; repair|fix|mend|see_to <sys> [conduit|conduits|feed|feeds] [first]; repair|fix|mend first <sys>; repairs to <sys> [first]; get <sys> [back] working|online|running|up [first|again]"));
 				Add(TEXT("report"), TEXT("[damage|status|full|engineering] report; report [in|damage|status]"));
 				Add(TEXT("resupply"), TEXT("resupply; [begin|start] resupply; take on stores|supplies|provisions; take stores|supplies on"));
 
@@ -283,7 +296,7 @@ namespace SlonkOrders
 		static const struct { const TCHAR* Words; double Is; } Shares[] = { { TEXT("one quarter"), 0.25 }, { TEXT("1 quarter"), 0.25 }, { TEXT("quarter"), 0.25 }, { TEXT("one half"), 0.5 }, { TEXT("half"), 0.5 }, { TEXT("three quarters"), 0.75 }, { TEXT("three quarter"), 0.75 }, { TEXT("3 quarters"), 0.75 }, { TEXT("3 quarter"), 0.75 },
 			{ TEXT("two thirds"), 2.0 / 3.0 }, { TEXT("2 thirds"), 2.0 / 3.0 }, { TEXT("one third"), 1.0 / 3.0 }, { TEXT("full"), 1.0 }, { TEXT("flank"), 1.0 }, { TEXT("maximum"), 1.0 }, { TEXT("top"), 1.0 }, { TEXT("dead slow"), 0.1 }, { TEXT("slow"), 0.1 } };
 		static const TCHAR* const Sides[] = { TEXT("forward|fore|front|bow"), TEXT("aft|rear|stern"), TEXT("port|left"), TEXT("starboard|right") };
-		static const TCHAR* const Systems[(int32)EShipSystem::Count] = { TEXT("shields|shield|shield generators|deflectors"), TEXT("phasers|phaser|phaser banks|weapons"), TEXT("torpedoes|torpedo launchers|torpedo launcher|torpedo tubes|tubes|launchers|torpedo"), TEXT("warp drive|warp|warp engines|warp core"), TEXT("impulse engines|impulse|impulse drive|engines|impulse power"), TEXT("sensors|sensor|sensor array|scanners"), TEXT("life support") };
+		static const TCHAR* const Systems[(int32)EShipSystem::Count] = { TEXT("shields|shield|shield generators|deflectors"), TEXT("phasers|phaser|phaser banks|weapons"), TEXT("torpedoes|torpedo launchers|torpedo launcher|torpedo tubes|tubes|launchers|torpedo"), TEXT("warp drive|warp|warp engines|warp core"), TEXT("impulse engines|impulse|impulse drive|engines|impulse power"), TEXT("sensors|sensor|sensor array|scanners|communications|comms"), TEXT("life support") };
 
 		// -----------------------------------------------------------------------------------------------------------------
 		// The reader
@@ -509,7 +522,22 @@ namespace SlonkOrders
 					return Then(To, G);
 				}
 				// Something out of a list: as many words of it as there are.
-				auto Listed = [&](int32 Num, TFunctionRef<bool(int32, const FString&)> Is) { for (int32 To = FMath::Min(End, i + 3); To > i; --To) { const FString S = Text(i, To); for (int32 k = 0; k < Num; ++k) { if (Is(k, S)) { G.A = k; G.bA = true; if (Then(To, G)) { return true; } } } } return false; };
+				auto Listed = [&](int32 Num, TFunctionRef<bool(int32, const FString&)> Is)
+				{
+					for (int32 To = FMath::Min(End, i + 3); To > i; --To)
+					{
+						const FString S = Text(i, To);
+						for (int32 k = 0; k < Num; ++k)
+						{
+							if (!Is(k, S)) { continue; }
+							// Keep both endpoints in either word order.
+							if (Slot == TEXT("from")) { G.B = k; }
+							else { G.A = k; G.bA = true; }
+							if (Then(To, G)) { return true; }
+						}
+					}
+					return false;
+				};
 				if (Slot == TEXT("side")) { return Listed(4, [](int32 k, const FString& S) { return Among(S, Sides[k]); }); }
 				if (Slot == TEXT("tab")) { return Listed((int32)ECornerTab::Count, [](int32 k, const FString& S) { return Among(S, SlonkCorner::TabWords((ECornerTab)k)); }); }
 				if (Slot == TEXT("board")) { return Listed(NumBoards(), [](int32 k, const FString& S) { return Among(S, BoardWords(k)); }); }

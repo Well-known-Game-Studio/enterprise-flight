@@ -161,11 +161,11 @@ namespace SlonkCorner
 		for (int32 i = 0; i < (int32)EShipSystem::Count && Out.Rows.Num() < Rows - 1; ++i)
 		{
 			const EShipSystem Which = (EShipSystem)i; const FShipSystemState& Is = Sys->GetSystem(Which); FCornerRow& R = Out.Row();
-			R.Add(FCornerCell(UShipSystemsComponent::SystemName(Which), Percent(Is.Integrity), Health(Is.Integrity), 1.6f).Gauge(Is.Integrity).Does(FOrder(TEXT("repair.first"), nullptr, i)).Lit(Sys->GetRepairPriority() == Which || Is.bRepairing));
+			R.Add(FCornerCell(UShipSystemsComponent::SystemName(Which), Percent(Is.Integrity), Health(Is.Integrity), 1.6f).Gauge(Is.Integrity).Does(FOrder(TEXT("repair.first"), nullptr, i)).Lit(Sys->GetRepairPriority() == Which || Sys->SecondPriority() == Which || Sys->WorkingTeam(Which)!=0));
 			R.Add(FCornerCell(TEXT("Power"), Percent(Is.Power), Is.Power > 1.05f ? Orange : Is.Power < 0.95f ? Periwinkle : Ink).Does(FOrder(TEXT("power.to"), nullptr, i)).Lit(Is.Power > 1.05f));
 		}
 		FCornerRow& R = Out.Row();
-		R.Add(FCornerCell(TEXT("Chief's choice"), FString(), Ink, 1.3f).Does(FOrder(TEXT("repair.auto"))).Lit(Sys->GetRepairPriority() == EShipSystem::Count));
+		R.Add(FCornerCell(TEXT("Chief's choice"), FString(), Ink, 1.3f).Does(FOrder(TEXT("repair.auto"))).Lit(Sys->GetRepairPriority() == EShipSystem::Count && Sys->SecondPriority() == EShipSystem::Count));
 		R.Add(FCornerCell(TEXT("Balance"), FString(), Ink).Does(FOrder(TEXT("power.even")))); R.Add(FCornerCell(TEXT("Report"), FString(), Ink).Does(FOrder(TEXT("report"))));
 	}
 

@@ -1,6 +1,7 @@
 // Slonk - the main menu, controls, settings, science log and the ship's boards.
 
 #include "LcarsPanels.h"
+#include "Orders.h"
 #include "FleetCompany.h"
 #include "SnareComponent.h"
 #include "HailPanel.h"
@@ -35,7 +36,9 @@
 #include "Components/SizeBox.h"
 #include "Components/Border.h"
 #include "Components/BorderSlot.h"
+#include "Components/ButtonSlot.h"
 #include "Components/Button.h"
+#include "Components/RichTextBlock.h"
 #include "Components/TextBlock.h"
 #include "Components/WrapBox.h"
 #include "Components/WrapBoxSlot.h"
@@ -559,11 +562,24 @@ void UScienceLogPanel::FillAside()
 // ---------------------------------------------------------------------------------------------------------------------
 // Engineering
 
+namespace
+{
+	constexpr float EngineeringColumnWidth = 720.f;
+}
+
 void UEngineeringPanel::BuildContent()
 {
-	AddSidebarButton(TEXT("Balance Power"), Lcars::Tan, [this]() { if (UShipSystemsComponent* Y = SystemsOf(GetShip())) { Y->BalancePower(); } });
-	AutoRepairButton = AddSidebarButton(TEXT("Auto Repair"), Lcars::Peach, [this]() { if (UShipSystemsComponent* Y = SystemsOf(GetShip())) { Y->SetRepairPriority(EShipSystem::Count); } });
-	AddSidebarButton(TEXT("Status Report"), Lcars::Lilac, [this]() { if (UShipSystemsComponent* Y = SystemsOf(GetShip())) { FString R; Y->HandleOrder({ TEXT("order"), TEXT("report") }, R); } });
+	auto Issue=[this](const TCHAR* Id,int32 To=0,int32 From=0)
+	{
+		if (AStarshipPawn* S=GetShip()) { SlonkOrders::Give(*S,SlonkOrders::FOrder(Id,nullptr,To,From),false); }
+	};
+	StopButton=AddSidebarButton(TEXT("End overdrive"),Lcars::Red,[Issue]() { Issue(TEXT("power.safe")); });
+	AddSidebarButton(TEXT("Reactor report"),Lcars::Gold,[Issue]() { Issue(TEXT("power.grid")); });
+	AddSidebarButton(TEXT("Bypass damage"), Lcars::Gold, [Issue]() { Issue(TEXT("power.bypass")); });
+	AddSidebarButton(TEXT("Conduit report"), Lcars::Sky, [Issue]() { Issue(TEXT("power.faults")); });
+	AddSidebarButton(TEXT("Balance Power"), Lcars::Tan, [this,Issue]() { PendingSource=INDEX_NONE; Issue(TEXT("power.even")); });
+	AutoRepairButton = AddSidebarButton(TEXT("Auto Repair"), Lcars::Peach, [Issue]() { Issue(TEXT("repair.auto")); });
+	AddSidebarButton(TEXT("Status Report"), Lcars::Lilac, [Issue]() { Issue(TEXT("report")); });
 	ResupplyButton = AddSidebarButton(TEXT("Resupply"), Lcars::Periwinkle, [this]() { if (UShipSystemsComponent* Y = SystemsOf(GetShip())) { Y->BeginResupply(); } });
 	AddSidebarButton(TEXT("Tactical"), Lcars::Red, [this]() { if (USlonkUIRoot* UI = GetUIRoot()) { Close(); UI->PushMenu<UTacticalPanel>(); } });
 	AddSidebarButton(TEXT("Sickbay"), Lcars::Sky, [this]() { if (USlonkUIRoot* UI = GetUIRoot()) { Close(); UI->PushMenu<UMedicalPanel>(); } });
@@ -573,41 +589,112 @@ void UEngineeringPanel::BuildContent()
 	AddFigure(TEXT("Condition"), [this]() { const UShipSystemsComponent* Y = SystemsOf(GetShip()); return Y ? FString(Y->GetAlert() == EAlertState::Red ? TEXT("Red alert") : Y->GetAlert() == EAlertState::Yellow ? TEXT("Yellow alert") : TEXT("Green")) : FString(TEXT("-")); });
 	AddFigure(TEXT("Hull"), [this]() { AStarshipPawn* S = GetShip(); return S ? Percent(S->GetHullFraction()) : FString(TEXT("-")); });
 
+	AddFigure(TEXT("Reactor"), [this]()
+	{
+		const auto* Y=SystemsOf(GetShip());
+		if (!Y || Y->ReactorRating()<=0.f) { return FString(TEXT("Offline")); }
+		return FString::Printf(TEXT("%.0f%%  /  %.2f of %.2f"),100.f*Y->Output()/Y->ReactorRating(),Y->Output(),Y->ReactorRating());
+	});
 	UHorizontalBox* Columns = AddColumns(Content);
 	UVerticalBox* Left = AddColumn(Columns, 0.f);
-	AddHeading(Left, TEXT("Systems"), 0.f);
+	AddHeading(Left, TEXT("Systems   /   Integrity"), 0.f);
+	AddLiveRow(Left,TEXT("Repair priorities"),[this]()
+	{
+		const auto* Y=SystemsOf(GetShip());
+		if (!Y) { return FString(); }
+		auto Priority=[](EShipSystem System)
+		{
+			return System==EShipSystem::Count ? FString(TEXT("Auto")) : UShipSystemsComponent::SystemName(System);
+		};
+		return FString::Printf(TEXT("1   %s      /      2   %s"),*Priority(Y->GetRepairPriority()),*Priority(Y->SecondPriority()));
+	},Lcars::Sky);
 	Rows.SetNum((int32)EShipSystem::Count);
 	for (int32 i = 0; i < (int32)EShipSystem::Count; ++i)
 	{
 		const EShipSystem Sy = (EShipSystem)i; const FString Name = UShipSystemsComponent::SystemName(Sy);
-		// Its share of the power, and the orders for it.
+		// Match the row order and height of the power gauges opposite.
 		UHorizontalBox* Orders = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
-		FLiveText P; P.Fn = [this, Sy]() { const UShipSystemsComponent* Y = SystemsOf(GetShip()); return Y ? FString::Printf(TEXT("%s power"), *Percent(Y->GetSystem(Sy).Power)) : FString(); }; P.Last = P.Fn();
-		P.Text = Lcars::MakeText(WidgetTree, P.Last, 14.f, Lcars::Dim, false, false); P.Text->SetJustification(ETextJustify::Right);
-		if (UHorizontalBoxSlot* S = Orders->AddChildToHorizontalBox(Sized(P.Text, 96.f))) { S->SetVerticalAlignment(VAlign_Center); S->SetPadding(FMargin(0.f, 0.f, 14.f, 0.f)); }
-		Live.Add(MoveTemp(P));
 		auto Order = [&](const TCHAR* Label, const FString& Whole, TFunction<void()> Fn)
 		{
-			ULcarsButton* B = nullptr; const bool bFirst = Orders->GetChildrenCount() == 1;
+			ULcarsButton* B = nullptr; const bool bFirst = Orders->GetChildrenCount() == 0;
 			UWidget* Box = MakePill(Label, FString(), Lcars::Lilac, [](){}, bFirst ? FVector4(18.f, 0.f, 0.f, 18.f) : FVector4(0.f, 18.f, 18.f, 0.f), 37.f, 104.f, &B);
 			Unbind(B); Bind(B, MoveTemp(Fn), Whole);   // (it answers to the whole of what it orders)
 			if (UHorizontalBoxSlot* S = Orders->AddChildToHorizontalBox(Box)) { S->SetPadding(FMargin(0.f, 0.f, bFirst ? 4.f : 0.f, 0.f)); }
 			return B;
 		};
-		Rows[i].PowerButton = Order(TEXT("Power"), FString::Printf(TEXT("Power to %s"), *Name), [this, Sy]() { if (UShipSystemsComponent* Y = SystemsOf(GetShip())) { Y->DivertPower(Sy); } });
-		Rows[i].RepairButton = Order(TEXT("Repair"), FString::Printf(TEXT("Repair %s"), *Name), [this, Sy]() { if (UShipSystemsComponent* Y = SystemsOf(GetShip())) { Y->SetRepairPriority(Sy); } });
+		Rows[i].PowerButton = Order(TEXT("Power"), FString::Printf(TEXT("Power to %s"), *Name), [this,Issue,i]()
+		{
+			if (PendingSource==INDEX_NONE) { Issue(TEXT("power.to"),i); }
+			else { Issue(TEXT("power.route"),i,PendingSource); PendingSource=INDEX_NONE; }
+		});
+		Rows[i].RepairButton = Order(TEXT("Team 1"), FString::Printf(TEXT("Repair %s"), *Name), [Issue,i]() { Issue(TEXT("repair.first"),i); });
 		AddGauge(Left, Name, [this, Sy](FLinearColor& C) { const UShipSystemsComponent* Y = SystemsOf(GetShip()); const float F = Y ? Y->GetSystem(Sy).Integrity : 0.f; C = IntegrityColor(F); return F; },
-			[this, Sy]() { const UShipSystemsComponent* Y = SystemsOf(GetShip()); return Y ? Percent(Y->GetSystem(Sy).Integrity) + (Y->GetSystem(Sy).bRepairing ? TEXT(", team on it") : TEXT("")) : FString(); }, 140.f, 130.f, Orders);
+			[this, Sy]()
+			{
+				const auto* Y=SystemsOf(GetShip());
+				if (!Y) { return FString(); }
+				const int32 Team=Y->WorkingTeam(Sy);
+				const FString Condition=Percent(Y->GetSystem(Sy).Integrity);
+				return Team ? Condition+FString::Printf(TEXT("   T%d"),Team) : Condition;
+			}, 133.f, 78.f, Orders);
 	}
-	AddHeading(Left, TEXT("Stores"));
-	auto Store = [&](const TCHAR* Label, TFunction<float(const UShipSystemsComponent&, AStarshipPawn&)> Level, TFunction<FString(const UShipSystemsComponent&, AStarshipPawn&)> Text)
+	// Two horizontal supply rails. Each system has one closed breaker.
+	AddHeading(Left,TEXT("EPS conduits   /   Select a feed"),8.f);
+	const FVector4 Square(0,0,0,0);
+	Put(Left,Sized(Lcars::MakeBlock(WidgetTree,Lcars::Peach,Square),0.f,6.f));
+	auto* Network=WidgetTree->ConstructWidget<UHorizontalBox>();
+	Put(Left,Network);
+	auto* Key=WidgetTree->ConstructWidget<UVerticalBox>();
+	Network->AddChildToHorizontalBox(Sized(Key,100.f));
+	for (int32 Feed=0; Feed<2; ++Feed)
 	{
-		AddGauge(Left, Label, [this, Level](FLinearColor& C) { AStarshipPawn* S = GetShip(); const UShipSystemsComponent* Y = SystemsOf(S); const float F = Y ? Level(*Y, *S) : 0.f; C = F > 0.25f ? Lcars::Periwinkle : Lcars::Gold; return F; },
-			[this, Text]() { AStarshipPawn* S = GetShip(); const UShipSystemsComponent* Y = SystemsOf(S); return Y ? Text(*Y, *S) : FString(); }, 140.f, 130.f);
-	};
-	Store(TEXT("Torpedoes"), [](const UShipSystemsComponent& Y, AStarshipPawn& S) { return S.Weapons && Y.GetStores().TorpedoCapacity > 0 ? (float)S.Weapons->TorpedoesCarried / Y.GetStores().TorpedoCapacity : 0.f; }, [](const UShipSystemsComponent& Y, AStarshipPawn& S) { return FString::Printf(TEXT("%d of %d"), S.Weapons ? S.Weapons->TorpedoesCarried : 0, Y.GetStores().TorpedoCapacity); });
-	Store(TEXT("Spare parts"), [](const UShipSystemsComponent& Y, AStarshipPawn&) { return Y.GetStores().SpareParts; }, [](const UShipSystemsComponent& Y, AStarshipPawn&) { return Percent(Y.GetStores().SpareParts); });
-	Store(TEXT("Medical"), [](const UShipSystemsComponent& Y, AStarshipPawn&) { return Y.GetStores().MedicalSupplies; }, [](const UShipSystemsComponent& Y, AStarshipPawn&) { return Percent(Y.GetStores().MedicalSupplies); });
+		TrunkReadout[Feed]=Lcars::MakeText(WidgetTree,TEXT(""),14.f,Feed==0 ? Lcars::Peach : Lcars::Sky);
+		Put(Key,TrunkReadout[Feed],Feed==0 ? 0.f : 38.f);
+	}
+	static const TCHAR* const Labels[]={TEXT("Shields"),TEXT("Phasers"),TEXT("Tubes"),TEXT("Warp"),TEXT("Impulse"),TEXT("Sensors"),TEXT("Life sup.")};
+	static_assert(UE_ARRAY_COUNT(Labels)==int32(EShipSystem::Count));
+	for (int32 I=0; I<Rows.Num(); ++I)
+	{
+		auto* Node=WidgetTree->ConstructWidget<UVerticalBox>();
+		auto* Cell=Network->AddChildToHorizontalBox(Node);
+		Cell->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		Cell->SetPadding(FMargin(4.f,3.f));
+		auto Wire=[&](int32 Feed)
+		{
+			auto* Line=Lcars::MakeBlock(WidgetTree,Lcars::Dim,Square);
+			Rows[I].Branch[Feed]=Line;
+			Node->AddChildToVerticalBox(Sized(Line,9.f,14.f))->SetHorizontalAlignment(HAlign_Center);
+		};
+		auto Breaker=[&](int32 Feed)
+		{
+			auto*& Button=Rows[I].Breakers[Feed];
+			auto* Tile=MakePill(TEXT("100%"),FString(),Lcars::Sky,[](){},Square,38.f,0.f,&Button);
+			if (auto* Face=Cast<UButtonSlot>(Button->GetContentSlot())) { Face->SetPadding(FMargin(3.f,0.f,3.f,4.f)); }
+			Button->Label->SetJustification(ETextJustify::Center);
+			const FString Which=Feed==0 ? TEXT(" to port") : TEXT(" to starboard");
+			Unbind(Button);
+			Bind(Button,[Issue,I,Feed]() { Issue(Feed==0 ? TEXT("power.port") : TEXT("power.starboard"),I); },
+				TEXT("Switch ")+UShipSystemsComponent::SystemName(EShipSystem(I))+Which);
+			Put(Node,Tile);
+		};
+		Breaker(0);
+		Wire(0);
+		auto* Name=Lcars::MakeText(WidgetTree,Labels[I],14.f,Lcars::Ink);
+		Name->SetJustification(ETextJustify::Center);
+		Put(Node,Name);
+		Wire(1);
+		Breaker(1);
+	}
+	Put(Left,Sized(Lcars::MakeBlock(WidgetTree,Lcars::Sky,Square),0.f,6.f),0.f,6.f);
+	AddLiveRow(Left,TEXT("Stores"),[this]()
+	{
+		auto* S=GetShip();
+		const auto* Y=SystemsOf(S);
+		if (!Y || !S->Weapons) { return FString(); }
+		const auto& Stores=Y->GetStores();
+		return FString::Printf(TEXT("Torpedoes %d / %d     Parts %s     Medical %s"),S->Weapons->TorpedoesCarried,
+			Stores.TorpedoCapacity,*Percent(Stores.SpareParts),*Percent(Stores.MedicalSupplies));
+	});
 	AddLiveRow(Left, TEXT("Resupply"), [this]()
 	{
 		const UShipSystemsComponent* Y = SystemsOf(GetShip()); if (!Y) { return FString(); }
@@ -615,26 +702,165 @@ void UEngineeringPanel::BuildContent()
 		FString Why; return Y->CanResupply(Why) ? FString(TEXT("A station is alongside")) : Why;
 	});
 
-	UVerticalBox* Right = AddColumn(Columns, 500.f, false);
-	AddHeading(Right, TEXT("Bridge log"), 0.f);
+	UVerticalBox* Right = AddColumn(Columns, EngineeringColumnWidth, false);
+	AddHeading(Right,TEXT("Power distribution"),0.f);
+	AddLiveRow(Right,TEXT("Route"),[this]()
+	{
+		const auto* Y=SystemsOf(GetShip());
+		if (PendingSource!=INDEX_NONE) { return UShipSystemsComponent::SystemName(EShipSystem(PendingSource))+TEXT("   /   Choose destination with Power"); }
+		if (!Y || Y->Recipient()==EShipSystem::Count) { return FString(TEXT("Local feeds")); }
+		const FString From=Y->Donor()==EShipSystem::Count ? FString(TEXT("Shared")) : Y->SystemName(Y->Donor());
+		return From+TEXT("   >   ")+Y->SystemName(Y->Recipient());
+	},Lcars::Sky);
+	for (int32 I=0; I<Rows.Num(); ++I)
+	{
+		const auto Bus=EShipSystem(I);
+		const FString Name=UShipSystemsComponent::SystemName(Bus);
+		auto* Actions=WidgetTree->ConstructWidget<UHorizontalBox>();
+		auto Control=[&](const TCHAR* Label,const FString& Full,TFunction<void()> Fn)
+		{
+			ULcarsButton* B=nullptr;
+			auto* Box=MakePill(Label,FString(),Lcars::Sky,[](){},FVector4(0,0,0,0),37.f,79.f,&B);
+			if (auto* Face=Cast<UButtonSlot>(B->GetContentSlot())) { Face->SetPadding(FMargin(6.f,0.f,6.f,4.f)); }
+			B->Label->SetJustification(ETextJustify::Center);
+			Unbind(B);
+			Bind(B,MoveTemp(Fn),Full);
+			Actions->AddChildToHorizontalBox(Box)->SetPadding(FMargin(3.f,0.f,0.f,0.f));
+			return B;
+		};
+		Rows[I].Source=Control(TEXT("From"),TEXT("Power from ")+Name,[this,I]()
+		{
+			PendingSource=PendingSource==I ? INDEX_NONE : I;
+		});
+		Rows[I].Reserve=Control(TEXT("Aux"),TEXT("Emergency power to ")+Name,[this,I,Bus,Issue]()
+		{
+			const auto* Y=SystemsOf(GetShip());
+			Issue(Y && Y->EmergencyLoad()==Bus ? TEXT("power.secure") : TEXT("power.reserve"),I);
+		});
+		Rows[I].Second=Control(TEXT("Team 2"),TEXT("Team two to ")+Name,[I,Issue]() { Issue(TEXT("repair.second"),I); });
+		Rows[I].Push=Control(TEXT("Push"),TEXT("Overdrive ")+Name,[this,Bus,Name]()
+		{
+			AStarshipPawn* ShipNow=GetShip();
+			auto* Y=SystemsOf(ShipNow);
+			if (!Y) { return; }
+			const FString No=Y->CheckOverdrive(Bus);
+			if (!No.IsEmpty()) { Y->Report(EStation::Engineering,No); return; }
+			const FString Load=Bus==EShipSystem::Sensors ? FString(TEXT("sensors and communications")) : Name.ToLower();
+			ULcarsPopup::Show(GetUIRoot(),TEXT("Exceed safe limits?"),
+				TEXT("Overdrive ")+Load+TEXT(" for up to 15 seconds. Heat raises the risk of a trip that damages the reactor and other systems' power supply."),
+				// (The answer that does nothing comes last, where the keys begin.)
+				{TEXT("Overdrive"),TEXT("Cancel")},[Weak=TWeakObjectPtr<AStarshipPawn>(ShipNow),Bus](int32 Choice)
+				{
+					if (Choice==0 && Weak.IsValid()) { SlonkOrders::Give(*Weak.Get(),SlonkOrders::FOrder(TEXT("power.push"),nullptr,int32(Bus)),false); }
+				});
+		});
+		AddGauge(Right,Bus==EShipSystem::Sensors ? FString(TEXT("Sensors / comm")) : Name,[this,Bus](FLinearColor& Color)
+		{
+			const auto* Y=SystemsOf(GetShip());
+			if (!Y) { return 0.f; }
+			const float Draw=Y->GetSystem(Bus).Power;
+			Color=Draw<=0.f ? Lcars::Red : Y->EmergencyLoad()==Bus ? Lcars::Gold :
+				Y->Recipient()==Bus ? Lcars::Green : Draw<.999f ? Lcars::Orange : Lcars::Sky;
+			return Draw/2.f;
+		},[this,Bus]()
+		{
+			const auto* Y=SystemsOf(GetShip());
+			return Y ? Percent(Y->GetSystem(Bus).Power) : FString();
+		},133.f,58.f,Actions);
+	}
+	AddGauge(Right,TEXT("Battery"),[this](FLinearColor& Color)
+	{
+		const auto* Y=SystemsOf(GetShip());
+		Color=Y && Y->ReserveCharge()>.2f ? Lcars::Gold : Lcars::Red;
+		return Y ? Y->ReserveCharge() : 0.f;
+	},[this]()
+	{
+		const auto* Y=SystemsOf(GetShip());
+		if (!Y) { return FString(); }
+		const FString Load=Y->EmergencyLoad()!=EShipSystem::Count ? Y->SystemName(Y->EmergencyLoad()) :
+			Y->ReserveCharge()>=1.f ? TEXT("Ready") : Y->IsUnderFire() ? TEXT("Holding") : TEXT("Charging");
+		return Percent(Y->ReserveCharge())+TEXT("   ")+Load;
+	},133.f,225.f);
+	AddLiveRow(Right,TEXT("Overdrive"),[this]()
+	{
+		const auto* Y=SystemsOf(GetShip());
+		return Y ? Y->LimitStatus() : FString();
+	},Lcars::Gold);
+	AddHeading(Right,TEXT("Bridge log"),10.f);
 	LogBox = AddColumn(AddColumns(Right), 0.f);
+}
+
+void UEngineeringPanel::NativeOnDeactivated()
+{
+	Super::NativeOnDeactivated();
+	PendingSource=INDEX_NONE;   // (the panel is kept, and a source chosen on it is let go when it shuts)
 }
 
 void UEngineeringPanel::Refresh()
 {
 	UShipSystemsComponent* Sys = SystemsOf(GetShip());
 	if (!Sys) { return; }
+	const bool bPushing=Sys->PushedSystem()!=EShipSystem::Count;
+	Lcars::SetButtonColor(StopButton,bPushing ? Lcars::Orange : Lcars::Darker(Lcars::Red,.4f));
+	for (int32 Feed=0; Feed<2; ++Feed)
+	{
+		const float Limit=Sys->TrunkRating(Feed);
+		const float Ratio=Limit>0.f ? Sys->TrunkDraw(Feed)/Limit : 0.f;
+		const FString Load=Limit>0.f ? Percent(Ratio) : FString(TEXT("OFF"));
+		const FString Label=FString(Feed==0 ? TEXT("PORT") : TEXT("STARBOARD"))+TEXT("\n")+Load;
+		auto* Readout=TrunkReadout[Feed];
+		if (Readout && Readout->GetText().ToString()!=Label)
+		{
+			Readout->SetText(FText::FromString(Label));
+			Readout->SetColorAndOpacity(Ratio>1.f || Limit<=0.f ? Lcars::Red : Feed==0 ? Lcars::Peach : Lcars::Sky);
+		}
+	}
 	const EShipSystem RepairPriority = Sys->GetRepairPriority();
 	const FLinearColor Quiet = Lcars::Darker(Lcars::Lilac, 0.35f);
 	for (int32 i = 0; i < Rows.Num(); ++i)
 	{
-		if (Rows[i].PowerButton) { Rows[i].PowerButton->SetBase(Sys->GetSystem((EShipSystem)i).Power > 1.01f ? Lcars::Orange : Quiet); }
+		const auto Bus=EShipSystem(i);
+		const auto& Pair=Sys->Conduits(Bus);
+		for (int32 Feed=0; Feed<2; ++Feed)
+		{
+			auto* Button=Rows[i].Breakers[Feed];
+			const bool bActive=Pair.Active==Feed;
+			const float Health=Pair.Health[Feed];
+			const auto Rail=Feed==0 ? Lcars::Peach : Lcars::Sky;
+			const auto Color=Health<=.25f ? Lcars::Red : Health<1.f ? Lcars::Gold : Rail;
+			Button->SetBase(bActive ? Color : Lcars::Darker(Color,.46f));
+			Rows[i].Branch[Feed]->SetBrushColor(bActive ? Color : Lcars::Well);
+			const int32 Value=Health>0.f && Health<1.f ? FMath::Clamp(FMath::RoundToInt(100.f*Health),1,99) : Health>0.f ? 100 : 0;
+			if (Rows[i].Displayed[Feed]!=Value)
+			{
+				Rows[i].Displayed[Feed]=Value;
+				Button->Label->SetText(FText::FromString(Value==0 ? FString(TEXT("CUT")) : FString::Printf(TEXT("%d%%"),Value)));
+			}
+		}
+		if (Rows[i].Push) { Rows[i].Push->SetBase(Sys->PushedSystem()==Bus ? Lcars::Red : Sys->CheckOverdrive(Bus).IsEmpty() ? Lcars::Peach : Quiet); }
+		if (Rows[i].PowerButton) { Rows[i].PowerButton->SetBase(Sys->Recipient()==Bus ? Lcars::Orange : PendingSource!=INDEX_NONE ? Lcars::Sky : Quiet); }
+		if (Rows[i].Source) { Rows[i].Source->SetBase(PendingSource==i ? Lcars::Peach : Sys->Donor()==Bus ? Lcars::Orange : Quiet); }
+		if (Rows[i].Reserve) { Rows[i].Reserve->SetBase(Sys->EmergencyLoad()==Bus ? Lcars::Gold : Quiet); }
+		if (Rows[i].Second) { Rows[i].Second->SetBase(Sys->SecondPriority()==Bus ? Lcars::Orange : Quiet); }
 		if (Rows[i].RepairButton) { Rows[i].RepairButton->SetBase(RepairPriority == (EShipSystem)i ? Lcars::Orange : Quiet); }
 	}
-	Lcars::SetButtonColor(AutoRepairButton, RepairPriority == EShipSystem::Count ? Lcars::Orange : Lcars::Peach);
+	Lcars::SetButtonColor(AutoRepairButton, RepairPriority == EShipSystem::Count && Sys->SecondPriority()==EShipSystem::Count ? Lcars::Orange : Lcars::Peach);
 	FString Why; const bool bCan = Sys->IsResupplying() || Sys->CanResupply(Why);
 	Lcars::SetButtonColor(ResupplyButton, bCan ? Lcars::Periwinkle : Lcars::Darker(Lcars::Periwinkle, 0.55f));
-	if (Sys->GetLogRevision() != LastLogCount) { LastLogCount = Sys->GetLogRevision(); FillBridgeLog(WidgetTree, LogBox, Sys, 40); }
+	if (Sys->GetLogRevision() != LastLogCount)
+	{
+		LastLogCount = Sys->GetLogRevision();
+		FillBridgeLog(WidgetTree, LogBox, Sys, 40);
+		// Newly inserted reports don't have cached geometry until after the
+		// first paint. Reserve the clock, timeline rail and scrollbar now.
+		UWidgetTree::ForWidgetAndChildren(LogBox,[](UWidget* Widget)
+		{
+			if (auto* Body=Cast<URichTextBlock>(Widget))
+			{
+				Body->SetWrapTextAt(EngineeringColumnWidth-88.f-54.f-36.f);
+			}
+		});
+	}
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

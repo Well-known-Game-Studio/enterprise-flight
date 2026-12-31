@@ -127,11 +127,26 @@ class SLONK_API UEngineeringPanel : public ULcarsPanel
 protected:
 	virtual void BuildContent() override;
 	virtual void Refresh() override;
+	virtual void NativeOnDeactivated() override;
 	virtual FString PanelTitle() const override { return TEXT("Engineering"); }
 	virtual FLinearColor FrameColor() const override { return Lcars::Tan; }
 
 private:
-	struct FSystemRow { ULcarsButton* PowerButton = nullptr; ULcarsButton* RepairButton = nullptr; };
+	struct FSystemRow
+	{
+		ULcarsButton* PowerButton = nullptr;
+		ULcarsButton* RepairButton = nullptr;
+		ULcarsButton* Source = nullptr;
+		ULcarsButton* Reserve = nullptr;
+		ULcarsButton* Push = nullptr;
+		ULcarsButton* Second = nullptr;
+		ULcarsButton* Breakers[2] = {};
+		UBorder* Branch[2] = {};
+		int32 Displayed[2] = { -1, -1 };
+	};
+	UTextBlock* TrunkReadout[2] = {};
+	UButton* StopButton = nullptr;
+	int32 PendingSource = INDEX_NONE;
 	TArray<FSystemRow> Rows;
 	UPROPERTY() TObjectPtr<UVerticalBox> LogBox;
 	int32 LastLogCount = -1;

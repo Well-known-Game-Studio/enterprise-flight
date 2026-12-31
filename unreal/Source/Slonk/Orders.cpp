@@ -445,9 +445,111 @@ namespace SlonkOrders
 
 		// ---- The ship herself: engineering says what it does.
 		auto Sys = [](const FAsk& K) { return (EShipSystem)FMath::Clamp((int32)K.Order.A, 0, (int32)EShipSystem::Count - 1); };
-		Add(TEXT("power.to"), Eng, TEXT("Power"), [Sys](const FAsk& K) { return FString::Printf(TEXT("More power to %s"), *UShipSystemsComponent::SystemName(Sys(K)).ToLower()); }, Crewed, [Sys](const FAsk& K, FString&) { K.Us.Systems->DivertPower(Sys(K)); return true; });
+		auto Source = [](const FAsk& K) { return (EShipSystem)FMath::Clamp((int32)K.Order.B, 0, (int32)EShipSystem::Count - 1); };
+		auto CheckSystem = [Crewed](const FAsk& K)
+		{
+			const FString No = Crewed(K);
+			if (!No.IsEmpty()) { return No; }
+			auto Valid = [](double N) { return N>=0 && N<int32(EShipSystem::Count) && N==FMath::FloorToDouble(N); };
+			return Valid(K.Order.A) && (!K.Order.Is(TEXT("power.route")) || Valid(K.Order.B)) ? FString() : FString(TEXT("Which system, Captain?"));
+		};
+		Add(TEXT("power.push"),Eng,TEXT("Overdrive"),
+			[Sys](const FAsk& K) { return TEXT("Overdrive ")+UShipSystemsComponent::SystemName(Sys(K)).ToLower(); },
+			[CheckSystem,Sys](const FAsk& K)
+			{
+				const FString No=CheckSystem(K);
+				return No.IsEmpty() ? K.Us.Systems->CheckOverdrive(Sys(K)) : No;
+			},
+			[Sys](const FAsk& K,FString&) { return K.Us.Systems->BeginOverdrive(Sys(K),FMath::FRand()); });
+		Add(TEXT("power.safe"),Eng,TEXT("End overdrive"),T(TEXT("End overdrive")),
+			[Crewed](const FAsk& K)
+			{
+				const FString No=Crewed(K);
+				return No.IsEmpty() && K.Us.Systems->PushedSystem()==EShipSystem::Count ? FString(TEXT("We're within safe limits, Captain.")) : No;
+			},
+			[](const FAsk& K,FString&) { K.Us.Systems->StopOverdrive(); return true; });
+		Add(TEXT("power.grid"),Eng,TEXT("Reactor report"),T(TEXT("Reactor report")),Crewed,
+			[](const FAsk& K,FString&) { K.Us.Systems->Report(EStation::Engineering,K.Us.Systems->ReactorReport()); return true; });
+		auto LineOrder = [&](const TCHAR* Id, const TCHAR* Side, int32 Index)
+		{
+			Add(Id,Eng,Side,
+				[Sys,Side](const FAsk& K)
+				{
+					return FString::Printf(TEXT("Switch %s to %s"),*UShipSystemsComponent::SystemName(Sys(K)).ToLower(),*FString(Side).ToLower());
+				},
+				[CheckSystem,Sys,Index](const FAsk& K)
+				{
+					const FString No=CheckSystem(K);
+					return No.IsEmpty() ? K.Us.Systems->CheckConduit(Sys(K),Index) : No;
+				},
+				[Sys,Index](const FAsk& K,FString&) { return K.Us.Systems->SwitchConduit(Sys(K),Index); });
+		};
+		LineOrder(TEXT("power.port"),TEXT("Port"),0);
+		LineOrder(TEXT("power.starboard"),TEXT("Starboard"),1);
+		Add(TEXT("power.bypass"), Eng, TEXT("Bypass"), T(TEXT("Bypass damaged conduits")), Crewed,
+			[](const FAsk& K,FString&) { K.Us.Systems->BypassDamage(); return true; });
+		Add(TEXT("power.faults"), Eng, TEXT("Conduit report"), T(TEXT("Engineering casualty report")), Crewed,
+			[](const FAsk& K,FString&) { K.Us.Systems->Report(EStation::Engineering,K.Us.Systems->ConduitReport()); return true; });
+		Add(TEXT("power.route"), Eng, TEXT("Transfer"),
+			[Sys,Source](const FAsk& K) { return FString::Printf(TEXT("Transfer power from %s to %s"), *UShipSystemsComponent::SystemName(Source(K)).ToLower(), *UShipSystemsComponent::SystemName(Sys(K)).ToLower()); },
+			[CheckSystem,Sys,Source](const FAsk& K)
+			{
+				const FString No=CheckSystem(K);
+				return No.IsEmpty() ? K.Us.Systems->CheckTransfer(Source(K),Sys(K)) : No;
+			},
+			[Sys,Source](const FAsk& K,FString&) { return K.Us.Systems->TransferPower(Source(K),Sys(K)); });
+		Add(TEXT("power.reserve"), Eng, TEXT("Emergency power"),
+			[Sys](const FAsk& K) { return TEXT("Emergency power to ")+UShipSystemsComponent::SystemName(Sys(K)).ToLower(); },
+			[CheckSystem,Sys](const FAsk& K)
+			{
+				const FString No=CheckSystem(K);
+				return No.IsEmpty() ? K.Us.Systems->CheckReserve(Sys(K)) : No;
+			},
+			[Sys](const FAsk& K,FString&) { return K.Us.Systems->UseReserve(Sys(K)); });
+		Add(TEXT("power.secure"), Eng, TEXT("Secure battery"), T(TEXT("Secure emergency power")),
+			[Crewed](const FAsk& K)
+			{
+				const FString No=Crewed(K);
+				return No.IsEmpty() && K.Us.Systems->EmergencyLoad()==EShipSystem::Count ? FString(TEXT("The battery isn't connected, Captain.")) : No;
+			},
+			[](const FAsk& K,FString&) { K.Us.Systems->SecureReserve(); return true; });
+		Add(TEXT("power.report"), Eng, TEXT("Power report"), T(TEXT("Power report")), Crewed,
+			[](const FAsk& K,FString&) { K.Us.Systems->Report(EStation::Engineering,K.Us.Systems->PowerReport()); return true; });
+		Add(TEXT("repair.second"), Eng, TEXT("Team two"),
+			[Sys](const FAsk& K) { return TEXT("Send repair team two to ")+UShipSystemsComponent::SystemName(Sys(K)).ToLower(); },
+			CheckSystem,[Sys](const FAsk& K,FString&) { K.Us.Systems->SetSecondPriority(Sys(K)); return true; });
+		Add(TEXT("repair.report"), Eng, TEXT("Repair report"), T(TEXT("Repair report")), Crewed,
+			[](const FAsk& K,FString&)
+			{
+				const auto* Systems=K.Us.Systems.Get();
+				FString Job[2]={TEXT("available"),TEXT("available")};
+				for (int32 I=0; I<int32(EShipSystem::Count); ++I)
+				{
+					const auto Bus=EShipSystem(I);
+					if (const int32 Team=Systems->WorkingTeam(Bus))
+					{
+						const auto& Pair=Systems->Conduits(Bus);
+						if (Pair.Worst()<Systems->GetSystem(Bus).Integrity)
+						{
+							const int32 Side=Pair.Health[Pair.Active]<1.f ? Pair.Active : 1-Pair.Active;
+							Job[Team-1]=FString::Printf(TEXT("%s %s conduit at %.0f percent"),*UShipSystemsComponent::SystemName(Bus).ToLower(),
+								Side==0 ? TEXT("port") : TEXT("starboard"),Pair.Health[Side]*100.f);
+							continue;
+						}
+						Job[Team-1]=FString::Printf(TEXT("%s at %.0f percent"),*UShipSystemsComponent::SystemName(Bus).ToLower(),Systems->GetSystem(Bus).Integrity*100.f);
+					}
+				}
+				K.Us.Systems->Report(EStation::Engineering,FString::Printf(TEXT("Team one, %s. Team two, %s."),*Job[0],*Job[1]));
+				return true;
+			});
+		Add(TEXT("power.to"), Eng, TEXT("Power"), [Sys](const FAsk& K) { return FString::Printf(TEXT("More power to %s"), *UShipSystemsComponent::SystemName(Sys(K)).ToLower()); },
+			[CheckSystem,Sys](const FAsk& K)
+			{
+				const FString No=CheckSystem(K);
+				return No.IsEmpty() ? K.Us.Systems->CheckDivert(Sys(K)) : No;
+			}, [Sys](const FAsk& K, FString&) { K.Us.Systems->DivertPower(Sys(K)); return true; });
 		Add(TEXT("power.even"), Eng, TEXT("Balance the power"), T(TEXT("Balance the power")), Crewed, [](const FAsk& K, FString&) { K.Us.Systems->BalancePower(); return true; });
-		Add(TEXT("repair.first"), Eng, TEXT("Repair"), [Sys](const FAsk& K) { return FString::Printf(TEXT("Repair %s first"), *UShipSystemsComponent::SystemName(Sys(K)).ToLower()); }, Crewed, [Sys](const FAsk& K, FString&) { K.Us.Systems->SetRepairPriority(Sys(K)); return true; });
+		Add(TEXT("repair.first"), Eng, TEXT("Repair"), [Sys](const FAsk& K) { return FString::Printf(TEXT("Repair %s first"), *UShipSystemsComponent::SystemName(Sys(K)).ToLower()); }, CheckSystem, [Sys](const FAsk& K, FString&) { K.Us.Systems->SetRepairPriority(Sys(K)); return true; });
 		Add(TEXT("repair.auto"), Eng, TEXT("Repair as you see fit"), T(TEXT("Repair as you see fit")), Crewed, [](const FAsk& K, FString&) { K.Us.Systems->SetRepairPriority(EShipSystem::Count); return true; });
 		Add(TEXT("report"), Eng, TEXT("Report"), T(TEXT("Report")), Crewed, [](const FAsk& K, FString&) { FString No; return K.Us.Systems->HandleOrder({ TEXT("order"), TEXT("report") }, No); });
 		Add(TEXT("resupply"), Eng, TEXT("Take on stores"), T(TEXT("Take on stores")), [Crewed](const FAsk& K) { FString No = Crewed(K); if (No.IsEmpty() && !K.Us.Systems->CanResupply(No) && No.IsEmpty()) { No = TEXT("Not here, Captain."); } return No; }, [](const FAsk& K, FString&) { return K.Us.Systems->BeginResupply(); });
@@ -475,7 +577,7 @@ namespace SlonkOrders
 	EStation Whose(const FOrder& O) { const FKind* K = Find(O.Id); return K ? K->To : EStation::Operations; }
 	FString Say(AStarshipPawn& Us, const FOrder& O) { const FKind* K = Find(O.Id); return K ? K->Say(Asked(Us, O)) : FString(); }
 
-	bool IsGrave(const FOrder& O) { for (const TCHAR* X : { TEXT("weapons.phasers"), TEXT("weapons.torpedo"), TEXT("shields.down"), TEXT("alert.green"), TEXT("hail.say"), TEXT("help.call"), TEXT("company.ask"), TEXT("company.order"), TEXT("dark.callout"), TEXT("dark.prove"), TEXT("dark.accuse") }) { if (O.Is(X)) { return true; } } return false; }
+	bool IsGrave(const FOrder& O) { for (const TCHAR* X : { TEXT("power.push"), TEXT("weapons.phasers"), TEXT("weapons.torpedo"), TEXT("shields.down"), TEXT("alert.green"), TEXT("hail.say"), TEXT("help.call"), TEXT("company.ask"), TEXT("company.order"), TEXT("dark.callout"), TEXT("dark.prove"), TEXT("dark.accuse") }) { if (O.Is(X)) { return true; } } return false; }
 
 	FString SayAll(AStarshipPawn& Us, const TArray<FOrder>& All)
 	{

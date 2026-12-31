@@ -449,12 +449,13 @@ TArray<UShipConductComponent*> UShipConductComponent::InHail(const AStarshipPawn
 {
 	TArray<TPair<double, UShipConductComponent*>> Found;
 	const AActor* Locked = Us.Weapons ? Us.Weapons->LockedTarget.Get() : nullptr;
+	const double HailReach=NoticeCm * (Us.Systems ? Us.Systems->HailScale() : 1.f);
 	const USnareComponent* Snares = USnareComponent::Of(&Us);
 	for (TActorIterator<AProceduralStarship> It(Us.GetWorld()); It; ++It)
 	{
 		AProceduralStarship* S = *It; UShipConductComponent* C = S->Conduct;
 		const double D = FVector::Dist(S->GetActorLocation(), Us.GetActorLocation());
-		if (!C || S->IsDying() || S->IsAway() || S->IsInWarp() || S->IsCloakActive() || S->bDark || (D > NoticeCm && !(Snares && Snares->IsCalling(S))) || !UContactWatchComponent::Has(&Us, S)) { continue; }
+		if (!C || S->IsDying() || S->IsAway() || S->IsInWarp() || S->IsCloakActive() || S->bDark || (D > HailReach && !(Snares && Snares->IsCalling(S))) || !UContactWatchComponent::Has(&Us, S)) { continue; }
 		Found.Add({ D * (C->IsAboutUs() ? (C->Mind.AwaitsAnswer() ? 1.0e-6 : 1.0e-4) : S == Locked ? 1.0e-2 : 1.0), C });
 	}
 	Found.Sort([](const TPair<double, UShipConductComponent*>& A, const TPair<double, UShipConductComponent*>& B) { return A.Key < B.Key; });
