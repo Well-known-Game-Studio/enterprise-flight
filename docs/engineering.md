@@ -31,7 +31,7 @@ A cold grid gives you 15 seconds. Heat rises while you push and takes 40 seconds
 
 The displayed **trip risk** estimates the chance of failure between now and the automatic cutoff if the load stays the same. For a fully repaired ship on its normal routes, the chance of a shield trip is about 4% in the first five seconds, 14% by ten seconds and 33% over the whole burst. Stopping early leaves the remaining heat. A damaged feed, trunk or reactor raises the hazard.
 
-On a trip, the breaker isolates the failed line and selects the backup if it works. The trunk loses 45 percentage points of condition and the reactor loses 12. The grid reduces other loads as needed. Engineering repairs the reactor and then the trunks using spare parts. Full station service restores the grid. Heat and damage survive a save, while an active overdrive order ends on reload.
+On a trip, the breaker isolates the failed line and selects the backup if it works. The trunk loses 45 percentage points of condition and the reactor loses 12. The grid reduces other loads as needed. Engineering repairs the reactor and then the trunks using spare parts. Full station service restores the grid and puts every system back on its usual line. Heat and damage survive a save, while an active overdrive order ends on reload.
 
 ## Bypass a damaged conduit
 
