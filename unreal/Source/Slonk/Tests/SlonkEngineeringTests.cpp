@@ -629,6 +629,15 @@ bool FSlonkBreakerWatchTest::RunTest(const FString&)
 		const float Whole=M.Us->ShieldFacing[1];
 		Y.DamageConduit(E::Shields,0,1.f);
 		Run(Y,1.f);
+		{
+			// (And after a load.)
+			SlonkTest::FHelmStage N(TEXT("SlonkShieldLoaded"),1.f);
+			FHullDamage Kept;
+			UHullScarComponent::Capture(M.Us,Kept);
+			UHullScarComponent::Restore(N.Us,Kept);
+			N.Us->Systems->TickComponent(.05f,LEVELTICK_All,nullptr);
+			TestTrue(TEXT("nor of a ship loaded so"),N.Us->MaxShieldStrength>.9f*Whole);
+		}
 		TestTrue(TEXT("most of the charge is there to be saved"),M.Us->ShieldFacing[1]>.8f*Whole && M.Us->ShieldFacing[1]<.95f*Whole);
 		Run(Y,4.f);
 		TestTrue(TEXT("the chief saves half of it"),M.Us->ShieldFacing[1]>.5f*Whole && M.Us->MaxShieldStrength>.8f*Whole);

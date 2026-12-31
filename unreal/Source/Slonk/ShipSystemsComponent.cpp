@@ -721,6 +721,7 @@ void UShipSystemsComponent::RestoreDamage(bool bDisabled, TConstArrayView<float>
 	ReactorTold=0;
 	Moved=0;
 	Working[0]=Working[1]=RepairPriority=TeamTwo=EShipSystem::Count;
+	ShieldHeld = EffectAt(EShipSystem::Shields, 1.f);   // (a ship loaded on a cut line has the same moment to switch)
 	AssignTeams();
 	UpdatePower(0.f);
 }
