@@ -2,6 +2,10 @@
 #include "Misc/AutomationTest.h"
 #if WITH_DEV_AUTOMATION_TESTS
 #include "SlonkMeeting.h"
+#include "EngineUtils.h"
+#include "Engine/Engine.h"
+#include "../PhaserBeam.h"
+#include "../PhotonTorpedo.h"
 #include "../BorgCube.h"
 #include "../CornerDisplay.h"
 #include "../HullScarComponent.h"
@@ -49,7 +53,8 @@ bool FSlonkSectorTest::RunTest(const FString&)
 		Target->Health=Target->MaxHealth;
 		auto& Layout=Target->Sectors;
 		auto& Sites=Layout.Sites;
-		if (!TestTrue(TEXT("drive and weapon sites"),Sites.Num()>=4)) { continue; }
+		const bool HasTube=Cube || SlonkMind::NatureOf(Type,Target->Seed).TorpedoDamage>0.f;
+		if (!TestEqual(TEXT("sites match loadout"),Sites.Num(),HasTube ? 6 : 5)) { continue; }
 		Guns->LockedTarget=Target;
 		TestFalse(TEXT("cannot borrow earlier scan"),Guns->SelectSector(1));
 		FString Reason;
@@ -61,7 +66,7 @@ bool FSlonkSectorTest::RunTest(const FString&)
 		Scanner->TickComponent(120.f,LEVELTICK_All,nullptr);
 		TestTrue(TEXT("scan unlocks"),Guns->CanSelectSector());
 		Diagram->Observe(M.Us);
-		const auto Pins=Diagram->Markers();
+		const TArray<FVector2D> Pins(Diagram->Markers());
 		if (!TestEqual(TEXT("each site has a marker"),Pins.Num(),Sites.Num())) { continue; }
 		TestFalse(TEXT("map background is inert"),Diagram->SelectAt(FVector2D::ZeroVector));
 		for (int32 I=0; I<Pins.Num(); ++I)
@@ -70,10 +75,26 @@ bool FSlonkSectorTest::RunTest(const FString&)
 				Pins[I].Y>=44. && Pins[I].Y<=USectorSchematic::Height-44.);
 			TestTrue(TEXT("marker selects equipment"),Diagram->SelectAt(Pins[I]) && Guns->SectorNumber()==I+1);
 		}
+		if (!Cube)
+		{
+			const FVector Locked=Guns->GetAimPoint();
+			TestTrue(TEXT("side control"),Diagram->SelectAt({160.,12.}) && Diagram->IsSideView());
+			TestTrue(TEXT("view change keeps lock"),Locked.Equals(Guns->GetAimPoint()));
+			for (int32 I=0; I<Sites.Num(); ++I)
+			{
+				const auto SidePins=Diagram->Markers();
+				TestTrue(TEXT("side marker selects equipment"),Diagram->SelectAt(SidePins[I]) && Guns->SectorNumber()==I+1);
+				for (int32 J=0; J<I; ++J)
+				{
+					TestTrue(TEXT("separate side hit boxes"),FVector2D::Distance(SidePins[I],SidePins[J])>=40.);
+				}
+			}
+			TestTrue(TEXT("plan control"),Diagram->SelectAt({85.,12.}) && !Diagram->IsSideView());
+		}
 		if (Type==EStarshipClass::OrionPirate)
 		{
-			TestTrue(TEXT("swivel instead of claw"),FMath::Abs(Sites[2].Aim.Y)>.18*Target->SizeCm &&
-				Sites[2].Aim.X<.16*Target->SizeCm);
+			TestTrue(TEXT("swivel instead of claw"),FMath::Abs(Sites[Sites.Num()-2].Aim.Y)>.18*Target->SizeCm &&
+				Sites[Sites.Num()-2].Aim.X<.16*Target->SizeCm);
 		}
 		if (Type==EStarshipClass::Ktinga)
 		{
@@ -102,7 +123,7 @@ bool FSlonkSectorTest::RunTest(const FString&)
 		Layout.Repair(1.f);
 		TestFalse(TEXT("reject unknown sector"),Guns->SelectSector(Sites.Num()+1));
 		TestTrue(TEXT("center mass"),Guns->SelectSector(0) && Guns->GetAimPoint().Equals(Target->GetActorLocation()));
-		const int32 Battery=Sites.IndexOfByPredicate([](const auto& S){ return S.System==ESystem::Weapons; });
+		const int32 Battery=Sites.IndexOfByPredicate([](const auto& S){ return S.System==ESystem::Beam; });
 		if (!TestTrue(TEXT("weapons present"),Battery!=INDEX_NONE)) { continue; }
 		Guns->SelectSector(Battery+1);
 		const float Amount=Target->MaxHealth*(Cube ? .05f : .17f);
@@ -114,14 +135,23 @@ bool FSlonkSectorTest::RunTest(const FString&)
 		Target->bShieldsUp=true;
 		Target->Shields=Amount;
 		Target->TakeHit(Amount,Shot,nullptr);
-		TestEqual(TEXT("shields stopped the shot"),Target->WeaponOutput(),1.f);
+		TestEqual(TEXT("shields stopped the shot"),Target->BeamOutput(),1.f);
 		Target->Shields=Amount*.5f;
 		Target->TakeHit(Amount,Shot,nullptr);
 		TestTrue(TEXT("only penetration counted"),Sites[Battery].Integrity>.4f && Sites[Battery].Integrity<.5f);
 		Target->TakeHit(Amount,Shot,nullptr);
 		TestEqual(TEXT("offline"),Sites[Battery].Integrity,0.f);
 		TestEqual(TEXT("unrelated drives unaffected"),Layout.Output(ESystem::Drive),1.f);
-		TestEqual(TEXT("redundant banks"),Target->WeaponOutput(),Cube ? .75f : 0.f);
+		TestEqual(TEXT("redundant banks"),Target->BeamOutput(),.5f);
+		TestEqual(TEXT("bank hit leaves tubes online"),Target->LauncherOutput(),HasTube ? 1.f : 0.f);
+		if (!Cube)
+		{
+			FVector Muzzle;
+			TestEqual(TEXT("disabled port arc"),Layout.BeamSolution(-FVector::RightVector,Muzzle),0.f);
+			TestEqual(TEXT("starboard arc"),Layout.BeamSolution(FVector::RightVector,Muzzle),1.f);
+			TestEqual(TEXT("half forward volley"),Layout.BeamSolution(FVector::ForwardVector,Muzzle),.5f);
+			TestTrue(TEXT("emission switches to live bank"),Muzzle.Equals(Sites.Last().Aim));
+		}
 		TestEqual(TEXT("distant blast"),Layout.Strike(FVector(1.e9),Amount,Target->MaxHealth),INDEX_NONE);
 		FHullDamage Saved;
 		UHullScarComponent::Capture(Target,Saved);
@@ -167,6 +197,46 @@ bool FSlonkSectorTest::RunTest(const FString&)
 			TestTrue(TEXT("repair resets emergency lights"),Mat->GetVectorParameterValue(
 				FMaterialParameterInfo(TEXT("SectorLossA")),Loss) && Loss.R==0.f && Loss.G==0.f && Loss.B==0.f);
 		}
+		// The two converters feed different banks. Losing a feed must never
+		// create a second permanent wound, even across a save or a rebuild.
+		const int32 Tube=Sites.IndexOfByPredicate([](const auto& S){ return S.System==ESystem::Launcher; });
+		TestEqual(TEXT("launcher matches fit"),Tube!=INDEX_NONE,HasTube);
+		if (Tube!=INDEX_NONE)
+		{
+			Layout.Strike(Sites[Tube].Aim,Amount,Target->MaxHealth);
+			TestEqual(TEXT("independent launchers"),Target->LauncherOutput(),Cube ? .5f : 0.f);
+			TestEqual(TEXT("tube hit leaves beams online"),Target->BeamOutput(),1.f);
+			Layout.Repair(1.f);
+		}
+		const int32 Port=Sites[0].Aim.Y<0. || Cube ? 0 : 1;
+		Layout.Strike(Sites[Port].Aim,Amount,Target->MaxHealth);
+		Layout.RoutePower(.2f);
+		TestTrue(TEXT("reserves decay gradually"),Target->BeamOutput()<1.f && Target->BeamOutput()>.8f);
+		Layout.RoutePower(2.f);
+		TestTrue(TEXT("redundant shared feed"),FMath::IsNearlyEqual(Target->LauncherOutput(),Cube ? .8f : HasTube ? .6f : 0.f));
+		if (!Cube)
+		{
+			TestTrue(TEXT("port bank starved but intact"),Sites[Sites.Num()-2].Power()==0.f && Sites[Sites.Num()-2].Integrity==1.f && Sites[Sites.Num()-2].IsStarved());
+			TestEqual(TEXT("independent starboard supply"),Sites.Last().Power(),1.f);
+			TestTrue(TEXT("reduced shield recharge"),FMath::IsNearlyEqual(Layout.Output(ESystem::Shields),.6f));
+		}
+		TMap<FName,float> Faults;
+		Layout.Save(Faults);
+		TestEqual(TEXT("only one physical fault"),Faults.Num(),1);
+		Layout.Strike(Sites[1-Port].Aim,Amount,Target->MaxHealth);
+		Layout.RoutePower(3.f);
+		TestEqual(TEXT("complete beam blackout"),Target->BeamOutput(),0.f);
+		TestEqual(TEXT("complete launcher blackout"),Target->LauncherOutput(),0.f);
+		Layout.Restore(Faults);
+		TestTrue(TEXT("restored network"),FMath::IsNearlyEqual(Target->BeamOutput(),Cube ? .8f : .5f));
+		if (!Cube)
+		{
+			Layout.Restore({{TEXT("Disruptors"),.28f}});
+			TestTrue(TEXT("legacy battery migrates"),FMath::IsNearlyEqual(Target->LauncherOutput(),HasTube ? .28f : 0.f) &&
+				FMath::IsNearlyEqual(Target->BeamOutput(),.28f));
+		}
+		Layout.Repair(1.f);
+		TestEqual(TEXT("network restored"),Target->BeamOutput(),1.f);
 		const int32 Shield=Sites.IndexOfByPredicate([](const auto& Site){ return Site.System==ESystem::Shields; });
 		if (Shield!=INDEX_NONE)
 		{
@@ -188,6 +258,43 @@ bool FSlonkSectorTest::RunTest(const FString&)
 		}
 		Guns->ClearTarget();
 		TestFalse(TEXT("stale click rejected"),Diagram->SelectAt(Pins[0]));
+	}
+	auto* Tug=M.Add(EStarshipClass::TellariteTug,TEXT("Unarmed"),FVector(40,50,0));
+	Tug->Rebuild();
+	TestEqual(TEXT("unarmed tug has no weapon markers"),Tug->Sectors.Sites.Num(),3);
+	TestTrue(TEXT("unarmed tug cannot fire"),Tug->LauncherOutput()==0.f && Tug->BeamOutput()==0.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkBankFireTest,"Slonk.Conduct.IndependentBanks",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSlonkBankFireTest::RunTest(const FString&)
+{
+	using SlonkSectors::ESystem;
+	for (const auto Lost : {ESystem::Beam,ESystem::Launcher})
+	{
+		SlonkTest::FMeeting M(TEXT("BankDrill"));
+		// Burst teardown destroys beam actors during this simulation.
+		GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(M.World);
+		auto* Ship=M.Add(EStarshipClass::D7,TEXT("Drill"),FVector(11.,1.,0.));
+		Ship->Hull->bUseAsyncCooking=false;
+		Ship->Rebuild();
+		M.Run(1.f);
+		for (const auto& Site : Ship->Sectors.Sites)
+		{
+			if (Site.System==Lost) { Ship->Sectors.Strike(Site.Aim,Ship->MaxHealth,Ship->MaxHealth); }
+		}
+		M.Hit(Ship,10.f);
+		bool SawBeam=false,SawTube=false;
+		M.Run(32.f,[&]()
+		{
+			for (TActorIterator<APhaserBeam> It(M.World); It; ++It) { SawBeam|=It->GetOwner()==Ship; }
+			for (TActorIterator<APhotonTorpedo> It(M.World); It; ++It) { SawTube|=It->GetOwner()==Ship; }
+		});
+		GEngine->DestroyWorldContext(M.World);
+		TestEqual(TEXT("D7 actually fires only available beams"),SawBeam,Lost!=ESystem::Beam);
+		TestEqual(TEXT("D7 actually launches only available photons"),SawTube,Lost!=ESystem::Launcher);
 	}
 	return true;
 }

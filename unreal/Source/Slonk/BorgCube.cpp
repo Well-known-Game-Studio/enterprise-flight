@@ -967,7 +967,7 @@ void ABorgCube::Tick(float DeltaTime)
 	if (Root) { Root->ComponentVelocity = Velocity; }
 	WreckVelocity = Velocity;
 
-	if (!ArmWeapons(Dist, DeltaTime) || WeaponOutput()<=0.f) { StopBeam(); return; }
+	if (!ArmWeapons(Dist, DeltaTime) || (BeamOutput()<=0.f && LauncherOutput()<=0.f)) { StopBeam(); return; }
 
 	// Cutting beam: bursts with pauses, straight at the player's hull.
 	BeamTimer -= DeltaTime;
@@ -977,7 +977,7 @@ void ABorgCube::Tick(float DeltaTime)
 		BeamTimer = bBeamOn ? BeamBurstSeconds : BeamPauseSeconds;
 		if (!bBeamOn) { StopBeam(); }
 	}
-	if (bBeamOn && Dist < BeamRangeCm)
+	if (bBeamOn && BeamOutput()>0.f && Dist < BeamRangeCm)
 	{
 		if (!CuttingBeam)
 		{
@@ -1006,7 +1006,7 @@ void ABorgCube::Tick(float DeltaTime)
 			Hit.ImpactNormal = -Dir;
 			Hit.Normal = -Dir;
 			Hit.HitObjectHandle = FActorInstanceHandle(Player);
-			UGameplayStatics::ApplyPointDamage(Player, BeamDamagePerSecond * WeaponOutput() * DeltaTime, Dir, Hit, nullptr, this, nullptr);
+			UGameplayStatics::ApplyPointDamage(Player, BeamDamagePerSecond * BeamOutput() * DeltaTime, Dir, Hit, nullptr, this, nullptr);
 		}
 	}
 	else
@@ -1016,7 +1016,7 @@ void ABorgCube::Tick(float DeltaTime)
 
 	// Torpedoes.
 	TorpedoTimer -= DeltaTime;
-	if (TorpedoTimer <= 0.f && Dist < BeamRangeCm * 1.5)
+	if (TorpedoTimer <= 0.f && LauncherOutput()>0.f && Dist < BeamRangeCm * 1.5)
 	{
 		TorpedoTimer = TorpedoInterval;
 		FActorSpawnParameters P;
@@ -1026,7 +1026,7 @@ void ABorgCube::Tick(float DeltaTime)
 		if (APhotonTorpedo* T = World->SpawnActorDeferred<APhotonTorpedo>(APhotonTorpedo::StaticClass(), FTransform(Dir.Rotation(), Tube), this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
 		{
 			T->GlowColor = WeaponColor;
-			T->Damage = 14.f * WeaponOutput();
+			T->Damage = 14.f * LauncherOutput();
 			UGameplayStatics::FinishSpawningActor(T, FTransform(Dir.Rotation(), Tube));
 			T->Launch(Dir, Velocity.Size(), Player, Dir);
 		}

@@ -806,26 +806,41 @@ void UShipConductComponent::Fire(float Dt)
 {
 	AProceduralStarship* S = Ship(); AActor* F = Foe.Get(); UWorld* World = GetWorld();
 	const FNature& N = Mind.GetNature();
-	if (!F || !World || !Mind.WeaponsFree() || S->IsCloakActive() || S->WeaponOutput()<=0.f) { StopBeam(); return; }
+	if (!F || !World || !Mind.WeaponsFree() || S->IsCloakActive()) { StopBeam(); return; }
 	const FVector Here = S->GetActorLocation(), To = F->GetActorLocation() - Here; const double Range = To.Size(); const FVector Dir = To / FMath::Max(Range, 1.0);
 	const bool bBears = N.bGreat || FVector::DotProduct(S->GetActorForwardVector(), Dir) > 0.9;
 	BeamTimer += Dt; TorpedoTimer -= Dt;
 	if (BeamTimer > N.BeamSeconds + N.BeamPause) { BeamTimer = 0.f; }
 	// (A burst that has nothing to shoot at waits for it.)
 	if (!bBears || Range > N.BeamCm) { if (BeamTimer < N.BeamSeconds) { BeamTimer = 0.f; } StopBeam(); return; }
-	const FVector Bow = N.bGreat ? Here + Dir * S->SizeCm * 0.3 : S->GetActorTransform().TransformPosition(FVector(0.48 * S->SizeCm, 0.0, 0.0));
+	FVector LocalEmitter(.48*S->SizeCm,0.,0.);
+	const float Bank=S->Sectors.BeamSolution(S->GetActorQuat().UnrotateVector(Dir),LocalEmitter);
+	const float Tube=S->LauncherOutput();
+	const FVector Bow=S->GetActorTransform().TransformPosition(LocalEmitter);
+	const FVector Launch= N.bGreat ? Here + Dir * S->SizeCm * 0.55 : S->GetActorTransform().TransformPosition(FVector(0.55 * S->SizeCm, 0.0, 0.0));
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(ShipFire), false, S);
-	const bool bBeam = N.BeamDps > 0.f && BeamTimer < N.BeamSeconds, bTorpedo = N.TorpedoDamage > 0.f && TorpedoTimer <= 0.f && FoeVelocity.Size() < 5.0e5;
+	const bool bBeam = Bank>0.f && N.BeamDps > 0.f && BeamTimer < N.BeamSeconds, bTorpedo = Tube>0.f && N.TorpedoDamage > 0.f && TorpedoTimer <= 0.f && FoeVelocity.Size() < 5.0e5;
 	if (!bBeam) { StopBeam(); }
 	if (!bBeam && !bTorpedo) { return; }
 	// Anything in the way is in the way: a moon, a station, another ship. (Our own hull answers to a pawn's trace.)
 	FHitResult Hit; const bool bUs = F->IsA<AStarshipPawn>();
-	const float Hard = (bUs ? 1.f : Stout) * S->WeaponOutput();
-	const bool bHit = World->LineTraceSingleByChannel(Hit, Bow, F->GetActorLocation(), bUs ? ECC_Pawn : ECC_Visibility, Params);
-	if (bHit ? Hit.GetActor() != F : bUs) { StopBeam(); return; }
-	if (!bHit) { Hit.ImpactPoint = Hit.Location = F->GetActorLocation(); Hit.ImpactNormal = Hit.Normal = -Dir; Hit.HitObjectHandle = FActorInstanceHandle(F); }
-	if (bBeam)
+	const float Hard = bUs ? 1.f : Stout;
+	auto ClearShot=[&](FVector From)
 	{
+		Hit=FHitResult();
+		if (World->LineTraceSingleByChannel(Hit,From,F->GetActorLocation(),bUs ? ECC_Pawn : ECC_Visibility,Params))
+		{
+			return Hit.GetActor()==F;
+		}
+		if (bUs) { return false; }
+		Hit.ImpactPoint=Hit.Location=F->GetActorLocation();
+		Hit.ImpactNormal=Hit.Normal=-Dir;
+		Hit.HitObjectHandle=FActorInstanceHandle(F);
+		return true;
+	};
+	if (bBeam && ClearShot(Bow))
+	{
+		const FVector Ray=(F->GetActorLocation()-Bow).GetSafeNormal();
 		APhaserBeam* B = Beam.Get();
 		if (!B)
 		{
@@ -834,17 +849,18 @@ void UShipConductComponent::Fire(float Dt)
 			B->BeamColor = N.Weapon; B->BeamThickness = FMath::Clamp(S->SizeCm * 0.015f, 180.f, 700.f);
 			B->FinishSpawning(FTransform(Bow)); Beam = B;
 		}
-		B->SetBeam(Bow, SlonkImpact::BeamFrom(Bow, F, Hit.ImpactPoint, Dir), true);
+		B->SetBeam(Bow, SlonkImpact::BeamFrom(Bow, F, Hit.ImpactPoint, Ray), true);
 		FiredAgo = 0.f;
-		B->ApplyHit(F, N.BeamDps * Hard * Dt, Dir, Hit, nullptr, S);
+		B->ApplyHit(F, N.BeamDps * Hard * Bank * Dt, Ray, Hit, nullptr, S);
 	}
-	if (bTorpedo)
+	else if (bBeam) { StopBeam(); }
+	if (bTorpedo && ClearShot(Launch))
 	{
 		TorpedoTimer = N.TorpedoSeconds; FiredAgo = 0.f;
-		const FTransform At(Dir.Rotation(), N.bGreat ? Here + Dir * S->SizeCm * 0.55 : S->GetActorTransform().TransformPosition(FVector(0.55 * S->SizeCm, 0.0, 0.0)));
+		const FTransform At(Dir.Rotation(),Launch);
 		if (APhotonTorpedo* T = World->SpawnActorDeferred<APhotonTorpedo>(APhotonTorpedo::StaticClass(), At, S, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
 		{
-			T->GlowColor = N.Weapon; T->Damage = N.TorpedoDamage * Hard;
+			T->GlowColor = N.Weapon; T->Damage = N.TorpedoDamage * Hard * Tube;
 			UGameplayStatics::FinishSpawningActor(T, At);
 			T->Launch(Dir, S->Velocity.Size(), F, Dir);
 		}

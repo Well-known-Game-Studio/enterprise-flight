@@ -1,6 +1,7 @@
 #include "ShipSectors.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "BorgCube.h"
+#include "ShipMind.h"
 #include "VesselDesign.h"
 #include "UDynamicMesh.h"
 #include "Components/DynamicMeshComponent.h"
@@ -9,8 +10,8 @@ namespace SlonkSectors
 {
 	FString FSector::Readout() const
 	{
-		return Power() <= 0.f ? Id.ToString()+TEXT(" offline") :
-			FString::Printf(TEXT("%s %d%%"),*Id.ToString(),FMath::Max(1,FMath::RoundToInt(Integrity*100.f)));
+		if (Power()<=0.f) { return Id.ToString()+(IsStarved() ? TEXT(" no feed") : TEXT(" offline")); }
+		return FString::Printf(TEXT("%s %d%%"),*Id.ToString(),FMath::Max(1,FMath::RoundToInt(Power()*100.f)));
 	}
 
 	void FLayout::Build(const ASpaceVessel& Ship)
@@ -36,7 +37,7 @@ namespace SlonkSectors
 			{
 				FVector Position=Well.FeedCm;
 				Position[I/2]=(I%2 ? .5 : -.5)*L;
-				Sites.Add({Names[I],I<2 ? ESystem::Drive : ESystem::Weapons,Position,.103*L});
+				Sites.Add({Names[I],I<2 ? ESystem::Drive : I<4 ? ESystem::Beam : ESystem::Launcher,Position,.103*L});
 				++I;
 			}
 		}
@@ -78,15 +79,17 @@ namespace SlonkSectors
 			FVector Engine=BoundsPoint(.17,.98,.5);
 			FVector Battery=BoundsPoint(.98,.5,.58);
 			FVector Grid=BoundsPoint(.57,.5,.99);
-			const double Side=(Ship.Seed&1) ? -1. : 1.;
+			FVector Bank=BoundsPoint(.76,.82,.68);
 			if (SlonkDesign::IsKlingon(Type))
 			{
 				Battery=FVector(.484,0,-.032)*L; // concentric muzzle below the command pod
 				Grid=FVector(-.266,0,.15)*L;
+				Bank=BoundsPoint(.36,.85,.56);
 			}
 			else if (SlonkDesign::IsFleetClass(Type))
 			{
-				Battery=BoundsPoint(.92,.5,.68);
+				Battery=BoundsPoint(.92,.5,.38);
+				Bank=BoundsPoint(.81,.83,.78);
 				Grid=BoundsPoint(.68,.5,.98);
 			}
 			else if (SlonkDesign::IsRomulan(Type))
@@ -95,7 +98,8 @@ namespace SlonkSectors
 				const bool Classic=Type==EStarshipClass::RomulanBirdOfPrey;
 				Engine=BoundsPoint(Warbird ? .42 : Classic ? .63 : .24,.98,Classic ? .87 : .5);
 				Grid=BoundsPoint(Warbird ? .43 : .56,.5,.99);
-				if (Type==EStarshipClass::RomulanEscort) { Battery=FVector(.39,Side*.196,-.031)*L; }
+				Bank=Type==EStarshipClass::RomulanEscort ? FVector(.39,.196,-.031)*L :
+					Warbird ? FVector(.31,.116,.05)*L : BoundsPoint(.78,.68,.59);
 			}
 			else if (SlonkDesign::IsOrion(Type))
 			{
@@ -104,7 +108,12 @@ namespace SlonkSectors
 					(Pirate ? .227+.042*(uint32(Ship.Seed)%3) : .126+.009*(uint32(Ship.Seed)%3));
 				Engine=FVector(-.357,Beam,0.)*L;
 				// The raider's forward claws are salvage tools. Aim at a swivel instead.
-				if (Pirate) { Battery=FVector(.104,Beam*Side,.09)*L; }
+				if (Pirate)
+				{
+					Bank=FVector(.104,Beam,.09)*L;
+					Battery=FVector(.20,0,-.05)*L;
+				}
+				else { Bank=BoundsPoint(.65,.76,.6); }
 				Grid=FVector(Pirate ? -.02 : .21,0.,.16)*L;
 			}
 			else if (SlonkDesign::IsAndorian(Type))
@@ -114,6 +123,7 @@ namespace SlonkSectors
 				constexpr double Offsets[]={-.067,.028,.125};
 				Engine=FVector((Root+Offsets[uint32(Ship.Seed)%3])*L,Box.Max.Y,0.);
 				Battery=BoundsPoint(.91,.5,.4);
+				Bank=FVector(.13,Engine.Y/L*.73,.02)*L;
 				Grid=FVector(-.29,0,.095)*L;
 			}
 			else if (Ring)
@@ -122,12 +132,14 @@ namespace SlonkSectors
 					Type==EStarshipClass::VulcanSurvey ? -.089 : SlonkDesign::VulcanPivotX;
 				Engine=FVector(Axis,.24,0.)*L;
 				Battery=FVector(.43,0,-.02)*L;
+				Bank=FVector(.29,.105,.03)*L;
 				Grid=FVector(.16,0,.13)*L;
 			}
 			else if (SlonkDesign::IsTellarite(Type))
 			{
 				Engine=FVector(-.373*L,Box.Max.Y,0.);
 				Battery=BoundsPoint(.94,.5,.36);
+				Bank=BoundsPoint(.78,.79,.48);
 				Grid=FVector(-.13,0,.22)*L;
 			}
 			if (Craft->DriveZones.IsEmpty())
@@ -135,9 +147,24 @@ namespace SlonkSectors
 				Place(Ring ? TEXT("Port coil") : TEXT("Port drive"),ESystem::Drive,{Engine.X,-Engine.Y,Engine.Z},.112);
 				Place(Ring ? TEXT("Stbd coil") : TEXT("Stbd drive"),ESystem::Drive,Engine,.112);
 			}
-			Place(SlonkDesign::IsKlingon(Type) || SlonkDesign::IsRomulan(Type) ? TEXT("Disruptors") : TEXT("Weapons"),
-				ESystem::Weapons,Battery,.114);
+			const auto Fit=SlonkMind::NatureOf(Type,Ship.Seed);
+			if (Fit.TorpedoDamage>0.f) { Place(TEXT("Fore tube"),ESystem::Launcher,Battery,.09); }
 			Place(TEXT("Shield grid"),ESystem::Shields,Grid,.118);
+			if (Fit.BeamDps>0.f)
+			{
+				Place(TEXT("Port bank"),ESystem::Beam,{Bank.X,-FMath::Abs(Bank.Y),Bank.Z},.086);
+				Place(TEXT("Stbd bank"),ESystem::Beam,{Bank.X,FMath::Abs(Bank.Y),Bank.Z},.086);
+			}
+		}
+		// Drive order is authored by the generator. Do not assume port first.
+		if (Sites.Num()>=2 && Sites[0].System==ESystem::Drive && Sites[1].System==ESystem::Drive)
+		{
+			const uint8 Port=Sites[0].Aim.Y<Sites[1].Aim.Y ? 1 : 2;
+			for (auto& Site : Sites)
+			{
+				if (Site.System==ESystem::Drive) { continue; }
+				Site.Feeds=bDistributed || Site.System!=ESystem::Beam ? 3 : Site.Id==TEXT("Port bank") ? Port : 3-Port;
+			}
 		}
 		Restore(Previous);
 	}
@@ -170,7 +197,42 @@ namespace SlonkSectors
 		{
 			if (Site.System==System) { Sum+=Site.Power(); ++Count; }
 		}
-		return Count ? Sum/Count : 1.f;
+		if (Count) { return Sum/Count; }
+		return !Sites.IsEmpty() && (System==ESystem::Beam || System==ESystem::Launcher) ? 0.f : 1.f;
+	}
+
+	float FLayout::BeamSolution(const FVector& LocalDirection,FVector& Muzzle) const
+	{
+		const bool Broadside=FMath::Abs(LocalDirection.Y)>.28 && !bDistributed;
+		float Sum=0.f,Best=-1.f;
+		int32 Count=0;
+		for (const auto& Site : Sites)
+		{
+			if (Site.System!=ESystem::Beam || (Broadside && (Site.Id==TEXT("Port bank"))!=(LocalDirection.Y<0.))) { continue; }
+			const float Available=Site.Power();
+			const float Rank=Available+(Site.Aim.Y*LocalDirection.Y>0. ? .001f : 0.f);
+			if (Available>0.f && Rank>Best) { Muzzle=Site.Aim; Best=Rank; }
+			Sum+=Available;
+			++Count;
+		}
+		return Count ? Sum/Count : Sites.IsEmpty() ? 1.f : 0.f;
+	}
+
+	void FLayout::RoutePower(float Seconds)
+	{
+		if (Sites.Num()<2 || Seconds<=0.f) { return; }
+		// Converters have headroom down to half integrity. An isolated bus
+		// runs down first, then shared loads discharge their longer reserves.
+		const float A=FMath::Min(1.f,2.f*Sites[0].LocalPower());
+		const float B=FMath::Min(1.f,2.f*Sites[1].LocalPower());
+		const float Shared=FMath::Min(1.f,(A+B)*(bDistributed ? .8f : .6f));
+		for (auto& Site : Sites)
+		{
+			if (!Site.Feeds) { continue; }
+			const float Goal=Site.Feeds==3 ? Shared : Site.Feeds==1 ? A : B;
+			if (Site.Supply==Goal) { continue; }
+			Site.Supply=FMath::FInterpConstantTo(Site.Supply,Goal,Seconds,Site.Feeds==3 ? .48f : 1.25f);
+		}
 	}
 
 	void FLayout::Regenerate(float Seconds)
@@ -184,6 +246,7 @@ namespace SlonkSectors
 	void FLayout::Repair(float Share)
 	{
 		for (auto& Site : Sites) { Site.Integrity=FMath::Lerp(Site.Integrity,1.f,FMath::Clamp(Share,0.f,1.f)); }
+		RoutePower(3.f);
 	}
 
 	void FLayout::Save(TMap<FName,float>& Out) const
@@ -197,8 +260,15 @@ namespace SlonkSectors
 		for (auto& Site : Sites)
 		{
 			const float* Value=Saved.Find(Site.Id);
+			// R142/143 stored a single battery for all conventional weapons.
+			if (!Value && !bDistributed && (Site.System==ESystem::Beam || Site.System==ESystem::Launcher))
+			{
+				Value=Saved.Find(TEXT("Weapons"));
+				if (!Value) { Value=Saved.Find(TEXT("Disruptors")); }
+			}
 			Site.Integrity=Value && FMath::IsFinite(*Value) ? FMath::Clamp(*Value,0.f,1.f) : 1.f;
 		}
+		RoutePower(3.f);
 	}
 }
 

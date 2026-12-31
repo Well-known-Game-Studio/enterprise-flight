@@ -36,7 +36,8 @@ public:
 	void RefreshSectorPower(bool bRebuilt = false);
 	bool IsRegenerating() const;
 	float DriveOutput() const;
-	float WeaponOutput() const { return Sectors.Output(SlonkSectors::ESystem::Weapons); }
+	float BeamOutput() const { return Sectors.Output(SlonkSectors::ESystem::Beam); }
+	float LauncherOutput() const { return Sectors.Output(SlonkSectors::ESystem::Launcher); }
 	ASpaceVessel();
 
 	// IFarBody

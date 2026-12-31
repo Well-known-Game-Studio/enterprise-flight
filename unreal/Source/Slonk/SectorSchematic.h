@@ -1,4 +1,4 @@
-// Tactical plan view. Generated once per surveyed hull, with live power telemetry.
+// Tactical plan and elevation. Generated once per surveyed hull, with live power telemetry.
 #pragma once
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
@@ -14,6 +14,7 @@ class USectorSchematic : public UUserWidget
 public:
 	static constexpr float Width=427.f, Height=288.f, Bottom=307.f;
 	void Observe(AStarshipPawn* Observer);
+	bool IsSideView() const { return bSide; }
 	bool SelectAt(FVector2D Point);
 	TConstArrayView<FVector2D> Markers() const { return Pins; }
 protected:
@@ -29,7 +30,10 @@ private:
 	TWeakObjectPtr<AStarshipPawn> Pilot;
 	uint32 Revision=0;
 	int32 Hover=INDEX_NONE;
+	bool bSide=false;
+	TArray<FVector2D> Anchors;
 	TArray<FVector2D> Pins;
 	UPROPERTY(Transient) FSlateBrush MapBrush;
+	UPROPERTY(Transient) FSlateBrush SideBrush;
 	FSlateBrush Block;
 };

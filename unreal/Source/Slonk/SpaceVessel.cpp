@@ -491,6 +491,7 @@ void ASpaceVessel::Tick(float DeltaTime)
 	const float Quiet = SinceStruck;
 	SinceStruck += DeltaTime;
 	Sectors.Regenerate(FMath::Max(0.f,SinceStruck-FMath::Max(Quiet,8.f)));
+	Sectors.RoutePower(DeltaTime);
 	RefreshSectorPower();
 	if (Shields < MaxShields && SinceStruck > 8.f) { Shields = FMath::Min(MaxShields, Shields + Sectors.Output(SlonkSectors::ESystem::Shields) * MaxShields * DeltaTime / 150.f); }
 }

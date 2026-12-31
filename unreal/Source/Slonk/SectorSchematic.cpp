@@ -27,6 +27,9 @@ void USectorSchematic::Observe(AStarshipPawn* Observer)
 		Target=Ship;
 		Revision=Ship->Sectors.Revision;
 		Hover=INDEX_NONE;
+		bSide=false;
+		MapBrush.SetResourceObject(nullptr);
+		SideBrush.SetResourceObject(nullptr);
 		Block=Lcars::Rounded(FLinearColor::White,FVector4(3,3,3,3));
 		Project(*Ship);
 	}
@@ -36,7 +39,7 @@ void USectorSchematic::Observe(AStarshipPawn* Observer)
 void USectorSchematic::Project(const ASpaceVessel& Ship)
 {
 	Pins.Reset();
-	MapBrush.SetResourceObject(nullptr);
+	Anchors.Reset();
 	if (const auto* Cube=Cast<ABorgCube>(&Ship))
 	{
 		// Opposing faces share a projection axis. Show the feed in each
@@ -54,22 +57,48 @@ void USectorSchematic::Project(const ASpaceVessel& Ship)
 	if (!Mesh.TriangleCount()) { return; }
 	const auto Bounds=Mesh.GetBounds();
 	const FVector Span=Bounds.Max-Bounds.Min;
-	const double Scale=FMath::Min(364./FMath::Max(1.,Span.X),182./FMath::Max(1.,Span.Y));
+	const double Scale=FMath::Min(354./FMath::Max(1.,Span.X),
+		(bSide ? 108. : 171.)/FMath::Max(1.,bSide ? Span.Z : Span.Y));
 	auto Plan=[&](FVector V)
 	{
 		const FVector P=V-(Bounds.Max+Bounds.Min)*.5;
-		return FVector2D(213.+P.X*Scale,141.+P.Y*Scale);
+		return FVector2D(213.+P.X*Scale,141.+(bSide ? -P.Z : P.Y)*Scale);
 	};
 	for (const auto& Site : Ship.Sectors.Sites)
 	{
-		FVector2D P=Plan(Site.Aim);
-		// Keep independently selectable pads even on narrow paired drives.
-		for (const auto& Other : Pins)
+		const FVector2D Anchor=Plan(Site.Aim);
+		Anchors.Add(Anchor);
+		FVector2D Ideal=Anchor;
+		if (bSide)
 		{
-			if (FVector2D::Distance(P,Other)<36.) { P.Y=Other.Y+(P.Y>=Other.Y ? 36. : -36.); }
+			// Split coincident left/right hardware across two leader rails.
+			const bool Above=Site.System==SlonkSectors::ESystem::Shields ||
+				(Site.System!=SlonkSectors::ESystem::Launcher && Site.Aim.Y<0.);
+			Ideal.Y=Above ? 57. : 225.;
 		}
-		Pins.Add(P);
+		FVector2D Pin=Ideal;
+		auto Clear=[&](FVector2D At)
+		{
+			return At.X>=23. && At.X<=403. && At.Y>=50. && At.Y<=232. &&
+				!Pins.ContainsByPredicate([&](const FVector2D& P)
+				{
+					return FMath::Abs(P.X-At.X)<41. && FMath::Abs(P.Y-At.Y)<41.;
+				});
+		};
+		// Search nearest free pad. Keep the leader anchored on the real site.
+		for (int32 Step=1; !Clear(Pin) && Step<100; ++Step)
+		{
+			const double D=Step*4.;
+			for (const auto Offset : {FVector2D(-D,0),FVector2D(D,0),FVector2D(0,-D),FVector2D(0,D)})
+			{
+				if (bSide && Offset.Y!=0.) { continue; }
+				if (Clear(Ideal+Offset)) { Pin=Ideal+Offset; break; }
+			}
+		}
+		Pins.Add(Pin);
 	}
+	FSlateBrush& Chart=bSide ? SideBrush : MapBrush;
+	if (Chart.GetResourceObject()) { return; }
 	// Orthographic depth raster, in local Slate units. No capture camera,
 	// render target, or repeated geometry work while the ship turns.
 	constexpr int32 W=426,H=218;
@@ -78,7 +107,9 @@ void USectorSchematic::Project(const ASpaceVessel& Ship)
 	auto Vertex=[&](int32 Id)
 	{
 		const FVector V=Mesh.GetVertex(Id);
-		return FVector(Plan(V)-FVector2D(0,32),(V.Z-Bounds.Min.Z)/FMath::Max(Span.Z,1.));
+		const double DepthAt=bSide ? (Bounds.Max.Y-V.Y)/FMath::Max(Span.Y,1.) :
+			(V.Z-Bounds.Min.Z)/FMath::Max(Span.Z,1.);
+		return FVector(Plan(V)-FVector2D(0,32),DepthAt);
 	};
 	for (int32 Id : Mesh.TriangleIndicesItr())
 	{
@@ -117,8 +148,8 @@ void USectorSchematic::Project(const ASpaceVessel& Ship)
 	Data.Unlock();
 	Tex->NeverStream=true;
 	Tex->UpdateResource();
-	MapBrush.SetResourceObject(Tex);
-	MapBrush.DrawAs=ESlateBrushDrawType::Image;
+	Chart.SetResourceObject(Tex);
+	Chart.DrawAs=ESlateBrushDrawType::Image;
 }
 
 int32 USectorSchematic::Hit(FVector2D Point) const
@@ -139,7 +170,15 @@ bool USectorSchematic::SelectAt(FVector2D Point)
 	auto* Ship=Target.Get();
 	auto* Us=Pilot.Get();
 	if (!Us || !Us->Weapons || !Ship || Us->Weapons->LockedTarget!=Ship ||
-		Revision!=Ship->Sectors.Revision || !Ship->Sectors.Sites.IsValidIndex(I)) { return false; }
+		Revision!=Ship->Sectors.Revision || !Us->Weapons->CanSelectSector()) { return false; }
+	if (!Ship->IsA<ABorgCube>() && Point.Y>=0. && Point.Y<30. && Point.X>=51. && Point.X<=204.)
+	{
+		Hover=INDEX_NONE;
+		const bool Requested=Point.X>=128.;
+		if (Requested!=bSide) { bSide=Requested; Project(*Ship); }
+		return true;
+	}
+	if (!Ship->Sectors.Sites.IsValidIndex(I)) { return false; }
 	return SlonkOrders::Give(*Us,SlonkOrders::FOrder(TEXT("target.sector"),Ship,I+1),false);
 }
 
@@ -187,9 +226,19 @@ int32 USectorSchematic::NativePaint(const FPaintArgs& Args,const FGeometry& Geo,
 	};
 	Rect(0,0,Width,Height,Panel,1);
 	Rect(0,0,47,26,Tan,2);
-	Rect(51,0,151,26,Periwinkle,2);
+	if (Borg)
+	{
+		Rect(51,0,151,26,Periwinkle,2);
+		Label(62,-1,TEXT("Chamber feeds"),Black);
+	}
+	else
+	{
+		Rect(51,0,74,26,bSide ? Lilac : Orange,2);
+		Rect(129,0,74,26,bSide ? Orange : Lilac,2);
+		Label(67,-1,TEXT("Plan"),Black);
+		Label(147,-1,TEXT("Side"),Black);
+	}
 	Label(11,-1,TEXT("TAC"),Black);
-	Label(62,-1,Borg ? TEXT("Chamber feeds") : TEXT("Sector targeting"),Black);
 	FString Name=Ship->GetDisplayName().ToUpper().Left(26);
 	const auto Measure=FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 	const auto NameFont=CapsFont(14.f,true);
@@ -216,15 +265,52 @@ int32 USectorSchematic::NativePaint(const FPaintArgs& Args,const FGeometry& Geo,
 	{
 		for (int32 X=13; X<Width; X+=40) { Rect(X,32,1,218,Well,2); }
 		for (int32 Y=41; Y<250; Y+=40) { Rect(9,Y,409,1,Well,2); }
-		Rect(0,32,426,218,FLinearColor::White,3,&MapBrush);
-		Label(10,26,TEXT("DORSAL"),Lilac,12.f);
-		Label(379,26,TEXT("FWD >"),Lilac,12.f);
+		Rect(0,32,426,218,FLinearColor::White,3,bSide ? &SideBrush : &MapBrush);
+		if (bSide)
+		{
+			if (!Pins.ContainsByPredicate([](FVector2D P){ return P.X<78. && P.Y<100.; })) { Label(9,45,TEXT("PORT"),Lilac,11.f); }
+			if (!Pins.ContainsByPredicate([](FVector2D P){ return P.X<78. && P.Y>160.; })) { Label(9,213,TEXT("STBD"),Lilac,11.f); }
+		}
+		const auto PG=Geo.ToPaintGeometry();
+		auto Wire=[&](FVector2D A,FVector2D B,FLinearColor Tint,float Thickness)
+		{
+			FSlateDrawElement::MakeLines(Out,Base+4,PG,{FVector2f(A),FVector2f(B)},ESlateDrawEffect::None,Tint,true,Thickness);
+		};
+		for (int32 I=0; I<Anchors.Num(); ++I)
+		{
+			const FVector2D A=Anchors[I];
+			const auto& Site=Sites[I];
+			if (FVector2D::Distance(Pins[I],A)>12.)
+			{
+				const auto LeaderColor=I==Pick ? Orange : Sky;
+				Wire(A,Pins[I],Panel,4.f);
+				Wire(A,Pins[I],LeaderColor,1.5f);
+				Rect(A.X-3,A.Y-3,6,6,LeaderColor,5);
+			}
+			for (int32 Feed=0; Feed<2 && Feed<Anchors.Num(); ++Feed)
+			{
+				if (!(Site.Feeds & (1<<Feed)) || Sites[Feed].LocalPower()>=.5f) { continue; }
+				const FVector2D From=Pins[Feed],To=Pins[I];
+				const auto Tint=Site.Power()<=0.f ? Red : Gold;
+				const double T=FMath::Frac(GetWorld()->GetTimeSeconds()*1.25);
+				// Keep active circuits clear of the row of elevation markers.
+				const double Lane=From.Y<141. ? 1. : -1.;
+				const FVector2D Bend((From.X+To.X)*.5,(From.Y+To.Y)*.5+
+					(bSide && From.Y==To.Y ? Lane*(Site.Feeds==3 ? 25. : 52.) : 0.));
+				const auto Dot=T<.5 ? FMath::Lerp(From,Bend,T*2.) : FMath::Lerp(Bend,To,T*2.-1.);
+				Wire(From,Bend,Panel,4.f);
+				Wire(Bend,To,Panel,4.f);
+				Wire(From,Bend,Tint,1.5f);
+				Wire(Bend,To,Tint,1.5f);
+				Rect(Dot.X-3,Dot.Y-3,6,6,Tint,5);
+			}
+		}
 	}
 	for (int32 I=0; I<Pins.Num(); ++I)
 	{
 		const FVector2D P=Pins[I];
 		const auto& Site=Sites[I];
-		const auto Hue=Site.Power()==0.f ? Red : Site.Integrity<.99f ? Gold : Sky;
+		const auto Hue=Site.Power()==0.f ? Red : Site.Power()<.99f ? Gold : Sky;
 		if (I==Pick || I==Hover) { Rect(P.X-19,P.Y-19,38,38,I==Hover ? Peach : Orange,5); }
 		Rect(P.X-16,P.Y-16,32,32,Black,6);
 		Rect(P.X-13,P.Y-13,26,22,Hue,7);
@@ -236,7 +322,10 @@ int32 USectorSchematic::NativePaint(const FPaintArgs& Args,const FGeometry& Geo,
 	Rect(0,257,89,31,Hover!=INDEX_NONE ? Peach : Orange,3);
 	Label(12,258,Hover!=INDEX_NONE ? TEXT("Select") : TEXT("Locked"),Black);
 	Label(102,258,Sites.IsValidIndex(Focus) ? Sites[Focus].Readout() : FString(TEXT("Center mass")),Peach);
-	Rect(297,257,130,31,Healing ? Green : Fault ? Red : Periwinkle,3);
-	Label(309,258,Healing ? TEXT("Regenerating") : Fault ? TEXT("Emergency") : TEXT("Select site"),Black,14.f);
+	const bool Limited=Sites.ContainsByPredicate([](const auto& S){ return S.IsStarved(); });
+	const bool Isolated=Sites.ContainsByPredicate([](const auto& S){ return S.IsStarved() && S.Power()==0.f; });
+	Rect(297,257,130,31,Healing ? Green : Isolated || Fault ? Red : Limited ? Gold : Periwinkle,3);
+	Label(308,258,Healing ? TEXT("Regenerating") : Isolated ? TEXT("Bus failure") :
+		Limited ? TEXT("Load shed") : Fault ? TEXT("Emergency") : TEXT("Select site"),Black,14.f);
 	return Base+9;
 }
