@@ -18,6 +18,8 @@ struct SLONK_API FHullDrawing
 	TArray<int32> Tris;
 	/** Half her breadth, or her height. */
 	float Half = 0.f;
+	/** How far from her middle the figures of her four shields stand, clear of the shields. */
+	float Rim[4] = { 0.f, 0.f, 0.f, 0.f };
 
 	FHullDrawing() {}
 	FHullDrawing(const TArray<TArray<FVector2f>>& InOutline, const TArray<TArray<FVector2f>>& InLines);
@@ -28,6 +30,9 @@ struct SLONK_API FHullDrawing
 	/** The Enterprise (ShipViews.inl, traced from her own model). */
 	static const FHullDrawing& Plan();
 	static const FHullDrawing& Profile();
+	/** The shuttle: a boat with a pod along each side. */
+	static const FHullDrawing& ShuttlePlan();
+	static const FHullDrawing& ShuttleProfile();
 };
 
 class SLONK_API FOkudaInk
@@ -47,6 +52,11 @@ public:
 
 	/** Pixels to a unit, the time, and where the drawing's corner is on the screen: straight edges fall on whole pixels. */
 	explicit FOkudaInk(float InPixels = 1.f, double InNow = 0.0, const FVector2f& InCorner = FVector2f::ZeroVector) : Pixels(FMath::Max(InPixels, 0.05f)), Now(InNow), Corner(InCorner) {}
+	/** Anew, with the room that it had. */
+	void Begin(float InPixels, double InNow, const FVector2f& InCorner)
+	{
+		Pixels = FMath::Max(InPixels, 0.05f); Now = InNow; Corner = InCorner; bMoves = true; Under = Held = INDEX_NONE; Points.Reset(); Tris.Reset(); Words.Reset(); Spots.Reset(); Kept.Reset(); RimR = 0.f;
+	}
 
 	float Pixels = 1.f;
 	/** Seconds, for what moves. */
@@ -86,7 +96,8 @@ public:
 
 	/** In no more than so much room (0: as much as it likes): set smaller, and then cut. How broad it is. */
 	float Say(const FString& Text, float X, float Y, float Size, const FLinearColor& C, ESide Side = ESide::Left, float Room = 0.f, bool bBold = true, bool bCaps = true);
-	static FVector2f Measure(const FString& Text, float Size, bool bBold = true, bool bCaps = true);
+	/** At this screen's scale: letters stand on whole pixels, so that a word is as much as a tenth broader or narrower on another. */
+	FVector2f Measure(const FString& Text, float Size, bool bBold = true, bool bCaps = true) const;
 
 	// ---- What the displays are made of
 

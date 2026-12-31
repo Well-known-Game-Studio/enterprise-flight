@@ -39,6 +39,10 @@ namespace SlonkCorner
 		static const FLinearColor Blue = Hex(0x2F7FE0), Teal = Hex(0x5FE0D0), Navy = Hex(0x12305C);
 		/** What cannot be ordered just now is dull, as the rows have it. */
 		static FCornerCell Can(AStarshipPawn& Us, const FString& Text, const FOrder& O, const FLinearColor& C, const FString& Value = FString()) { return FCornerCell(Text, Value, C).Does(O).Dull(!SlonkOrders::Why(Us, O).IsEmpty()); }
+		/** The ship that we are in, or the shuttle. */
+		static FString CraftOf(const AStarshipPawn& S) { return S.IsShuttle() ? FString(TEXT("Shuttle")) : FString(TEXT("Enterprise")); }
+		/** Whether a ship can be followed at this moment. (One that has cloaked since the reading is not drawn where she is: the reading may be as old as a button has been held down.) */
+		static bool StillSeen(const AStarshipPawn& S, const AActor& A) { return SlonkCloak::Observe(&A, &S) == SlonkCloak::EContact::Track; }
 		/** What she is called where there is little room: without what every ship of ours has before her name, or what kind a contact is. */
 		static FString Brief(const FString& Name) { FString Is = Name, Kind; if (Name.StartsWith(TEXT("Contact "))) { Name.Split(TEXT(","), &Is, &Kind); } return Is.StartsWith(TEXT("USS ")) ? Is.Mid(4) : Is; }
 		/** Where a thing is from the bridge: its bearing, and how far over us (degrees). */
@@ -68,7 +72,7 @@ namespace SlonkCorner
 		struct FNow
 		{
 			TWeakObjectPtr<AStarshipPawn> Us; TArray<FBlip> Blips; double Reach = 3.0e8; float Share[4] = { 0.f, 0.f, 0.f, 0.f }; int32 Side[4] = { -1, -1, -1, -1 }; int32 Even = INDEX_NONE; bool bGuns = false; float Guns = 0.f; TArray<float> Tubes;
-			FString Name, About; float Hull = -1.f, Shield = -1.f; FLinearColor Color = Orange; bool bNobody = false;
+			FString Name, About; bool bMadeOut = true; float Hull = -1.f, Shield = -1.f; FLinearColor Color = Orange; bool bNobody = false;
 		};
 		const TSharedRef<FNow> N = MakeShared<FNow>(); N->Us = &Us; const UShipSystemsComponent* Sys = Us.Systems; const UStarshipWeaponsComponent* Arms = Us.Weapons; const UContactWatchComponent* Watch = UContactWatchComponent::Of(&Us);
 		constexpr float X = 222.f, Wide = W - X - 3.f; Out.HintAt = FSlateRect(2.f, H - 15.f, X - 6.f, H - 1.f);
@@ -102,10 +106,11 @@ namespace SlonkCorner
 			const SlonkWatch::FHeld* Held = Watch ? Watch->Find(On) : nullptr; const ASpaceVessel* V = Cast<ASpaceVessel>(On); const FSeen* S = Seen.FindByPredicate([On](const FSeen& Q) { return Q.A == On; }); N->Color = S && S->bFoe ? Alarm : Orange;
 			N->Name = Brief(First(UContactWatchComponent::Label(&Us, On))); Out.Put(FCornerCell(N->Name, SlonkWatch::SayRange(FarFrom(Us, On)), N->Color).Opens(On), X, 118.f, Wide, 17.f, ECornerLook::Bare, Big);
 			static const TCHAR* const Doing[5] = { TEXT(""), TEXT("lying quiet"), TEXT("coming for us"), TEXT("charging weapons"), TEXT("firing on us") }; const SlonkWatch::ELevel Level = Held ? Held->Level() : SlonkWatch::ELevel::None;
-			FString What = Held && Held->Known >= EContactKnown::Kind && !Held->Kind.IsEmpty() ? Held->Kind : V ? SlonkWatch::KindOf(*V) : Cast<ASpaceStation>(On) ? FString(TEXT("station")) : FString(); if (Held && Held->Known < EContactKnown::Kind) { What = TEXT("not made out yet"); }
+			const bool bMadeOut = N->bMadeOut = UContactWatchComponent::KnownOf(&Us, On) >= EContactKnown::Kind; const FString What = !bMadeOut ? FString(TEXT("not made out yet")) : Held && !Held->Kind.IsEmpty() ? Held->Kind : V ? SlonkWatch::KindOf(*V) : Cast<ASpaceStation>(On) ? FString(TEXT("station")) : FString();
 			FString Does = V && V->HasYielded() ? FString(TEXT("has struck")) : FString(Doing[FMath::Clamp((int32)Level, 0, 4)]); if (Does.IsEmpty()) { Does = SlonkWatch::SayBearing(Us.GetActorTransform().InverseTransformPositionNoScale(On->GetActorLocation())); }
 			N->About = First(What + (What.IsEmpty() ? TEXT("") : TEXT(", ")) + Does);
-			if (V) { N->Hull = V->Health / FMath::Max(V->MaxHealth, 1.f); N->Shield = V->MaxShields > 0.f ? (V->bShieldsUp ? V->Shields / V->MaxShields : 0.f) : -1.f; } else if (const ASpaceTarget* R = Cast<ASpaceTarget>(On)) { N->Hull = R->GetHealthFraction(); }
+			// (What she has left is known when it is known what she is, as in the column at the left.)
+			if (V && bMadeOut) { N->Hull = V->Health / FMath::Max(V->MaxHealth, 1.f); N->Shield = V->MaxShields > 0.f ? (V->bShieldsUp ? V->Shields / V->MaxShields : 0.f) : -1.f; } else if (const ASpaceTarget* R = V ? nullptr : Cast<ASpaceTarget>(On)) { N->Hull = R->GetHealthFraction(); }
 			Fire(180.f, 27.f); const FOrder Hail(TEXT("hail.open"), On); Out.Put(Can(Us, TEXT("Hail"), Hail, Sky), X, 210.f, Half, 27.f); Out.Put(Can(Us, TEXT("Release"), Free, Ink), X + Half + 3.f, 210.f, Half, 27.f);
 		}
 		else
@@ -124,7 +129,7 @@ namespace SlonkCorner
 		Out.Picture = [N](FOkudaInk& Pen, const TArray<FCornerCell>& Things)
 		{
 			const AStarshipPawn* S = N->Us.Get(); if (!S) { return; }
-			const V2 At(107.f, 112.f); constexpr float R = 106.f, Len = 78.f, Inner = 60.f; const FHullDrawing& Hull = FHullDrawing::Plan(); const float Up = S->GetShieldsUp();
+			const V2 At(107.f, 112.f); constexpr float R = 106.f, Len = 78.f, Inner = 60.f; const FHullDrawing& Hull = S->IsShuttle() ? FHullDrawing::ShuttlePlan() : FHullDrawing::Plan(); const float Up = S->GetShieldsUp();
 			Pen.Scope(At, R);
 			// Each ring ten times as far off as the one within it.
 			for (double Km = 10.0; Km * 1.0e5 < N->Reach * 2.0; Km *= 10.0) { Pen.Ring(At, FarOut(Km * 1.0e5, 1.0e5, N->Reach, Inner, R - 8.f), Clear(Blue, 0.45f), 0.6f); }
@@ -136,7 +141,7 @@ namespace SlonkCorner
 			for (int32 f = 0; f < 4; ++f)
 			{
 				float A, B; FOkudaInk::SideOf(Hull, f, A, B); if (N->Side[f] != INDEX_NONE) { Pen.Touch(N->Side[f], At, 14.f, Inner, A, B); }
-				const float Mid_ = (A + B) * 0.5f; float Rim = 0.f; for (float Aside : { -16.f, -8.f, 0.f, 8.f, 16.f }) { float In, Its; FOkudaInk::Shell(Hull, Mid_ + Aside, In, Its); Rim = FMath::Max(Rim, Its * FMath::Cos(FMath::DegreesToRadians(Aside))); } const V2 P = At + FOkudaInk::Way(Mid_) * (Rim * Len + (f < 2 ? 7.f : 5.f)); const FLinearColor C(Is[f].R, Is[f].G, Is[f].B, FMath::Lerp(0.45f, 1.f, Up));
+				const V2 P = At + FOkudaInk::Way((A + B) * 0.5f) * (Hull.Rim[f] * Len + (f < 2 ? 7.f : 5.f)); const FLinearColor C(Is[f].R, Is[f].G, Is[f].B, FMath::Lerp(0.45f, 1.f, Up));
 				Pen.Say(FString::FromInt(FMath::RoundToInt(N->Share[f] * 100.f)), P.X, P.Y, Small, C, f == 2 ? ESide::Right : f == 3 ? ESide::Left : ESide::Middle); Pen.Keep(Pen.Words.Last().Box);
 			}
 			// Where she was struck: on the shield, or through it.
@@ -152,14 +157,14 @@ namespace SlonkCorner
 			}
 			Pen.Ship(Hull, At, Len, true, Sky, Navy, 1.f);
 			// Who is about, where they are now: whoever is locked last, over the others.
-			Pen.Keep(FSlateRect(At.X - 34.f, At.Y - 58.f, At.X + 34.f, At.Y + 58.f)); struct FMark { const FBlip* B; V2 P; double Far; float Over; }; TArray<FMark, TInlineAllocator<24>> Marks;
-			for (const FBlip& B : N->Blips) { const AActor* A = B.Of.Get(); if (!A) { continue; } FMark M; M.B = &B; M.Far = UContactWatchComponent::RangeCm(S, A); const float Way_ = BearingOf(*S, *A, &M.Over); M.P = At + FOkudaInk::Way(Way_) * (B.bTrace ? R - 12.f : FarOut(M.Far, 1.0e5, N->Reach, Inner, R - 8.f)); Marks.Add(M); Pen.Keep(FSlateRect(M.P.X - 5.f, M.P.Y - 5.f, M.P.X + 5.f, M.P.Y + 5.f)); }
+			Pen.Keep(FSlateRect(At.X - 34.f, At.Y - 58.f, At.X + 34.f, At.Y + 58.f)); struct FMark { const FBlip* B; V2 P; double Far; float Over, Way; }; TArray<FMark, TInlineAllocator<24>> Marks;
+			for (const FBlip& B : N->Blips) { const AActor* A = B.Of.Get(); if (!A || (!B.bTrace && !StillSeen(*S, *A))) { continue; } FMark M; M.B = &B; M.Far = UContactWatchComponent::RangeCm(S, A); float Way_ = BearingOf(*S, *A, &M.Over); if (B.bTrace) { Way_ = FMath::RoundToFloat(Way_ / 30.f) * 30.f; } M.Way = Way_; M.P = At + FOkudaInk::Way(Way_) * (B.bTrace ? R - 12.f : FarOut(M.Far, 1.0e5, N->Reach, Inner, R - 8.f)); Marks.Add(M); Pen.Keep(FSlateRect(M.P.X - 5.f, M.P.Y - 5.f, M.P.X + 5.f, M.P.Y + 5.f)); }
 			for (int32 i = Marks.Num() - 1; i >= 0; --i)
 			{
 				const FMark& M = Marks[i]; const FBlip& B = *M.B; const bool bOver = Pen.Under == B.Which; const FLinearColor C = bOver ? Brighter(B.Color, 0.3f) : B.Color;
 				if (B.bFires) { const V2 D = (At - M.P).GetSafeNormal(); const float Beat = Pen.bMoves ? 0.55f + 0.45f * (float)FMath::Sin(Pen.Now * 14.0) : 1.f; Pen.Line(M.P + D * 6.f, At - D * (Len * 0.6f), Clear(Alarm, 0.75f * Beat), 1.f); }
-				// (A trace is only a way that something is.)
-				if (B.bTrace) { Pen.Arc(At, R - 12.f, BearingOf(*S, *B.Of) - 9.f, BearingOf(*S, *B.Of) + 9.f, Clear(C, 0.8f), 2.5f); } else { Pen.Head(M.P, HeadingOf(*S, *B.Of), C, B.bOn || B.bFoe ? 5.5f : 4.5f); }
+				// (A trace is only a way that something is, and that roughly.)
+				if (B.bTrace) { Pen.Arc(At, R - 12.f, M.Way - 15.f, M.Way + 15.f, Clear(C, 0.8f), 2.5f); } else { Pen.Head(M.P, HeadingOf(*S, *B.Of), C, B.bOn || B.bFoe ? 5.5f : 4.5f); }
 				// Well over us or under: a stroke that way.
 				if (FMath::Abs(M.Over) > 20.f && !B.bTrace) { const float Y = M.Over > 0.f ? -1.f : 1.f; Pen.Line(M.P + V2(-3.f, Y * 8.f), M.P + V2(3.f, Y * 8.f), Clear(C, 0.8f), 1.f); }
 				if (B.bOn) { Pen.Corners(M.P, 9.f, Orange); } Pen.Touch(B.Which, M.P, 0.f, 9.f);
@@ -177,7 +182,7 @@ namespace SlonkCorner
 			if (!N->Name.IsEmpty())
 			{
 				Pen.Say(N->About, X, 143.f, Small, Dim, ESide::Left, Wide, false, false);
-				auto Bar = [&](float Y, const TCHAR* Of, float Share, const FLinearColor& C) { Pen.Say(Of, X, Y + 4.f, 7.f, Dim); if (Share < 0.f) { Pen.Say(TEXT("none"), X + 40.f, Y + 4.f, 7.f, Dim); } else { Pen.Blocks(X + 40.f, Y, Wide - 40.f, 8.f, 10, Share, C); } };
+				auto Bar = [&](float Y, const TCHAR* Of, float Share, const FLinearColor& C) { Pen.Say(Of, X, Y + 4.f, 7.f, Dim); if (Share < 0.f) { Pen.Say(N->bMadeOut ? TEXT("none") : TEXT("not known"), X + 40.f, Y + 4.f, 7.f, Dim); } else { Pen.Blocks(X + 40.f, Y, Wide - 40.f, 8.f, 10, Share, C); } };
 				Bar(153.f, TEXT("Shield"), N->Shield, Sky); Bar(166.f, TEXT("Hull"), N->Hull, Health(N->Hull));
 			}
 			else if (N->bNobody) { Pen.Say(TEXT("Nobody within reach"), X, 128.f, Small, Dim, ESide::Left, Wide, false, false); }
@@ -208,7 +213,7 @@ namespace SlonkCorner
 		Out.Picture = [N](FOkudaInk& Pen, const TArray<FCornerCell>& Things)
 		{
 			const AStarshipPawn* S = N->Us.Get(); if (!S) { return; }
-			const FHullDrawing& Hull = FHullDrawing::Profile(); constexpr float Len = 268.f, Top = 110.f, Foot = 214.f; const V2 At(W * 0.5f, 47.f); for (int32 i = 0; i < 11; ++i) { Pen.Box(6.f, 10.f + i * 8.f, W - 12.f, 0.5f / Pen.Pixels, Clear(Blue, 0.22f)); }
+			const FHullDrawing& Hull = S->IsShuttle() ? FHullDrawing::ShuttleProfile() : FHullDrawing::Profile(); const float Len = S->IsShuttle() ? 200.f : 268.f; constexpr float Top = 110.f, Foot = 214.f; const V2 At(W * 0.5f, 47.f); for (int32 i = 0; i < 11; ++i) { Pen.Box(6.f, 10.f + i * 8.f, W - 12.f, 0.5f / Pen.Pixels, Clear(Blue, 0.22f)); }
 			Pen.Ship(Hull, At, Len, false, Sky, Hex(0x0F2A50), 1.f, true);
 			// (The hull's own middle is not the drawing's: what is given in the ship's space is brought to it.)
 			const int32 Count = N->All.Num(); const float Col = (W - 8.f) / Count;
@@ -249,7 +254,7 @@ namespace SlonkCorner
 		TArray<const FCornerRow*> Rows_; for (const FCornerRow& R : Text.Rows) { if (R.bProse) { N->Said = R.Cells[0].Text; N->Color = R.Cells[0].Color; } else { Rows_.Add(&R); } }
 		int32 Head = INDEX_NONE; if (With) { Head = Rows_.IndexOfByPredicate([](const FCornerRow* R) { return R->Cells.Num() == 3 && R->Cells[2].Order.Is(TEXT("hail.close")); }); }
 		// The pane has what is left over them.
-		const int32 Under = Rows_.Num() - (Head != INDEX_NONE ? 1 : 0); const float Foot = Under * (Row + Space); N->Lines = !With || N->Said.IsEmpty() ? 0 : Under > 6 || FOkudaInk::Measure(N->Said, Mid + 0.5f, false, false).X <= W - 18.f ? 1 : 2; N->High = FMath::Clamp(H - 3.f - Foot - N->Lines * 15.f - (N->Lines ? 5.f : 0.f), 0.f, 92.f);
+		const int32 Under = Rows_.Num() - (Head != INDEX_NONE ? 1 : 0); const float Foot = Under * (Row + Space); N->Lines = !With || N->Said.IsEmpty() ? 0 : Under > 6 || FOkudaInk().Measure(N->Said, Mid + 0.5f, false, false).X <= (W - 18.f) * 0.92f ? 1 : 2; N->High = FMath::Clamp(H - 3.f - Foot - N->Lines * 15.f - (N->Lines ? 5.f : 0.f), 0.f, 92.f);
 		if (Head != INDEX_NONE)
 		{
 			const FCornerRow& R = *Rows_[Head]; N->Name = R.Cells[0].Text; N->About = R.Cells[0].Value; if (const ASpaceVessel* Her = N->About.StartsWith(TEXT("waiting")) ? Cast<ASpaceVessel>(With->GetOwner()) : nullptr) { N->About = SlonkWatch::KindOf(*Her) + TEXT(", waiting for our answer"); } N->Color = R.Cells[0].Color; N->Most = FMath::Max(With->GetMind().GetNature().Patience, 1.f);
@@ -280,7 +285,7 @@ namespace SlonkCorner
 			// What she said, in as many lines as there are.
 			TArray<FString> Words_; N->Said.ParseIntoArray(Words_, TEXT(" ")); int32 At = 0; for (int32 l = 0; l < N->Lines && At < Words_.Num(); ++l)
 			{
-				const bool bLast = l == N->Lines - 1; FString Line; while (At < Words_.Num()) { const FString Next = Line.IsEmpty() ? Words_[At] : Line + TEXT(" ") + Words_[At]; if (!Line.IsEmpty() && !bLast && FOkudaInk::Measure(Next, Mid + 0.5f, false, false).X > W - 18.f) { break; } Line = Next; ++At; }
+				const bool bLast = l == N->Lines - 1; FString Line; while (At < Words_.Num()) { const FString Next = Line.IsEmpty() ? Words_[At] : Line + TEXT(" ") + Words_[At]; if (!Line.IsEmpty() && !bLast && Pen.Measure(Next, Mid + 0.5f, false, false).X > W - 18.f) { break; } Line = Next; ++At; }
 				Pen.Say(Line, 9.f, High + 13.f + l * 15.f, Mid + 0.5f, Lcars::Ink, ESide::Left, W - 18.f, false, false);
 			}
 		};
@@ -333,7 +338,10 @@ namespace SlonkCorner
 		};
 		const TSharedRef<FNow> N = MakeShared<FNow>(); N->Us = &Us; N->Cone = Scan->ConeDeg; const TArray<FThing> Things = ThingsAbout(Us); N->bBusy = Scan->IsBusy(); N->bHeld = Scan->GetState() == EScanState::Held; const bool bDown = Us.Movement && Us.Movement->bLanded;
 		// What the column is about: what is being scanned or was last, if it is still about; else the likeliest.
-		AActor* Of = Scan->GetTarget(); if (Of && !N->bBusy && !Things.ContainsByPredicate([Of](const FThing& X) { return X.A == Of; })) { Of = nullptr; } if (Of && !N->bBusy && Things.Num() && Things[0].Rank == 0) { Of = Things[0].A; } if (!Of && Things.Num()) { Of = Things[0].A; }
+		AActor* Of = Scan->GetTarget(); if (Of && !N->bBusy && !Things.ContainsByPredicate([Of](const FThing& X) { return X.A == Of; })) { Of = nullptr; } const double Time = Us.GetWorld()->GetTimeSeconds(); if (N->bBusy) { H_->LastRead = Of; H_->LastReadAt = Time; }
+		// (What has just been read stays up for as long as it takes to read it; then whatever is next.)
+		TArray<FCornerPlaces::FWho> All; for (const FThing& X : Things) { All.Add({ X.A, X.Rank, X.Far }); } const TArray<AActor*> Next = Settle(Us, ECornerTab::Science, All, 1);
+		if (Next.Num() && (!Of || (!N->bBusy && Things[0].Rank == 0 && (H_->LastRead != Of || Time - H_->LastReadAt > 15.0)))) { Of = Next[0]; }
 		double Near = 1.0e13, Far = 1.0e8; for (const FThing& T : Things) { Near = FMath::Min(Near, T.Far); Far = FMath::Max(Far, T.Far); } N->From = FMath::Max(Near * 0.5, 1.0e5); N->To = FMath::Max(Far * 1.3, N->From * 10.0);
 		for (int32 i = 0; i < FMath::Min(Things.Num(), 24); ++i)
 		{
@@ -368,7 +376,7 @@ namespace SlonkCorner
 			// A sweep as it goes out, all round.
 			if (const double To = Scan->SweepReachCm(); To >= 0.0) { const float Far = FarOut(To, N->From, N->To, 0.f, R); Pen.Ring(At, Far, Clear(Teal, 0.85f), 2.f); Pen.Ring(At, Far * 0.94f, Clear(Teal, 0.3f), 4.f); }
 			Pen.Head(At, 0.f, Sky, 6.f); Pen.Keep(FSlateRect(At.X - 8.f, At.Y - 8.f, At.X + 8.f, At.Y + 8.f)); struct FMark { const FBlip* B; V2 P; float Way; }; TArray<FMark, TInlineAllocator<24>> Marks;
-			for (const FBlip& B : N->Blips) { const AActor* A = B.Of.Get(); if (!A) { continue; } FMark M; M.B = &B; M.Way = BearingOf(*S, *A); M.P = At + FOkudaInk::Way(M.Way) * FarOut(FarFrom(*S, A), N->From, N->To, Inner, R - 8.f); Marks.Add(M); Pen.Keep(FSlateRect(M.P.X - B.Dot - 1.f, M.P.Y - B.Dot - 1.f, M.P.X + B.Dot + 1.f, M.P.Y + B.Dot + 1.f)); }
+			for (const FBlip& B : N->Blips) { const AActor* A = B.Of.Get(); if (!A || !StillSeen(*S, *A)) { continue; } FMark M; M.B = &B; M.Way = BearingOf(*S, *A); M.P = At + FOkudaInk::Way(M.Way) * FarOut(FarFrom(*S, A), N->From, N->To, Inner, R - 8.f); Marks.Add(M); Pen.Keep(FSlateRect(M.P.X - B.Dot - 1.f, M.P.Y - B.Dot - 1.f, M.P.X + B.Dot + 1.f, M.P.Y + B.Dot + 1.f)); }
 			for (int32 i = Marks.Num() - 1; i >= 0; --i)
 			{
 				const FMark& M = Marks[i]; const FBlip& B = *M.B; const bool bOver = Pen.Under == B.Which; const FLinearColor C = bOver ? Brighter(B.Color, 0.3f) : B.Color;
@@ -430,7 +438,7 @@ namespace SlonkCorner
 			// What there is to do: three lines of it, and the last ends in dots where there is more.
 			TArray<FString> Words_; N->Said.ParseIntoArray(Words_, TEXT(" ")); int32 At = 0; for (int32 l = 0; l < 3 && At < Words_.Num(); ++l)
 			{
-				FString Line; while (At < Words_.Num()) { const FString Next = Line.IsEmpty() ? Words_[At] : Line + TEXT(" ") + Words_[At]; if (!Line.IsEmpty() && l < 2 && FOkudaInk::Measure(Next, Mid + 0.5f, false, false).X > W - 14.f) { break; } Line = Next; ++At; if (l == 2 && FOkudaInk::Measure(Line, Mid + 0.5f, false, false).X > W * 1.4f) { break; } }
+				FString Line; while (At < Words_.Num()) { const FString Next = Line.IsEmpty() ? Words_[At] : Line + TEXT(" ") + Words_[At]; if (!Line.IsEmpty() && l < 2 && Pen.Measure(Next, Mid + 0.5f, false, false).X > W - 14.f) { break; } Line = Next; ++At; if (l == 2 && Pen.Measure(Line, Mid + 0.5f, false, false).X > W * 1.4f) { break; } }
 				Pen.Say(Line, 7.f, 43.f + l * 16.f, Mid + 0.5f, Lcars::Ink, ESide::Left, W - 14.f, false, false);
 			}
 			const float Py = 88.f, High = N->High; if (High < 30.f) { return; }
@@ -438,7 +446,7 @@ namespace SlonkCorner
 			Pen.Pane(3.f, Py, W - 6.f, High, 22.f); const V2 A(38.f, Py + High * 0.62f), B(W - 60.f, Py + High * 0.38f); if (!N->bGoal) { Pen.Say(TEXT("Wherever we are"), W * 0.5f, Py + High * 0.5f, Mid, Dim, ESide::Middle, W - 20.f, false, false); return; }
 			const AActor* To = N->To.Get(); const FLinearColor C = N->bHere ? Green : N->bLaid ? Orange : Sky; const V2 Ship = N->bHere ? B - V2(24.f, 0.f) : A;
 			if (!N->bHere && To) { TArray<V2> Way_; for (int32 i = 0; i <= 24; ++i) { const float T = i / 24.f; Way_.Add(FMath::Lerp(A + V2(11.f, -1.f), B - V2(17.f, 0.f), T) - V2(0.f, FMath::Sin(T * PI) * High * 0.1f)); } Pen.Dashed(Way_, 5.f, 4.f, C, 1.4f, N->bLaid && Pen.bMoves ? (float)FMath::Fmod(Pen.Now * -7.0, 9.0) : 0.f); }
-			const float Turn = !To || N->bHere ? 90.f : 90.f + FRotator::NormalizeAxis(-BearingOf(*S, *To)); Pen.Ring(Ship, 9.f, Clear(Sky, 0.8f), 1.f); Pen.Head(Ship, Turn, Sky, 6.f); Pen.Say(TEXT("Enterprise"), Ship.X + (N->bHere ? -13.f : 0.f), Ship.Y + (N->bHere ? 0.f : High > 52.f ? 17.f : -15.f), Small, Sky, N->bHere ? ESide::Right : ESide::Middle, 72.f);
+			const float Turn = !To || N->bHere ? 90.f : 90.f + FRotator::NormalizeAxis(-BearingOf(*S, *To)); Pen.Ring(Ship, 9.f, Clear(Sky, 0.8f), 1.f); Pen.Head(Ship, Turn, Sky, 6.f); Pen.Say(CraftOf(*S), Ship.X + (N->bHere ? -13.f : 0.f), Ship.Y + (N->bHere ? 0.f : High > 52.f ? 17.f : -15.f), Small, Sky, N->bHere ? ESide::Right : ESide::Middle, 72.f);
 			Pen.Box(B.X - 4.f, B.Y - 4.f, 8.f, 8.f, To || N->bHere ? Gold : Dim, 1.5f); Pen.Ring(B, 9.f, Clear(Gold, 0.8f), 1.f); Pen.Arc(B, 13.f, 20.f, 160.f, Gold, 1.4f); Pen.Arc(B, 13.f, 200.f, 340.f, Gold, 1.4f);
 			Pen.Say(N->Where, W - 9.f, B.Y + 21.f, Small, Gold, ESide::Right, 130.f); if (High > 56.f) { Pen.Say(N->bHere ? FString(TEXT("in range")) : To ? N->Far : FString(TEXT("off our charts")), W - 9.f, B.Y + 32.f, Small, Dim, ESide::Right, 130.f, false, false); } else if (!N->bHere) { Pen.Say(To ? N->Far : FString(TEXT("off our charts")), W * 0.5f, Py + High - 9.f, Small, Dim, ESide::Middle, 110.f, false, false); }
 			if (!N->Time.IsEmpty() && Pen.Under == INDEX_NONE) { Pen.Say(N->Time, W * 0.46f, Py + 9.f, Small, Dim, ESide::Middle, 150.f, false, false); }
@@ -463,7 +471,7 @@ namespace SlonkCorner
 
 	void DrawMap(AStarshipHUD& Hud, AStarshipPawn* Us, FCornerReadout& Out)
 	{
-		struct FNow { TWeakObjectPtr<AStarshipHUD> Hud; FString System, Count, To; bool bShip = false; }; const TSharedRef<FNow> N = MakeShared<FNow>(); N->Hud = &Hud; N->bShip = Us != nullptr; Out.bDrawn = true;
+		struct FNow { TWeakObjectPtr<AStarshipHUD> Hud; FString System, Count, To, Name; bool bShip = false; }; const TSharedRef<FNow> N = MakeShared<FNow>(); N->Hud = &Hud; N->bShip = Us != nullptr; N->Name = Us ? CraftOf(*Us) : FString(TEXT("You")); Out.bDrawn = true;
 		if (Us) { FString System; int32 Done = 0, All = 0; if (Survey(*Us, System, Done, All)) { N->System = System; N->Count = FString::Printf(TEXT("%d of %d in the log"), Done, All); } }
 		FNavObject To; if (Us && Hud.GetNavTargetInfo(To)) { const double Far = Hud.RangeOfTarget(Us); const FString Time = WarpTime(*Us, Far); N->To = To.Label + TEXT(", ") + Hud.FormatDistance(Far) + (Time.IsEmpty() ? TEXT("") : TEXT(", ")) + Time; }
 
@@ -493,7 +501,7 @@ namespace SlonkCorner
 			const V2 Tip = M->Tip - M->Ship; if (FMath::Abs(M->Ship.Y - M->Foot.Y) > 2.f) { Pen.Line(M->Foot, M->Ship, Clear(Orange, 0.4f), 0.8f); }
 			Pen.Disc(M->Ship, 7.f, FLinearColor(0.f, 0.f, 0.f, 0.55f)); Pen.Ring(M->Ship, 7.f, Orange, 1.1f); if (N->bShip) { Pen.Head(M->Ship, FMath::RadiansToDegrees(FMath::Atan2(Tip.X, -Tip.Y)), Orange, 4.8f); } else { Pen.Disc(M->Ship, 2.4f, Orange); }
 			const FSlateRect Within(4.f, 17.f, W - 4.f, H - 15.f); Pen.Keep(FSlateRect(M->Ship.X - 7.f, M->Ship.Y - 7.f, M->Ship.X + 7.f, M->Ship.Y + 7.f)); Names.StableSort([](const FName_& A, const FName_& B) { return A.Rank < B.Rank; }); bool bUs = false;
-			auto Ours = [&] { if (!bUs) { bUs = true; Pen.Name(N->bShip ? TEXT("Enterprise") : TEXT("You"), M->Ship, 10.f, Small, Orange, Within, true); } };
+			auto Ours = [&] { if (!bUs) { bUs = true; Pen.Name(N->Name, M->Ship, 10.f, Small, Orange, Within, true); } };
 			for (const FName_& X : Names) { if (X.Rank > 1) { Ours(); } Pen.Name(X.B->Name, X.B->At, X.Dot + (X.B->bTo ? 6.f : 3.5f), Small, X.Color, Within, X.Rank <= 1); } Ours();
 			Pen.Say(N->System, 7.f, 10.f, Mid, Tan, ESide::Left, 200.f); Pen.Say(N->Count, 7.f, H - 8.f, Small, Dim, ESide::Left, 130.f, false, false); if (!N->To.IsEmpty()) { Pen.Say(N->To, W - 7.f, H - 8.f, Small, Orange, ESide::Right, 196.f, true, false); }
 		};

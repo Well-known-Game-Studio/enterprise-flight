@@ -46,6 +46,7 @@ namespace OkudaShip
 FHullDrawing::FHullDrawing(const TArray<TArray<FVector2f>>& InOutline, const TArray<TArray<FVector2f>>& InLines) : Outline(InOutline), Lines(InLines)
 {
 	for (const TArray<FVector2f>& R : Outline) { OkudaShip::Cover(R, Points, Tris); for (const FVector2f& P : R) { Half = FMath::Max(Half, FMath::Abs(P.Y)); } }
+	for (int32 f = 0; f < 4 && Outline.Num(); ++f) { float A, B; FOkudaInk::SideOf(*this, f, A, B); for (float Aside : { -16.f, -8.f, 0.f, 8.f, 16.f }) { float In, Out; FOkudaInk::Shell(*this, (A + B) * 0.5f + Aside, In, Out); Rim[f] = FMath::Max(Rim[f], Out * FMath::Cos(FMath::DegreesToRadians(Aside))); } }
 }
 
 bool FHullDrawing::Has(const FVector2f& P) const
@@ -65,6 +66,18 @@ float FHullDrawing::Outside(const FVector2f& P) const
 
 const FHullDrawing& FHullDrawing::Plan() { static const FHullDrawing Is(OkudaShip::PlanOutline, OkudaShip::PlanLines); return Is; }
 const FHullDrawing& FHullDrawing::Profile() { static const FHullDrawing Is(OkudaShip::ProfileOutline, OkudaShip::ProfileLines); return Is; }
+const FHullDrawing& FHullDrawing::ShuttlePlan()
+{
+	// (One side of her from the bow aft, and the other as it is in a mirror.)
+	using P = FVector2f; TArray<P> Side = { { 0.5f, 0.09f }, { 0.46f, 0.13f }, { 0.36f, 0.155f }, { 0.16f, 0.16f }, { 0.16f, 0.195f }, { 0.33f, 0.2f }, { 0.35f, 0.215f }, { 0.35f, 0.255f }, { 0.33f, 0.27f }, { -0.45f, 0.27f }, { -0.48f, 0.255f }, { -0.48f, 0.21f }, { -0.45f, 0.195f }, { -0.36f, 0.195f }, { -0.36f, 0.16f }, { -0.48f, 0.155f }, { -0.5f, 0.135f } };
+	auto Both = [](const TArray<P>& One) { TArray<P> All = One; for (int32 i = One.Num() - 1; i >= 0; --i) { All.Add(P(One[i].X, -One[i].Y)); } return All; };
+	static const FHullDrawing Is({ Both(Side) }, { Both({ { 0.42f, 0.09f }, { 0.31f, 0.115f } }), Both({ { 0.27f, 0.05f }, { -0.3f, 0.05f } }), { { -0.44f, -0.11f }, { -0.44f, 0.11f } }, { { 0.29f, 0.2f }, { 0.29f, 0.27f } }, { { 0.29f, -0.2f }, { 0.29f, -0.27f } } }); return Is;
+}
+const FHullDrawing& FHullDrawing::ShuttleProfile()
+{
+	static const FHullDrawing Is({ { { 0.5f, -0.02f }, { 0.48f, -0.08f }, { 0.4f, -0.125f }, { -0.45f, -0.125f }, { -0.5f, -0.07f }, { -0.5f, 0.1f }, { -0.47f, 0.135f }, { -0.3f, 0.145f }, { -0.27f, 0.185f }, { 0.24f, 0.185f }, { 0.27f, 0.145f }, { 0.34f, 0.135f }, { 0.48f, 0.02f } } },
+		{ { { 0.36f, 0.1f }, { 0.44f, 0.03f }, { 0.31f, 0.03f }, { 0.31f, 0.1f }, { 0.36f, 0.1f } }, { { -0.46f, -0.09f }, { 0.33f, -0.09f }, { 0.35f, -0.06f }, { 0.33f, -0.03f }, { -0.46f, -0.03f }, { -0.46f, -0.09f } }, { { 0.27f, 0.145f }, { -0.3f, 0.145f } }, { { -0.42f, 0.02f }, { -0.42f, 0.12f } } }); return Is;
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Shapes
@@ -199,30 +212,32 @@ namespace OkudaType
 {
 	/** (The plain face is the broadest, and is set smaller for it: a drawing's places are as wide as they are.) */
 	static FSlateFontInfo Face(float Size, bool bBold, bool bCaps) { if (bCaps && Lcars::GetTypeface() == ELcarsTypeface::Standard) { Size *= 0.84f; } return bCaps ? Lcars::CapsFont(Size, bBold, 15) : Lcars::Font(Size, bBold); }
+	/** Capitals, as they are set. (The narrow ones have a space of a fifth of their height, which is one pixel or none where they are small: they have two there.) */
+	static FString Capitals(const FString& Text, float InPixels) { const FString Is = Text.ToUpper(); return InPixels < 7.5f && Lcars::GetTypeface() != ELcarsTypeface::Standard ? Is.Replace(TEXT(" "), TEXT("  ")) : Is; }
 	static FSlateFontMeasure* Service() { return FSlateApplication::IsInitialized() && FSlateApplication::Get().GetRenderer() ? &FSlateApplication::Get().GetRenderer()->GetFontMeasureService().Get() : nullptr; }
 }
 
-FVector2f FOkudaInk::Measure(const FString& Text, float Size, bool bBold, bool bCaps)
+FVector2f FOkudaInk::Measure(const FString& Text, float Size, bool bBold, bool bCaps) const
 {
-	const FSlateFontMeasure* M = OkudaType::Service(); return M ? FVector2f(M->Measure(Text, OkudaType::Face(Size, bBold, bCaps))) : FVector2f(Text.Len() * Size * 0.6f, Size * 1.6f);
+	const FSlateFontMeasure* M = OkudaType::Service(); return M ? FVector2f(M->Measure(Text, OkudaType::Face(Size, bBold, bCaps), Pixels)) / Pixels : FVector2f(Text.Len() * Size * 0.6f, Size * 1.6f);
 }
 
 float FOkudaInk::Say(const FString& Text, float X, float Y, float Size, const FLinearColor& C, ESide Side, float Room, bool bBold, bool bCaps)
 {
 	if (Text.IsEmpty()) { return 0.f; }
-	FWord W; W.Text = bCaps ? Text.ToUpper() : Text; W.Color = C; W.Room = Room; FVector2f Is = Measure(W.Text, Size, bBold, bCaps);
+	FWord W; W.Text = bCaps ? OkudaType::Capitals(Text, Size * Pixels) : Text; W.Color = C; W.Room = Room; FVector2f Is = Measure(W.Text, Size, bBold, bCaps);
 	const float Least = Size * 0.84f; while (Room > 0.f && Is.X > Room && Size > Least) { Size = FMath::Max(Size - 0.25f, Least); Is = Measure(W.Text, Size, bBold, bCaps); }
 	if (Room > 0.f && Is.X > Room) { const FString Full = W.Text; W.bCut = true; for (int32 n = Full.Len() - 1; n > 0 && Is.X > Room; --n) { W.Text = Full.Left(n).TrimEnd() + TEXT("\u2026"); Is = Measure(W.Text, Size, bBold, bCaps); } }
 	W.Font = OkudaType::Face(Size, bBold, bCaps); W.Size = Is;
 	// Its capitals stand about the middle: they are some seven tenths of a face's size over the line that it is written on.
-	const FSlateFontMeasure* M = OkudaType::Service(); const float Line = M ? (float)M->GetBaseline(W.Font) : -Is.Y * 0.22f, Up = W.Font.Size * 96.f / 72.f * (Lcars::GetTypeface() == ELcarsTypeface::Standard || (!bCaps && Lcars::GetTypeface() == ELcarsTypeface::Lcars) ? 0.711f : 0.86f);
+	const FSlateFontMeasure* M = OkudaType::Service(); const float Line = M ? (float)M->GetBaseline(W.Font, Pixels) / Pixels : -Is.Y * 0.22f, Up = W.Font.Size * 96.f / 72.f * (Lcars::GetTypeface() == ELcarsTypeface::Standard || (!bCaps && Lcars::GetTypeface() == ELcarsTypeface::Lcars) ? 0.711f : 0.86f);
 	W.At = FVector2f(X - (Side == ESide::Right ? Is.X : Side == ESide::Middle ? Is.X * 0.5f : 0.f), Y - (Is.Y + Line - Up * 0.5f));
 	W.Full = bCaps ? Text.ToUpper() : Text; W.Box = FSlateRect(W.At.X, Y - Up * 0.5f, W.At.X + Is.X, Y + Up * 0.5f); Words.Add(W); return Is.X;
 }
 
 bool FOkudaInk::Name(const FString& Text, const FVector2f& At, float Off, float Size, const FLinearColor& C, const FSlateRect& Within, bool bMust, const FString& Below, const FLinearColor& BelowColor)
 {
-	const FVector2f A = Measure(Text.ToUpper(), Size), B = Below.IsEmpty() ? FVector2f::ZeroVector : Measure(Below, Size * 0.9f); const float W = FMath::Max(A.X, B.X), High = Size * 1.35f, H = High * (Below.IsEmpty() ? 1.f : 2.f);
+	const FVector2f A = Measure(OkudaType::Capitals(Text, Size * Pixels), Size), B = Below.IsEmpty() ? FVector2f::ZeroVector : Measure(Below, Size * 0.9f); const float W = FMath::Max(A.X, B.X), High = Size * 1.35f, H = High * (Below.IsEmpty() ? 1.f : 2.f);
 	// To the right of it, to the left, under it, over it, and at its corners: the first that is free; and for a name that has to be there
 	// the one with the least under it. (Lying over a scope's rim is worse than not, and better than lying over anything else.)
 	const float D = Off * 0.6f; const FVector2f Try[8] = { { At.X + Off, At.Y - High * 0.5f }, { At.X - Off - W, At.Y - High * 0.5f }, { At.X - W * 0.5f, At.Y + Off }, { At.X - W * 0.5f, At.Y - Off - H }, { At.X + D, At.Y - D - H }, { At.X - D - W, At.Y - D - H }, { At.X + D, At.Y + D }, { At.X - D - W, At.Y + D } }; int32 Pick = INDEX_NONE; float Least = TNumericLimits<float>::Max();
@@ -314,10 +329,15 @@ void FOkudaInk::Shields(const FHullDrawing& Hull, const FVector2f& At, float Len
 	if (!D)
 	{
 		// (Not between two parts of her: from the one nacelle to the other, or from the saucer aft to a nacelle, there is no shield of its own.)
-		auto Between = [&](const FVector2f& P) { for (const FVector2f& Way_ : { FVector2f(1.f, 0.f), FVector2f(0.f, 1.f) }) { bool bMet[2] = { false, false }; for (int32 s = 0; s < 2; ++s) { for (float t = 0.02f; t < 1.f && !bMet[s]; t += 0.02f) { bMet[s] = Hull.Has(P + Way_ * (s ? -t : t)); } } if (bMet[0] && bMet[1]) { return true; } } return false; };
+		auto Reach = [&](float Where, bool bAlong)
+		{
+			// (Along a line through her, the first of her and the last.)
+			FVector2f Its(1.0e9f, -1.0e9f); for (const TArray<FVector2f>& R : Hull.Outline) { for (int32 i = 0, j = R.Num() - 1; i < R.Num(); j = i++) { const float Ai = bAlong ? R[i].Y : R[i].X, Aj = bAlong ? R[j].Y : R[j].X; if ((Ai > Where) != (Aj > Where)) { const float Bi = bAlong ? R[i].X : R[i].Y, Bj = bAlong ? R[j].X : R[j].Y, Is = Bi + (Bj - Bi) * (Where - Ai) / (Aj - Ai); Its.X = FMath::Min(Its.X, Is); Its.Y = FMath::Max(Its.Y, Is); } } } return Its;
+		};
 		if (Known.Num() > 7) { Known.RemoveAt(0); } D = &Known.AddDefaulted_GetRef(); D->Of = &Hull; D->Key = Key; const int32 N = FMath::CeilToInt32((0.5f + From + Deep) * Long / Pitch);
 		// (X and Y as it is drawn, in pixels; Z how far out it is, 0 to 1.)
-		for (int32 y = -N; y <= N; ++y) { for (int32 x = -N; x <= N; ++x) { const FVector2f P((float)(-y * Pitch) / Long, (float)(x * Pitch) / Long); if (FMath::Abs(P.Y) > Hull.Half + From + Deep) { continue; } const float Off = (Hull.Outside(P) - From) / Deep; if (Off > 0.f && Off < 1.f && !Between(P)) { D->At.Add(FVector3f((float)(x * Pitch), (float)(y * Pitch), Off)); } } }
+		TArray<FVector2f> Across_; for (int32 x = -N; x <= N; ++x) { Across_.Add(Reach((float)(x * Pitch) / Long, true)); }
+		for (int32 y = -N; y <= N; ++y) { const FVector2f Row = Reach((float)(-y * Pitch) / Long, false); for (int32 x = -N; x <= N; ++x) { const FVector2f P((float)(-y * Pitch) / Long, (float)(x * Pitch) / Long); if (FMath::Abs(P.Y) > Hull.Half + From + Deep) { continue; } const FVector2f& Col = Across_[x + N]; if ((P.X > Col.X && P.X < Col.Y) || (P.Y > Row.X && P.Y < Row.Y)) { continue; } const float Off = (Hull.Outside(P) - From) / Deep; if (Off > 0.f && Off < 1.f) { D->At.Add(FVector3f((float)(x * Pitch), (float)(y * Pitch), Off)); } } }
 	}
 	const FVector2f Mid((FMath::RoundToFloat(At.X * Pixels + Corner.X) - Corner.X) / Pixels, (FMath::RoundToFloat(At.Y * Pixels + Corner.Y) - Corner.Y) / Pixels); const float S = Px / Pixels;
 	FColor On[4], Off = OkudaShape::Of(Spent); for (int32 f = 0; f < 4; ++f) { On[f] = OkudaShape::Of(Colors[f]); }
@@ -393,7 +413,7 @@ int32 UOkudaPicture::NativePaint(const FPaintArgs& Args, const FGeometry& G, con
 {
 	Layer = Super::NativePaint(Args, G, Cull, Out, Layer, Style, bEnabled);
 	// (What the pointer is on is what was there when it was last drawn.)
-	const int32 Under = At(Pointer); const FVector2f Place(G.GetAbsolutePosition()); Ink = FOkudaInk(G.GetAccumulatedLayoutTransform().GetScale(), FApp::GetCurrentTime(), FVector2f(FMath::Frac(Place.X), FMath::Frac(Place.Y))); Ink.bMoves = Lcars::Lasts(1.f) > 0.f; Ink.Under = Under; Ink.Held = Held;
+	const int32 Under = At(Pointer); const FVector2f Place(G.GetAbsolutePosition()); Ink.Begin(G.GetAccumulatedLayoutTransform().GetScale(), FApp::GetCurrentTime(), FVector2f(FMath::Frac(Place.X), FMath::Frac(Place.Y))); Ink.bMoves = Lcars::Lasts(1.f) > 0.f; Ink.Under = Under; Ink.Held = Held;
 	if (Drawer) { Drawer(Ink); }
 	return Ink.Lay(G, Out, Layer, Style.GetColorAndOpacityTint());
 }

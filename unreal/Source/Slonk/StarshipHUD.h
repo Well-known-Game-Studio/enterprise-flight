@@ -103,6 +103,9 @@ public:
 	TArray<TWeakObjectPtr<AActor>> HungUp;
 	/** Who stands where on the corner display's lists. */
 	FCornerPlaces CornerPlaces;
+	/** What the scanners were last on, and when they were still at it (seconds of the world's). */
+	TWeakObjectPtr<AActor> LastRead;
+	double LastReadAt = -1.0e9;
 	/** The corner display: the captain picks a tab. */
 	void PickTab(ECornerTab To) { bShowMinimap = true; Corner.Pick(To); }
 	/** What stands on the corner display now. */

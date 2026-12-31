@@ -158,12 +158,6 @@ void UCornerDisplay::Touched(const FCornerCell& C)
 	Renew();
 }
 
-bool UCornerDisplay::TouchNamed(const FString& Name)
-{
-	AStarshipPawn* S = Ship(); const TSharedPtr<const FCornerReadout> On = Up; if (!S || !On || !On->bDrawn) { return false; }
-	const FCornerCell* C = On->Its([&](const FCornerCell& X) { return X.IsButton() && !X.bDull && Name.Equals(X.Order.Id.IsNone() ? X.Text : SlonkOrders::Say(*S, X.Order), ESearchCase::IgnoreCase); }); if (!C) { return false; } Touched(*C); return true;
-}
-
 void UCornerDisplay::Show(const FCornerReadout& Now)
 {
 	const ESlateVisibility Vis = Now.bUp && (Now.bTabs || Now.bDrawn) ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed;

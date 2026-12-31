@@ -174,9 +174,8 @@ public:
 	/** Every row's words with the room that they have and what they stand on, for the tests. */
 	void EachText(TFunctionRef<void(const UTextBlock&, const UTextBlock*, float, const UWidget&)> Do) const;
 	int32 TimesBuilt() const { return Built; }
-	/** The drawing, when it is one; and the thing on it by its name, as it is said, clicked. */
+	/** The drawing, when it is one. */
 	const UOkudaPicture* PictureWidget() const { return Picture; }
-	bool TouchNamed(const FString& Name);
 
 private:
 	struct FCellW { TObjectPtr<UBorder> Ground; TObjectPtr<UTextBlock> Text, Value; TObjectPtr<USizeBox> Fill; TObjectPtr<UBorder> FillInk; TWeakObjectPtr<ULcarsButton> Button; float Width = 0.f; bool bLit = false; };
