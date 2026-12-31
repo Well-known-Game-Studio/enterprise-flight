@@ -41,6 +41,11 @@ bool FBridgeDeliveryTest::RunTest(const FString&)
 #include "AudioDeviceHandle.h"
 #include "Engine/World.h"
 #include "Misc/FileHelper.h"
+#if WITH_EDITOR
+#include "CoreGlobals.h"
+#include "AudioMixerDevice.h"
+#include "AudioMixerPlatformNonRealtime.h"
+#endif
 
 void StartBridgeMixTest(UWorld* World)
 {
@@ -49,6 +54,32 @@ void StartBridgeMixTest(UWorld* World)
 		!FParse::Value(FCommandLine::Get(), TEXT("CrewMixTest="), Seconds) || Seconds < 1 || Seconds > 90) { return; }
 	FAudioDeviceHandle Device = World->GetAudioDevice();
 	if (!Device.IsValid()) { return; }
+#if WITH_EDITOR
+	// The non-realtime renderer otherwise uses a constant interval captured at startup.
+	// A variable frame rate then drops words even though the voice worker kept up.
+	// Opt in only for a headless, single-threaded test with automatic rendering disabled.
+	if (FParse::Param(FCommandLine::Get(), TEXT("CrewMixClock")))
+	{
+		const auto* AutoRender = IConsoleManager::Get().FindConsoleVariable(TEXT("au.nrt.RenderEveryTick"));
+		if (!Device->IsNonRealtime() || !AutoRender || AutoRender->GetInt() != 0 || IsAudioThreadRunning())
+		{
+			UE_LOG(LogTemp, Error, TEXT("CrewMixClock requires non-realtime audio, au.nrt.RenderEveryTick 0 and no audio thread."));
+			return;
+		}
+		auto* Mixer = static_cast<Audio::FMixerDevice*>(Device.GetAudioDevice());
+		auto* Platform = Mixer->GetAudioMixerPlatform();
+		if (!Platform || Platform->GetPlatformApi() != TEXT("NonRealtime")) { return; }
+		auto* Renderer = static_cast<Audio::FMixerPlatformNonRealtime*>(Platform);
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+			[Device, Renderer, Remaining = float(Seconds)](float Delta) mutable
+			{
+				if (!Device.IsValid()) { return false; }
+				Renderer->RenderAudio(FMath::Min(Delta, Remaining));
+				Remaining -= Delta;
+				return Remaining > 0.f;
+			}));
+	}
+#endif
 	Device->StartRecording(nullptr, float(Seconds + 1));
 	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Device](float) mutable
 	{

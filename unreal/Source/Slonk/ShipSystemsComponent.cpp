@@ -1092,7 +1092,20 @@ void UShipSystemsComponent::SetAlert(EAlertState NewAlert, bool bByWatch)
 	if (bByWatch) { return; }
 	switch (Alert)
 	{
-	case EAlertState::Red: Report(EStation::Tactical, UCrewSpeech::RedAlert(), FLinearColor(1.f, 0.35f, 0.3f)); break;
+	case EAlertState::Red:
+		Report(EStation::Tactical, UCrewSpeech::RedAlert(), FLinearColor(1.f, 0.35f, 0.3f));
+		// Predict the next all-clear without playing it, changing the log or advancing the take.
+		if (UCrewRosterSubsystem* R = Roster.Get())
+		{
+			if (auto* Voice = UGameInstance::GetSubsystem<UCrewSpeech>(R->GetTypedOuter<UGameInstance>()))
+			{
+				if (const auto* Tac = R->Head(ECrewDepartment::Tactical))
+				{
+					Voice->Speak(*Tac, TEXT("Standing down. Condition green, shields lowered."), false, true);
+				}
+			}
+		}
+		break;
 	case EAlertState::Yellow: Report(EStation::Tactical, TEXT("Yellow alert. Shields up."), FLinearColor(1.f, 0.85f, 0.4f)); break;
 	default: Report(EStation::Tactical, TEXT("Standing down. Condition green, shields lowered."), FLinearColor(0.6f, 1.f, 0.6f)); break;
 	}

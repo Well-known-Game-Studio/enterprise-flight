@@ -15,7 +15,7 @@ namespace BridgeSpeech
 
 	struct FLine
 	{
-		FString Key, Label, Tone, Job, Failure, File;
+		FString Key, Label, Tone, Job, Failure, File, Live;
 		uint32 Actor = 0;
 		bool bAside = false;
 		bool bBank = false;
@@ -45,6 +45,19 @@ struct FBridgeSpeechState
 {
 	FProcHandle Worker;
 	FString Queue, Cache, Bank;
+	bool bQwen = false, bReadLive = false;
+	BridgeSpeech::FLine Stream;
+	int32 Sent = 0;
+	TFuture<TArray<uint8>> Tail;
+	double StreamStart = 0.;
+
+	void EndStream()
+	{
+		if (!Stream.Job.IsEmpty()) { IFileManager::Get().Delete(*Stream.Job); }
+		Stream = {};
+		Tail.Reset();
+		Sent = 0;
+	}
 	double AsideEnd = 0., Finished = -1.;
 	uint32 ForegroundActor = 0, AsideActor = 0;
 	TArray<BridgeSpeech::FLine> Pending;
@@ -157,16 +170,27 @@ void UCrewSpeech::Initialize(FSubsystemCollectionBase& Collection)
 	FString Root;
 	if (!FParse::Value(FCommandLine::Get(), TEXT("CrewVoiceRoot="), Root) || FPaths::IsRelative(Root) ||
 		IsRunningCommandlet() || FParse::Param(FCommandLine::Get(), TEXT("nosound"))) { return; }
+	const bool bQwen = FParse::Param(FCommandLine::Get(), TEXT("CrewQwen"));
+#if !PLATFORM_MAC
+	if (bQwen)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("CrewQwen requires the Mac MLX worker. Keeping text."));
+		return;
+	}
+#endif
 #if PLATFORM_WINDOWS
 	const FString Python = Root / TEXT(".venv/Scripts/python.exe");
 #else
-	const FString Python = Root / TEXT(".venv/bin/python");
+	const FString Python = Root / (bQwen ? TEXT("mlx/bin/python") : TEXT(".venv/bin/python"));
 #endif
-	const FString Script = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("../tools/crew_speech/worker.py"));
-	const FString Base = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("CrewSpeech/v3"));
+	const FString Script = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() /
+		TEXT("../tools/crew_speech") / (bQwen ? TEXT("live_qwen.py") : TEXT("worker.py")));
+	const FString Base = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() /
+		(bQwen ? TEXT("CrewSpeech/qwen1") : TEXT("CrewSpeech/v3")));
 	const FString Queue = Base / FGuid::NewGuid().ToString();
-	if (!FPaths::FileExists(Python) || !FPaths::FileExists(Script) || !FPaths::FileExists(Root / TEXT("voices.bin")) ||
-		!FPaths::FileExists(Root / TEXT("kokoro.onnx")) || !IFileManager::Get().MakeDirectory(*Queue, true) ||
+	if (!FPaths::FileExists(Python) || !FPaths::FileExists(Script) || (bQwen ?
+		!FPaths::FileExists(Root / TEXT("qwen/config.json")) :
+		(!FPaths::FileExists(Root / TEXT("voices.bin")) || !FPaths::FileExists(Root / TEXT("kokoro.onnx")))) || !IFileManager::Get().MakeDirectory(*Queue, true) ||
 		!FFileHelper::SaveStringToFile(TEXT("1"), *(Queue / TEXT("alive"))))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("CrewSpeech unavailable. Check the voice environment and Saved directory."));
@@ -175,11 +199,12 @@ void UCrewSpeech::Initialize(FSubsystemCollectionBase& Collection)
 	const FString Args = FString::Printf(TEXT("-I -u \"%s\" \"%s\" \"%s\""), *Script, *Root, *Queue);
 	State = MakeShared<FBridgeSpeechState>();
 	State->Queue = Queue;
+	State->bQwen = bQwen;
 	State->Cache = Base / TEXT("clips");
 	// A bank is an optional, explicitly selected set of offline performances. The
 	// normal cache remains independent so disabling it never changes anyone's voice.
 	FString Bank;
-	if (FParse::Value(FCommandLine::Get(), TEXT("CrewVoiceBank="), Bank) && !Bank.IsEmpty() &&
+	if (!bQwen && FParse::Value(FCommandLine::Get(), TEXT("CrewVoiceBank="), Bank) && !Bank.IsEmpty() &&
 		Bank.Len() <= 48 && !Bank.GetCharArray().ContainsByPredicate([](TCHAR C) { return C && !FChar::IsAlnum(C) && C != '-' && C != '_'; }))
 	{
 		State->Bank = Root / TEXT("Banks") / Bank;
@@ -192,6 +217,7 @@ void UCrewSpeech::Initialize(FSubsystemCollectionBase& Collection)
 
 void UCrewSpeech::StopVoice()
 {
+	if (State) { State->EndStream(); }
 	if (IsValid(Playing)) { Playing->Stop(); }
 	Playing = nullptr;
 }
@@ -287,6 +313,7 @@ void UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool bEm
 			{
 				UE_LOG(LogTemp, Log, TEXT("CrewSpeech interrupted routine speech for %s"), *Line.Label);
 				// A rapid release prevents a click when a call cuts through a vowel.
+				S.EndStream();
 				if (IsValid(Playing)) { Playing->FadeOut(.09f, 0.f); }
 				Playing = nullptr;
 				S.Finished = Now;
@@ -306,7 +333,9 @@ void UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool bEm
 	}
 	if (!Line.bCached)
 	{
-		const FString Stem = S.Queue / ((bWarm ? TEXT("2-") : bEmergency ? TEXT("0-") : TEXT("1-")) + Line.Key);
+		const FString Suffix = S.bQwen ? FString(TEXT("-")) + FGuid::NewGuid().ToString() : FString();
+		const FString Stem = S.Queue / ((bWarm ? TEXT("2-") : bEmergency ? TEXT("0-") : TEXT("1-")) + Line.Key + Suffix);
+		if (S.bQwen && !bWarm && !Line.bAside) { Line.Live = Stem + TEXT(".live"); }
 		Line.Failure = Stem + TEXT(".error");
 		IFileManager::Get().Delete(*Line.Failure);
 		Line.Job = Stem + TEXT(".job");
@@ -330,6 +359,58 @@ bool UCrewSpeech::GateMicrophone(bool bCaptainSpeaking)
 	return Playing != nullptr || Aside != nullptr;
 }
 
+// The worker appends to a private file while synthesizing. Once it publishes the
+// finished clip the remainder can be read from the cache at exactly the same offset.
+static bool FeedBridgeStream(FBridgeSpeechState& S, UAudioComponent* Component, double Now)
+{
+	auto* Wave = IsValid(Component) ? Cast<USoundWaveProcedural>(Component->GetSound()) : nullptr;
+	if (!Wave || Now - S.StreamStart > 30. || FPaths::FileExists(S.Stream.Failure)) { return false; }
+	if (S.Tail.IsValid())
+	{
+		if (!S.Tail.IsReady()) { return true; }
+		TArray<uint8> Samples = S.Tail.Get();
+		S.Tail.Reset();
+		if (Samples.Num() > 0)
+		{
+			if (S.Sent + Samples.Num() > BridgeSpeech::MaxBytes || Samples.Num() % 2) { return false; }
+			if (Wave->GetAvailableAudioByteCount() == 0)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("CrewSpeech stream buffer empty %s"), *S.Stream.Key);
+			}
+			Wave->QueueAudio(Samples.GetData(), Samples.Num());
+			S.Sent += Samples.Num();
+			S.End = FMath::Max(S.End, Now) + double(Samples.Num()) / (2 * BridgeSpeech::Rate);
+		}
+	}
+	const bool bFinal = BridgeSpeech::HasClip(S.Stream.File);
+	const FString File = bFinal ? S.Stream.File : S.Stream.Live;
+	const int64 Size = IFileManager::Get().FileSize(*File);
+	if (Size > BridgeSpeech::MaxBytes || (bFinal && Size < S.Sent)) { return false; }
+	if (bFinal && Size == S.Sent)
+	{
+		UE_LOG(LogTemp, Log, TEXT("CrewSpeech complete %s duration=%.3f"), *S.Stream.Key,
+			double(S.Sent) / (2 * BridgeSpeech::Rate));
+		S.EndStream();
+	}
+	else if (Size > S.Sent && Size % 2 == 0)
+	{
+		S.Tail = Async(EAsyncExecution::ThreadPool, [File, Size, Offset = S.Sent]()
+		{
+			TArray<uint8> Data;
+			TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*File));
+			if (Reader && Reader->TotalSize() >= Size)
+			{
+				Reader->Seek(Offset);
+				Data.SetNumUninitialized(int32(Size) - Offset);
+				Reader->Serialize(Data.GetData(), Data.Num());
+				if (Reader->IsError()) { Data.Reset(); }
+			}
+			return Data;
+		});
+	}
+	return true;
+}
+
 bool UCrewSpeech::Pump(float DeltaTime)
 {
 	auto& S = *State;
@@ -350,7 +431,13 @@ bool UCrewSpeech::Pump(float DeltaTime)
 		S.Pulse = Now + 10.;
 	}
 	if (Aside && Now >= S.AsideEnd) { StopAside(0.f); }
-	if (Playing && Now >= S.End)
+	if (!S.Stream.Live.IsEmpty() && !FeedBridgeStream(S, Playing, Now))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("CrewSpeech stream stopped %s. Keeping text."), *S.Stream.Key);
+		StopVoice();
+		S.Finished = Now;
+	}
+	if (Playing && S.Stream.Live.IsEmpty() && Now >= S.End)
 	{
 		// The mixer may have fallen behind the wall clock. Drain the remaining samples,
 		// with a deadline in case an audio device has stopped rendering.
@@ -373,7 +460,8 @@ bool UCrewSpeech::Pump(float DeltaTime)
 	// Prefetch even while another officer is talking. Only the start of playback waits.
 	if (!S.Read.IsValid())
 	{
-		const FString File = Line.File;
+		S.bReadLive = !Line.Live.IsEmpty() && !BridgeSpeech::HasClip(Line.File) && BridgeSpeech::HasClip(Line.Live);
+		const FString File = S.bReadLive ? Line.Live : Line.File;
 		if (!BridgeSpeech::HasClip(File))
 		{
 			if (Line.bCached || (!Line.Failure.IsEmpty() && FPaths::FileExists(Line.Failure)))
@@ -383,7 +471,7 @@ bool UCrewSpeech::Pump(float DeltaTime)
 			}
 			return true;
 		}
-		S.Reading = Line.Key;
+		S.Reading = Line.Job.IsEmpty() ? Line.Key : Line.Job;
 		S.Read = Async(EAsyncExecution::ThreadPool, [File]()
 		{
 			TArray<uint8> Samples;
@@ -393,18 +481,23 @@ bool UCrewSpeech::Pump(float DeltaTime)
 		return true;
 	}
 	if (!S.Read.IsReady()) { return true; }
-	if (!Line.bAside && S.Reading == Line.Key &&
+	const FString& Request = Line.Job.IsEmpty() ? Line.Key : Line.Job;
+	if (!Line.bAside && S.Reading == Request &&
 		(Playing || Now < S.Finished + Handoff(Line.Tone, Same, Line.bEmergency))) { return true; }
 	TArray<uint8> PCM = S.Read.Get();
 	S.Read.Reset();
 	// An alert may have replaced the pending line while a cache read was in flight.
-	if (S.Reading != Line.Key) { return true; }
+	if (S.Reading != Request) { return true; }
+	// Publication may have renamed the live file during this read. Retry from cache.
+	if (S.bReadLive && PCM.IsEmpty()) { return true; }
 	if (PCM.Num() > 0 && PCM.Num() <= BridgeSpeech::MaxBytes && PCM.Num() % 2 == 0)
 	{
 		auto* Wave = NewObject<USoundWaveProcedural>(this);
 		Wave->SetSampleRate(BridgeSpeech::Rate);
 		Wave->NumChannels = 1;
 		Wave->Duration = float(PCM.Num()) / (2 * BridgeSpeech::Rate);
+		const float Buffered = Wave->Duration;
+		if (S.bReadLive) { Wave->Duration = INDEFINITELY_LOOPING_DURATION; }
 		Wave->SoundGroup = SOUNDGROUP_Voice;
 		Wave->QueueAudio(PCM.GetData(), PCM.Num());
 		if (Aside && (Line.bEmergency || S.AsideActor == Line.Actor)) { StopAside(.05f); }
@@ -423,14 +516,20 @@ bool UCrewSpeech::Pump(float DeltaTime)
 			{
 				Playing = Component;
 				S.ForegroundActor = Line.Actor;
-				S.End = Now + Wave->Duration;
+				S.End = Now + Buffered;
+				if (S.bReadLive)
+				{
+					S.Stream = Line;
+					S.StreamStart = Now;
+					S.Sent = PCM.Num();
+				}
 				S.bPlayingAlert = Line.bEmergency;
 			}
 			Component->Play();
 			UE_LOG(LogTemp, Log, TEXT("CrewSpeech play %s %s %s %s delay=%.3f duration=%.3f lane=%s source=%s"),
 				*Line.Label, *Line.Tone, Line.bCached ? TEXT("hit") : TEXT("miss"), *Line.Key,
-				Now - Line.Start, Wave->Duration, Line.bAside ? TEXT("aside") : TEXT("direct"),
-				Line.bBank ? TEXT("bank") : TEXT("local"));
+				Now - Line.Start, Buffered, Line.bAside ? TEXT("aside") : TEXT("direct"),
+				S.bReadLive ? TEXT("stream") : S.bQwen ? TEXT("qwen") : Line.bBank ? TEXT("bank") : TEXT("local"));
 		}
 	}
 	S.Pending.RemoveAt(0);

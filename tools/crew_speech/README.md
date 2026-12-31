@@ -1,6 +1,6 @@
 # Local bridge speech
 
-R155 is an opt-in source-build experiment for a trusted checkout. It uses the game's existing crew and bridge messages. It does not replace the captain's speech recognition, send dialogue to a service or bundle Python or model weights with the game. Shipping, dedicated servers, commandlets and runs with `-NoSound` skip the worker.
+R156 is an opt-in source-build experiment for a trusted checkout. It uses the game's existing crew and bridge messages. It does not replace the captain's speech recognition, send dialogue to a service or bundle Python or model weights with the game. Shipping, dedicated servers, commandlets and runs with `-NoSound` skip the worker.
 
 ## Set up
 
@@ -60,6 +60,27 @@ The bank builder prints row index, key, render seconds, audio seconds and delive
 Use the same isolated crew save for both runs. Select `-CrewVoiceBank=Local` with `ensemble.txt` and `-CrewMixTest=53 -FPS=32`, or `-CrewVoiceBank=Directed` with `ensemble-directed.txt` and `-CrewMixTest=68 -FPS=32`. Use the absolute path to the script. Include `-CrewVoiceRoot` as above and `-game -nullrhi -DeterministicAudio -DisablePython -NoMicrophone -UseFixedTimeStep`. The scripts have the same words and three overlapping responses. The cues differ to fit the performances. Inspect `CrewSpeech play` for `source=bank` and `lane=aside`. A fixed time step is for reviewing cached performances only. Allow the normal worker real time on a cache miss. The synthetic clock does not measure live model latency. The non-realtime mixer can drift from the script clock as frame rate and machine load change. Verify the actual audio as well as the log. Expect 16 direct reports, three asides and one interruption as tactical cuts off helm. An early warning can truncate the end of a report and the mixer may drop an aside when another report is queued.
 
 For the six-delivery comparison, listen to rows 20 through 25 in manifest order. Each uses the same engineer and sentence within that model. On the development Mac, median render times for rows 0 through 15 after model load were about 0.90 s for Kokoro and 3.00 s for Qwen. This was a local audition with varying machine load and different utterance lengths. It measures generation of a whole clip, not time to first audio. Two Qwen comparison takes needed retries for clarity. Keep the bank optional until matching voice identity across spontaneous and prepared dialogue is solved.
+
+## R156 live Qwen on Apple Silicon
+
+Use the separate MLX environment and model from the offline comparison above. Run the Development game with `-CrewVoiceRoot=<absolute root> -CrewQwen`. Qwen needs only `mlx/bin/python`, the packages in `requirements-mlx.txt` and the local `qwen` model folder. The worker runs offline. Leave off `-CrewQwen` for the Kokoro worker. A game using Qwen ignores `-CrewVoiceBank` to avoid mixing casts. If Qwen fails, the bridge log stays available. The experiment has no Shipping or Windows backend.
+
+The officer seed and voice bank choose one of four stock speakers. Reassignment and promotion keep that speaker. Stress, phrasing and take number can change delivery or sampling. The drill’s four officers have distinct voices. Other rosters can share speakers. These are model presets with no actor recordings. Qwen has its own intonation and does not apply Kokoro’s species filters.
+
+- The worker estimates one gain from the first 960 ms of speech. It publishes that prefix and appends 480 ms chunks while Unreal plays. Short lines and background remarks can use completed clips. A chunk is a transport unit, never a new utterance.
+- A private job ID keeps an interrupted take separate from a later request. Unreal reads only new samples from the active file and continues at the same byte offset when the worker publishes the completed clip. A cancelled or failed generation leaves no partial cache entry.
+- Startup prepares the head of tactical’s red alert. Calling red alert predicts the same officer’s next all-clear. Predictions do not change captions, issue orders or advance take rotation. Unrelated speech can preempt a prediction between chunks. Different duty officers or changes in delivery can miss the prediction.
+- Completed clips occupy up to 96 MiB under `Saved/CrewSpeech/qwen1/clips`. They contain dialogue and survive restarts. Clear this folder with the game closed after changing models or voice settings. Change the cache namespace when changing the render recipe.
+
+### Reproducing the live and restart comparison
+
+Run `python -B -m unittest test_worker test_live_qwen` in the Kokoro environment. The protocol tests need no MLX device. For the game exercise use an isolated save directory, a crew on duty and an empty Qwen cache. Use the same directory and crew after quitting. Run `stream.txt` first with `-CrewMixTest=53`, then `replay.txt` with `-CrewMixTest=52`. Both scripts use the same dialogue, with time for initial synthesis in the first run.
+
+In the Development editor use `-game -nullrhi -NoMicrophone -DisablePython -DeterministicAudio -CrewMixClock -ini:Engine:[Audio]:UseAudioThread=false -ExecCmds="au.nrt.RenderEveryTick 0" -SlonkScript=<absolute script path>` plus the voice and duration flags. Leave fixed time stepping off. This opt-in recorder advances Unreal’s non-realtime renderer by elapsed frame time. Without it the renderer takes its interval from engine startup and can lose words during slow frames.
+
+Check the mixer recording and the `CrewSpeech` log together. `source=stream` logs seconds initially buffered, with final duration at `complete`. `source=qwen` plays a finished clip. Delay includes queue time and ends at the playback request, before output-device latency. Expect red alert to interrupt helm. After a restart, verify cache hits and identical PCM hashes for complete lines. Silence between lines can be shorter in mixer recordings when submixes automatically turn off. Add `au.NeverDisableSubmixes 1` to the comma-separated `-ExecCmds` list to preserve those gaps. For a shorter comparison, use `takes.txt` with `-CrewMixTest=17` after the first run. The engineer repeats one report three times. The first should be cached, followed by two new takes for the same officer.
+
+The live drill on this Mac started ten on-demand lines in a median 0.77 s once the model was loaded. The predicted red alert started in 43 ms and the all-clear in 175 ms. This is a single scripted exercise with graphics disabled. With other editor instances running, an uncached line took over five seconds and an alert interrupted a report unexpectedly. Keep critical information in the immediate bridge log. The measured timings do not establish performance under GPU load in a rendered scene.
 
 ## Extended bridge exercise
 
