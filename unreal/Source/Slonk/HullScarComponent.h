@@ -35,6 +35,7 @@ struct FHullDamage
 	UPROPERTY() TArray<float> SystemIntegrity;
 	UPROPERTY() TArray<float> ConduitHealth; // port/starboard pairs in system order
 	UPROPERTY() uint8 StarboardFeeds = 0;
+	UPROPERTY() uint8 MovedFeeds = 0;	// (of those, and of the port ones: which are where they are only till their own line is mended)
 	UPROPERTY() FGridCondition Grid;
 	UPROPERTY() float ReserveCharge = 1.f;
 	UPROPERTY() TMap<FName,float> SectorIntegrity;
