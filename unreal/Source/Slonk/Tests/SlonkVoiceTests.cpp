@@ -296,7 +296,9 @@ bool FSlonkVoiceMicrophoneTest::RunTest(const FString&)
 	V.MicPatience = 0.05f; V.Press(); Goes(0.5f, 0.3f); FPlatformProcess::Sleep(0.1f); Goes(0.2f, 0.f, false); TestEqual(TEXT("It gives nothing any more"), Is(), (int32)EIs::Deaf); TestFalse(TEXT("It is let go"), Mic->bOn); const int32 Then = Mic->Opened; FPlatformProcess::Sleep(0.4f); V.Release(); Goes(1.f); TestEqual(TEXT("and not taken up again"), Mic->Opened, Then); TestEqual(TEXT("nor is anything made of it"), Is(), (int32)EIs::Deaf);
 
 	// All the time: it is looked for again, by itself or when the button is touched, which stops nothing then; and stopped it is shut.
-	V.StandIn(M.Us, EVoiceOrders::Always); V.MicPatience = 4.f; Goes(0.3f); TestTrue(TEXT("All the time"), Mic->bOn && Is() == (int32)EIs::Listens); V.MicPatience = 0.05f; Mic->bThere = false; FPlatformProcess::Sleep(0.1f); Goes(0.2f, 0.f, false); TestEqual(TEXT("Pulled out"), Is(), (int32)EIs::Deaf);
+	V.StandIn(M.Us, EVoiceOrders::Always); V.MicPatience = 4.f; Goes(0.3f); TestTrue(TEXT("All the time"), Mic->bOn && Is() == (int32)EIs::Listens);
+	V.bStandInHere = false; Goes(0.3f); TestFalse(TEXT("but not while the captain is in another window"), Mic->bOn); V.bStandInHere = true; Goes(0.3f); TestTrue(TEXT("and again after"), Mic->bOn && Is() == (int32)EIs::Listens);
+	V.MicPatience = 0.05f; Mic->bThere = false; FPlatformProcess::Sleep(0.1f); Goes(0.2f, 0.f, false); TestEqual(TEXT("Pulled out"), Is(), (int32)EIs::Deaf);
 	V.MicPatience = 4.f; Mic->bThere = true; FPlatformProcess::Sleep(0.1f); Goes(0.3f); TestTrue(TEXT("and put in again"), Mic->bOn && Is() == (int32)EIs::Listens);
 	V.MicEvery = 1000.f; V.MicPatience = 0.05f; Mic->bThere = false; FPlatformProcess::Sleep(0.1f); Goes(0.2f, 0.f, false); V.MicPatience = 4.f; Mic->bThere = true; Goes(0.3f); TestFalse(TEXT("Not yet"), Mic->bOn); V.Press(true); V.Release(); Goes(0.3f); TestTrue(TEXT("The button: look now"), Mic->bOn && Is() == (int32)EIs::Listens);
 	V.Press(true); V.Release(); Goes(0.2f); TestTrue(TEXT("The button again: no more"), !Mic->bOn && Is() == (int32)EIs::Muted); V.StandIn(M.Us, EVoiceOrders::Off); Goes(0.2f); TestFalse(TEXT("Off"), Mic->bOn);
