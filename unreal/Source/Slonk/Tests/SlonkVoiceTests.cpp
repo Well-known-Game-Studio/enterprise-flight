@@ -286,8 +286,9 @@ bool FSlonkVoiceMicrophoneTest::RunTest(const FString&)
 	auto Hold = [&](float Loud) { V.Press(); Goes(0.5f, Loud); FPlatformProcess::Sleep(0.4f); V.Release(); };
 	Goes(0.5f); V.Press(); Goes(0.5f); V.Release(); TestEqual(TEXT("Off: never"), Mic->Opened, 0);
 	V.StandIn(M.Us, EVoiceOrders::Held); if (!TestTrue(TEXT("It gets ready"), M.Till([&] { return Is() == (int32)EIs::Rests; }))) { return false; } Goes(1.f); TestEqual(TEXT("At rest: not"), Mic->Opened, 0);
-	V.Press(); Goes(0.5f); TestTrue(TEXT("Held: open"), Mic->bOn); FPlatformProcess::Sleep(0.4f); V.Release(); Goes(0.1f); TestTrue(TEXT("a moment longer"), Mic->bOn); Goes(0.5f); TestFalse(TEXT("and shut"), Mic->bOn);
-	{ const double Ago = FPlatformTime::Seconds() - V.WholeFrom; TestEqual(TEXT("One thing was said"), V.Whole, 1); TestTrue(*FString::Printf(TEXT("and it was begun when the button was pressed (%.2f s ago)"), Ago), Ago > 0.5 && Ago < 1.2); }
+	V.Press(); Goes(0.5f); TestTrue(TEXT("Held: open"), Mic->bOn); FPlatformProcess::Sleep(0.4f); V.Release(); const double LetGo = FPlatformTime::Seconds(); Goes(0.1f); TestTrue(TEXT("a moment longer"), Mic->bOn); Goes(0.5f); TestFalse(TEXT("and shut"), Mic->bOn);
+	// (It was over somewhen since the button was let go, and half a second of sound and the moment longer before that it was begun.)
+	{ const double Now = FPlatformTime::Seconds(); TestEqual(TEXT("One thing was said"), V.Whole, 1); TestTrue(*FString::Printf(TEXT("and it was begun when the button was pressed (%.2f to %.2f s before it was over)"), LetGo - V.WholeFrom, Now - V.WholeFrom), V.WholeFrom > LetGo - 1.0 && V.WholeFrom < Now - 0.5); }
 	V.Press(); V.Release(); Goes(3.f); TestTrue(TEXT("Touched: it waits"), Mic->bOn); Goes(5.f); TestFalse(TEXT("but not for ever"), Mic->bOn);
 	V.Press(); Goes(0.3f); V.bStandInHere = false; Goes(0.1f); TestFalse(TEXT("In another window: not"), Mic->bOn); Goes(1.f); V.bStandInHere = true; const int32 Before = Mic->Opened; Goes(2.f); TestEqual(TEXT("nor by itself when the captain is back"), Mic->Opened, Before);
 
@@ -307,6 +308,8 @@ bool FSlonkVoiceMicrophoneTest::RunTest(const FString&)
 		const int32 Yet = V.Whole; Goes(0.6f, 0.3f); TestEqual(TEXT("Somebody speaks"), Is(), (int32)EIs::Speaks); V.MicPatience = 0.05f; Mic->bThere = false; FPlatformProcess::Sleep(0.1f); Goes(0.2f, 0.f, false);
 		V.MicPatience = 4.f; Mic->bThere = true; FPlatformProcess::Sleep(0.1f); Goes(2.f); TestTrue(TEXT("It is back"), Mic->bOn); TestEqual(TEXT("and nothing was said"), V.Whole, Yet);
 		Goes(0.6f, 0.3f); Goes(2.f); TestEqual(TEXT("and now something was"), V.Whole, Yet + 1);
+		// (What was made of it comes when it comes, and till then the strip says that and no more.)
+		TestTrue(TEXT("and it was made out"), M.Till([&] { return Is() != (int32)EIs::Thinks; }));
 	}
 	V.MicEvery = 1000.f; V.MicPatience = 0.05f; Mic->bThere = false; FPlatformProcess::Sleep(0.1f); Goes(0.2f, 0.f, false); V.MicPatience = 4.f; Mic->bThere = true; Goes(0.3f); TestFalse(TEXT("Not yet"), Mic->bOn); V.Press(true); V.Release(); Goes(0.3f); TestTrue(TEXT("The button: look now"), Mic->bOn && Is() == (int32)EIs::Listens);
 	V.Press(true); V.Release(); Goes(0.2f); TestTrue(TEXT("The button again: no more"), !Mic->bOn && Is() == (int32)EIs::Muted); V.StandIn(M.Us, EVoiceOrders::Off); Goes(0.2f); TestFalse(TEXT("Off"), Mic->bOn);
