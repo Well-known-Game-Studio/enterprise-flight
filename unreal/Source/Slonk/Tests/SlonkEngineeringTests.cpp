@@ -387,6 +387,7 @@ bool FSlonkUntendedTest::RunTest(const FString&)
 			Frame*Dt,Said,Y.GridState().Reactor,Y.GridState().Port,Y.GridState().Starboard,Y.GetSystem(E::LifeSupport).Power));
 		TestTrue(TEXT("the beam came through"),Us.HullIntegrity<=40.f && Y.GridState().Port+Y.GridState().Starboard<1.9f);
 		TestTrue(TEXT("she is hurt, and nothing aboard is dark for long"),Dark==0 && Y.GetSystem(E::LifeSupport).Power>.5f);
+		TestTrue(TEXT("the trunk on the side struck still carries about half"),FMath::Min(Y.GridState().Port,Y.GridState().Starboard)>.45f);
 		TestTrue(TEXT("what is worse is told once"),Said>0 && Said<=12);
 	}
 	return true;
