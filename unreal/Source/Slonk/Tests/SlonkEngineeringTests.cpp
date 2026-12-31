@@ -465,6 +465,16 @@ bool FSlonkAdviceTest::RunTest(const FString&)
 	TestTrue(TEXT("no generation needs the battery"),Y.EngineeringAdvice().Contains(TEXT("emergency power to life support")));
 	Y.UseReserve(E::LifeSupport);
 	TestTrue(TEXT("preserve the live battery feed"),Y.EngineeringAdvice().Contains(TEXT("Keep life support")));
+	{
+		// Enough for every system to get by on, and the battery on the air: it is not offered to another.
+		FGridCondition Weak;
+		Weak.Reactor=.8f;
+		Y.RestoreDamage(false,{});
+		Y.RestoreGrid(Weak);
+		TestTrue(TEXT("the battery is offered"),Y.EngineeringAdvice().Contains(TEXT("Use the battery")));
+		Y.UseReserve(E::LifeSupport);
+		TestTrue(TEXT("unless the air is on it"),Y.EngineeringAdvice().Contains(TEXT("Reactor at capacity")) && !Y.EngineeringAdvice().Contains(TEXT("battery")));
+	}
 	Y.RestoreDamage(false,{},0.f);
 	Y.RestoreGrid(Blackout);
 	TestTrue(TEXT("exhausted reserve"),Y.EngineeringAdvice().Contains(TEXT("battery empty")));

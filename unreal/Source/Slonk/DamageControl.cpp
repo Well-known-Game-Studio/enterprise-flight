@@ -174,7 +174,7 @@ FString UShipSystemsComponent::EngineeringAdvice() const
 	{
 		if (Output()>=ReactorRating()-.001f)
 		{
-			return Battery>0.f ? TEXT("Reactor at capacity. Use the battery or transfer power to critical equipment.") :
+			return Battery>0.f && Auxiliary!=ELoad::LifeSupport ? TEXT("Reactor at capacity. Use the battery or transfer power to critical equipment.") :
 				TEXT("Reactor at capacity. Transfer power to critical equipment.");
 		}
 		const int32 Busy=Draw[0]>=TrunkRating(0)-.001f ? 0 : 1;
