@@ -102,6 +102,35 @@ namespace SlonkCorner
 			R.Add(FCornerCell(TEXT("Torpedo"), FString::FromInt(Ready), Salmon).Does(Tube).Dull(!SlonkOrders::Why(Us, Tube).IsEmpty()));
 			R.Add(FCornerCell(TEXT("Release"), FString(), Ink, 0.62f).Does(Free).Dull(!SlonkOrders::Why(Us, Free).IsEmpty()));
 		}
+		auto* Target = Arms ? Cast<ASpaceVessel>(Arms->LockedTarget.Get()) : nullptr;
+		if (Target && !Target->Sectors.Sites.IsEmpty() && SlonkCloak::CanTrack(Target))
+		{
+			if (Arms->CanSelectSector())
+			{
+				const int32 Number = Arms->SectorNumber();
+				Out.Row().Add(FCornerCell(TEXT("Center mass"),Number ? FString(TEXT("Reset aim")) : FString(TEXT("Locked")),Orange)
+					.Does(FOrder(TEXT("target.sector"),Target,0)).Lit(Number==0));
+				const auto& Sites = Target->Sectors.Sites;
+				for (int32 I=0; I<Sites.Num(); I+=2)
+				{
+					FCornerRow& Row = Out.Row();
+					for (int32 J=I; J<FMath::Min(I+2,Sites.Num()); ++J)
+					{
+						const auto& Site=Sites[J];
+						const FString Label=FString::Printf(TEXT("%d  %s"),J+1,*Site.Id.ToString());
+						Row.Add(FCornerCell(Label,Site.Integrity>0.f ? Percent(FMath::Max(.01f,Site.Integrity)) : FString(TEXT("Offline")),Health(Site.Integrity))
+							.Gauge(Site.Integrity).Does(FOrder(TEXT("target.sector"),Target,J+1)).Lit(Number==J+1));
+					}
+				}
+			}
+			else
+			{
+				const FOrder Scan(TEXT("scan.this"),Target);
+				const bool Active=Us.Scanner && Us.Scanner->IsBusy() && Us.Scanner->GetTarget()==Target;
+				Out.Row().Add(FCornerCell(TEXT("Scan sectors"),Active ? TEXT("Scanning") : TEXT("Science"),Periwinkle)
+					.Does(Scan).Dull(!SlonkOrders::Why(Us,Scan).IsEmpty()));
+			}
+		}
 		// Who is about: whom we have locked and those who mean us harm are there whatever else is, then the ships, the nearest first.
 		// Once there they keep their places.
 		struct FSeen { AActor* A = nullptr; int32 Rank = 0; double Far = 0.0; bool bTrace = false, bFoe = false; };

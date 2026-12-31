@@ -6,6 +6,7 @@
 #include "ContactWatch.h"
 #include "ShipSystemsComponent.h"
 #include "SpaceVessel.h"
+#include "ScienceScannerComponent.h"
 #include "StarshipPawn.h"
 
 #include "CollisionQueryParams.h"
@@ -71,10 +72,49 @@ bool UStarshipWeaponsComponent::GetViewRay(FVector& OutOrigin, FVector& OutDirec
 	return false;
 }
 
+bool UStarshipWeaponsComponent::CanSelectSector() const
+{
+	const auto* Pilot = Cast<AStarshipPawn>(GetOwner());
+	const auto* Vessel = Cast<ASpaceVessel>(LockedTarget.Get());
+	return Pilot && Pilot->Scanner && IsValid(Vessel) && Pilot->Scanner->HasSectorScan(Vessel)
+		&& SlonkCloak::CanTrack(Vessel) && SlonkCloak::WeaponsFree(Pilot) && !Vessel->IsDying()
+		&& Vessel->ActorHasTag(ASpaceTarget::TargetableTag)
+		&& UContactWatchComponent::RangeCm(Pilot,Vessel)<=TargetScanRange;
+}
+
+bool UStarshipWeaponsComponent::SelectSector(int32 Number)
+{
+	if (!Number) { SectorTarget.Reset(); Selected=0; return true; }
+	auto* Vessel = Cast<ASpaceVessel>(LockedTarget.Get());
+	if (!CanSelectSector() || Number<1 || !Vessel->Sectors.Sites.IsValidIndex(Number-1)) { return false; }
+	SectorTarget=Vessel;
+	SectorRevision=Vessel->Sectors.Revision;
+	Selected=Number;
+	return true;
+}
+
+int32 UStarshipWeaponsComponent::SectorNumber() const
+{
+	if (!Selected || SectorTarget.Get()!=LockedTarget.Get() || !CanSelectSector()) { return 0; }
+	const auto* Vessel = CastChecked<ASpaceVessel>(LockedTarget.Get());
+	return SectorRevision==Vessel->Sectors.Revision && Vessel->Sectors.Sites.IsValidIndex(Selected-1) ? Selected : 0;
+}
+
+FString UStarshipWeaponsComponent::SectorReadout() const
+{
+	const int32 Number=SectorNumber();
+	return Number ? CastChecked<ASpaceVessel>(LockedTarget.Get())->Sectors.Sites[Number-1].Readout() : FString(TEXT("Center mass"));
+}
+
 FVector UStarshipWeaponsComponent::GetAimPoint() const
 {
 	if (IsValid(LockedTarget) && SlonkCloak::CanTrack(LockedTarget))
 	{
+		if (const int32 Number=SectorNumber())
+		{
+			const auto* Ship=CastChecked<ASpaceVessel>(LockedTarget.Get());
+			return Ship->GetActorTransform().TransformPosition(Ship->Sectors.Sites[Number-1].Aim);
+		}
 		return LockedTarget->GetActorLocation();
 	}
 	FVector Origin, Dir;
@@ -321,6 +361,7 @@ bool UStarshipWeaponsComponent::FireTorpedo()
 		ShipSpeed = FVector::DotProduct(Movement->Velocity, ShipForward);
 	}
 	Torpedo->Launch(ShipForward, ShipSpeed, LockedTarget, AimDir);
+	if (SectorNumber()) { Torpedo->SetLocalAim(LockedTarget->GetActorTransform().InverseTransformPosition(GetAimPoint())); }
 	// The tube is inside our own hull volume: make sure our sweep never treats the torpedo as a wall.
 	if (UPrimitiveComponent* Root = Cast<UPrimitiveComponent>(Owner->GetRootComponent()))
 	{
@@ -341,6 +382,7 @@ static double SurfaceDistance(const AActor& A, double ToCentre)
 
 void UStarshipWeaponsComponent::CycleTarget()
 {
+	SelectSector(0);
 	if (!SlonkCloak::WeaponsFree(GetOwner())) { ClearTarget(); return; }
 	AActor* Owner = GetOwner();
 	UWorld* World = GetWorld();
@@ -395,11 +437,13 @@ void UStarshipWeaponsComponent::CycleTarget()
 
 void UStarshipWeaponsComponent::ClearTarget()
 {
+	SelectSector(0);
 	LockedTarget = nullptr;
 }
 
 void UStarshipWeaponsComponent::LockNearest()
 {
+	SelectSector(0);
 	if (!SlonkCloak::WeaponsFree(GetOwner())) { ClearTarget(); return; }
 	AActor* Owner = GetOwner();
 	UWorld* World = GetWorld();
@@ -444,13 +488,14 @@ void UStarshipWeaponsComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 	{
 		LockedTarget = nullptr;
 	}
+	if (Selected && !SectorNumber()) { SelectSector(0); }
 	// Nor is there any holding a ship that has gone to warp.
 	if (const AProceduralStarship* Craft = Cast<AProceduralStarship>(LockedTarget); Craft && Craft->IsInWarp())
 	{
 		if (bPhasersFiring) { StopPhasers(); }
 		const AStarshipPawn* Us = Cast<AStarshipPawn>(GetOwner());
 		if (Us && Us->Systems) { Us->Systems->Report(EStation::Tactical, FString::Printf(TEXT("%s has gone to warp. We've lost the lock."), *UContactWatchComponent::Label(Us, Craft))); }
-		LockedTarget = nullptr;
+		ClearTarget();
 	}
 	if (TubeTimers.Num() != TorpedoTubeOffsets.Num())
 	{

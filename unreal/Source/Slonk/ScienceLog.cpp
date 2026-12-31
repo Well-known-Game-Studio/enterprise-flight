@@ -77,9 +77,15 @@ int32 UScienceLogSubsystem::CountScanned(const TArray<FString>& Keys) const
 
 int32 UScienceLogSubsystem::Add(FScanRecord& Record)
 {
-	if (const FScanRecord* Old = Find(Record.Key))
+	if (FScanRecord* Old = Records.FindByPredicate([&Record](const FScanRecord& R) { return R.Key == Record.Key; }))
 	{
-		// A repeat scan refreshes the readings but earns nothing.
+		// Keep the original discovery and score, but refresh ship condition on a rescan.
+		if (Old->Kind == Record.Kind && (Record.Kind == EScanKind::Ship || Record.Kind == EScanKind::Hostile)
+			&& Old->Facts != Record.Facts)
+		{
+			Old->Facts = Record.Facts;
+			Save();
+		}
 		Record.Points = 0; Record.Bonus = 0; Record.BonusNotes.Reset();
 		Record.Discovery = Old->Discovery;
 		return 0;

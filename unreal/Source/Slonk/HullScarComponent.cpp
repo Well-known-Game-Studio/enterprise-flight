@@ -89,7 +89,8 @@ void FHullDamage::RepairInYard(float Fraction)
 	const float Before = 1.f - Integrity;
 	if (Before <= 0.f || Fraction <= 0.f || Integrity <= 0.f) { return; }
 	Integrity = FMath::Min(1.f, Integrity + Fraction);
-	if (Integrity >= 1.f) { Wounds.Reset(); return; }
+	if (Integrity >= 1.f) { Wounds.Reset(); SectorIntegrity.Reset(); return; }
+	for (auto& Pair : SectorIntegrity) { Pair.Value = FMath::Lerp(Pair.Value,1.f,Fraction/Before); }
 	for (auto& Wound : Wounds)
 	{
 		Wound.Coverage = AfterRepairs(Wound.Coverage, Before, 1.f - Integrity);
@@ -413,6 +414,7 @@ void UHullScarComponent::Capture(AActor* Ship, FHullDamage& Data)
 {
 	Data.Wounds.Reset();
 	Data.SystemIntegrity.Reset();
+	Data.SectorIntegrity.Reset();
 	Data.bCrippled = false;
 	if (const auto* Pilot = Cast<AStarshipPawn>(Ship); Pilot && Pilot->Systems)
 	{
@@ -427,6 +429,7 @@ void UHullScarComponent::Capture(AActor* Ship, FHullDamage& Data)
 	const float Loss = MissingHull(Ship);
 	Data.Integrity = Capacity > 0.f ? FMath::Clamp(1.f - Loss / Capacity, 0.f, 1.f) : 1.f;
 	if (Loss <= 0.f || Data.Integrity <= 0.f) { return; }
+	if (Vessel) { Vessel->Sectors.Save(Data.SectorIntegrity); }
 	TInlineComponentArray<UHullScarComponent*> Scars(Ship);
 	Scars.Sort([](const UHullScarComponent& A, const UHullScarComponent& B) { return A.LastStrike < B.LastStrike; });
 	for (auto* Scar : Scars)
@@ -455,6 +458,7 @@ void UHullScarComponent::Restore(AActor* Ship, const FHullDamage& Data)
 	{
 		Hull = Vessel->Hull;
 		Vessel->Health = Vessel->MaxHealth * Data.Integrity;
+		if (Data.Integrity<1.f) { Vessel->Sectors.Restore(Data.SectorIntegrity); }
 	}
 	else if (auto* Player = Cast<AStarshipPawn>(Ship))
 	{

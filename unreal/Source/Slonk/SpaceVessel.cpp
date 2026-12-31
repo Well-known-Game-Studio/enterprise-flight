@@ -436,6 +436,7 @@ void ASpaceVessel::Rebuild()
 		RunningLights->SetFloodlights(PendingFloods);
 	}
 	OnMeshesBuilt();
+	Sectors.Build(*this);
 	if (Shield)
 	{
 		const double Radius = GetBoundingRadiusCm() * 1.15;
@@ -486,8 +487,16 @@ void ASpaceVessel::Tick(float DeltaTime)
 		SetBeyondHorizon(IsLocationBeyondHorizon(GetVisualLocation()));
 	}
 	// (All of it in two minutes and a half, once nothing has struck for eight seconds.)
+	const float Quiet = SinceStruck;
 	SinceStruck += DeltaTime;
-	if (Shields < MaxShields && SinceStruck > 8.f) { Shields = FMath::Min(MaxShields, Shields + MaxShields * DeltaTime / 150.f); }
+	Sectors.Regenerate(FMath::Max(0.f,SinceStruck-FMath::Max(Quiet,8.f)));
+	if (Shields < MaxShields && SinceStruck > 8.f) { Shields = FMath::Min(MaxShields, Shields + Sectors.Output(SlonkSectors::ESystem::Shields) * MaxShields * DeltaTime / 150.f); }
+}
+
+float ASpaceVessel::DriveOutput() const
+{
+	// A scar and its sector describe the same hit. Avoid charging it twice.
+	return FMath::Min(UHullScarComponent::Thrust(this), Sectors.Output(SlonkSectors::ESystem::Drive));
 }
 
 float ASpaceVessel::TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser)
@@ -532,6 +541,11 @@ void ASpaceVessel::TakeHit(float Applied, const FDamageEvent& DamageEvent, AActo
 		LastPenetration.Penetration = Applied - Stopped;
 		LastPenetration.Source = DamageCauser && DamageCauser->IsA<APhotonTorpedo>() ? DamageCauser->GetOwner() : DamageCauser;
 		LastPenetration.Drive = UHullScarComponent::DriveAt(this, LastPenetration.LocalPoint);
+		// Authored engine axes cover the whole nacelle. Map the hit to the
+		// same drive as the existing circuit damage, including either endcap.
+		const int32 DriveIndex = LastPenetration.Drive;
+		const FVector& Contact = Sectors.Sites.IsValidIndex(DriveIndex) ? Sectors.Sites[DriveIndex].Aim : LastHullHit;
+		Sectors.Strike(Contact, Applied - Stopped, MaxHealth);
 		bHasHullHit = true;
 		// A direct, lethal path through the engineering compartment can
 		// rupture containment. Proximity blasts and unlocated kills cannot.
@@ -3111,7 +3125,7 @@ void AProceduralStarship::Tick(float DeltaTime)
 	const double TargetSpeed = FMath::Min(CruiseSpeed, FMath::Max(Remaining / 20.0, CruiseSpeed * 0.15));
 	const FVector DesiredV = ToWp * TargetSpeed;
 	const FVector DeltaV = DesiredV - Velocity;
-	const double MaxDv = Acceleration * SimDt * UHullScarComponent::Thrust(this);
+	const double MaxDv = Acceleration * SimDt * DriveOutput();
 	Velocity += DeltaV.Size() > MaxDv ? DeltaV.GetSafeNormal() * MaxDv : DeltaV;
 	SetActorLocation(Here + Velocity * SimDt);
 	if (Root) { Root->ComponentVelocity = Velocity; }

@@ -5,6 +5,7 @@
 
 #include "CoreMinimal.h"
 #include "HullHit.h"
+#include "ShipSectors.h"
 #include "GameFramework/Actor.h"
 #include "FarBody.h"
 #include "RunningLightsComponent.h"
@@ -31,6 +32,9 @@ class SLONK_API ASpaceVessel : public AActor, public IFarBody
 
 public:
 	FSlonkHullHit LastPenetration;
+	SlonkSectors::FLayout Sectors;
+	float DriveOutput() const;
+	float WeaponOutput() const { return Sectors.Output(SlonkSectors::ESystem::Weapons); }
 	ASpaceVessel();
 
 	// IFarBody

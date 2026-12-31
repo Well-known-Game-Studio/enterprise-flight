@@ -214,6 +214,23 @@ namespace SlonkOrders
 			[](const FAsk& K, FString& Reply) { K.Us.Weapons->LockedTarget = K.Of; Reply = FString::Printf(TEXT("Target locked: %s."), *K.The()); return true; });
 		auto Locked = [](const FAsk& K, FString& Reply) { const AActor* A = K.Us.Weapons->LockedTarget; Reply = A ? FString::Printf(TEXT("Target locked: %s."), *Named(K.Us, A)) : FString(TEXT("No targets in range.")); return A != nullptr; };
 		const FSay Armed = [](const FAsk& K) { return K.Us.Weapons ? FString() : FString(TEXT("We carry no weapons, Captain.")); };
+		Add(TEXT("target.sector"), Tac, TEXT("Aim at sector"),
+			[](const FAsk& K) { return K.Order.A==0. ? FString(TEXT("Aim at center mass")) : FString::Printf(TEXT("Target sector %.0f"),K.Order.A); },
+			[](const FAsk& K)
+			{
+				const auto* Target=K.Us.Weapons ? Cast<ASpaceVessel>(K.Us.Weapons->LockedTarget.Get()) : nullptr;
+				if (!Target || (K.Of && K.Of!=Target)) { return FString(TEXT("Lock the ship first, Captain.")); }
+				if (K.Order.A==0.) { return FString(); }
+				if (!K.Us.Weapons->CanSelectSector()) { return FString(TEXT("We need a completed scan and a stable lock.")); }
+				return K.Order.A>=1. && K.Order.A<=Target->Sectors.Sites.Num() && K.Order.A==FMath::FloorToDouble(K.Order.A)
+					? FString() : FString(TEXT("No such sector on that ship."));
+			},
+			[](const FAsk& K, FString& Reply)
+			{
+				if (!K.Us.Weapons->SelectSector(int32(K.Order.A))) { return false; }
+				Reply=TEXT("Aiming at ")+K.Us.Weapons->SectorReadout()+TEXT(".");
+				return true;
+			});
 		Add(TEXT("target.next"), Tac, TEXT("Next target"), T(TEXT("Next target")), Armed, [Locked](const FAsk& K, FString& Reply) { K.Us.Weapons->CycleTarget(); return Locked(K, Reply); });
 		Add(TEXT("target.nearest"), Tac, TEXT("Lock on the nearest"), T(TEXT("Lock on the nearest")), Armed, [Locked](const FAsk& K, FString& Reply) { K.Us.Weapons->LockNearest(); return Locked(K, Reply); });
 		Add(TEXT("target.clear"), Tac, TEXT("Release the lock"), T(TEXT("Release the lock")), [](const FAsk& K) { return K.Us.Weapons && K.Us.Weapons->LockedTarget ? FString() : FString(TEXT("Nothing is locked, Captain.")); },

@@ -34,6 +34,7 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Starship|Weapons")
 	void Launch(const FVector& Direction, double InheritedSpeed, AActor* HomingTarget, const FVector& AimDirection);
+	void SetLocalAim(const FVector& Local) { SeekOffset = Local; }
 
 	/** Direct strikes follow the flight path. Other victims of the same explosion use the radial direction. */
 	bool StruckDirectly(const AActor* Victim) const { return Victim && Victim == DirectVictim.Get(); }
@@ -124,6 +125,7 @@ private:
 	TWeakObjectPtr<AActor> DirectVictim;
 	static int32 InFlight;
 	TWeakObjectPtr<AActor> SeekTarget;
+	FVector SeekOffset = FVector::ZeroVector;
 	FVector SeekDirection = FVector::ZeroVector;
 	bool bSeeking = false;
 	double LaunchSpeed = 0.0;

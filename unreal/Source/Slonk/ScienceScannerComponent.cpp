@@ -335,6 +335,13 @@ void UScienceScannerComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	}
 }
 
+bool UScienceScannerComponent::HasSectorScan(const AActor* Ship) const
+{
+	const auto* Vessel = Cast<ASpaceVessel>(Ship);
+	const uint32* Known = Vessel ? SectorScans.Find(Ship) : nullptr;
+	return Known && *Known == Vessel->Sectors.Revision && !Vessel->Sectors.Sites.IsEmpty();
+}
+
 void UScienceScannerComponent::Complete()
 {
 	AStarshipPawn* Ship = Cast<AStarshipPawn>(GetOwner());
@@ -342,7 +349,16 @@ void UScienceScannerComponent::Complete()
 	AActor* T = Target.Get();
 	// (From a shuttle as well: it is the Enterprise's board that says who is who.)
 	if (UContactWatchComponent* Watch = T ? UContactWatchComponent::Of(this) : nullptr) { Watch->NoteScan(T); }
-	if (!Ship || !Log || !T) { Finish(TEXT("scan failed")); return; }
+	if (!Ship || !T) { Finish(TEXT("scan failed")); return; }
+	// Tactical data is local to the observing ship. It does not rely on
+	// a matching display name in the persistent science catalog.
+	const auto* Vessel = Cast<ASpaceVessel>(T);
+	if (Vessel && !Vessel->Sectors.Sites.IsEmpty())
+	{
+		for (auto It = SectorScans.CreateIterator(); It; ++It) { if (!It.Key().IsValid()) { It.RemoveCurrent(); } }
+		SectorScans.Add(T,Vessel->Sectors.Revision);
+	}
+	if (!Log) { Finish(TEXT("scan complete, science log unavailable")); return; }
 
 	FScanRecord R;
 	R.Kind = Kind;
@@ -351,6 +367,16 @@ void UScienceScannerComponent::Complete()
 	R.Key = UScienceLogSubsystem::MakeKey(R.System, TargetLabel);
 	const bool bRepeat = Log->IsScanned(R.Key);
 	BuildRecord(R);
+	if (Vessel)
+	{
+		const auto& Sites=Vessel->Sectors.Sites;
+		for (int32 I=0; I<Sites.Num(); I+=2)
+		{
+			FString Line=FString::Printf(TEXT("%d  %s"),I+1,*Sites[I].Readout());
+			if (Sites.IsValidIndex(I+1)) { Line+=FString::Printf(TEXT("     %d  %s"),I+2,*Sites[I+1].Readout()); }
+			R.Facts.Add(Line);
+		}
+	}
 	const int32 Earned = Log->Add(R);
 	UGameInstance* GI = GetWorld() ? GetWorld()->GetGameInstance() : nullptr;
 	if (UCrewRosterSubsystem* Crew = GI ? GI->GetSubsystem<UCrewRosterSubsystem>() : nullptr)

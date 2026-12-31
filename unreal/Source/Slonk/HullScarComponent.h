@@ -32,6 +32,7 @@ struct FHullDamage
 	UPROPERTY() float Integrity = 1.f;
 	UPROPERTY() TArray<FHullWound> Wounds;
 	UPROPERTY() TArray<float> SystemIntegrity;
+	UPROPERTY() TMap<FName,float> SectorIntegrity;
 	UPROPERTY() bool bCrippled = false;
 	void RepairInYard(float Fraction);
 };

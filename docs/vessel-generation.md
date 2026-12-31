@@ -100,7 +100,7 @@ The green and warm emitters have separate meshes. The [surface shader](../tools/
 
 After mesh installation, `ABorgCube::GetChambers()` exposes six records in −X, +X, −Y, +Y, −Z, +Z order. The array index identifies the face even when the equipment changes. `CenterCm` and `FeedCm` are hull-local positions. Transform them through the actor for world coordinates. The view is empty before installation and a rebuild invalidates prior views.
 
-Science scans describe the whole cube, including hull integrity, beam range and threat level. A weapon lock tracks the actor center. Individual chambers have no sensor contacts, weapon locks or health pools. Local impact positions are separate from this equipment layout.
+A completed [sector scan](ship-sectors.md) shows the six feed locations and their condition in Tactical. The weapon lock follows the selected feed at the surface of the collision box. Penetration reduces local integrity. The other feeds continue to supply the ship while damaged systems regenerate.
 
 ### Loading and testing the cube
 

@@ -143,7 +143,7 @@ void AStarshipHUD::DrawHUD()
 	if (Ship && Ship->Weapons && Ship->Weapons->LockedTarget && SlonkCloak::CanTrack(Ship->Weapons->LockedTarget))
 	{
 		// The weapons' lock: the corners of a box.
-		const FVector Screen = Project(Ship->Weapons->LockedTarget->GetActorLocation());
+		const FVector Screen = Project(Ship->Weapons->GetAimPoint());
 		if (Screen.Z > 0.f)
 		{
 			const float S = 18.f * UIScale;
@@ -631,6 +631,7 @@ void AStarshipHUD::ReadShip(const AStarshipPawn& Ship, FFlightReadout& Out)
 				Line.Bar(Left, Sky);
 				Line.With(V->HasYielded() ? FString(TEXT("Surrendered")) : V->bShieldsUp ? FString::Printf(TEXT("shields %.0f%%, hull %.0f%%"), 100.f * V->Shields / FMath::Max(V->MaxShields, 1.f), 100.f * Left) : FString::Printf(TEXT("%shull %.0f%%"), V->MaxShields > 0.f ? TEXT("shields down, ") : TEXT(""), 100.f * Left));
 			}
+			if (Weapons->SectorNumber()) { Arms.Add(TEXT("Sector"),Weapons->SectorReadout(),0,Gold); }
 		}
 		else { Arms.Add(TEXT("Target"), TEXT("none"), 2, Dim).With(TEXT("T locks the nearest")); }
 		for (TActorIterator<AProceduralStarship> It(GetWorld()); It; ++It)

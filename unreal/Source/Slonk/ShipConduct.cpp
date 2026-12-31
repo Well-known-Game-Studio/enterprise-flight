@@ -497,7 +497,7 @@ bool UShipConductComponent::Fly(float Dt)
 	const double Theirs = FV ? FV->GetBoundingRadiusCm() : F->GetComponentsBoundingBox().GetExtent().GetMax(), Keep = S->GetBoundingRadiusCm() + Theirs + 1.0e4;
 	FVector Rel = Here + Carried * Dt - There, Vel = S->Velocity - (bAbreast ? CarriedWas : Carried), Face = FVector::ForwardVector;
 	const FVector Before = Vel;
-	Helm.Fly(Dt, N, Move, Keep, Rel, Vel, Face, UHullScarComponent::Thrust(S));
+	Helm.Fly(Dt, N, Move, Keep, Rel, Vel, Face, S->DriveOutput());
 	FVector To = There + Rel;
 	// Not down into the air of a world, and not through anybody.
 	if (const APlanetBody* World = Over.Get())
@@ -806,7 +806,7 @@ void UShipConductComponent::Fire(float Dt)
 {
 	AProceduralStarship* S = Ship(); AActor* F = Foe.Get(); UWorld* World = GetWorld();
 	const FNature& N = Mind.GetNature();
-	if (!F || !World || !Mind.WeaponsFree() || S->IsCloakActive()) { StopBeam(); return; }
+	if (!F || !World || !Mind.WeaponsFree() || S->IsCloakActive() || S->WeaponOutput()<=0.f) { StopBeam(); return; }
 	const FVector Here = S->GetActorLocation(), To = F->GetActorLocation() - Here; const double Range = To.Size(); const FVector Dir = To / FMath::Max(Range, 1.0);
 	const bool bBears = N.bGreat || FVector::DotProduct(S->GetActorForwardVector(), Dir) > 0.9;
 	BeamTimer += Dt; TorpedoTimer -= Dt;
@@ -820,7 +820,7 @@ void UShipConductComponent::Fire(float Dt)
 	if (!bBeam && !bTorpedo) { return; }
 	// Anything in the way is in the way: a moon, a station, another ship. (Our own hull answers to a pawn's trace.)
 	FHitResult Hit; const bool bUs = F->IsA<AStarshipPawn>();
-	const float Hard = bUs ? 1.f : Stout;
+	const float Hard = (bUs ? 1.f : Stout) * S->WeaponOutput();
 	const bool bHit = World->LineTraceSingleByChannel(Hit, Bow, F->GetActorLocation(), bUs ? ECC_Pawn : ECC_Visibility, Params);
 	if (bHit ? Hit.GetActor() != F : bUs) { StopBeam(); return; }
 	if (!bHit) { Hit.ImpactPoint = Hit.Location = F->GetActorLocation(); Hit.ImpactNormal = Hit.Normal = -Dir; Hit.HitObjectHandle = FActorInstanceHandle(F); }

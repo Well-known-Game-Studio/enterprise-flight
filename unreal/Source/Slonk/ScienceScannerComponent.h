@@ -90,7 +90,11 @@ public:
 	/** Multiplier on every duration (the shuttle's short-range sensors are quicker up close). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Science") float SpeedFactor = 1.f;
 
+	/** A completed scan belongs to this observer and the installed hull. */
+	bool HasSectorScan(const AActor* Ship) const;
+
 private:
+	TMap<TWeakObjectPtr<const AActor>,uint32> SectorScans;
 	void TickSweep(float DeltaTime);
 	float SweepCooldown = 0.f;
 	float SweepAge = -1.f;
