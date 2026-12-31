@@ -137,6 +137,7 @@ private:
 		ULcarsButton* RepairButton = nullptr;
 		ULcarsButton* Source = nullptr;
 		ULcarsButton* Reserve = nullptr;
+		ULcarsButton* Bypass = nullptr;
 		ULcarsButton* Push = nullptr;
 		ULcarsButton* Second = nullptr;
 		ULcarsButton* Breakers[2] = {};

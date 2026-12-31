@@ -141,6 +141,11 @@ namespace SlonkOrders
 				Add(TEXT("shields.up"), TEXT("raise|activate|hoist [all] shields; shields up|on; [bring|put|get] shields [back] up|on; bring|put|get up shields"));
 				Add(TEXT("shields.down"), TEXT("lower|drop|deactivate [all] shields; shields down|off; bring|put|take shields down; bring|put|take down shields"));
 				Add(TEXT("power.even"), TEXT("balance|even|equalize|equalise [out|up] [all] power; [put|set|return|back] power [back] to normal; normal power"));
+				Add(TEXT("power.jumper"), TEXT("[fit|install|connect] emergency bypass to|for <sys>; bypass [both] <sys> conduits"));
+				Add(TEXT("power.unhook"), TEXT("remove|disconnect|secure [emergency] bypass"));
+				Add(TEXT("power.coolant"), TEXT("coolant report|status; report [on] coolant [reserves]; cooling system report|status; check coolant reserves"));
+				Add(TEXT("power.flush"), TEXT("flush coolant; flush cooling system"));
+				Add(TEXT("power.advice"), TEXT("engineering advice; [engineering] what do you recommend; engineering recommendation"));
 				Add(TEXT("power.push"), TEXT("[engage|start] overdrive [on|for] <sys>; push <sys> past|beyond [safe] limits; put <sys> in|into overdrive"));
 				Add(TEXT("power.safe"), TEXT("end|stop|disengage|cancel overdrive; restore [safe] limits; return to safe limits"));
 				Add(TEXT("power.grid"), TEXT("reactor report|status; report on reactor; overdrive report|status; grid status"));

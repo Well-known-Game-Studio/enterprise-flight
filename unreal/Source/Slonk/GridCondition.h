@@ -12,4 +12,5 @@ struct FGridCondition
 	UPROPERTY() float Port = 1.f;
 	UPROPERTY() float Starboard = 1.f;
 	UPROPERTY() float Heat = 0.f;
+	UPROPERTY() int32 Coolant = 4;
 };

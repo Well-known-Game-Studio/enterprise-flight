@@ -453,6 +453,26 @@ namespace SlonkOrders
 			auto Valid = [](double N) { return N>=0 && N<int32(EShipSystem::Count) && N==FMath::FloorToDouble(N); };
 			return Valid(K.Order.A) && (!K.Order.Is(TEXT("power.route")) || Valid(K.Order.B)) ? FString() : FString(TEXT("Which system, Captain?"));
 		};
+		Add(TEXT("power.jumper"),Eng,TEXT("Emergency bypass"),
+			[Sys](const FAsk& K) { return TEXT("Emergency bypass to ")+UShipSystemsComponent::SystemName(Sys(K)).ToLower(); },
+			[CheckSystem,Sys](const FAsk& K)
+			{
+				const FString No=CheckSystem(K);
+				return No.IsEmpty() ? K.Us.Systems->CheckBypass(Sys(K)) : No;
+			},
+			[Sys](const FAsk& K,FString&) { return K.Us.Systems->FitBypass(Sys(K)); });
+		Add(TEXT("power.unhook"),Eng,TEXT("Disconnect bypass"),T(TEXT("Disconnect bypass")),Crewed,
+			[](const FAsk& K,FString&) { K.Us.Systems->ReleaseBypass(); return true; });
+		Add(TEXT("power.coolant"),Eng,TEXT("Coolant report"),T(TEXT("Coolant report")),Crewed,
+			[](const FAsk& K,FString&) { K.Us.Systems->Report(EStation::Engineering,K.Us.Systems->CoolantReport()); return true; });
+		Add(TEXT("power.flush"),Eng,TEXT("Flush coolant"),T(TEXT("Flush coolant")),
+			[Crewed](const FAsk& K)
+			{
+				const FString No=Crewed(K);
+				return No.IsEmpty() ? K.Us.Systems->CheckFlush() : No;
+			},[](const FAsk& K,FString&) { return K.Us.Systems->FlushCoolant(); });
+		Add(TEXT("power.advice"),Eng,TEXT("Engineering advice"),T(TEXT("Engineering advice")),Crewed,
+			[](const FAsk& K,FString&) { K.Us.Systems->Report(EStation::Engineering,K.Us.Systems->EngineeringAdvice()); return true; });
 		Add(TEXT("power.push"),Eng,TEXT("Overdrive"),
 			[Sys](const FAsk& K) { return TEXT("Overdrive ")+UShipSystemsComponent::SystemName(Sys(K)).ToLower(); },
 			[CheckSystem,Sys](const FAsk& K)
@@ -518,6 +538,7 @@ namespace SlonkOrders
 					const auto Bus=EShipSystem(I);
 					if (const int32 Team=Systems->WorkingTeam(Bus))
 					{
+						if (Systems->TeamETA(Team)>0.f) { Job[Team-1]=Systems->TeamStatus(Team); continue; }
 						const auto& Pair=Systems->Conduits(Bus);
 						if (Pair.Worst()<Systems->GetSystem(Bus).Integrity)
 						{
@@ -568,7 +589,7 @@ namespace SlonkOrders
 	EStation Whose(const FOrder& O) { const FKind* K = Find(O.Id); return K ? K->To : EStation::Operations; }
 	FString Say(AStarshipPawn& Us, const FOrder& O) { const FKind* K = Find(O.Id); return K ? K->Say(Asked(Us, O)) : FString(); }
 
-	bool IsGrave(const FOrder& O) { for (const TCHAR* X : { TEXT("power.push"), TEXT("weapons.phasers"), TEXT("weapons.torpedo"), TEXT("shields.down"), TEXT("alert.green"), TEXT("hail.say"), TEXT("help.call"), TEXT("company.ask"), TEXT("company.order"), TEXT("dark.callout"), TEXT("dark.prove"), TEXT("dark.accuse") }) { if (O.Is(X)) { return true; } } return false; }
+	bool IsGrave(const FOrder& O) { for (const TCHAR* X : { TEXT("power.flush"), TEXT("power.push"), TEXT("weapons.phasers"), TEXT("weapons.torpedo"), TEXT("shields.down"), TEXT("alert.green"), TEXT("hail.say"), TEXT("help.call"), TEXT("company.ask"), TEXT("company.order"), TEXT("dark.callout"), TEXT("dark.prove"), TEXT("dark.accuse") }) { if (O.Is(X)) { return true; } } return false; }
 
 	FString SayAll(AStarshipPawn& Us, const TArray<FOrder>& All)
 	{

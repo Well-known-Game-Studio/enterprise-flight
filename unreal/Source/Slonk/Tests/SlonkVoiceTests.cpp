@@ -126,6 +126,8 @@ bool FSlonkVoiceSayingsTest::RunTest(const FString&)
 		TEXT("transfer power from phasers to shields"), TEXT("reroute power from shields to phasers"),
 		TEXT("emergency power to life support"), TEXT("secure emergency power"), TEXT("power report"),
 		TEXT("send repair team one to sensors"), TEXT("send repair team two to warp drive"),
+		TEXT("emergency bypass to shields"), TEXT("emergency bypass to life support"), TEXT("disconnect bypass"),
+		TEXT("engineering advice"), TEXT("what do you recommend"), TEXT("flush the coolant"), TEXT("flush coolant"), TEXT("coolant report"), TEXT("cooling system status"),
 		TEXT("overdrive communications"), TEXT("overdrive warp drive"), TEXT("overdrive shields"),
 		TEXT("push weapons past safe limits"), TEXT("end overdrive"), TEXT("reactor report"),
 		TEXT("conduit report"), TEXT("engineering casualty report"), TEXT("bypass damaged lines"), TEXT("switch shields to starboard"), TEXT("switch warp drive to port"),
