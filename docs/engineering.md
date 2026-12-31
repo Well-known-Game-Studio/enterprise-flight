@@ -59,7 +59,7 @@ Team one starts in main engineering. Team two starts in phaser control. A nearby
 
 The chief sends crews to damaged compartments, including individual nacelles. The ship estimates travel from the compartment centers at three meters per second along corridors and six meters per second in the lift, with a two-second wait for deck changes. ETAs run in ship time. Repeating an order preserves progress. Redirecting a team starts from its estimated location. A free team waits at its last site until another job comes up.
 
-Each team can work on one system at a time. The next casualty waits for a free team. Reactor and trunk maintenance runs separately. **“Automatic repairs”** releases both priorities. Crews finish their current jobs and take the worst remaining damage next.
+Each team can work on one system at a time. The next casualty waits for a free team. Reactor and trunk maintenance runs separately. **“Automatic repairs”** releases both priorities. Crews finish their current jobs and take the worst remaining damage next. Only failing life support interrupts a job, and never one you ordered.
 
 ## Responding to a hit
 

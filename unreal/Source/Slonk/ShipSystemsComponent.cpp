@@ -780,6 +780,21 @@ void UShipSystemsComponent::AssignTeams()
 	{
 		if (Working[I]==EShipSystem::Count && NeedsWork(Prior[I]) && Working[1-I]!=Prior[I]) { Working[I]=Prior[I]; }
 	}
+	// Except for the air. When it is failing and nobody is on it, the chief takes the
+	// crew with the lesser job off it, though never off one the captain gave.
+	const EShipSystem Air=EShipSystem::LifeSupport;
+	if (NeedsWork(Air) && Urgency(int32(Air))<0.f && Working[0]!=Air && Working[1]!=Air)
+	{
+		int32 Spare=INDEX_NONE;
+		float Least=-1.f;
+		for (int32 I=0; I<2; ++I)
+		{
+			const bool bOrdered=Working[I]!=EShipSystem::Count && Working[I]==(I==0 ? RepairPriority : TeamTwo);
+			const float Need=Working[I]==EShipSystem::Count ? 2.f : Urgency(int32(Working[I]));
+			if (!bOrdered && Need>Least) { Least=Need; Spare=I; }
+		}
+		if (Spare!=INDEX_NONE) { Working[Spare]=Air; }
+	}
 	for (EShipSystem& Job : Working)
 	{
 		if (Job!=EShipSystem::Count) { continue; }

@@ -209,7 +209,9 @@ void UShipSystemsComponent::DamageConduit(EShipSystem System, int32 Side, float 
 	if (const int32 Step=DamageStep(Line); Step>Told)
 	{
 		Told=Step;
-		const FString Advice=Pair.Health[Pair.BestSide()]<.5f ? EngineeringAdvice() :
+		// (With both lines failing, what to do about this system: not about whichever the chief worries over most.)
+		const FString Remedy=Pair.Health[Pair.BestSide()]<.5f ? AdviceOn(System) : FString();
+		const FString Advice=!Remedy.IsEmpty() ? Remedy :
 			Pair.Active!=Side ? TEXT("Standby line.") :
 			Pair.BestSide()!=Side ? FString::Printf(TEXT("Switch to %s."),FeedSide(1-Side)) : TEXT("In service.");
 		Report(EStation::Engineering,FString::Printf(TEXT("%s %s conduit at %.0f percent. %s"),

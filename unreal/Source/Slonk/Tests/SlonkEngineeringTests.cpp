@@ -382,6 +382,28 @@ bool FSlonkDispatchTest::RunTest(const FString&)
 	Y.DevSetIntegrity(E::Warp,.25f);
 	Y.SetRepairPriority(E::Warp);
 	TestTrue(TEXT("actual damaged space determines route"),Y.TeamStatus(1).Contains(TEXT("Port nacelle")) && Y.TeamETA(1)>Start);
+	// Arrived and at work, they are not marched off because the other nacelle is struck harder.
+	for (int32 I=0; I<4000 && Y.TeamETA(1)>0.f; ++I) { Y.TickComponent(.05f,LEVELTICK_All,nullptr); }
+	for (auto& Bay : Y.MutableCompartments()) { if (Bay.Name==TEXT("Starboard nacelle")) { Bay.Damage=1.f; } }
+	Y.TickComponent(.05f,LEVELTICK_All,nullptr);
+	TestTrue(TEXT("a crew at work stays at it"),Y.TeamETA(1)==0.f && Y.TeamStatus(1).Contains(TEXT("Port nacelle")));
+	// Both crews are out on the chief's own choice when the air fails: the lesser job waits.
+	Y.RestoreDamage(false,{});
+	Y.DevSetIntegrity(E::Phasers,.3f);
+	Y.DevSetIntegrity(E::Sensors,.6f);
+	Y.TickComponent(.05f,LEVELTICK_All,nullptr);
+	TestTrue(TEXT("both are out"),Y.WorkingTeam(E::Phasers)==1 && Y.WorkingTeam(E::Sensors)==2);
+	Y.DevSetIntegrity(E::LifeSupport,.2f);
+	Y.TickComponent(.05f,LEVELTICK_All,nullptr);
+	TestTrue(TEXT("the air interrupts the lesser job"),Y.WorkingTeam(E::Phasers)==1 && Y.WorkingTeam(E::LifeSupport)==2);
+	Y.RestoreDamage(false,{});
+	Y.DevSetIntegrity(E::Phasers,.3f);
+	Y.DevSetIntegrity(E::Sensors,.6f);
+	Y.SetRepairPriority(E::Phasers);
+	Y.SetSecondPriority(E::Sensors);
+	Y.DevSetIntegrity(E::LifeSupport,.2f);
+	Y.TickComponent(.05f,LEVELTICK_All,nullptr);
+	TestTrue(TEXT("the captain's orders stand"),Y.WorkingTeam(E::Phasers)==1 && Y.WorkingTeam(E::Sensors)==2);
 	return true;
 }
 
@@ -407,9 +429,11 @@ bool FSlonkBypassTest::RunTest(const FString&)
 	TestFalse(TEXT("no overdrive on the jumper"),Y.BeginOverdrive(E::Shields,1.f));
 	Y.DamageConduit(E::Sensors,0,1.f);
 	Y.DamageConduit(E::Sensors,1,1.f);
+	TestTrue(TEXT("the advice is about what was hit"),Y.GetLog().Last().Text.Contains(TEXT("Sensors")) && Y.GetLog().Last().Text.Contains(TEXT("emergency power to sensors")));
 	TestFalse(TEXT("one portable cable"),Y.FitBypass(E::Sensors));
 	SlonkOrders::Hear(*M.Us,TEXT("Disconnect bypass"));
 	TestTrue(TEXT("disconnect restores cut"),Y.GetSystem(E::Shields).Power==0.f);
+	TestFalse(TEXT("no cable, nothing to disconnect"),SlonkOrders::Why(*M.Us,SlonkOrders::FOrder(TEXT("power.unhook"))).IsEmpty());
 	Y.FitBypass(E::Shields);
 	Y.RepairPerSecond=1.f;
 	for (int32 I=0; I<1200 && Y.BypassLoad()==E::Shields; ++I) { Y.TickComponent(.05f,LEVELTICK_All,nullptr); }

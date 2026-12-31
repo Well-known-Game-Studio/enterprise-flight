@@ -41,7 +41,9 @@ void UShipSystemsComponent::DispatchTeams()
 		Party.Started=true;
 		// Compartment damage is also a fading display value. Its decay must
 		// not recall a crew from the nacelle to the default warp work site.
-		if (!Site || Party.Destination==Site->Name || (bSameTask && Site->Damage<=0.f)) { continue; }
+		// Nor does a crew at work walk out on it because another space of the
+		// same system is struck: what they mend is the system's, wherever they stand.
+		if (!Site || Party.Destination==Site->Name || (bSameTask && (Site->Damage<=0.f || Party.Remaining<=0.f))) { continue; }
 		Party.Destination=Site->Name;
 		Party.Goal=Site->Center;
 		const FVector Leg=Party.Goal-Party.Position;
@@ -135,6 +137,20 @@ bool UShipSystemsComponent::FlushCoolant()
 	return true;
 }
 
+FString UShipSystemsComponent::AdviceOn(EShipSystem Load) const
+{
+	const auto& Pair=Lines[int32(Load)];
+	const auto& Machine=GetSystem(Load);
+	if (Machine.Power>=.5f && Machine.Integrity>=.25f) { return {}; }
+	const FString Name=SystemName(Load).ToLower();
+	if (Machine.Integrity<.25f) { return TEXT("Prioritize repairs to ")+Name+TEXT(". Equipment damage limits power."); }
+	if ((Pair.Health[Pair.Active]<BypassRating || TrunkRating(Pair.Active)<=0.f) &&
+		Pair.Health[1-Pair.Active]>=BypassRating && TrunkRating(1-Pair.Active)>0.f) { return TEXT("Switch ")+Name+(Pair.Active ? TEXT(" to port.") : TEXT(" to starboard.")); }
+	if (CheckBypass(Load).IsEmpty()) { return TEXT("Fit an emergency bypass to ")+Name+TEXT(" while repairs are under way."); }
+	if (CheckReserve(Load).IsEmpty()) { return TEXT("Send emergency power to ")+Name+TEXT("."); }
+	return {};
+}
+
 FString UShipSystemsComponent::EngineeringAdvice() const
 {
 	if (Pushed!=ELoad::Count && Grid.Heat>=.6f)
@@ -151,16 +167,7 @@ FString UShipSystemsComponent::EngineeringAdvice() const
 	// Check the air supply first, then the remaining equipment.
 	for (int32 I=0; I<Systems.Num(); ++I)
 	{
-		const ELoad Load=ELoad((I+int32(ELoad::LifeSupport))%Systems.Num());
-		const auto& Pair=Lines[int32(Load)];
-		const auto& Machine=GetSystem(Load);
-		if (Machine.Power>=.5f && Machine.Integrity>=.25f) { continue; }
-		const FString Name=SystemName(Load).ToLower();
-		if (Machine.Integrity<.25f) { return TEXT("Prioritize repairs to ")+Name+TEXT(". Equipment damage limits power."); }
-		if ((Pair.Health[Pair.Active]<BypassRating || TrunkRating(Pair.Active)<=0.f) &&
-			Pair.Health[1-Pair.Active]>=BypassRating && TrunkRating(1-Pair.Active)>0.f) { return TEXT("Switch ")+Name+(Pair.Active ? TEXT(" to port.") : TEXT(" to starboard.")); }
-		if (CheckBypass(Load).IsEmpty()) { return TEXT("Fit an emergency bypass to ")+Name+TEXT(" while repairs are under way."); }
-		if (CheckReserve(Load).IsEmpty()) { return TEXT("Send emergency power to ")+Name+TEXT("."); }
+		if (const FString Advice=AdviceOn(ELoad((I+int32(ELoad::LifeSupport))%Systems.Num())); !Advice.IsEmpty()) { return Advice; }
 	}
 	if (bLimited)
 	{

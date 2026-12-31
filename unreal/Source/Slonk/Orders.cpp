@@ -461,7 +461,12 @@ namespace SlonkOrders
 				return No.IsEmpty() ? K.Us.Systems->CheckBypass(Sys(K)) : No;
 			},
 			[Sys](const FAsk& K,FString&) { return K.Us.Systems->FitBypass(Sys(K)); });
-		Add(TEXT("power.unhook"),Eng,TEXT("Disconnect bypass"),T(TEXT("Disconnect bypass")),Crewed,
+		Add(TEXT("power.unhook"),Eng,TEXT("Disconnect bypass"),T(TEXT("Disconnect bypass")),
+			[Crewed](const FAsk& K)
+			{
+				const FString No=Crewed(K);
+				return No.IsEmpty() && K.Us.Systems->BypassLoad()==EShipSystem::Count ? FString(TEXT("There's no bypass fitted, Captain.")) : No;
+			},
 			[](const FAsk& K,FString&) { K.Us.Systems->ReleaseBypass(); return true; });
 		Add(TEXT("power.coolant"),Eng,TEXT("Coolant report"),T(TEXT("Coolant report")),Crewed,
 			[](const FAsk& K,FString&) { K.Us.Systems->Report(EStation::Engineering,K.Us.Systems->CoolantReport()); return true; });

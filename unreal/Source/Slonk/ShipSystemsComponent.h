@@ -386,6 +386,8 @@ private:
 	};
 	FRepairParty Parties[2];
 	void DispatchTeams();
+	/** What the chief would do about one system short of power or worn out; nothing when there is nothing to be done. */
+	FString AdviceOn(EShipSystem Load) const;
 	float MoveTeam(int32 Slot, float Seconds);
 	EShipSystem Jumper = EShipSystem::Count;
 	bool bWarnedHot = false;
