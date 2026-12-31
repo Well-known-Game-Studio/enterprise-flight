@@ -17,6 +17,7 @@
 #include "Widgets/CommonActivatableWidgetContainer.h"
 #include "Widgets/SVirtualWindow.h"
 #include "../CaptainsVoice.h"
+#include "../ContactWatch.h"
 #include "../FlightDisplay.h"
 #include "../LcarsWidgets.h"
 #include "../Orders.h"
@@ -156,6 +157,21 @@ bool FSlonkVoiceSayingsTest::RunTest(const FString&)
 		TestTrue(Phrase.Words, Read(Us, Phrase.Words, Expected) && Expected.Is(Phrase.Id) &&
 			Read(Us, H.Text(), Spoken) && Spoken==Expected);
 	}
+	// A part of a ship, hers or somebody's by name; and as the net writes words that it does not know.
+	{
+		AActor* Haul = Whom(Us, TEXT("the Long Haul")); Us.Weapons->SetLockedTarget(Haul); TestNotNull(TEXT("Locked on"), Haul);
+		const struct { const TCHAR* Said; const TCHAR* Written; int32 Orders = 1; } Parts[] = {
+			{ TEXT("target her port nacelle"), TEXT("Target her port nacelle") }, { TEXT("target their engines"), TEXT("Target their engines") }, { TEXT("target the hood's starboard engine"), TEXT("Target the Hood's starboard engine") }, { TEXT("target the u s s hood's weapons"), TEXT("Target the USS Hood's weapons") },
+			{ TEXT("target the port nacelle of the hood"), TEXT("Target the port nacelle of the Hood") }, { TEXT("lock phasers on her weapons"), TEXT("Lock phasers on her weapons") }, { TEXT("fire on her port nacelle"), TEXT("Fire on her port nacelle") }, { TEXT("take out her shield generators"), TEXT("Take out her shield generators") },
+			{ TEXT("fire a torpedo at her port engine"), TEXT("Fire a torpedo at her port engine") }, { TEXT("target her port nacelle and fire"), TEXT("Target her port nacelle and fire"), 2 }, { TEXT("fire phasers and torpedoes at her engines"), TEXT("Fire phasers and torpedoes at her engines"), 2 },
+			{ TEXT("target her port in a cell"), TEXT("Target her port nacelle") }, { TEXT("fire on her port +ness cell"), TEXT("Fire on her port nacelle") }, { TEXT("target the starboard in a cell of the hood"), TEXT("Target the starboard nacelle of the Hood") } };
+		for (const auto& L : Parts)
+		{
+			const SlonkEar::FHeard H = SlonkEar::Listen(S, Clear(P, L.Said), P.Its.Num()); TArray<FOrder> Heard, Written; ReadAll(Us, H.Text(), Heard); ReadAll(Us, L.Written, Written);
+			TestTrue(*FString::Printf(TEXT("\"%s\", heard as \"%s\" (off by %.1f): %s, not %s"), L.Said, *H.Text(), H.Off(), *Ids(Heard), *Ids(Written)), Written.Num() == L.Orders && Written[0].A > 0.0 && Heard == Written && H.Off() < 5.f);
+		}
+		Us.Weapons->SetLockedTarget(nullptr);
+	}
 	for (const TCHAR* Same : { TEXT("target her"), TEXT("scan that ship"), TEXT("could you raise the shields"), TEXT("i want you to hail the enemy") }) { const SlonkEar::FHeard H = SlonkEar::Listen(S, Clear(P, Same), P.Its.Num()); TestEqual(*FString::Printf(TEXT("Heard as it was said (off by %.1f)"), H.Off()), H.Text(), FString(Same)); TestTrue(TEXT("and surely enough"), H.Off() < 7.f); }
 	AddInfo(FString::Printf(TEXT("At the most %.2f ms for 40 ms of sound"), Longest * 1000.0));
 	for (const TCHAR* Talk : { TEXT(""), TEXT("good morning captain"), TEXT("what was that") }) { const SlonkEar::FHeard H = SlonkEar::Listen(S, Clear(P, Talk), P.Its.Num()); TestTrue(*FString::Printf(TEXT("\"%s\" is known, and nothing"), Talk), H.Text().IsEmpty() && H.Off() < 3.f); }
@@ -192,7 +208,9 @@ bool FSlonkVoiceNetTest::RunTest(const FString&)
 	// The recordings of a trial, when there are any: -SlonkVoiceTrial=<folder>, with a "trial.txt" in it (a file and what is said in it to a
 	// line, with a bar between; nothing behind the bar is talk that is no order), or several with a semicolon between.
 	FString Where; if (!FParse::Value(FCommandLine::Get(), TEXT("SlonkVoiceTrial="), Where)) { Where = FPlatformMisc::GetEnvironmentVariable(TEXT("SLONK_VOICE_TRIAL")); } TArray<FString> Folders; Where.ParseIntoArray(Folders, TEXT(";")); if (Folders.Num() == 0) { return true; }
-	FHelmStage M(TEXT("SlonkVoiceTrial")); AStarshipPawn& Us = *M.Us; M.Add(EStarshipClass::Miranda, TEXT("Long Haul"), FVector(30.0, 0.0, 0.0)); M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(0.0, 20.0, 0.0)); M.Add(EStarshipClass::D7, TEXT("Klingon"), FVector(0.0, -60.0, 0.0));
+	FHelmStage M(TEXT("SlonkVoiceTrial")); AStarshipPawn& Us = *M.Us; M.Add(EStarshipClass::Miranda, TEXT("Long Haul"), FVector(30.0, 0.0, 0.0)); M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(0.0, 20.0, 0.0)); AActor* Foe = M.Add(EStarshipClass::D7, TEXT("Klingon"), FVector(0.0, -30.0, 0.0));
+	// (Locked on to her where "her" has to be somebody: SLONK_VOICE_FOE.)
+	if (FPlatformMisc::GetEnvironmentVariable(TEXT("SLONK_VOICE_FOE")).Len() > 0) { Us.Weapons->SetLockedTarget(Foe); Us.Watch->NoteScan(Foe); for (int32 i = 0; i < 40; ++i) { Us.Watch->TickComponent(0.1f, LEVELTICK_All, nullptr); } }
 	T = FPlatformTime::Seconds(); SlonkEar::FSayings S(Net->Pieces()); Speakable(FAround::Of(Us), S); const FString Head = FString::Printf(TEXT("%d states, %d arcs, made in %.0f ms\n"), S.States(), S.Arcs(), (FPlatformTime::Seconds() - T) * 1000.0);
 	for (const FString& Folder : Folders)
 	{

@@ -29,7 +29,8 @@ namespace SlonkEar
 	TArray<TArray<int32>> FPieces::Spell(const FString& Word, int32 Ways) const
 	{
 		struct FWay { float Cost = 0.f; TArray<int32> By; };
-		const FString W = FString::Chr(Mark) + Word.ToLower();
+		// (One that begins with a plus hangs on to the word before it.)
+		const FString W = Word.StartsWith(TEXT("+")) ? Word.Mid(1).ToLower() : FString::Chr(Mark) + Word.ToLower();
 		// The best few ways to put its beginning together, for each length of it. The pieces stand in the order of how common they are.
 		TArray<TArray<FWay>> Best; Best.SetNum(W.Len() + 1); Best[0].AddDefaulted();
 		for (int32 To = 1; To <= W.Len(); ++To)
@@ -141,7 +142,8 @@ namespace SlonkEar
 	void FSayings::Say(int32 From, int32 InTo, const FString& InWords, const FString& Heard)
 	{
 		// The net was not taught our words, and hears some of them as others that sound the same.
-		static const TMap<FString, FString> Alike = { { TEXT("phasers"), TEXT("fasers") }, { TEXT("phaser"), TEXT("faser") }, { TEXT("ahead"), TEXT("a head") } };
+		static const TMultiMap<FString, FString> Alike = { { TEXT("phasers"), TEXT("fasers") }, { TEXT("phaser"), TEXT("faser") }, { TEXT("ahead"), TEXT("a head") }, { TEXT("nacelle"), TEXT("in a cell") }, { TEXT("nacelle"), TEXT("+ness cell") },
+			{ TEXT("nacelles"), TEXT("in a cells") }, { TEXT("nacelles"), TEXT("+ness cells") }, { TEXT("klingon"), TEXT("clingen") }, { TEXT("klingons"), TEXT("clingens") }, { TEXT("klingon's"), TEXT("clingen's") } };
 		TArray<FString> All; InWords.ParseIntoArrayWS(All); if (All.Num() == 0) { Pass(From, InTo); return; }
 		int32 At = From;
 		for (int32 i = 0; i < All.Num(); ++i)
@@ -151,7 +153,8 @@ namespace SlonkEar
 			const FString As = Heard.IsEmpty() ? All[i] : i == All.Num() - 1 ? Heard : FString();
 			int32 Note = INDEX_NONE; if (!As.IsEmpty()) { if (const int32* Is = WordOf.Find(As)) { Note = *Is; } else { Note = WordOf.Add(As, Words.Add(As)); } }
 			One(At, Next, All[i], Note);
-			if (const FString* Like = Alike.Find(All[i])) { TArray<FString> Two; Like->ParseIntoArrayWS(Two); if (Two.Num() == 1) { One(At, Next, Two[0], Note); } else { const int32 Mid = State(); One(At, Mid, Two[0], INDEX_NONE); One(Mid, Next, Two[1], Note); } }
+			TArray<FString> Likes; Alike.MultiFind(All[i], Likes, true);
+			for (const FString& Like : Likes) { TArray<FString> Its; Like.ParseIntoArrayWS(Its); for (int32 k = 0, By = At; k < Its.Num(); ++k) { const bool bLast = k == Its.Num() - 1; const int32 On = bLast ? Next : State(); One(By, On, Its[k], bLast ? Note : INDEX_NONE); By = On; } }
 			At = Next;
 		}
 	}

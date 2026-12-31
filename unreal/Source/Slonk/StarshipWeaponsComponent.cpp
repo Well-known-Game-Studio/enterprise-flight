@@ -84,13 +84,63 @@ bool UStarshipWeaponsComponent::CanSelectSector() const
 
 bool UStarshipWeaponsComponent::SelectSector(int32 Number)
 {
+	AskedPart=SlonkSectors::EPart::Count; bToAim=false; bAimWorks=false;
 	if (!Number) { SectorTarget.Reset(); Selected=0; return true; }
 	auto* Vessel = Cast<ASpaceVessel>(LockedTarget.Get());
 	if (!CanSelectSector() || Number<1 || !Vessel->Sectors.Sites.IsValidIndex(Number-1)) { return false; }
 	SectorTarget=Vessel;
 	SectorRevision=Vessel->Sectors.Revision;
 	Selected=Number;
+	bAimWorks=Vessel->Sectors.Sites[Number-1].LocalPower()>0.f;
 	return true;
+}
+
+/** Where we are, as she has it. */
+static FVector SeenFrom(const AActor* Us, const AActor& Her) { return Her.GetActorTransform().InverseTransformPosition(Us ? Us->GetActorLocation() : FVector::ZeroVector); }
+
+bool UStarshipWeaponsComponent::AimAt(SlonkSectors::EPart Part, SlonkSectors::EWhere Where)
+{
+	if (!CanSelectSector()) { return false; }
+	const ASpaceVessel* Vessel = CastChecked<ASpaceVessel>(LockedTarget.Get());
+	const int32 Number = SlonkSectors::FindPart(Vessel->Sectors, Part, Where, SeenFrom(GetOwner(), *Vessel));
+	if (!Number || !SelectSector(Number)) { return false; }
+	AskedPart = Part; AskedWhere = Where;
+	return true;
+}
+
+void UStarshipWeaponsComponent::AimWhenScanned(SlonkSectors::EPart Part, SlonkSectors::EWhere Where)
+{
+	SelectSector(0); AskedPart = Part; AskedWhere = Where; bToAim = LockedTarget != nullptr;
+}
+
+FString UStarshipWeaponsComponent::AimText() const
+{
+	return bToAim ? SlonkSectors::SayPart(AskedPart, AskedWhere) + TEXT(", once scanned") : SectorNumber() ? SectorReadout() : FString();
+}
+
+/** What was asked for before she had been scanned is aimed at when she has been; and the captain hears when what we aim at is out. */
+void UStarshipWeaponsComponent::KeepAim()
+{
+	using namespace SlonkSectors;
+	const AStarshipPawn* Us = Cast<AStarshipPawn>(GetOwner()); const ASpaceVessel* Her = Cast<ASpaceVessel>(LockedTarget.Get());
+	if (!Us || !Her) { return; }
+	auto Say = [Us](const FString& Text) { if (Us->Systems && !Us->IsShuttle()) { Us->Systems->Report(EStation::Tactical, Text); } else { Us->ScreenMessage(Text, FColor::Cyan); } };
+	const EPart Part = AskedPart; const EWhere Where = AskedWhere; const FVector From = SeenFrom(Us, *Her);
+	if (bToAim)
+	{
+		if (CanSelectSector())
+		{
+			FString No; FindPart(Her->Sectors, Part, Where, From, &No);
+			if (AimAt(Part, Where)) { Say(FString::Printf(TEXT("Scan complete. Aiming at her %s, Captain."), *SaySector(Her->Sectors.Sites[SectorNumber() - 1]))); } else { SelectSector(0); Say(No); }
+		}
+		else if (!Us->Scanner || !Us->Scanner->IsBusy() || Us->Scanner->GetTarget() != Her) { SelectSector(0); const bool bFar = Us->Scanner && Us->Scanner->HasSectorScan(Her); Say((bFar ? TEXT("She's too far off, Captain. I have no fix on her ") : TEXT("We've lost the scan, Captain. I have no fix on her ")) + SayPart(Part, Where) + TEXT(".")); }
+		return;
+	}
+	const int32 Number = SectorNumber(); if (!Number || !bAimWorks || Her->Sectors.Sites[Number - 1].LocalPower() > 0.f) { return; }
+	bAimWorks = false; const FString Out = SaySector(Her->Sectors.Sites[Number - 1]);
+	// ("Her engines" are all of them, one after another.)
+	if (Part != EPart::Count && Where == EWhere::Anywhere && AimAt(Part, Where)) { Say(FString::Printf(TEXT("Her %s is out. Shifting to the %s."), *Out, *SaySector(Her->Sectors.Sites[SectorNumber() - 1]))); }
+	else { Say(FString::Printf(TEXT("Her %s is out, Captain."), *Out)); }
 }
 
 int32 UStarshipWeaponsComponent::SectorNumber() const
@@ -137,14 +187,14 @@ FVector UStarshipWeaponsComponent::GetAimPoint() const
 
 void UStarshipWeaponsComponent::StartPhasers()
 {
-	bPhasersFiring = SlonkCloak::WeaponsFree(GetOwner()) && SlonkCloak::CanTrack(LockedTarget); Burst = 0.f;
+	bPhasersFiring = SlonkCloak::WeaponsFree(GetOwner()) && SlonkCloak::CanTrack(LockedTarget); Burst = 0.f; BurstOn.Reset();
 }
 
 void UStarshipWeaponsComponent::FirePhasersFor(float Seconds) { StartPhasers(); Burst = bPhasersFiring ? Seconds : 0.f; }
 
 void UStarshipWeaponsComponent::StopPhasers()
 {
-	bPhasersFiring = false;
+	bPhasersFiring = false; Burst = 0.f; BurstOn.Reset();
 	DestroyBeams();
 }
 
@@ -182,7 +232,7 @@ void UStarshipWeaponsComponent::UpdatePhasers(float DeltaTime)
 		return;
 	}
 
-	const FVector AimPoint = GetAimPoint();
+	const FVector AimPoint = BurstOn.IsValid() ? BurstOn->GetActorTransform().TransformPosition(BurstAim) : GetAimPoint();
 	const FTransform ShipTransform = Owner->GetActorTransform();
 
 	// Rank the banks by how squarely they face the aim point. A bank looking the other way cannot bear at all,
@@ -254,7 +304,7 @@ void UStarshipWeaponsComponent::UpdatePhasers(float DeltaTime)
 		FHitResult Hit;
 		FCollisionQueryParams Params(SCENE_QUERY_STAT(PhaserBeam), false);
 		Params.AddIgnoredActor(Owner);
-		for (AActor* A : Side) { if (A != LockedTarget) { Params.AddIgnoredActor(A); } }
+		for (AActor* A : Side) { if (A != PhaserTarget()) { Params.AddIgnoredActor(A); } }
 		const FVector TraceEnd = C.Start + C.Dir * PhaserRange;
 		const bool bHit = World->LineTraceSingleByChannel(Hit, C.Start, TraceEnd, ECC_Visibility, Params);
 		const FVector End = bHit ? SlonkImpact::BeamFrom(C.Start, Hit.GetActor(), Hit.ImpactPoint, C.Dir) : TraceEnd;
@@ -380,14 +430,14 @@ static double SurfaceDistance(const AActor& A, double ToCentre)
 	return T ? FMath::Max(ToCentre - T->Radius, 0.0) : ToCentre;
 }
 
-void UStarshipWeaponsComponent::CycleTarget()
+AActor* UStarshipWeaponsComponent::NextAfter(const AActor* From) const
 {
-	if (!SlonkCloak::WeaponsFree(GetOwner())) { ClearTarget(); return; }
+	if (!SlonkCloak::WeaponsFree(GetOwner())) { return nullptr; }
 	AActor* Owner = GetOwner();
 	UWorld* World = GetWorld();
 	if (!Owner || !World)
 	{
-		return;
+		return nullptr;
 	}
 
 	// (A ship that flies beside us is always the nearest, and never the one that is meant: whoever does mean it says so on the channel.)
@@ -417,27 +467,44 @@ void UStarshipWeaponsComponent::CycleTarget()
 	}
 	if (Candidates.Num() == 0)
 	{
-		ClearTarget();
-		return;
+		return nullptr;
 	}
 	Candidates.Sort([](const FCandidate& L, const FCandidate& R) { return L.Score < R.Score; });
 
 	int32 CurrentIndex = INDEX_NONE;
 	for (int32 i = 0; i < Candidates.Num(); ++i)
 	{
-		if (Candidates[i].Actor == LockedTarget)
+		if (Candidates[i].Actor == From)
 		{
 			CurrentIndex = i;
 			break;
 		}
 	}
-	SetLockedTarget(Candidates[(CurrentIndex + 1) % Candidates.Num()].Actor);
+	return Candidates[(CurrentIndex + 1) % Candidates.Num()].Actor;
+}
+
+void UStarshipWeaponsComponent::CycleTarget()
+{
+	SetLockedTarget(NextAfter(LockedTarget));
+}
+
+/** She is still there to be fired at: not gone, dying, hidden, or off at warp. */
+static bool CanHold(const AActor* A)
+{
+	const AProceduralStarship* Craft = Cast<AProceduralStarship>(A);
+	return IsValid(A) && A->ActorHasTag(ASpaceTarget::TargetableTag) && SlonkCloak::CanTrack(A) && !(Craft && Craft->IsInWarp());
 }
 
 void UStarshipWeaponsComponent::SetLockedTarget(AActor* NewTarget)
 {
 	// Several orders may run in a single frame. Invalidate immediately,
 	// even when the final order returns to the first contact.
+	// A burst that was ordered at one ship is not for another: it is finished where it was aimed. (With the lock given up, it is over.)
+	if (NewTarget!=LockedTarget && Burst>0.f && BurstOn.IsExplicitlyNull())
+	{
+		if (NewTarget && CanHold(LockedTarget)) { BurstAim=LockedTarget->GetActorTransform().InverseTransformPosition(GetAimPoint()); BurstOn=LockedTarget; } else { StopPhasers(); }
+	}
+	else if (!NewTarget && Burst>0.f) { StopPhasers(); }
 	if (!NewTarget || NewTarget!=LockedTarget) { SelectSector(0); }
 	LockedTarget = NewTarget;
 }
@@ -447,14 +514,14 @@ void UStarshipWeaponsComponent::ClearTarget()
 	SetLockedTarget(nullptr);
 }
 
-void UStarshipWeaponsComponent::LockNearest()
+AActor* UStarshipWeaponsComponent::Nearest() const
 {
-	if (!SlonkCloak::WeaponsFree(GetOwner())) { ClearTarget(); return; }
+	if (!SlonkCloak::WeaponsFree(GetOwner())) { return nullptr; }
 	AActor* Owner = GetOwner();
 	UWorld* World = GetWorld();
 	if (!Owner || !World)
 	{
-		return;
+		return nullptr;
 	}
 	const TArray<AActor*> Side = UFleetCompanyComponent::SideOf(Owner);
 	const FVector ShipLoc = Owner->GetActorLocation();
@@ -474,14 +541,28 @@ void UStarshipWeaponsComponent::LockNearest()
 			Best = A;
 		}
 	}
-	SetLockedTarget(Best);
+	return Best;
+}
+
+void UStarshipWeaponsComponent::LockNearest()
+{
+	SetLockedTarget(Nearest());
+}
+
+/** A ship that we are locked on to has gone to warp: that is said. */
+void UStarshipWeaponsComponent::LostContact() const
+{
+	const AProceduralStarship* Craft = Cast<AProceduralStarship>(LockedTarget); const AStarshipPawn* Us = Cast<AStarshipPawn>(GetOwner());
+	if (Craft && Craft->IsInWarp() && Us && Us->Systems) { Us->Systems->Report(EStation::Tactical, FString::Printf(TEXT("%s has gone to warp. We've lost the lock."), *UContactWatchComponent::Label(Us, Craft))); }
 }
 
 void UStarshipWeaponsComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
-	if (Burst > 0.f && (Burst -= DeltaTime) <= 0.f) { StopPhasers(); }
+	if (Burst > 0.f && ((Burst -= DeltaTime) <= 0.f || (!BurstOn.IsExplicitlyNull() && !CanHold(BurstOn.Get())))) { StopPhasers(); }
 
+	// Somebody who is lost while a burst is being finished on another takes none of it along.
+	if (BurstOn.IsValid() && LockedTarget && !CanHold(LockedTarget) && SlonkCloak::WeaponsFree(GetOwner())) { LostContact(); SelectSector(0); LockedTarget = nullptr; }
 	// Drop the held trigger too. Blind fire needs a fresh command after loss of lock.
 	if ((IsValid(LockedTarget) && !SlonkCloak::CanTrack(LockedTarget)) || !SlonkCloak::WeaponsFree(GetOwner()))
 	{
@@ -498,10 +579,10 @@ void UStarshipWeaponsComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 	if (const AProceduralStarship* Craft = Cast<AProceduralStarship>(LockedTarget); Craft && Craft->IsInWarp())
 	{
 		if (bPhasersFiring) { StopPhasers(); }
-		const AStarshipPawn* Us = Cast<AStarshipPawn>(GetOwner());
-		if (Us && Us->Systems) { Us->Systems->Report(EStation::Tactical, FString::Printf(TEXT("%s has gone to warp. We've lost the lock."), *UContactWatchComponent::Label(Us, Craft))); }
+		LostContact();
 		ClearTarget();
 	}
+	KeepAim();
 	if (TubeTimers.Num() != TorpedoTubeOffsets.Num())
 	{
 		TubeTimers.Init(0.f, TorpedoTubeOffsets.Num());

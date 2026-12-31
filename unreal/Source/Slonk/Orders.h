@@ -19,7 +19,8 @@ namespace SlonkOrders
 		/** The ship, the world or the station that it is about. */
 		TWeakObjectPtr<AActor> Of;
 		/** How much: degrees up (A) and to starboard (B); a heading (A) and its mark (B); a share of full impulse, a warp factor; which
-		 *  shield, system, hail or board. */
+		 *  shield, system, hail or board; which part of a ship to aim or fire at (A, counted from one: 0 is the whole of her) and on which
+		 *  side of her (B), as in SectorNames.h. */
 		double A = 0.0, B = 0.0;
 		/** A way through space, for the one that is pointed at. */
 		FVector Dir = FVector::ZeroVector;

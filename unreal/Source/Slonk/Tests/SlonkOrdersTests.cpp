@@ -344,7 +344,7 @@ bool FSlonkOrdersAsWrittenTest::RunTest(const FString& Parameters)
 	{
 		FOrder O; O.Id = Id;
 		if (Id == TEXT("helm.turn")) { O.B = -20.0; } if (Id == TEXT("helm.to")) { O.A = 213.0; O.B = 15.0; } if (Id == TEXT("helm.impulse")) { O.A = 0.25; } if (Id == TEXT("helm.warp")) { O.A = 6.0; }
-		if (Id == TEXT("target.this") || Id == TEXT("hail.open") || Id == TEXT("scan.this") || Id == TEXT("tractor.on") || Id == TEXT("course.lay") || Id == TEXT("course.go") || Id == TEXT("helm.nose") || Id == TEXT("orbit.hold") || Id == TEXT("hail.say") || Id == TEXT("company.ask") || Id == TEXT("dark.prove") || Id == TEXT("dark.accuse")) { O.Of = Hood; }
+		if (Id == TEXT("target.part")) { O.A = O.B = 1.0; } if (Id == TEXT("target.this") || Id == TEXT("target.part") || Id == TEXT("hail.open") || Id == TEXT("scan.this") || Id == TEXT("tractor.on") || Id == TEXT("course.lay") || Id == TEXT("course.go") || Id == TEXT("helm.nose") || Id == TEXT("orbit.hold") || Id == TEXT("hail.say") || Id == TEXT("company.ask") || Id == TEXT("dark.prove") || Id == TEXT("dark.accuse")) { O.Of = Hood; }
 		const FString Said = Say(Us, O); TestFalse(*FString::Printf(TEXT("%s has words"), *Id.ToString()), Said.IsEmpty()); TestFalse(*FString::Printf(TEXT("%s has a short word"), *Id.ToString()), Short(Us, O).IsEmpty());
 		if (Own.Contains(Id)) { continue; }
 		FOrder Back; TestTrue(*FString::Printf(TEXT("%s: \"%s\" is made out"), *Id.ToString(), *Said), Read(Us, Said, Back)); TestEqual(*FString::Printf(TEXT("\"%s\" is what it was"), *Said), Back.Id.ToString(), Id.ToString());

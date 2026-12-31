@@ -38,8 +38,18 @@ said back: "Fire on the Potemkin" is answered with "I know of no Potemkin", and 
 
 - **Numbers** as they are said: "two one three", "twenty five", "three fifteen", "six point five".
 - **Names** with or without "the" or "USS", and "the station", "the planet", "the enemy".
+- **A people's name** with "the" ("the Klingon") is the ship of theirs that we are about, or the nearest. That works once the sensors
+  have made out whose she is, and not before.
+- **A part of a ship** by what it is called: "her port nacelle", "the Hood's engines", "the enemy's weapons". Which of her
+  sections that is, [SectorNames.cpp](../unreal/Source/Slonk/SectorNames.cpp) says. What is *done* to a part ("take out", "disable") needs whose it is said with it, for "disable
+  shields" may be about ours. "Target her port nacelle and fire" fires at that nacelle. "The enemy's" is never a
+  ship's that says who she is, for all that we may be locked on to her. The part has to be said in one with whose it is:
+  "Fire on her, and lower the shields" is of no lower shields of hers.
 - **"Her"** is whoever was spoken of last, who is locked on, who is on the channel or who the course is for; or else the one
-  ship that is near. Of two that are about as near it is asked which.
+  ship that is near. Of two that are about as near it is asked which. After "next target" it is the next one.
+- **"Lock phasers"**, on nobody in particular, keeps whom we are locked on to. Only with nobody locked on is it the nearest.
+- **A burst that was ordered is finished on the ship it was meant for**: "Fire phasers. Next target." gives the first three
+  seconds of phasers and locks on to the second. To give the lock up ends it, and so does "cease fire".
 - **Several at once.** "Red alert, raise shields", "Set a course for the Hood, warp six. Engage." Each part has to be
   understood, or none of it is done. Then each is judged by itself, and what one of them hangs on is settled before any is
   carried out: "Target the Hood and fire" with the Hood too far off fires at nobody.

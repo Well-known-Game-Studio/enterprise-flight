@@ -111,7 +111,15 @@ namespace SlonkCorner
 			N->About = First(What + (What.IsEmpty() ? TEXT("") : TEXT(", ")) + Does);
 			// (What she has left is known when it is known what she is, as in the column at the left.)
 			if (V && bMadeOut) { N->Hull = V->Health / FMath::Max(V->MaxHealth, 1.f); N->Shield = V->MaxShields > 0.f ? (V->bShieldsUp ? V->Shields / V->MaxShields : 0.f) : -1.f; } else if (const ASpaceTarget* R = V ? nullptr : Cast<ASpaceTarget>(On)) { N->Hull = R->GetHealthFraction(); }
-			Fire(180.f, 27.f); const FOrder Hail(TEXT("hail.open"), On); Out.Put(Can(Us, TEXT("Hail"), Hail, Sky), X, 210.f, Half, 27.f); Out.Put(Can(Us, TEXT("Release"), Free, Ink), X + Half + 3.f, 210.f, Half, 27.f);
+			// What of her we aim at, and a click on it takes the aim off again; or, not scanned yet, what there is to be done about that.
+			const bool bParts = V && !V->Sectors.Sites.IsEmpty() && SlonkCloak::CanTrack(V); const float Y0 = bParts ? 199.f : 180.f, High = bParts ? 18.f : 27.f, Y1 = bParts ? 219.f : 210.f;
+			if (bParts)
+			{
+				const bool bScans = Us.Scanner && Us.Scanner->IsBusy() && Us.Scanner->GetTarget() == On, bKnown = Arms->CanSelectSector(); const FOrder Whole(TEXT("target.sector"), On, 0.0), Scan(TEXT("scan.this"), On);
+				FCornerCell C = bKnown ? FCornerCell(TEXT("Aim"), Arms->SectorReadout(), Orange).Does(Whole).Lit(Arms->SectorNumber() > 0) : Can(Us, bScans ? TEXT("Scanning") : TEXT("Scan sectors"), Scan, Lilac, Arms->IsToAim() ? First(Arms->AimText().Replace(TEXT(", once scanned"), TEXT(""))) : FString());
+				if (bScans) { C.Gauge(Us.Scanner->GetProgress()); } Out.Put(C, X, 178.f, Wide, 18.f, ECornerLook::Edge, 8.f);
+			}
+			Fire(Y0, High); const FOrder Hail(TEXT("hail.open"), On); Out.Put(Can(Us, TEXT("Hail"), Hail, Sky), X, Y1, Half, High); Out.Put(Can(Us, TEXT("Release"), Free, Ink), X + Half + 3.f, Y1, Half, High);
 		}
 		else
 		{

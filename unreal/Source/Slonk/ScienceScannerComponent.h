@@ -47,6 +47,8 @@ public:
 	bool BeginSurfaceSurvey(APlanetBody* Body, FString& OutReason);
 	void Cancel();
 	bool IsBusy() const { return State != EScanState::Idle; }
+	/** Whether a thing is far enough ahead of us for the sensors to work on it. */
+	bool Faces(const AActor* Actor) const;
 	/** A system was renamed under a scan in progress: the label the record will carry follows it (so the record
 	 *  matches the migrated log and counts toward the survey), the surface survey's included. */
 	void RenameSystem(const FString& Old, const FString& New);

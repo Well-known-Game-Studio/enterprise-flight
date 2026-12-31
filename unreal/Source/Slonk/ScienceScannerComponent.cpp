@@ -220,6 +220,12 @@ bool UScienceScannerComponent::InRange(const AActor* Actor, EScanKind K, double&
 	return OutDistCm <= OutRangeCm;
 }
 
+bool UScienceScannerComponent::Faces(const AActor* Actor) const
+{
+	const AActor* Ship = GetOwner(); if (!Ship || !Actor) { return false; }
+	return FVector::DotProduct((Actor->GetActorLocation() - Ship->GetActorLocation()).GetSafeNormal(), Ship->GetActorForwardVector()) >= FMath::Cos(FMath::DegreesToRadians(ConeDeg));
+}
+
 bool UScienceScannerComponent::BeginScan(AActor* NewTarget, const FString& Label, FString& OutReason)
 {
 	EScanKind K;
@@ -314,10 +320,7 @@ void UScienceScannerComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	{
 		double Dist, Range;
 		if (!InRange(T, Kind, Dist, Range)) { Finish(FString::Printf(TEXT("scan lost: %s left sensor range"), *UContactWatchComponent::Label(this, T))); return; }
-		const FVector Dir = (T->GetActorLocation() - Ship->GetActorLocation()).GetSafeNormal();
-		const double Cos = FVector::DotProduct(Dir, Ship->GetActorForwardVector());
-		const bool bInCone = Cos >= FMath::Cos(FMath::DegreesToRadians(ConeDeg));
-		if (!bInCone)
+		if (!Faces(T))
 		{
 			State = EScanState::Held;
 			Status = TEXT("bring the target ahead");

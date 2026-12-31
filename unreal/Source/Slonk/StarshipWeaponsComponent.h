@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "SectorNames.h"
 #include "StarshipWeaponsComponent.generated.h"
 
 class APhaserBeam;
@@ -112,8 +113,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Starship|Weapons")
 	void StopPhasers();
 
-	/** Fire by order: for so many seconds, with nobody's hand on the trigger. */
+	/** Fire by order: for so many seconds, with nobody's hand on the trigger. Whoever is locked on to meanwhile, the burst is finished
+	 *  on the ship that it was meant for. */
 	void FirePhasersFor(float Seconds);
+	/** Whom the beams are for: the ship of a burst that is being finished, or the one we are locked on to. */
+	AActor* PhaserTarget() const { return BurstOn.IsValid() ? BurstOn.Get() : LockedTarget.Get(); }
 
 	UFUNCTION(BlueprintCallable, Category = "Starship|Weapons")
 	bool FireTorpedo();
@@ -124,6 +128,9 @@ public:
 	/** Lock the next closest target in front of the ship (sorted by angle, then distance). */
 	UFUNCTION(BlueprintCallable, Category = "Starship|Weapons")
 	void CycleTarget();
+	/** Whom those two would lock on now: the next after this one, and the closest. Nobody, when there is none. */
+	AActor* NextAfter(const AActor* From) const;
+	AActor* Nearest() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Starship|Weapons")
 	void ClearTarget();
@@ -162,11 +169,26 @@ public:
 	int32 SectorNumber() const;
 	FString SectorReadout() const;
 	bool CanSelectSector() const;
+	/** Aim at a part of the target by what it is called ("port engine"). False when there is none, or nothing is known of her yet. */
+	bool AimAt(SlonkSectors::EPart Part, SlonkSectors::EWhere Where);
+	/** The same, as soon as the scan of her that is running is done. */
+	void AimWhenScanned(SlonkSectors::EPart Part, SlonkSectors::EWhere Where);
+	bool IsToAim() const { return bToAim; }
+	/** "Port drive 84%", "port engine, once scanned"; nothing when it is the whole of her. */
+	FString AimText() const;
 
 private:
 	TWeakObjectPtr<AActor> SectorTarget;
 	int32 Selected = 0;
 	uint32 SectorRevision = 0;
+	/** What the captain asked for, when it was by its name: with one engine out, "her engines" are the other. */
+	SlonkSectors::EPart AskedPart = SlonkSectors::EPart::Count;
+	SlonkSectors::EWhere AskedWhere = SlonkSectors::EWhere::Anywhere;
+	bool bToAim = false;
+	/** What is aimed at was working when last looked at. */
+	bool bAimWorks = false;
+	void KeepAim();
+	void LostContact() const;
 	void UpdatePhasers(float DeltaTime);
 	void DestroyBeams();
 	bool GetViewRay(FVector& OutOrigin, FVector& OutDirection) const;
@@ -177,6 +199,9 @@ private:
 	bool bPhasersFiring = false;
 	/** Seconds left of an ordered burst (none: the trigger is held). */
 	float Burst = 0.f;
+	/** Whom that is for, once somebody else has been locked on to, and where on her. */
+	TWeakObjectPtr<AActor> BurstOn;
+	FVector BurstAim = FVector::ZeroVector;
 	float PhaserEnergy = 1.f;
 	/** Seconds of reload left per tube. */
 	TArray<float> TubeTimers;
