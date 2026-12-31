@@ -1196,7 +1196,7 @@ namespace SlonkDesign
 					if (J%6==5 || (J+Row*3)%7==0) { continue; }
 					const double A=J*.004-.032;
 					SlonkGlass::PaneAt(L,W,Gallery+Cant.RotateVector({A,S*.0088,(.5-Row)*.0056}),
-						{.00145,.0016,.00125},Cant);
+						{.00145,.0016,.00125},Cant,false,Cant.RotateVector(Y*S));
 				}
 			}
 			Lamps.Emplace(FVector(-.302+D,B+S*.031,.007)*L,URunningLightsComponent::FormationAmber(),

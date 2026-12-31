@@ -505,7 +505,7 @@ namespace SlonkDesign
 				const FVector Pane((A.X+B.X)*.5,S*((A.Y+B.Y)*.5+.00025),.018);
 				const FRotator Rake(0,Yaw,0);
 				Block(1,Pane,{.0076,.0014,.0038},Rake);
-				SlonkGlass::PaneAt(L,W,Pane+Rake.RotateVector(FVector(0,S*.00067,0)),{I%3==0?.0038:.0054,.0009,.0021},Rake);
+				SlonkGlass::PaneAt(L,W,Pane+Rake.RotateVector(FVector(0,S*.00067,0)),{I%3==0?.0038:.0054,.0009,.0021},Rake,false,Rake.RotateVector(FVector(0,S,0)));
 			}
 
 			// Cut the engine in side elevation. Flat cheeks, a stepped roof and a raked
