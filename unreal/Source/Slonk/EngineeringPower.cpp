@@ -30,6 +30,11 @@ FString UShipSystemsComponent::CheckTransfer(EShipSystem From, EShipSystem To) c
 	return {};
 }
 
+FString UShipSystemsComponent::CheckDivert(EShipSystem To) const
+{
+	return To<NoneAssigned && GetSystem(To).Integrity<=0.f ? FString(TEXT("Repair that system first, Captain.")) : FString();
+}
+
 bool UShipSystemsComponent::TransferPower(EShipSystem From, EShipSystem To)
 {
 	if (!CheckTransfer(From,To).IsEmpty()) { return false; }
@@ -153,6 +158,8 @@ void UShipSystemsComponent::SetSecondPriority(EShipSystem System)
 namespace
 {
 	const TCHAR* FeedSide(int32 Side) { return Side==0 ? TEXT("port") : TEXT("starboard"); }
+	/** How long the chief leaves a dead line to the captain before seeing to it unasked. */
+	constexpr float BreakerPatience = 4.f;
 }
 
 void UShipSystemsComponent::RestoreConduits(TConstArrayView<float> Values, uint8 Starboard)
@@ -178,13 +185,14 @@ void UShipSystemsComponent::DamageConduit(EShipSystem System, int32 Side, float 
 	if (System>=NoneAssigned || Side<0 || Side>1 || !FMath::IsFinite(Loss) || Loss<=0.f) { return; }
 	auto& Pair=Lines[int32(System)];
 	float& Line=Pair.Health[Side];
-	const float Before=Line;
 	Line=FMath::Max(0.f,Line-Loss);
 	AssignTeams();
 	UpdatePower(0.f);
 	// Announce threshold crossings, not every pulse in a phaser volley.
-	if ((Before>.75f && Line<=.75f) || (Before>.25f && Line<=.25f) || (Before>0.f && Line==0.f))
+	int32& Told=LineTold[int32(System)][Side];
+	if (const int32 Step=DamageStep(Line); Step>Told)
 	{
+		Told=Step;
 		const FString Advice=Pair.Active!=Side ? TEXT("Standby line.") :
 			Pair.BestSide()!=Side ? FString::Printf(TEXT("Switch to %s."),FeedSide(1-Side)) :
 			Line==0.f ? TEXT("Both lines severed. Request cross-feed.") : TEXT("In service.");
@@ -205,12 +213,32 @@ float UShipSystemsComponent::RepairConduits(int32 Index, float Work)
 		const float Used=FMath::Min(Left,1.f-Line);
 		Line+=Used;
 		Left-=Used;
+		LineTold[Index][Side]=FMath::Min(LineTold[Index][Side],DamageStep(Line-.1f));
 		if (Line>=1.f)
 		{
 			Report(EStation::Engineering,FString::Printf(TEXT("%s %s conduit repaired."),*SystemName(EBus(Index)),FeedSide(Side)));
 		}
 	}
 	return Work-Left;
+}
+
+void UShipSystemsComponent::WatchBreakers(float Seconds)
+{
+	// The captain may choose a line at once, or a damaged one. A dead line
+	// left in service beside a sound one is the chief's to put right.
+	for (int32 I=0; I<Systems.Num(); ++I)
+	{
+		auto& Pair=Lines[I];
+		const int32 Other=1-Pair.Active;
+		const bool bDead=Pair.Health[Pair.Active]<.1f && Pair.Health[Other]>=.5f && (Other==0 ? Grid.Port : Grid.Starboard)>=.25f;
+		DeadLine[I]=bDead ? DeadLine[I]+Seconds : 0.f;
+		if (DeadLine[I]<BreakerPatience) { continue; }
+		DeadLine[I]=0.f;
+		Pair.Active=Other;
+		UpdatePower(0.f);
+		Report(EStation::Engineering,FString::Printf(TEXT("No power on the %s line. I've put %s on %s, at %.0f percent."),
+			FeedSide(1-Other),*SystemName(EBus(I)).ToLower(),FeedSide(Other),Systems[I].Power*100.f));
+	}
 }
 
 FString UShipSystemsComponent::CheckConduit(EShipSystem System, int32 Side) const

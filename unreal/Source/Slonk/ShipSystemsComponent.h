@@ -29,6 +29,9 @@ struct FShipConduits
 	int32 BestSide() const { return Health[1-Active] > Health[Active] ? 1-Active : Active; }
 };
 
+/** How much of a line, or of the reactor, is gone, in the steps it is spoken of in: whole enough, worn, failing, dead. */
+inline int32 DamageStep(float Is) { return Is<=0.f ? 3 : Is<=.25f ? 2 : Is<=.75f ? 1 : 0; }
+
 UENUM(BlueprintType)
 enum class EAlertState : uint8 { Green, Yellow, Red };
 
@@ -211,6 +214,7 @@ public:
 	EShipSystem Recipient() const { return FeedTo; }
 	EShipSystem EmergencyLoad() const { return Auxiliary; }
 	FString CheckTransfer(EShipSystem From, EShipSystem To) const;
+	FString CheckDivert(EShipSystem To) const;
 	FString CheckReserve(EShipSystem To) const;
 	bool TransferPower(EShipSystem From, EShipSystem To);
 	bool UseReserve(EShipSystem To);
@@ -352,6 +356,14 @@ private:
 	EShipSystem Auxiliary = EShipSystem::Count;
 	float Battery = 1.f;
 	FShipConduits Lines[int32(EShipSystem::Count)];
+	/** How bad each line and the reactor were when last spoken of. A beam strikes every frame, and a team mends a hair
+	 *  of a cut line between two frames: only what is worse than was told is told. */
+	int32 LineTold[int32(EShipSystem::Count)][2] = {};
+	int32 ReactorTold = 0;
+	/** How long each system has sat on a dead line with a sound one beside it, in the ship's seconds. */
+	float DeadLine[int32(EShipSystem::Count)] = {};
+	void WatchBreakers(float Seconds);
+	float Urgency(int32 Index) const;
 	float RepairConduits(int32 Index, float Work);
 	FGridCondition Grid;
 	EShipSystem Pushed = EShipSystem::Count;

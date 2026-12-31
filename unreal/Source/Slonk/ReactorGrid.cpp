@@ -158,6 +158,7 @@ void UShipSystemsComponent::TickGrid(float DeltaTime,float Sim)
 			Work-=Used;
 			Stores.SpareParts=FMath::Max(0.f,Stores.SpareParts-.12f*Used);
 		}
+		ReactorTold=FMath::Min(ReactorTold,DamageStep(Grid.Reactor-.1f));
 	}
 	if (Pushed==EShipSystem::Count)
 	{

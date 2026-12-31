@@ -348,4 +348,108 @@ bool FSlonkGridTripTest::RunTest(const FString&)
 	TestTrue(TEXT("grid repairs draw on stores"),Y.GridState().Reactor>Z.GridState().Reactor && Y.GetStores().SpareParts<1.f);
 	return true;
 }
+
+// A ship under a beam, frame by frame, whose captain never touches the board.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkUntendedTest,"Slonk.Engineering.Untended",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FSlonkUntendedTest::RunTest(const FString&)
+{
+	using E=EShipSystem;
+	// Into the torpedo bay, engineering from either beam, and the shield generators.
+	for (const float Bearing : {18.f,93.f,273.f,288.f})
+	{
+		SlonkTest::FHelmStage M(*FString::Printf(TEXT("SlonkUntended%.0f"),Bearing),1.f);
+		FMath::RandInit(41);
+		auto& Us=*M.Us;
+		auto& Y=*Us.Systems;
+		Y.BuildCompartments();
+		Y.SetAlert(EAlertState::Yellow);
+		const FVector From=FRotator(Bearing==273.f ? -12.f : Bearing==288.f ? 12.f : 0.f,Bearing,0.f).Vector();
+		const FVector Half(Us.GetShipLengthCm()*.5f,Us.ShipWidthMeters*50.f,Us.ShipHeightMeters*50.f);
+		const double Out=FMath::Min3(Half.X/FMath::Max(FMath::Abs(From.X),1.e-6),Half.Y/FMath::Max(FMath::Abs(From.Y),1.e-6),Half.Z/FMath::Max(FMath::Abs(From.Z),1.e-6));
+		FHitResult Hit;
+		Hit.ImpactPoint=Hit.Location=Us.GetActorTransform().TransformPosition(From*Out);
+		const FVector Way=-Us.GetActorTransform().TransformVectorNoScale(From);
+		const int32 Had=Y.GetLogRevision();
+		constexpr float Dt=1.f/60.f;
+		int32 Frame=0;
+		for (; Frame<60*60 && Us.HullIntegrity>40.f; ++Frame)
+		{
+			for (float& Side : Us.ShieldFacing) { Side=0.f; }
+			if (FMath::Fmod(Frame*Dt,4.6f)<1.6f) { Us.TakeHit(20.f*Dt,FPointDamageEvent(20.f*Dt,Hit,Way,nullptr),nullptr); }
+			Y.TickComponent(Dt,LEVELTICK_All,nullptr);
+		}
+		int32 Dark=0;
+		for (int32 I=0; I<int32(E::Count); ++I) { Dark+=Y.GetSystem(E(I)).Power<.1f; }
+		const int32 Said=Y.GetLogRevision()-Had;
+		AddInfo(FString::Printf(TEXT("%.0f: hull %.0f after %.0f s, %d reports, reactor %.2f, trunks %.2f and %.2f, life support %.2f"),Bearing,Us.HullIntegrity,
+			Frame*Dt,Said,Y.GridState().Reactor,Y.GridState().Port,Y.GridState().Starboard,Y.GetSystem(E::LifeSupport).Power));
+		TestTrue(TEXT("the beam came through"),Us.HullIntegrity<=40.f && Y.GridState().Port+Y.GridState().Starboard<1.9f);
+		TestTrue(TEXT("she is hurt, and nothing aboard is dark for long"),Dark==0 && Y.GetSystem(E::LifeSupport).Power>.5f);
+		TestTrue(TEXT("what is worse is told once"),Said>0 && Said<=12);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkBreakerWatchTest,"Slonk.Engineering.DeadLines",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FSlonkBreakerWatchTest::RunTest(const FString&)
+{
+	using E=EShipSystem;
+	auto Run=[](UShipSystemsComponent& Y,float Seconds)
+	{
+		for (float T=0.f; T<Seconds; T+=.1f) { Y.TickComponent(.1f,LEVELTICK_All,nullptr); }
+	};
+	{
+		SlonkTest::FHelmStage M(TEXT("SlonkDeadLine"),1.f);
+		auto& Y=*M.Us->Systems;
+		Y.RepairPerSecond=0.f;
+		Y.DamageConduit(E::Shields,0,1.f);
+		Run(Y,3.f);
+		TestTrue(TEXT("the captain has a moment to choose"),Y.Conduits(E::Shields).Active==0 && Y.GetSystem(E::Shields).Power==0.f);
+		Run(Y,2.f);
+		TestTrue(TEXT("then the chief throws the breaker"),Y.Conduits(E::Shields).Active==1 && Y.GetSystem(E::Shields).Power>.8f);
+		Y.DamageConduit(E::Impulse,0,.7f);
+		Run(Y,6.f);
+		TestEqual(TEXT("a damaged line is still the captain's to judge"),Y.Conduits(E::Impulse).Active,0);
+		Y.DamageConduit(E::Phasers,0,.7f);
+		Y.DamageConduit(E::Phasers,1,1.f);
+		Run(Y,6.f);
+		TestEqual(TEXT("nor is a load moved to a line hardly better"),Y.Conduits(E::Phasers).Active,1);
+		// Mended by a hair and cut again, over and over: the same line is not lost twice.
+		const int32 Had=Y.GetLogRevision();
+		Y.RepairPerSecond=.008f;
+		for (int32 I=0; I<120; ++I)
+		{
+			Y.TickComponent(1.f/60.f,LEVELTICK_All,nullptr);
+			Y.DamageConduit(E::Phasers,1,.01f);
+		}
+		TestTrue(TEXT("one line, one report"),Y.GetLogRevision()-Had<=1);
+	}
+	{
+		// Two standby lines are cut, and the one that carries the air: the air is first.
+		SlonkTest::FHelmStage M(TEXT("SlonkAirFirst"),1.f);
+		auto& Y=*M.Us->Systems;
+		const int32 Air=Y.Conduits(E::LifeSupport).Active;
+		Y.DamageConduit(E::Shields,1-Y.Conduits(E::Shields).Active,1.f);
+		Y.DamageConduit(E::Phasers,1-Y.Conduits(E::Phasers).Active,1.f);
+		Y.DevSetIntegrity(E::Sensors,.8f);
+		Y.DamageConduit(E::LifeSupport,Air,1.f);
+		TestEqual(TEXT("the air before all"),Y.WorkingTeam(E::LifeSupport),1);
+		Y.DevSetIntegrity(E::Warp,.4f);
+		Y.TickComponent(.01f,LEVELTICK_All,nullptr);
+		TestEqual(TEXT("then what is in service"),Y.WorkingTeam(E::Warp),2);
+		// More power to a dead system is refused in so many words, from whatever panel it is asked.
+		Y.DevSetIntegrity(E::Torpedoes,0.f);
+		const int32 Had=Y.GetLogRevision();
+		Y.DivertPower(E::Torpedoes);
+		TestTrue(TEXT("one answer, and it is no"),Y.GetLogRevision()==Had+1 && Y.Recipient()==E::Count && Y.GetLog().Last().Text.Contains(TEXT("Repair")));
+		using namespace SlonkOrders;
+		TestTrue(TEXT("nothing to stop"),!Why(*M.Us,FOrder(TEXT("power.safe"))).IsEmpty() && !Why(*M.Us,FOrder(TEXT("power.secure"))).IsEmpty());
+		TestTrue(TEXT("and something"),Y.UseReserve(E::Sensors) && Why(*M.Us,FOrder(TEXT("power.secure"))).IsEmpty());
+	}
+	return true;
+}
 #endif

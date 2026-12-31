@@ -127,6 +127,7 @@ class SLONK_API UEngineeringPanel : public ULcarsPanel
 protected:
 	virtual void BuildContent() override;
 	virtual void Refresh() override;
+	virtual void NativeOnDeactivated() override;
 	virtual FString PanelTitle() const override { return TEXT("Engineering"); }
 	virtual FLinearColor FrameColor() const override { return Lcars::Tan; }
 

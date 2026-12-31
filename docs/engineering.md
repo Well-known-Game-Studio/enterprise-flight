@@ -43,6 +43,8 @@ A ship can have working shields and still lose the power that feeds them. Ask fo
 
 A penetrating hit damages the line on the side struck, serving the compartment hit or the closest machinery if the compartment has no assigned system. A hit fully absorbed by shields leaves the lines intact. A hit also reduces the capacity of the trunk on that side. A hit in engineering or the reactor compartment can reduce the output available to both trunks. After a bypass, check the load on the other side before switching more systems onto it.
 
+If a system's line is cut and you give no order, the chief switches it to the other side after about four seconds, provided that line and its trunk are sound. A line that is only damaged is left for you to judge.
+
 ## Responding to a hit
 
 Suppose both conduits are intact, shields are at 20% integrity and warp drive is damaged. You need the shields back, but want to keep sensors and impulse at full power.
@@ -82,4 +84,4 @@ Substitute shields, phasers, torpedoes, warp drive, impulse engines, sensors or 
 - One transfer can move up to 50 percentage points. A donor keeps at least 50%, or 75% for life support. A feed already below the floor contributes nothing. Losing the named donor interrupts the transfer. A new valid transfer replaces the old one.
 - The battery can feed one system independently. A full charge lasts 30 simulation seconds at maximum draw. A disconnected battery recharges in 120 simulation seconds when the ship has gone eight seconds without a hit. Battery charge, conduit conditions and selected sides survive a save and reload. Cross-feeds, battery connections and team assignments are temporary.
 - Power affects output alongside hardware condition and crew readiness. Dead equipment needs repairs before it can accept power. Restoring the feed alone cannot mend a breach.
-- Team one repairs at the chief's base rate, team two at 67% of that rate. Other damaged systems get 33% apiece. Available crew and spare parts affect all three rates. An idle team helps with the worst remaining damage. Assigning one team to the other's priority swaps their priorities. Once the systems are sound the crews can patch the hull.
+- Team one repairs at the chief's base rate, team two at 67% of that rate. Other damaged systems get 33% apiece. Available crew and spare parts affect all three rates. An idle team helps with the worst remaining damage. Failing life support comes first, and a damaged standby line comes after anything in service that is below 50%. Assigning one team to the other's priority swaps their priorities. Once the systems are sound the crews can patch the hull.

@@ -748,9 +748,10 @@ void UEngineeringPanel::BuildContent()
 			const FString Load=Bus==EShipSystem::Sensors ? FString(TEXT("sensors and communications")) : Name.ToLower();
 			ULcarsPopup::Show(GetUIRoot(),TEXT("Exceed safe limits?"),
 				TEXT("Overdrive ")+Load+TEXT(" for up to 15 seconds. Heat raises the risk of a trip that damages the reactor and other systems' power supply."),
-				{TEXT("Cancel"),TEXT("Overdrive")},[Weak=TWeakObjectPtr<AStarshipPawn>(ShipNow),Bus](int32 Choice)
+				// (The answer that does nothing comes last, where the keys begin.)
+				{TEXT("Overdrive"),TEXT("Cancel")},[Weak=TWeakObjectPtr<AStarshipPawn>(ShipNow),Bus](int32 Choice)
 				{
-					if (Choice==1 && Weak.IsValid()) { SlonkOrders::Give(*Weak.Get(),SlonkOrders::FOrder(TEXT("power.push"),nullptr,int32(Bus)),false); }
+					if (Choice==0 && Weak.IsValid()) { SlonkOrders::Give(*Weak.Get(),SlonkOrders::FOrder(TEXT("power.push"),nullptr,int32(Bus)),false); }
 				});
 		});
 		AddGauge(Right,Bus==EShipSystem::Sensors ? FString(TEXT("Sensors / comm")) : Name,[this,Bus](FLinearColor& Color)
@@ -787,6 +788,12 @@ void UEngineeringPanel::BuildContent()
 	},Lcars::Gold);
 	AddHeading(Right,TEXT("Bridge log"),10.f);
 	LogBox = AddColumn(AddColumns(Right), 0.f);
+}
+
+void UEngineeringPanel::NativeOnDeactivated()
+{
+	Super::NativeOnDeactivated();
+	PendingSource=INDEX_NONE;   // (the panel is kept, and a source chosen on it is let go when it shuts)
 }
 
 void UEngineeringPanel::Refresh()
@@ -830,7 +837,7 @@ void UEngineeringPanel::Refresh()
 				Button->Label->SetText(FText::FromString(Value==0 ? FString(TEXT("CUT")) : FString::Printf(TEXT("%d%%"),Value)));
 			}
 		}
-		if (Rows[i].Push) { Rows[i].Push->SetBase(Sys->PushedSystem()==Bus ? Lcars::Red : bPushing ? Quiet : Lcars::Peach); }
+		if (Rows[i].Push) { Rows[i].Push->SetBase(Sys->PushedSystem()==Bus ? Lcars::Red : Sys->CheckOverdrive(Bus).IsEmpty() ? Lcars::Peach : Quiet); }
 		if (Rows[i].PowerButton) { Rows[i].PowerButton->SetBase(Sys->Recipient()==Bus ? Lcars::Orange : PendingSource!=INDEX_NONE ? Lcars::Sky : Quiet); }
 		if (Rows[i].Source) { Rows[i].Source->SetBase(PendingSource==i ? Lcars::Peach : Sys->Donor()==Bus ? Lcars::Orange : Quiet); }
 		if (Rows[i].Reserve) { Rows[i].Reserve->SetBase(Sys->EmergencyLoad()==Bus ? Lcars::Gold : Quiet); }

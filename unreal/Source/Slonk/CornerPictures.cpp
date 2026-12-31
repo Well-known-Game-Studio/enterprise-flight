@@ -201,15 +201,15 @@ namespace SlonkCorner
 		const TSharedRef<FNow> N = MakeShared<FNow>(); N->Us = &Us; const float L = FMath::Max(Us.GetShipLengthCm(), 1.f);
 		for (int32 i = 0; i < (int32)EShipSystem::Count; ++i)
 		{
-			FOne& O = N->All.AddDefaulted_GetRef(); O.Of = (EShipSystem)i; const FShipSystemState& Is = Sys->GetSystem(O.Of); O.Name = UShipSystemsComponent::SystemName(O.Of); O.Is = Is.Integrity; O.Power = Is.Power; O.bWork = Is.bRepairing;
+			FOne& O = N->All.AddDefaulted_GetRef(); O.Of = (EShipSystem)i; const FShipSystemState& Is = Sys->GetSystem(O.Of); O.Name = UShipSystemsComponent::SystemName(O.Of); O.Is = Is.Integrity; O.Power = Is.Power; O.bWork = Sys->WorkingTeam(O.Of) != 0;
 			// (In her lengths, seen from the side; the largest of its rooms the first.)
 			TArray<const FCompartment*> Rooms; for (const FCompartment& C : Sys->GetCompartments()) { if (C.System == O.Of) { Rooms.Add(&C); } } Rooms.Sort([](const FCompartment& A, const FCompartment& B) { return A.Extent.X * A.Extent.Z > B.Extent.X * B.Extent.Z; }); for (const FCompartment* C : Rooms) { O.Places.Add(FVector(C->Center.X / L, C->Center.Z / L, C->Damage)); }
-			O.Mend = Out.Part(FCornerCell(O.Name, Percent(Is.Integrity), Health(Is.Integrity)).Does(FOrder(TEXT("repair.first"), nullptr, i)).Lit(Sys->GetRepairPriority() == O.Of || Is.bRepairing));
+			O.Mend = Out.Part(FCornerCell(O.Name, Percent(Is.Integrity), Health(Is.Integrity)).Does(FOrder(TEXT("repair.first"), nullptr, i)).Lit(Sys->GetRepairPriority() == O.Of || Sys->SecondPriority() == O.Of || O.bWork));
 			O.Feed = Out.Part(FCornerCell(TEXT("Power"), Percent(Is.Power), Periwinkle).Does(FOrder(TEXT("power.to"), nullptr, i)).Lit(Is.Power > 1.05f));
 		}
 		// From stern to bow, so that the lines down from her do not cross.
 		N->All.StableSort([](const FOne& A, const FOne& B) { return (A.Places.Num() ? A.Places[0].X : 0.0) < (B.Places.Num() ? B.Places[0].X : 0.0); });
-		const float B = (W - 8.f - 6.f) / 3.35f; Out.Put(FCornerCell(TEXT("Chief's choice"), FString(), Ink).Does(FOrder(TEXT("repair.auto"))).Lit(Sys->GetRepairPriority() == EShipSystem::Count), 4.f, 218.f, B * 1.35f, 19.f);
+		const float B = (W - 8.f - 6.f) / 3.35f; Out.Put(FCornerCell(TEXT("Chief's choice"), FString(), Ink).Does(FOrder(TEXT("repair.auto"))).Lit(Sys->GetRepairPriority() == EShipSystem::Count && Sys->SecondPriority() == EShipSystem::Count), 4.f, 218.f, B * 1.35f, 19.f);
 		Out.Put(FCornerCell(TEXT("Balance"), FString(), Ink).Does(FOrder(TEXT("power.even"))), 7.f + B * 1.35f, 218.f, B, 19.f); Out.Put(FCornerCell(TEXT("Report"), FString(), Ink).Does(FOrder(TEXT("report"))), 10.f + B * 2.35f, 218.f, B, 19.f); Out.HintAt = FSlateRect(4.f, 2.f, 200.f, 15.f);
 
 		Out.Picture = [N](FOkudaInk& Pen, const TArray<FCornerCell>& Things)
@@ -230,8 +230,8 @@ namespace SlonkCorner
 				const bool bPicked = Mend.bLit; Pen.Box(X, Top, Wide, Foot - Top, bOver ? WellOver : bPicked ? WellOn : Hex(0x0A0F1C), 3.f); Pen.Frame(X, Top, Wide, Foot - Top, bPicked ? Orange : Clear(Blue, bOver ? 0.95f : 0.55f), 3.f, bPicked ? 1.3f : 0.9f);
 				static const TCHAR* const Short_[(int32)EShipSystem::Count] = { TEXT("Shields"), TEXT("Phasers"), TEXT("Torpedo"), TEXT("Warp"), TEXT("Impulse"), TEXT("Sensors"), TEXT("Life sup.") }; Pen.Say(Short_[(int32)O.Of], Mx, Top + 10.f, Small, C, ESide::Middle, Wide - 4.f);
 				Pen.Blocks(X + 5.f, Top + 21.f, Wide - 23.f, 62.f, 12, O.Is, Clear(C, 0.75f + 0.25f * Beat), true);
-				// Its power: six lamps to half as much again, those past its due in orange.
-				const float Px = X + Wide - 14.f; for (int32 j = 0; j < 6; ++j) { const float Due = (j + 1) * 0.25f; const bool bOn = O.Power >= Due - 0.12f; Pen.Box(Px, Top + 21.f + 62.f - (j + 1) * 10.5f + 2.f, 9.f, 8.5f, bOn ? (Due > 1.01f ? Orange : Periwinkle) : Hex(0x1B1C33), 1.f); }
+				// Its power: eight lamps to twice its due, which is as far as an overdrive goes, those past it in orange.
+				const float Px = X + Wide - 14.f; for (int32 j = 0; j < 8; ++j) { const float Due = (j + 1) * 0.25f; const bool bOn = O.Power >= Due - 0.12f; Pen.Box(Px, Top + 21.f + 62.f - (j + 1) * 7.85f + 1.6f, 9.f, 6.2f, bOn ? (Due > 1.01f ? Orange : Periwinkle) : Hex(0x1B1C33), 1.f); }
 				Pen.Say(FString::FromInt(FMath::RoundToInt(O.Is * 100.f)), X + 5.f + (Wide - 23.f) * 0.5f, Top + 94.f, Mid, Lcars::Ink, ESide::Middle, Wide - 16.f); Pen.Say(TEXT("P"), Px + 4.5f, Top + 94.f, Small, Feed.bLit ? Orange : Periwinkle, ESide::Middle);
 				Pen.Touch(O.Mend, X, Top, Wide - 17.f, Foot - Top); Pen.Touch(O.Feed, X + Wide - 17.f, Top, 17.f, Foot - Top);
 			}
