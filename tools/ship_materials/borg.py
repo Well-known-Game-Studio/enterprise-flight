@@ -30,6 +30,11 @@ def build():
                    PanelScale=node('ScalarParameter', -1360, 0, parameter_name='PanelScale', default_value=400./300000.),
                    HullColor=node('VectorParameter', -1360, 160, parameter_name='HullColor',
                                   default_value=ue.LinearColor(.055, .068, .063, 1.)))
+    # One hull-local power source per face, ordered -X, +X, -Y, +Y, -Z, +Z.
+    for i in range(6):
+        key = f'Feed{i}'
+        sources[key] = node('VectorParameter', -1360, 360 + 170*i, parameter_name=key,
+                            default_value=ue.LinearColor(0., 0., 0., 1.))
     pins = []
     for key in sources:
         pin = ue.CustomInput()

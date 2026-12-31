@@ -8,7 +8,18 @@
 #include "BorgCube.generated.h"
 
 class APhaserBeam;
-namespace SlonkBorg { struct FStructure; }
+namespace SlonkBorg
+{
+	struct FStructure;
+	enum class EPlant : uint8 { Crown, Accumulators, Coil, Radiator, Splitter, Transfer };
+
+	struct FChamber
+	{
+		EPlant Plant;
+		FVector CenterCm;
+		FVector FeedCm;
+	};
+}
 
 UCLASS()
 class SLONK_API ABorgCube : public ASpaceVessel
@@ -67,6 +78,9 @@ public:
 	/** Her weapons, with us this far off, for this long: true once they are up and may fire. */
 	bool ArmWeapons(double Dist, float DeltaTime);
 
+	/** Hull-local machinery by face (-X,+X,-Y,+Y,-Z,+Z). Empty until built. */
+	TConstArrayView<SlonkBorg::FChamber> GetChambers() const { return Chambers; }
+
 protected:
 	virtual void QueueBuild() override;
 	virtual void BuildMeshes(UDynamicMesh* HullMesh, UDynamicMesh* GlowMesh, FRandomStream& Rng) override;
@@ -74,6 +88,7 @@ protected:
 
 private:
 	void StopBeam();
+	TArray<SlonkBorg::FChamber> Chambers;
 	TSharedPtr<SlonkBorg::FStructure> Prepared;
 
 	UPROPERTY() TObjectPtr<APhaserBeam> CuttingBeam;

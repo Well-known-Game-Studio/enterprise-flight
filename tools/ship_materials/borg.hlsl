@@ -9,6 +9,12 @@ float3 axis = abs(cross(ddx(p)*1000.,ddy(p)*1000.));
 float2 uv = axis.x >= max(axis.y,axis.z) ? p.yz : (axis.y >= axis.z ? p.zx : p.xy);
 float2 footprint = fwidth(uv);
 float pixel = max(footprint.x,footprint.y);
+// Follow the actual equipment on this side. Use position, not triangle
+// normal, so side walls and the machinery floor share the same source.
+float3 feed = a.x >= max(a.y,a.z) ? (p.x < 0. ? Feed0.rgb : Feed1.rgb) :
+              a.y >= a.z ? (p.y < 0. ? Feed2.rgb : Feed3.rgb) :
+                            (p.z < 0. ? Feed4.rgb : Feed5.rgb);
+float3 offset = p-feed;
 float fieldA = field.sample3(p*9. + 7.);
 float fieldB = field.sample3(p*33. + 31.);
 float cavity = 1.-smoothstep(.444,.492,depth);
@@ -40,6 +46,11 @@ float signal = 0.;
     signal += step(.91,key.y) * step(.44,key.z) * (1.-smoothstep(-w,w,diode)) * fade;
 }
 float3 surface = HullColor.rgb * clamp(tint,.09,2.5) * (1.-.63*cavity);
-float reservoir = smoothstep(.32,.84,fieldA*.69+fieldB*.31);
-float spill = cavity*cavity * (.022+reservoir*reservoir*5.4) * (.16+.84*saturate(tint));
-return float4(surface, spill+signal*(1.65+reservoir*7.5)+.015*tint);
+// Short falloff from the equipment, broken pools in the secondary runs.
+// Keep the top edges dark even when a bracket passes over a hot feed.
+float source = saturate(1.-dot(offset,offset)*86.);
+float charge = field.sample3(offset*15. + 13.);
+float pool = smoothstep(.48,.82,charge*.74+fieldB*.26);
+float spill = cavity*cavity * (.012 + 3.7*source*source + 2.9*pool*pool);
+spill *= (.13+.87*saturate(tint)) * (.42+.86*fieldB);
+return float4(surface, spill+signal*(.95+pool*6.5+source*3.)+.009*tint);
