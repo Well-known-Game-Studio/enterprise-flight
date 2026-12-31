@@ -45,7 +45,11 @@ USnareComponent* USnareComponent::Of(const UObject* Context)
 
 AStarshipPawn* USnareComponent::Us() const { return Cast<AStarshipPawn>(GetOwner()); }
 
-ASpaceTraffic* USnareComponent::Traffic() const { for (TActorIterator<ASpaceTraffic> It(GetWorld()); It; ++It) { return *It; } return nullptr; }
+ASpaceTraffic* USnareComponent::Traffic() const
+{
+	TActorIterator<ASpaceTraffic> It(GetWorld());
+	return It ? *It : nullptr;
+}
 
 void USnareComponent::Say(EStation From, const FString& Words, int32 Grade) const
 {
