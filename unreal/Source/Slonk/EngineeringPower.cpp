@@ -74,6 +74,16 @@ void UShipSystemsComponent::SecureReserve()
 
 void UShipSystemsComponent::UpdatePower(float Seconds)
 {
+	if (Jumper!=NoneAssigned)
+	{
+		const auto& Pair=Conduits(Jumper);
+		if (Pair.Health[Pair.Active]>=.5f || GetSystem(Jumper).Integrity<=0.f)
+		{
+			Report(EStation::Engineering,SystemName(Jumper)+TEXT(" bypass removed. ")+
+				(Pair.Health[Pair.Active]>=.5f ? TEXT("Local feed restored.") : TEXT("Equipment offline.")));
+			Jumper=NoneAssigned;
+		}
+	}
 	SupplyGrid();
 	UpdateBasePower(Seconds);
 	DrawExtra();
@@ -136,6 +146,11 @@ FString UShipSystemsComponent::PowerReport() const
 		const FString Source=FeedFrom==NoneAssigned ? FString(TEXT("Shared")) : SystemName(FeedFrom);
 		Route=FString::Printf(TEXT("%s to %s, receiving %.0f percent"),*Source,*SystemName(FeedTo),100.f*GetSystem(FeedTo).Power);
 	}
+	if (Jumper!=NoneAssigned)
+	{
+		const FString Cable=FString::Printf(TEXT("%s bypass, receiving %.0f percent"),*SystemName(Jumper),100.f*GetSystem(Jumper).Power);
+		Route=FeedTo==NoneAssigned ? Cable : Route+TEXT(". ")+Cable;
+	}
 	const FString Load=Auxiliary==NoneAssigned ? FString() : TEXT(" on ")+SystemName(Auxiliary);
 	return FString::Printf(TEXT("%s. Battery %.0f percent%s."),*Route,100.f*Battery,*Load);
 }
@@ -152,7 +167,8 @@ void UShipSystemsComponent::SetSecondPriority(EShipSystem System)
 	if (System==RepairPriority) { RepairPriority=TeamTwo; }
 	TeamTwo=System;
 	AssignTeams();
-	Report(EStation::Engineering,FString::Printf(TEXT("Team two to %s."),*SystemName(System).ToLower()));
+	if (Working[1]==System) { Report(EStation::Engineering, TEXT("Team two. ")+TeamStatus(2)); }
+	else { Report(EStation::Engineering, SystemName(System)+TEXT(" ready. Team two will prioritize any new damage there.")); }
 }
 
 namespace
@@ -197,9 +213,12 @@ void UShipSystemsComponent::DamageConduit(EShipSystem System, int32 Side, float 
 	if (const int32 Step=DamageStep(Line); Step>Told)
 	{
 		Told=Step;
-		const FString Advice=Pair.Active!=Side ? TEXT("Standby line.") :
+		// (With both lines failing, what to do about this system: not about whichever the chief worries over most.)
+		const FString Remedy=Pair.Health[Pair.BestSide()]<.5f ? AdviceOn(System) : FString();
+		const FString Advice=!Remedy.IsEmpty() ? Remedy :
+			Pair.Active!=Side ? TEXT("Standby line.") :
 			Pair.BestSide()!=Side ? FString::Printf(TEXT("Switch to %s."),FeedSide(1-Side)) :
-			Line==0.f ? TEXT("Both lines severed. Request cross-feed.") : TEXT("In service.");
+			Line>0.f ? TEXT("In service.") : System==Jumper ? TEXT("Both lines severed. The bypass is carrying it.") : TEXT("Both lines severed.");
 		Report(EStation::Engineering,FString::Printf(TEXT("%s %s conduit at %.0f percent. %s"),
 			*SystemName(System),FeedSide(Side),Line*100.f,*Advice),FLinearColor(1.f,.57f,.3f));
 	}
@@ -291,7 +310,7 @@ void UShipSystemsComponent::BypassDamage()
 	{
 		auto& Pair=Lines[I];
 		const int32 Side=Pair.BestSide();
-		if (Pair.Health[Side]<=0.f) { ++Isolated; }
+		if (Pair.Health[Side]<=0.f && EBus(I)!=Jumper) { ++Isolated; }
 		if (Pair.Active==Side) { continue; }
 		Pair.Active=Side;
 		Moved^=uint8(1u<<I);   // (off its own line for the damage's sake, or back on it)

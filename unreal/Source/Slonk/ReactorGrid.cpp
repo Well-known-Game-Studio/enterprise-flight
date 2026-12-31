@@ -21,6 +21,8 @@ void UShipSystemsComponent::RestoreGrid(const FGridCondition& Saved)
 	Grid.Reactor=Within(Saved.Reactor);
 	Grid.Port=Within(Saved.Port);
 	Grid.Starboard=Within(Saved.Starboard);
+	Grid.Coolant=FMath::Clamp(Saved.Coolant,0,FGridCondition{}.Coolant);
+	Jumper=EShipSystem::Count;
 	Grid.Heat=FMath::IsFinite(Saved.Heat) ? Within(Saved.Heat) : 1.f;
 	Pushed=EShipSystem::Count;
 	ReactorTold=DamageStep(Grid.Reactor);
@@ -33,6 +35,11 @@ void UShipSystemsComponent::SupplyGrid()
 	for (int32 I=0; I<Systems.Num(); ++I)
 	{
 		Local[I]=FeedCapacity(EShipSystem(I));
+		if (Jumper==EShipSystem(I))
+		{
+			// The temporary cable bypasses the branch, never the regulator or trunk.
+			Local[I]=FMath::Min(.5f,2.f*Systems[I].Integrity);
+		}
 		Demand[Lines[I].Active]+=Local[I];
 	}
 
@@ -81,6 +88,7 @@ FString UShipSystemsComponent::CheckOverdrive(EShipSystem System) const
 {
 	if (System>=EShipSystem::Count) { return TEXT("Which system, Captain?"); }
 	if (Pushed!=EShipSystem::Count) { return TEXT("End the current overdrive first, Captain."); }
+	if (System==Jumper) { return TEXT("The bypass cannot carry overdrive current."); }
 	if (Grid.Heat>=.8f) { return TEXT("Too hot. Wait for the grid to cool below 80 percent."); }
 	if (bCrippled || PushRoom(System)<.1f) { return TEXT("Insufficient capacity. Repair or reroute the feed first."); }
 	return {};
@@ -90,6 +98,7 @@ bool UShipSystemsComponent::BeginOverdrive(EShipSystem System,float Roll)
 {
 	if (!CheckOverdrive(System).IsEmpty() || !FMath::IsFinite(Roll)) { return false; }
 	Pushed=System;
+	bWarnedHot=false;
 	// One exponential hazard threshold per run. A zero/one roll also lets
 	// automation cover a certain trip and a full run without flaky tests.
 	ExposureLeft=-FMath::Loge(FMath::Clamp(1.f-Roll,1.e-7f,1.f));
@@ -195,6 +204,11 @@ void UShipSystemsComponent::TickGrid(float DeltaTime,float Sim)
 		Pushed=EShipSystem::Count;
 		Grid.Heat=1.f;
 		Report(EStation::Engineering,TEXT("Thermal limit. Overdrive ended safely."));
+	}
+	else if (!bWarnedHot && Grid.Heat>=.6f)
+	{
+		bWarnedHot=true;
+		Report(EStation::Engineering,EngineeringAdvice(),FLinearColor(1.f,.6f,.22f));
 	}
 }
 

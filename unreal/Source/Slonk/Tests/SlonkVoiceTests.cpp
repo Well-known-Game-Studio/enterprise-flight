@@ -137,6 +137,11 @@ bool FSlonkVoiceSayingsTest::RunTest(const FString&)
 		{ TEXT("use starboard feed for sensors"), TEXT("power.starboard") }, { TEXT("repair shield conduits"), TEXT("repair.first") },
 		{ TEXT("send repair team two to warp drive conduits"), TEXT("repair.second") }, { TEXT("repair report"), TEXT("repair.report") },
 		{ TEXT("automatic repairs"), TEXT("repair.auto") },
+		{ TEXT("emergency bypass to shields"), TEXT("power.jumper") }, { TEXT("emergency bypass to life support"), TEXT("power.jumper") },
+		{ TEXT("disconnect bypass"), TEXT("power.unhook") }, { TEXT("engineering advice"), TEXT("power.advice") },
+		{ TEXT("what do you recommend"), TEXT("power.advice") }, { TEXT("flush the coolant"), TEXT("power.flush") },
+		{ TEXT("flush coolant"), TEXT("power.flush") }, { TEXT("coolant report"), TEXT("power.coolant") },
+		{ TEXT("cooling system status"), TEXT("power.coolant") },
 	};
 	for (const auto& Phrase : Exact)
 	{

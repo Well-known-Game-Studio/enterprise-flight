@@ -98,6 +98,7 @@ bool FSlonkTeamsTest::RunTest(const FString&)
 	using E=EShipSystem;
 	SlonkTest::FHelmStage M(TEXT("SlonkTeams"),1.f);
 	auto& Y=*M.Us->Systems;
+	Y.BuildCompartments();
 	Y.DevSetIntegrity(E::Warp,.2f);
 	Y.DevSetIntegrity(E::Impulse,.2f);
 	Y.DevSetIntegrity(E::Sensors,.2f);
@@ -105,8 +106,15 @@ bool FSlonkTeamsTest::RunTest(const FString&)
 	TestTrue(TEXT("a report in the same frame sees both jobs"),Y.WorkingTeam(E::Sensors)==1 && Y.WorkingTeam(E::Warp)==2);
 	Y.TickComponent(1.f,LEVELTICK_All,nullptr);
 	TestTrue(TEXT("teams have different jobs"),Y.WorkingTeam(E::Sensors)==1 && Y.WorkingTeam(E::Warp)==2 && !Y.WorkingTeam(E::Impulse));
-	TestTrue(TEXT("assignment affects progress"),Y.GetSystem(E::Sensors).Integrity>Y.GetSystem(E::Warp).Integrity &&
-		Y.GetSystem(E::Warp).Integrity>Y.GetSystem(E::Impulse).Integrity && Y.GetStores().SpareParts<1.f);
+	TestTrue(TEXT("travelling teams do not repair remotely"),Y.TeamETA(1)>0.f && Y.TeamETA(2)>0.f &&
+		!Y.GetSystem(E::Sensors).bRepairing && Y.GetSystem(E::Sensors).Integrity==.2f && Y.GetStores().SpareParts==1.f);
+	SlonkOrders::Hear(*M.Us,TEXT("Repair report"));
+	TestTrue(TEXT("reports ETA while en route"),Y.GetLog().Last().Text.Contains(TEXT("ETA")));
+	for (int32 I=0; I<1200 && (Y.TeamETA(1)>0.f || Y.TeamETA(2)>0.f); ++I) { Y.TickComponent(.05f,LEVELTICK_All,nullptr); }
+	const float Sensors=Y.GetSystem(E::Sensors).Integrity, Warp=Y.GetSystem(E::Warp).Integrity;
+	for (int32 I=0; I<40; ++I) { Y.TickComponent(.05f,LEVELTICK_All,nullptr); }
+	TestTrue(TEXT("rates after arrival"),Y.GetSystem(E::Sensors).Integrity-Sensors>Y.GetSystem(E::Warp).Integrity-Warp &&
+		Y.GetSystem(E::Warp).Integrity>Warp && Y.GetSystem(E::Impulse).Integrity==.2f && Y.GetStores().SpareParts<1.f);
 	Y.SetRepairPriority(E::Warp);
 	TestTrue(TEXT("reassignment swaps teams"),Y.SecondPriority()==E::Sensors);
 	Y.DevSetIntegrity(E::Warp,1.f);
@@ -125,6 +133,7 @@ bool FSlonkConduitTest::RunTest(const FString&)
 	using E=EShipSystem;
 	SlonkTest::FHelmStage M(TEXT("SlonkConduits"),1.f);
 	auto& Y=*M.Us->Systems;
+	Y.BuildCompartments();
 	auto Command=[&](const TCHAR* Words)
 	{
 		FOrder O;
@@ -181,6 +190,7 @@ bool FSlonkConduitTest::RunTest(const FString&)
 		Copy.Conduits(E::Warp).Active==1);
 	TestTrue(TEXT("dispatch to line by voice"),Command(TEXT("Repair shield conduits")) && Y.WorkingTeam(E::Shields)==1);
 	Y.RepairPerSecond=1.f;
+	for (int32 I=0; I<1200 && Y.TeamETA(1)>0.f; ++I) { Y.TickComponent(.05f,LEVELTICK_All,nullptr); }
 	Y.TickComponent(.05f,LEVELTICK_All,nullptr);
 	TestTrue(TEXT("crew repairs selected line first, consumes parts"),Y.Conduits(E::Shields).Health[1]>0.f &&
 		Y.Conduits(E::Shields).Health[0]==0.f && Y.GetStores().SpareParts<1.f);
@@ -346,6 +356,166 @@ bool FSlonkGridTripTest::RunTest(const FString&)
 	Y.RepairPerSecond=1.f;
 	Y.TickComponent(.1f,LEVELTICK_All,nullptr);
 	TestTrue(TEXT("grid repairs draw on stores"),Y.GridState().Reactor>Z.GridState().Reactor && Y.GetStores().SpareParts<1.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkDispatchTest,"Slonk.Engineering.Dispatch",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FSlonkDispatchTest::RunTest(const FString&)
+{
+	using E=EShipSystem;
+	SlonkTest::FHelmStage M(TEXT("Dispatch"),1.f);
+	auto& Y=*M.Us->Systems;
+	Y.BuildCompartments();
+	Y.DevSetIntegrity(E::Sensors,.1f);
+	Y.SetRepairPriority(E::Sensors);
+	const float Start=Y.TeamETA(1);
+	for (int32 I=0; I<100; ++I) { Y.TickComponent(.05f,LEVELTICK_All,nullptr); }
+	Y.SetRepairPriority(E::Sensors);
+	TestTrue(TEXT("repeating an order preserves progress"),Start>20.f && FMath::IsNearlyEqual(Y.TeamETA(1),Start-5.f,.005f));
+	Y.DevSetIntegrity(E::Warp,.2f);
+	Y.SetRepairPriority(E::Warp);
+	TestTrue(TEXT("recall starts partway along original route"),Y.TeamETA(1)>1.f && Y.TeamETA(1)<Start);
+	Y.RestoreDamage(false,{});
+	for (auto& Bay : Y.MutableCompartments()) { if (Bay.Name==TEXT("Port nacelle")) { Bay.Damage=.8f; } }
+	Y.DevSetIntegrity(E::Warp,.25f);
+	Y.SetRepairPriority(E::Warp);
+	TestTrue(TEXT("actual damaged space determines route"),Y.TeamStatus(1).Contains(TEXT("Port nacelle")) && Y.TeamETA(1)>Start);
+	// Arrived and at work, they are not marched off because the other nacelle is struck harder.
+	for (int32 I=0; I<4000 && Y.TeamETA(1)>0.f; ++I) { Y.TickComponent(.05f,LEVELTICK_All,nullptr); }
+	for (auto& Bay : Y.MutableCompartments()) { if (Bay.Name==TEXT("Starboard nacelle")) { Bay.Damage=1.f; } }
+	Y.TickComponent(.05f,LEVELTICK_All,nullptr);
+	TestTrue(TEXT("a crew at work stays at it"),Y.TeamETA(1)==0.f && Y.TeamStatus(1).Contains(TEXT("Port nacelle")));
+	// Both crews are out on the chief's own choice when the air fails: the lesser job waits.
+	Y.RestoreDamage(false,{});
+	Y.DevSetIntegrity(E::Phasers,.3f);
+	Y.DevSetIntegrity(E::Sensors,.6f);
+	Y.TickComponent(.05f,LEVELTICK_All,nullptr);
+	TestTrue(TEXT("both are out"),Y.WorkingTeam(E::Phasers)==1 && Y.WorkingTeam(E::Sensors)==2);
+	Y.DevSetIntegrity(E::LifeSupport,.2f);
+	Y.TickComponent(.05f,LEVELTICK_All,nullptr);
+	TestTrue(TEXT("the air interrupts the lesser job"),Y.WorkingTeam(E::Phasers)==1 && Y.WorkingTeam(E::LifeSupport)==2);
+	Y.RestoreDamage(false,{});
+	Y.DevSetIntegrity(E::Phasers,.3f);
+	Y.DevSetIntegrity(E::Sensors,.6f);
+	Y.SetRepairPriority(E::Phasers);
+	Y.SetSecondPriority(E::Sensors);
+	Y.DevSetIntegrity(E::LifeSupport,.2f);
+	Y.TickComponent(.05f,LEVELTICK_All,nullptr);
+	TestTrue(TEXT("the captain's orders stand"),Y.WorkingTeam(E::Phasers)==1 && Y.WorkingTeam(E::Sensors)==2);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkBypassTest,"Slonk.Engineering.EmergencyBypass",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FSlonkBypassTest::RunTest(const FString&)
+{
+	using E=EShipSystem;
+	SlonkTest::FHelmStage M(TEXT("Bypass"),1.f);
+	auto& Y=*M.Us->Systems;
+	Y.BuildCompartments();
+	Y.DamageConduit(E::Shields,0,1.f);
+	TestTrue(TEXT("recommend intact alternate first"),!Y.FitBypass(E::Shields) && Y.EngineeringAdvice().Contains(TEXT("starboard")));
+	Y.DamageConduit(E::Shields,1,1.f);
+	TestTrue(TEXT("recommend bypass"),Y.EngineeringAdvice().Contains(TEXT("bypass")));
+	const float Before=Y.Output();
+	SlonkOrders::Hear(*M.Us,TEXT("Emergency bypass to shields"));
+	TestTrue(TEXT("trunk carries bypass even with both branches out"),Y.BypassLoad()==E::Shields &&
+		Y.Output()==Before+.5f && Y.GetSystem(E::Shields).Power==.5f && Y.Conduits(E::Shields).Worst()==0.f);
+	TestTrue(TEXT("report identifies temporary supply"),Y.PowerReport().Contains(TEXT("Shields bypass")) &&
+		!Y.PowerReport().Contains(TEXT("Local feeds")));
+	TestFalse(TEXT("no overdrive on the jumper"),Y.BeginOverdrive(E::Shields,1.f));
+	Y.DamageConduit(E::Sensors,0,1.f);
+	Y.DamageConduit(E::Sensors,1,1.f);
+	TestTrue(TEXT("the advice is about what was hit"),Y.GetLog().Last().Text.Contains(TEXT("Sensors")) && Y.GetLog().Last().Text.Contains(TEXT("emergency power to sensors")));
+	TestFalse(TEXT("one portable cable"),Y.FitBypass(E::Sensors));
+	Y.UseReserve(E::LifeSupport);
+	Y.DamageConduit(E::Warp,0,1.f);
+	Y.DamageConduit(E::Warp,1,1.f);
+	TestTrue(TEXT("the battery stays on the air, and a dead line is not in service"),Y.GetLog().Last().Text.Contains(TEXT("Both lines severed")) &&
+		!Y.EngineeringAdvice().Contains(TEXT("emergency power")));
+	Y.SecureReserve();
+	SlonkOrders::Hear(*M.Us,TEXT("Disconnect bypass"));
+	TestTrue(TEXT("disconnect restores cut"),Y.GetSystem(E::Shields).Power==0.f);
+	TestFalse(TEXT("no cable, nothing to disconnect"),SlonkOrders::Why(*M.Us,SlonkOrders::FOrder(TEXT("power.unhook"))).IsEmpty());
+	Y.FitBypass(E::Shields);
+	Y.RepairPerSecond=1.f;
+	for (int32 I=0; I<1200 && Y.BypassLoad()==E::Shields; ++I) { Y.TickComponent(.05f,LEVELTICK_All,nullptr); }
+	TestTrue(TEXT("automatic removal when repaired"),Y.BypassLoad()==E::Count && Y.GetSystem(E::Shields).Power>=.5f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkAdviceTest,"Slonk.Engineering.BlackoutAdvice",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FSlonkAdviceTest::RunTest(const FString&)
+{
+	using E=EShipSystem;
+	SlonkTest::FHelmStage M(TEXT("GridAdvice"),1.f);
+	auto& Y=*M.Us->Systems;
+	FGridCondition Blackout;
+	Blackout.Port=0.f;
+	Y.RestoreGrid(Blackout);
+	TestTrue(TEXT("healthy branch on dead trunk"),Y.EngineeringAdvice().Contains(TEXT("Switch life support to starboard")));
+	Y.DamageConduit(E::LifeSupport,0,1.f);
+	Blackout.Reactor=0.f;
+	Y.RestoreGrid(Blackout);
+	TestTrue(TEXT("no generation needs the battery"),Y.EngineeringAdvice().Contains(TEXT("emergency power to life support")));
+	Y.UseReserve(E::LifeSupport);
+	TestTrue(TEXT("preserve the live battery feed"),Y.EngineeringAdvice().Contains(TEXT("Keep life support")));
+	{
+		// Enough for every system to get by on, and the battery on the air: it is not offered to another.
+		FGridCondition Weak;
+		Weak.Reactor=.8f;
+		Y.RestoreDamage(false,{});
+		Y.RestoreGrid(Weak);
+		TestTrue(TEXT("the battery is offered"),Y.EngineeringAdvice().Contains(TEXT("Use the battery")));
+		Y.UseReserve(E::LifeSupport);
+		TestTrue(TEXT("unless the air is on it"),Y.EngineeringAdvice().Contains(TEXT("Reactor at capacity")) && !Y.EngineeringAdvice().Contains(TEXT("battery")));
+	}
+	Y.RestoreDamage(false,{},0.f);
+	Y.RestoreGrid(Blackout);
+	TestTrue(TEXT("exhausted reserve"),Y.EngineeringAdvice().Contains(TEXT("battery empty")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCoolantTest,"Slonk.Engineering.Coolant",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FSlonkCoolantTest::RunTest(const FString&)
+{
+	using E=EShipSystem;
+	SlonkTest::FHelmStage M(TEXT("Coolant"),1.f);
+	auto& Y=*M.Us->Systems;
+	TestFalse(TEXT("no waste on cold grid"),Y.FlushCoolant());
+	Y.BeginOverdrive(E::Warp,1.f);
+	const int32 Initial=Y.GetLogRevision();
+	for (int32 I=0; I<200; ++I) { Y.TickComponent(.05f,LEVELTICK_All,nullptr); }
+	TestTrue(TEXT("one warning per burst"),Y.GetLogRevision()==Initial+1 && Y.GetLog().Last().Text.Contains(TEXT("End overdrive")));
+	const float Hot=Y.GridState().Heat;
+	SlonkOrders::Hear(*M.Us,TEXT("Flush coolant"));
+	TestTrue(TEXT("voice flush stops override"),Y.GridState().Coolant==3 && Y.PushedSystem()==E::Count &&
+		FMath::IsNearlyEqual(Y.GridState().Heat,Hot-.35f));
+	auto* Save=NewObject<USlonkFleetSaveGame>();
+	UHullScarComponent::Capture(M.Us,Save->FlagshipDamage);
+	TArray<uint8> Bytes;
+	if (!TestTrue(TEXT("serialize"),UGameplayStatics::SaveGameToMemory(Save,Bytes))) { return false; }
+	auto* ReadBack=Cast<USlonkFleetSaveGame>(UGameplayStatics::LoadGameFromMemory(Bytes));
+	if (!TestNotNull(TEXT("load"),ReadBack)) { return false; }
+	Y.RestoreDamage(false,{});
+	UHullScarComponent::Restore(M.Us,ReadBack->FlagshipDamage);
+	TestEqual(TEXT("coolant persists"),Y.GridState().Coolant,3);
+	for (int32 I=0; I<3; ++I)
+	{
+		Y.BeginOverdrive(E::Phasers,1.f);
+		Y.TickComponent(3.f,LEVELTICK_All,nullptr);
+		TestTrue(TEXT("one charge per burst"),Y.FlushCoolant());
+	}
+	Y.BeginOverdrive(E::Impulse,1.f);
+	Y.TickComponent(3.f,LEVELTICK_All,nullptr);
+	TestTrue(TEXT("empty flush does not silently cancel"),!Y.FlushCoolant() && Y.PushedSystem()==E::Impulse);
 	return true;
 }
 

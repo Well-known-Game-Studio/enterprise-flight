@@ -340,6 +340,13 @@ bool FSlonkUIEngineeringTest::RunTest(const FString&)
 	ULcarsPanel::StandInShip=Us;
 	auto* Panel=S.Open<UEngineeringPanel>();
 	auto* Sys=Us->Systems.Get();
+	TestTrue(TEXT("chief responds"),Panel->ClickButton(TEXT("Engineering advice")) && Sys->GetLog().Last().Text.Contains(TEXT("stable")));
+	TestTrue(TEXT("coolant available"),Panel->ClickButton(TEXT("Coolant report")) && Sys->GetLog().Last().Text.Contains(TEXT("4 of 4")));
+	Sys->DamageConduit(EShipSystem::Sensors,0,1.f);
+	Sys->DamageConduit(EShipSystem::Sensors,1,1.f);
+	TestTrue(TEXT("connect bypass"),Panel->ClickButton(TEXT("Emergency bypass to Sensors")) && Sys->BypassLoad()==EShipSystem::Sensors);
+	TestTrue(TEXT("remove bypass"),Panel->ClickButton(TEXT("Emergency bypass to Sensors")) && Sys->BypassLoad()==EShipSystem::Count);
+	Sys->RestoreDamage(false,{});
 	TestTrue(TEXT("grid readout"),Panel->ClickButton(TEXT("Reactor report")) && Sys->GetLog().Last().Text.Contains(TEXT("Reactor")));
 	Sys->BeginOverdrive(EShipSystem::Impulse,1.f);
 	TestTrue(TEXT("restore limits"),Panel->ClickButton(TEXT("End overdrive")) && Sys->PushedSystem()==EShipSystem::Count);

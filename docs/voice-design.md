@@ -17,6 +17,8 @@ Try “Transfer power from phasers to shields”, then “Power report”. See [
 
 “Reactor report” checks the load and heat. “Overdrive shields” deliberately exceeds safe limits. The recognizer uses the stricter confidence threshold for starting overdrive. Say “End overdrive” to stop or “Restore safe limits” to cancel the burst. [Engineering](engineering.md) explains the risks and how the sensor circuit extends hailing range.
 
+Ask for “Engineering advice” or a “Repair report” to hear the current recommendation or team ETAs. If both feeds fail, say “Emergency bypass to shields” and later “Disconnect bypass”. “Cooling system status” or “Coolant report” checks stores. Try “Flush the cooling system” if “Flush coolant” is hard to recognize. This order uses the stricter confidence threshold because it consumes a charge and ends any active burst.
+
 ## 1. What happens to a sound
 
 1. **The microphone** (`CaptainsVoice`) is the system's own. It is open only while somebody is listened to, and never while

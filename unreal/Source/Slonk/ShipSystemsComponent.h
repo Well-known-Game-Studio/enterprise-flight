@@ -223,6 +223,17 @@ public:
 	FString PowerReport() const;
 	void SetSecondPriority(EShipSystem System);
 	EShipSystem SecondPriority() const { return TeamTwo; }
+	// Team numbers match the two crew stations on the engineering board.
+	float TeamETA(int32 Team) const;
+	FString TeamStatus(int32 Team) const;
+	EShipSystem BypassLoad() const { return Jumper; }
+	FString CheckBypass(EShipSystem System) const;
+	bool FitBypass(EShipSystem System);
+	void ReleaseBypass();
+	FString CoolantReport() const;
+	FString CheckFlush() const;
+	bool FlushCoolant();
+	FString EngineeringAdvice() const;
 	int32 WorkingTeam(EShipSystem System) const;
 	/** Count releases both assignments to the chief engineer. */
 	UFUNCTION(BlueprintCallable, Category = "Ship|Orders") void SetRepairPriority(EShipSystem System);
@@ -368,6 +379,21 @@ private:
 	void WatchBreakers(float Seconds);
 	float Urgency(int32 Index) const;
 	float RepairConduits(int32 Index, float Work);
+	struct FRepairParty
+	{
+		bool Started = false;
+		FVector Position = FVector::ZeroVector;
+		FVector Goal = FVector::ZeroVector;
+		FString Destination;
+		float Remaining = 0.f;
+	};
+	FRepairParty Parties[2];
+	void DispatchTeams();
+	/** What the chief would do about one system short of power or worn out; nothing when there is nothing to be done. */
+	FString AdviceOn(EShipSystem Load) const;
+	float MoveTeam(int32 Slot, float Seconds);
+	EShipSystem Jumper = EShipSystem::Count;
+	bool bWarnedHot = false;
 	FGridCondition Grid;
 	EShipSystem Pushed = EShipSystem::Count;
 	float Draw[2] = {4.f,3.f};

@@ -632,6 +632,9 @@ void UShipSystemsComponent::FinishResupply()
 	bCrippled = false;
 	Crew.Fit = Crew.Complement; Crew.Injured = 0.f; Crew.Critical = 0.f; Crew.Dead = 0.f;
 	Stores.SpareParts = 1.f; Stores.MedicalSupplies = 1.f; bPartsOutReported = false; bSuppliesOutReported = false;
+	Parties[0]=Parties[1]=FRepairParty{};
+	Jumper=EShipSystem::Count;
+	bWarnedHot=false;
 	Grid=FGridCondition{};
 	Pushed=EShipSystem::Count;
 	// (And every load on its own line again, whoever moved it.)
@@ -639,7 +642,8 @@ void UShipSystemsComponent::FinishResupply()
 	Moved=0;
 	for (auto& Told : LineTold) { Told[0]=Told[1]=0; }
 	ReactorTold=0;
-	for (FShipSystemState& St : Systems) { St.Integrity = 1.f; }
+	for (FShipSystemState& St : Systems) { St.Integrity = 1.f; St.bRepairing=false; }
+	AssignTeams();
 	for (FHurtTold& H : Hurts) { H = FHurtTold(); }
 	for (FOfficer& O : Officers) { O.bInjured = false; O.RecoverSeconds = 0.f; }
 	if (S)
@@ -703,8 +707,12 @@ void UShipSystemsComponent::RestoreDamage(bool bDisabled, TConstArrayView<float>
 	for (int32 Index = 0; Index < Systems.Num(); ++Index)
 	{
 		const float Value = Values.IsValidIndex(Index) && FMath::IsFinite(Values[Index]) ? Values[Index] : 1.f;
+		Systems[Index].bRepairing=false;
 		Systems[Index].Integrity = FMath::Clamp(Value, 0.f, MendsTo(static_cast<EShipSystem>(Index)));
 	}
+	Parties[0]=Parties[1]=FRepairParty{};
+	Jumper=EShipSystem::Count;
+	bWarnedHot=false;
 	Grid=FGridCondition{};
 	Pushed=EShipSystem::Count;
 	Battery = FMath::IsFinite(Charge) ? FMath::Clamp(Charge,0.f,1.f) : 0.f;
@@ -712,7 +720,7 @@ void UShipSystemsComponent::RestoreDamage(bool bDisabled, TConstArrayView<float>
 	for (int32 I=0; I<Systems.Num(); ++I) { Lines[I]=FShipConduits{}; Lines[I].Active=I%2; LineTold[I][0]=LineTold[I][1]=0; DeadLine[I]=0.f; }
 	ReactorTold=0;
 	Moved=0;
-	RepairPriority = TeamTwo = EShipSystem::Count;
+	Working[0]=Working[1]=RepairPriority=TeamTwo=EShipSystem::Count;
 	ShieldHeld = EffectAt(EShipSystem::Shields, 1.f);   // (a ship loaded on a cut line has the same moment to switch)
 	AssignTeams();
 	UpdatePower(0.f);
@@ -776,8 +784,30 @@ void UShipSystemsComponent::AssignTeams()
 	{
 		return Sys<EShipSystem::Count && (Systems[int32(Sys)].Integrity<MendsTo(Sys) || Conduits(Sys).Worst()<1.f);
 	};
+	const EShipSystem Prior[2]={Working[0],Working[1]};
 	Working[0] = NeedsWork(RepairPriority) ? RepairPriority : EShipSystem::Count;
 	Working[1] = NeedsWork(TeamTwo) ? TeamTwo : EShipSystem::Count;
+	// Finish a dispatch before chasing a worse reading on another deck.
+	// An explicit order can still recall either crew immediately.
+	for (int32 I=0; I<2; ++I)
+	{
+		if (Working[I]==EShipSystem::Count && NeedsWork(Prior[I]) && Working[1-I]!=Prior[I]) { Working[I]=Prior[I]; }
+	}
+	// Except for the air. When it is failing and nobody is on it, the chief takes the
+	// crew with the lesser job off it, though never off one the captain gave.
+	const EShipSystem Air=EShipSystem::LifeSupport;
+	if (NeedsWork(Air) && Urgency(int32(Air))<0.f && Working[0]!=Air && Working[1]!=Air)
+	{
+		int32 Spare=INDEX_NONE;
+		float Least=-1.f;
+		for (int32 I=0; I<2; ++I)
+		{
+			const bool bOrdered=Working[I]!=EShipSystem::Count && Working[I]==(I==0 ? RepairPriority : TeamTwo);
+			const float Need=Working[I]==EShipSystem::Count ? 2.f : Urgency(int32(Working[I]));
+			if (!bOrdered && Need>Least) { Least=Need; Spare=I; }
+		}
+		if (Spare!=INDEX_NONE) { Working[Spare]=Air; }
+	}
 	for (EShipSystem& Job : Working)
 	{
 		if (Job!=EShipSystem::Count) { continue; }
@@ -793,12 +823,14 @@ void UShipSystemsComponent::AssignTeams()
 			}
 		}
 	}
+	DispatchTeams();
 }
 
 void UShipSystemsComponent::TickRepairs(float DeltaTime)
 {
 	for (FCompartment& K : Compartments) { K.Damage = FMath::Max(0.f, K.Damage - RepairPerSecond * 0.6f * CrewFactor() * DeltaTime); }
 	AssignTeams();
+	const float AtSite[2]={MoveTeam(0,DeltaTime),MoveTeam(1,DeltaTime)};
 	// Nothing broken: the team patches the hull, slowly.
 	if (Working[0]==EShipSystem::Count && Working[1]==EShipSystem::Count)
 	{
@@ -826,13 +858,14 @@ void UShipSystemsComponent::TickRepairs(float DeltaTime)
 		FShipSystemState& St = Systems[i];
 		const int32 Team = WorkingTeam(EShipSystem(i));
 		const float Best = MendsTo((EShipSystem)i);
-		St.bRepairing = Team!=0;
+		St.bRepairing = Team && TeamETA(Team)<=0.f;
+		if (!Team || AtSite[Team-1]<=0.f) { continue; }
 		if (St.Integrity < Best || Lines[i].Worst()<1.f)
 		{
 			const float Before = St.Integrity;
 			// Repairs use spare parts; with the lockers empty the team cannibalises, at a quarter of the pace.
 			const float PartsK = Stores.SpareParts > 0.f ? 1.f : 0.25f;
-			const float Work = RepairPerSecond * (Team==1 ? 1.f : Team==2 ? .67f : .33f) * CrewFactor() * PartsK * DeltaTime;
+			const float Work = RepairPerSecond * (Team==1 ? 1.f : .67f) * CrewFactor() * PartsK * AtSite[Team-1];
 			// Split a single work budget. Chassis repairs keep progressing even with two broken lines.
 			const float Need = FMath::Max(0.f,Best-Before);
 			const float Used = RepairConduits(i, Work-FMath::Min(Need,Work*.4f));
@@ -1083,6 +1116,7 @@ void UShipSystemsComponent::DivertPower(EShipSystem To)
 
 void UShipSystemsComponent::BalancePower()
 {
+	Jumper=EShipSystem::Count;
 	Pushed=EShipSystem::Count;
 	FeedFrom = FeedTo = Auxiliary = EShipSystem::Count;
 	UpdatePower(0.f);
@@ -1097,7 +1131,8 @@ void UShipSystemsComponent::SetRepairPriority(EShipSystem System)
 	RepairPriority = System;
 	AssignTeams();
 	if (System == EShipSystem::Count) { Report(EStation::Engineering, TEXT("Damage control on the worst of it, as I see fit.")); }
-	else { Report(EStation::Engineering, FString::Printf(TEXT("Team one to %s."), *SystemName(System).ToLower())); }
+	else if (Working[0]==System) { Report(EStation::Engineering, TEXT("Team one. ")+TeamStatus(1)); }
+	else { Report(EStation::Engineering, SystemName(System)+TEXT(" ready. Team one will prioritize any new damage there.")); }
 }
 
 bool UShipSystemsComponent::HandleOrder(const TArray<FString>& Args, FString& OutReply)
