@@ -5,6 +5,7 @@
 #include "HAL/FileManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/FileHelper.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/SecureHash.h"
 #include "Sound/SoundWaveProcedural.h"
 
@@ -45,7 +46,8 @@ struct FBridgeSpeechState
 {
 	FProcHandle Worker;
 	FString Queue, Cache, Bank;
-	bool bQwen = false, bReadLive = false;
+	FString Model;
+	bool bReadLive = false;
 	BridgeSpeech::FLine Stream;
 	int32 Sent = 0;
 	TFuture<TArray<uint8>> Tail;
@@ -170,41 +172,52 @@ void UCrewSpeech::Initialize(FSubsystemCollectionBase& Collection)
 	FString Root;
 	if (!FParse::Value(FCommandLine::Get(), TEXT("CrewVoiceRoot="), Root) || FPaths::IsRelative(Root) ||
 		IsRunningCommandlet() || FParse::Param(FCommandLine::Get(), TEXT("nosound"))) { return; }
-	const bool bQwen = FParse::Param(FCommandLine::Get(), TEXT("CrewQwen"));
-#if !PLATFORM_MAC
-	if (bQwen)
+	// Only the trusted registry chooses an interpreter. The command line selects a section.
+	const FString Tools = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("../tools/crew_speech"));
+	FString Model;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("CrewVoiceModel="), Model))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("CrewQwen requires the Mac MLX worker. Keeping text."));
+		Model = FParse::Param(FCommandLine::Get(), TEXT("CrewQwen")) ? TEXT("qwen") : TEXT("kokoro");
+	}
+	Model.ToLowerInline();
+	FConfigFile Registry;
+	Registry.Read(Tools / TEXT("models.ini"));
+	FString Environment, Revision, MacOnly, Banks;
+	Registry.GetString(*Model, TEXT("MacOnly"), MacOnly);
+	Registry.GetString(*Model, TEXT("Banks"), Banks);
+	if (Model.IsEmpty() || Model.Len() > 48 || Model.GetCharArray().ContainsByPredicate(
+		[](TCHAR C) { return C && !FChar::IsAlnum(C) && C != '_'; }) ||
+		!Registry.GetString(*Model, TEXT("Environment"), Environment) ||
+		!Registry.GetString(*Model, TEXT("Revision"), Revision) || !Revision.IsNumeric() ||
+		(!PLATFORM_MAC && MacOnly == TEXT("yes")))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("CrewSpeech model unavailable on this platform. Keeping text."));
 		return;
 	}
-#endif
 #if PLATFORM_WINDOWS
-	const FString Python = Root / TEXT(".venv/Scripts/python.exe");
+	const FString Python = Root / Environment / TEXT("Scripts/python.exe");
 #else
-	const FString Python = Root / (bQwen ? TEXT("mlx/bin/python") : TEXT(".venv/bin/python"));
+	const FString Python = Root / Environment / TEXT("bin/python");
 #endif
-	const FString Script = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() /
-		TEXT("../tools/crew_speech") / (bQwen ? TEXT("live_qwen.py") : TEXT("worker.py")));
+	const FString Script = Tools / TEXT("worker.py");
 	const FString Base = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() /
-		(bQwen ? TEXT("CrewSpeech/qwen1") : TEXT("CrewSpeech/v3")));
+		TEXT("CrewSpeech") / Model / Revision);
 	const FString Queue = Base / FGuid::NewGuid().ToString();
-	if (!FPaths::FileExists(Python) || !FPaths::FileExists(Script) || (bQwen ?
-		!FPaths::FileExists(Root / TEXT("qwen/config.json")) :
-		(!FPaths::FileExists(Root / TEXT("voices.bin")) || !FPaths::FileExists(Root / TEXT("kokoro.onnx")))) || !IFileManager::Get().MakeDirectory(*Queue, true) ||
+	if (!FPaths::FileExists(Python) || !FPaths::FileExists(Script) || !IFileManager::Get().MakeDirectory(*Queue, true) ||
 		!FFileHelper::SaveStringToFile(TEXT("1"), *(Queue / TEXT("alive"))))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("CrewSpeech unavailable. Check the voice environment and Saved directory."));
 		return;
 	}
-	const FString Args = FString::Printf(TEXT("-I -u \"%s\" \"%s\" \"%s\""), *Script, *Root, *Queue);
+	const FString Args = FString::Printf(TEXT("-I -u \"%s\" \"%s\" \"%s\" %s"), *Script, *Root, *Queue, *Model);
 	State = MakeShared<FBridgeSpeechState>();
 	State->Queue = Queue;
-	State->bQwen = bQwen;
+	State->Model = Model;
 	State->Cache = Base / TEXT("clips");
 	// A bank is an optional, explicitly selected set of offline performances. The
 	// normal cache remains independent so disabling it never changes anyone's voice.
 	FString Bank;
-	if (!bQwen && FParse::Value(FCommandLine::Get(), TEXT("CrewVoiceBank="), Bank) && !Bank.IsEmpty() &&
+	if (Banks == TEXT("yes") && FParse::Value(FCommandLine::Get(), TEXT("CrewVoiceBank="), Bank) && !Bank.IsEmpty() &&
 		Bank.Len() <= 48 && !Bank.GetCharArray().ContainsByPredicate([](TCHAR C) { return C && !FChar::IsAlnum(C) && C != '-' && C != '_'; }))
 	{
 		State->Bank = Root / TEXT("Banks") / Bank;
@@ -250,7 +263,7 @@ void UCrewSpeech::Deinitialize()
 	Super::Deinitialize();
 }
 
-void UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool bEmergency, bool bWarm, FString* Caption, bool bAside)
+void UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool bEmergency, bool bWarm, FString* Caption, bool bAside, ECrewSpeechAct Act)
 {
 	if (!State || Text.IsEmpty() || !Member.IsFit()) { return; }
 	auto& S = *State;
@@ -268,7 +281,12 @@ void UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool bEm
 	}
 	const FString Profile = FString::Printf(TEXT("%u\n%s\n%s\n%s\n%s\n"), VoiceSeed(Member), Bank,
 		*Member.Species.Replace(TEXT("\n"),TEXT(" ")).Replace(TEXT("\r"),TEXT(" ")), *Tone, *Style(Member));
-	const FString Id = BridgeSpeech::Digest(Profile + Phrase);
+	// Automatic delivery retains the seven-field bank key and the original take seed.
+	static const TCHAR* const Acts[] = { TEXT(""), TEXT("\nreport"), TEXT("\nwarning"), TEXT("\norder"),
+		TEXT("\nquestion"), TEXT("\nreadout"), TEXT("\nrecovery") };
+	if (int32(Act) >= int32(UE_ARRAY_COUNT(Acts))) { return; }
+	const TCHAR* Direction = Acts[int32(Act)];
+	const FString Id = BridgeSpeech::Digest(Profile + Phrase + Direction);
 #if WITH_DEV_AUTOMATION_TESTS
 	if (!bWarm && S.LastLine.IsEmpty())
 	{
@@ -285,7 +303,7 @@ void UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool bEm
 		if (Caption) { *Caption = Phrase; }
 	}
 	// One consistent emergency call can be prepared before it is needed.
-	const FString Payload = Profile + FString::FromInt(bEmergency ? 0 : Take) + TEXT("\n") + Phrase;
+	const FString Payload = Profile + FString::FromInt(bEmergency ? 0 : Take) + TEXT("\n") + Phrase + Direction;
 	BridgeSpeech::FLine Line;
 	Line.Key = BridgeSpeech::Digest(Payload);
 	Line.Label = Member.FullName();
@@ -333,9 +351,9 @@ void UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool bEm
 	}
 	if (!Line.bCached)
 	{
-		const FString Suffix = S.bQwen ? FString(TEXT("-")) + FGuid::NewGuid().ToString() : FString();
+		const FString Suffix = FString(TEXT("-")) + FGuid::NewGuid().ToString();
 		const FString Stem = S.Queue / ((bWarm ? TEXT("2-") : bEmergency ? TEXT("0-") : TEXT("1-")) + Line.Key + Suffix);
-		if (S.bQwen && !bWarm && !Line.bAside) { Line.Live = Stem + TEXT(".live"); }
+		if (!bWarm && !Line.bAside) { Line.Live = Stem + TEXT(".live"); }
 		Line.Failure = Stem + TEXT(".error");
 		IFileManager::Get().Delete(*Line.Failure);
 		Line.Job = Stem + TEXT(".job");
@@ -529,7 +547,7 @@ bool UCrewSpeech::Pump(float DeltaTime)
 			UE_LOG(LogTemp, Log, TEXT("CrewSpeech play %s %s %s %s delay=%.3f duration=%.3f lane=%s source=%s"),
 				*Line.Label, *Line.Tone, Line.bCached ? TEXT("hit") : TEXT("miss"), *Line.Key,
 				Now - Line.Start, Buffered, Line.bAside ? TEXT("aside") : TEXT("direct"),
-				S.bReadLive ? TEXT("stream") : S.bQwen ? TEXT("qwen") : Line.bBank ? TEXT("bank") : TEXT("local"));
+				S.bReadLive ? TEXT("stream") : Line.bBank ? TEXT("bank") : *S.Model);
 		}
 	}
 	S.Pending.RemoveAt(0);

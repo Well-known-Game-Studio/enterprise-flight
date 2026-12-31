@@ -8,6 +8,9 @@ struct FCrewMember;
 struct FBridgeSpeechState;
 class UAudioComponent;
 
+// What the officer is doing is independent of mood and mixer priority.
+enum class ECrewSpeechAct : uint8 { Auto, Report, Warning, Order, Question, Readout, Recovery };
+
 /** Optional development voice output. The regular bridge log is always immediate. */
 UCLASS()
 class SLONK_API UCrewSpeech : public UGameInstanceSubsystem
@@ -19,7 +22,7 @@ public:
 
 	// Only pass actual roster members, never names inferred from incoming transmissions.
 	void Speak(const FCrewMember& Member, const FString& Text, bool bEmergency, bool bWarm = false, FString* Caption = nullptr,
-		bool bAside = false);
+		bool bAside = false, ECrewSpeechAct Act = ECrewSpeechAct::Auto);
 	static float Handoff(const FString& Tone, bool bSameSpeaker, bool bEmergency);
 	static bool AllowAside(bool bAlarm, bool bOccupied, bool bSameSpeaker, double Age);
 	static FString Style(const FCrewMember& Member);

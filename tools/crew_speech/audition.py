@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from worker import performance_model, RATE, render
+from speech import load_adapter, RATE, plan
 
 
 def officer(identity, bank):
@@ -56,7 +56,7 @@ def programme():
 
 def main(root, out):
     out.mkdir(parents=True, exist_ok=True)
-    model = performance_model(str(root / 'kokoro.onnx'), str(root / 'voices.bin'))
+    render = load_adapter('kokoro', root)
     sections, sources, clips = [], [], {}
     for slug, title, line, rows in programme():
         sections.append(f'<section><h2>{title}</h2><p>“{line}”</p>')
@@ -67,7 +67,9 @@ def main(root, out):
             key = (*voice, species, tone, take, phrase, style)
             if key not in clips:
                 start = time.monotonic()
-                x = render(model, *key)
+                request = plan(dict(seed=voice[0], bank=voice[1], species=species, tone=tone,
+                                    take=take, text=phrase, style=style))
+                x = np.frombuffer(b''.join(render(request)), dtype='<i2')
                 print(slug, label, len(x) / RATE, time.monotonic() - start, flush=True)
                 assert abs(x).max() < 32767 and len(x) > 1.4 * RATE
                 clips[key] = len(sources), x

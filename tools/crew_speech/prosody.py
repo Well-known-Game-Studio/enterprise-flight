@@ -6,6 +6,7 @@ import onnx
 from onnx import TensorProto, helper
 import onnxruntime as ort
 from kokoro_onnx import Kokoro
+from speech import normalize
 
 # Relative syllable rate, pitch path in semitones, stress accent, punctuation duration,
 # presence and level. Leave the actor's voice vector alone.
@@ -27,21 +28,6 @@ PRONUNCIATION = {
     'nacelle': 'nəsˈɛl', 'nacelles': 'nəsˈɛlz', 'romulan': 'ɹˈɒmjʊlən',
 }
 NAMES = re.compile(r"\b(" + '|'.join(map(re.escape, PRONUNCIATION)) + r")\b", re.I)
-DIGITS = 'zero one two three four five six seven eight nine'.split()
-
-
-def normalize(text):
-    text = text.replace('’', "'")
-    text = re.sub(r'\bLt\.\s*Cmdr\.', 'Lieutenant Commander', text, flags=re.I)
-    text = re.sub(r'\bCmdr\.', 'Commander', text, flags=re.I)
-    text = re.sub(r'\bLt\.', 'Lieutenant', text, flags=re.I)
-    text = re.sub(r'\bU\.?S\.?S\.?\s+', 'U S S ', text)
-    text = re.sub(r'\bNCC[- ](\d+)(?:-([A-Z]))?\b',
-                  lambda m: 'N C C ' + ' '.join(DIGITS[int(n)] for n in m[1]) +
-                  (' ' + m[2] if m[2] else ''), text)
-    text = re.sub(r'\b(bearing|heading) (\d{3})\b',
-                  lambda m: m[1] + ' ' + ' '.join(DIGITS[int(n)] for n in m[2]), text, flags=re.I)
-    return re.sub(r'(?<=\d)%', ' percent', text)
 
 
 def phones_for(tokenizer, text, lang):
@@ -60,10 +46,15 @@ def phones_for(tokenizer, text, lang):
     return tokenizer.known(' '.join(''.join(result).split()))
 
 
-def controls(phones, tone, take, style):
+def controls(phones, tone, take, style, delivery=None):
     """Project the phrase contour onto each clause, with local accents on stressed vowels."""
     rate, path, accent, pause, _, _ = READINGS[tone]
     tempo, expression, spacing = STYLES[style]
+    if delivery:
+        rate, pause = delivery.tempo, delivery.pause
+        # Keep the timbre unchanged. Ease large pitch excursions on routine reports.
+        expression *= .68 + .32 * delivery.intensity
+        accent *= .7 + .3 * delivery.intensity
     variation = (0, -1, 1, -.48)[take]
     lengths = np.ones(len(phones) + 2, dtype='f')
     pitch = np.zeros_like(lengths)
@@ -96,10 +87,25 @@ def controls(phones, tone, take, style):
             lengths[beats[len(beats)//2]] = 6.
         if tone == 'frustrated':
             lengths[beats[1]] = 2.3
+    if delivery and len(phones):
+        # Place the final inflection on the last syllables, never on punctuation alone.
+        end = len(phones.rstrip(' .,!?;:…')) + 1
+        if delivery.ending == 'rise':
+            # This voice model drops sharply on the final vowel. Dip just before
+            # the stress, then lift through the vowel and leave time to hear it.
+            start = max(1, end - 7)
+            u = np.linspace(0., 1., end - start)
+            pitch[start:end] = np.interp(u, [0., .25, .7, 1.], [-1., -2., 9., 9.]) / max(.55, expression)
+            lengths[start:end] *= 1.15
+        else:
+            start = max(1, end - 10)
+            target = -1.65 if delivery.ending == 'fall' else -.25
+            u = np.linspace(0., 1., end - start)
+            pitch[start:end] = (1-u) * pitch[start:end] + u * target
     # Smooth accents over neighboring phones before interpolation to acoustic frames.
-    pitch = np.convolve(pitch, [.2, .6, .2], 'same') * max(expression, .9 if tone != 'calm' else .6)
+    pitch = np.convolve(pitch, [.2, .6, .2], 'same') * max(expression, .55)
     return (rate * tempo * (1 + .05 * variation), lengths[None, :],
-            np.exp2(np.clip(pitch, -4, 6) / 12).astype('f')[None, :])
+            np.exp2(np.clip(pitch, -4, 9 if delivery and delivery.ending == 'rise' else 6) / 12).astype('f')[None, :])
 
 
 def performance_model(path, voices):
@@ -135,12 +141,12 @@ def performance_model(path, voices):
     return Kokoro.from_session(session, str(voices))
 
 
-def synthesize(model, voice, text, lang, pace, tone, take, style):
+def synthesize(model, voice, text, lang, pace, tone, take, style, delivery=None):
     phones = phones_for(model.tokenizer, text, lang)
     tokens = model.tokenizer.tokenize(phones)
     if not tokens:
         raise ValueError('empty pronunciation')
-    speed, timing, contour = controls(phones, tone, take, style)
+    speed, timing, contour = controls(phones, tone, take, style, delivery)
     feed = {'tokens': np.array([[0, *tokens, 0]], dtype=np.int64),
             'style': voice[min(len(voice), len(tokens))-1].astype('f'),
             'speed': np.array([pace * speed], dtype='f'), 'timing': timing, 'contour': contour}

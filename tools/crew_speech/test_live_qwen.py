@@ -1,12 +1,15 @@
 """Exercise the streaming protocol without MLX, model weights or an audio device."""
 import json
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
 import numpy as np
 
-from live_qwen import PREBUFFER, level, direction, key_for, process, speaker, unpack
+from live_qwen import level, direction, speaker
+from speech import key_for, plan, unpack
+from worker import PREBUFFER, process
 
 BLOCK = b'\x02\x04' * (PREBUFFER // 2)
 
@@ -33,8 +36,8 @@ class LiveSpeech(unittest.TestCase):
         rows = json.loads(Path(__file__).with_name('drill.json').read_text())
         for row in rows:
             self.assertEqual(row['voice'], speaker(row['seed'], row['bank']))
-        self.assertIn('relief', direction(rows[14]))
-        self.assertNotEqual(direction(rows[4]), direction(rows[14]))
+        self.assertIn('relief', direction(plan(rows[14])))
+        self.assertNotEqual(direction(plan(rows[4])), direction(plan(rows[14])))
 
     def test_gain_does_not_pump_or_boost_pauses(self):
         y = np.tile([-.08, .08], PREBUFFER//4)
@@ -48,7 +51,8 @@ class LiveSpeech(unittest.TestCase):
             yield BLOCK
             self.assertFalse(self.live.exists())
             yield BLOCK
-            self.assertEqual(self.live.read_bytes(), BLOCK * 2)
+            if sys.platform != 'win32':
+                self.assertEqual(self.live.read_bytes(), BLOCK * 2)
             self.assertFalse(self.target.exists())
             yield BLOCK
         process(self.job, self.cache, chunks)

@@ -153,6 +153,7 @@ void RunBridgeCue(UShipSystemsComponent* Systems, int32 Index)
 		bool bAlarm;
 		const TCHAR* Words;
 		bool bAside = false;
+		ECrewSpeechAct Act = ECrewSpeechAct::Auto;
 	};
 	static const FCue Cues[] = {
 		{ D::Helm, .1f, .7f, false, TEXT("Khitomer dead ahead. Holding at one quarter impulse.") },
@@ -171,7 +172,9 @@ void RunBridgeCue(UShipSystemsComponent* Systems, int32 Index)
 		{ D::Science, .15f, .65f, false, TEXT("Khitomer is hailing us, Captain.") },
 		{ D::Science, .1f, .65f, false, TEXT("Channel open."), true },
 		{ D::Helm, .42f, .6f, false, TEXT("Standing by."), true },
-		{ D::Tactical, .15f, .58f, false, TEXT("Scanning aft."), true }
+		{ D::Tactical, .15f, .58f, false, TEXT("Scanning aft."), true },
+		{ D::Engineering, .2f, .65f, false, TEXT("The shields are holding"), false, ECrewSpeechAct::Report },
+		{ D::Engineering, .2f, .65f, false, TEXT("The shields are holding"), false, ECrewSpeechAct::Question }
 	};
 	if (Index < 0 || Index >= int32(UE_ARRAY_COUNT(Cues))) { return; }
 	const auto& Cue = Cues[Index];
@@ -187,6 +190,6 @@ void RunBridgeCue(UShipSystemsComponent* Systems, int32 Index)
 	Officer.Trust = .25f;
 	UE_LOG(LogTemp, Log, TEXT("BridgeCue %d %s %s"), Index, *Officer.FullName(), *UCrewSpeech::Style(Officer));
 	Systems->ReportAs(Officer.Styled(), Cue.Words, FLinearColor::White);
-	Speech->Speak(Officer, Cue.Words, Cue.bAlarm, false, nullptr, Cue.bAside);
+	Speech->Speak(Officer, Cue.Words, Cue.bAlarm, false, nullptr, Cue.bAside, Cue.Act);
 }
 #endif

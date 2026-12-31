@@ -7,7 +7,8 @@ from unittest.mock import patch
 import numpy as np
 
 import worker
-from bank import key_for
+import kokoro_adapter as kokoro
+from speech import key_for, unpack
 from breathing import breathe
 from prosody import controls, normalize, READINGS
 from audition import officer
@@ -19,12 +20,12 @@ class TestBridgeRenderer(unittest.TestCase):
             def get_voice_style(self, name):
                 return np.full((1, 256), float(sum(map(ord, name))))
 
-        def fake(model, voice, text, lang, pace, tone, take, style):
+        def fake(model, voice, text, lang, pace, tone, take, style, delivery):
             blends.append((voice[0, 0], lang, voice[0, 128]))
             speed, _, _ = controls('kˈæptən, ʃˈiːldz.', tone, take, style)
-            return .15 * np.sin(np.arange(int(worker.RATE / (pace * speed))) * .052)
+            return .15 * np.sin(np.arange(int(kokoro.RATE / (pace * speed))) * .052)
 
-        synth_patch = patch.object(worker, 'synthesize', side_effect=fake)
+        synth_patch = patch.object(kokoro, 'synthesize', side_effect=fake)
         synth_patch.start()
         self.addCleanup(synth_patch.stop)
         blends = []
@@ -33,14 +34,14 @@ class TestBridgeRenderer(unittest.TestCase):
         model = TestModel()
 
         def synth(tone='calm', take=0, species='Human'):
-            x = worker.render(model, *voice, species, tone, take, 'Captain, the shields are back online.')
+            x = kokoro.render(model, *voice, species, tone, take, 'Captain, the shields are back online.')
             self.assertTrue(0 < np.max(np.abs(x)) < 32767)
             return x.tobytes()
 
         self.assertEqual(synth(), synth())
         self.assertEqual(len({synth(take=i) for i in range(4)}), 4)
-        self.assertEqual(len({synth(tone=t) for t in worker.READINGS}), 6)
-        self.assertEqual(len({synth(species=s) for s in worker.SPECIES}), 8)
+        self.assertEqual(len({synth(tone=t) for t in kokoro.READINGS}), 6)
+        self.assertEqual(len({synth(species=s) for s in kokoro.SPECIES}), 8)
         self.assertEqual(synth(), synth(species='Unlisted'))
         self.assertEqual(len({b[:2] for b in blends}), 1)
         self.assertGreater(len({b[2] for b in blends}), 1)
@@ -52,14 +53,21 @@ class TestBridgeRenderer(unittest.TestCase):
             queue.mkdir()
             alive = queue / 'alive'
             alive.touch()
-            jobs = [('1', 'a', 'Routine'), ('2', 'b', 'Warm'), ('0', 'b', 'Alert')]
-            for priority, key, line in jobs:
-                path = queue / (priority + '-' + key * 32 + '.job')
-                path.write_text('12\nm\nVulcan\nurgent\nsteady\n0\n' + line, encoding='utf-8')
-            with patch.object(worker, 'performance_model'), patch.object(worker, 'render', return_value=np.ones(100, '<i2')) as play, \
+            played = []
+
+            def render(line):
+                played.append(line.text)
+                yield np.full(7000, 500, '<i2').tobytes()
+
+            for priority, text in [('1', 'Routine'), ('2', 'Alert'), ('0', 'Alert')]:
+                payload = '12\nm\nVulcan\nurgent\nsteady\n0\n' + text
+                key = key_for(unpack(payload))
+                path = queue / (priority + '-' + key + '-' + 'A'*32 + '.job')
+                path.write_text(payload, encoding='utf-8')
+            with patch.object(worker, 'load_adapter', return_value=render), \
                     patch.object(worker.time, 'sleep', side_effect=lambda _: worker.os.utime(alive, (1, 1))):
-                worker.serve(root, queue)
-            self.assertEqual([call.args[-2] for call in play.call_args_list], ['Alert', 'Routine'])
+                worker.serve(root, queue, 'unused')
+            self.assertEqual(played, ['Alert', 'Routine'])
             self.assertEqual(list(queue.glob('*.job')), [])
             self.assertEqual(len(list((root / 'clips').glob('*.pcm'))), 2)
 

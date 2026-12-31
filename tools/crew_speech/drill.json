@@ -5,7 +5,7 @@
     "bank": "f",
     "species": "Human",
     "style": "steady",
-    "voice": "Serena",
+    "voice": "Sohee",
     "tone": "calm",
     "text": "Khitomer dead ahead. Holding at one quarter impulse."
   },
@@ -25,7 +25,7 @@
     "bank": "f",
     "species": "Human",
     "style": "steady",
-    "voice": "Serena",
+    "voice": "Sohee",
     "tone": "tense",
     "text": "She's turning across our bow. I can't see her running lights."
   },
@@ -65,7 +65,7 @@
     "bank": "f",
     "species": "Human",
     "style": "steady",
-    "voice": "Serena",
+    "voice": "Sohee",
     "tone": "anxious",
     "text": "Captain, she's still coming. We're losing steering!"
   },
@@ -105,7 +105,7 @@
     "bank": "f",
     "species": "Human",
     "style": "steady",
-    "voice": "Serena",
+    "voice": "Sohee",
     "tone": "anxious",
     "text": "Come on. Give me the helm."
   },
@@ -125,7 +125,7 @@
     "bank": "f",
     "species": "Human",
     "style": "steady",
-    "voice": "Serena",
+    "voice": "Sohee",
     "tone": "relieved",
     "text": "Steering restored. We're clear, Captain."
   },
@@ -175,7 +175,7 @@
     "bank": "f",
     "species": "Human",
     "style": "steady",
-    "voice": "Serena",
+    "voice": "Sohee",
     "tone": "calm",
     "text": "Standing by."
   },
@@ -195,7 +195,7 @@
     "bank": "f",
     "species": "Human",
     "style": "steady",
-    "voice": "Serena",
+    "voice": "Sohee",
     "tone": "tense",
     "text": "Standing by."
   },

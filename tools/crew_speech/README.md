@@ -1,6 +1,6 @@
 # Local bridge speech
 
-R156 is an opt-in source-build experiment for a trusted checkout. It uses the game's existing crew and bridge messages. It does not replace the captain's speech recognition, send dialogue to a service or bundle Python or model weights with the game. Shipping, dedicated servers, commandlets and runs with `-NoSound` skip the worker.
+R157 is an opt-in source-build experiment for a trusted checkout. It uses the game's existing crew and bridge messages. It does not replace the captain's speech recognition, send dialogue to a service or bundle Python or model weights with the game. Shipping, dedicated servers, commandlets and runs with `-NoSound` skip the worker.
 
 ## Set up
 
@@ -20,18 +20,39 @@ cp SHA256SUMS "$root/"
 
 Add `-CrewVoiceRoot="$HOME/SlonkVoices"` to the Development editor's `-game` command. This runs the environment's interpreter with the repository worker. Use only a directory you trust. To disable it, remove the flag. Windows uses `.venv/Scripts/python.exe` and still needs native validation. Check frontend, voice and model distribution rights before packaging.
 
+## R157 speech and intonation interface
+
+Use `-CrewVoiceRoot=<absolute root>` and choose `-CrewVoiceModel=kokoro` (default) or `-CrewVoiceModel=qwen` on an Apple Silicon Mac. The existing `-CrewQwen` flag still works. The explicit model flag wins. Install only the chosen model's environment for live play. If a selected worker cannot run, the crew log stays available. No silent change of speaker or model is attempted.
+
+`UCrewSpeech::Speak` still owns scheduling, speaker identity, take rotation and emergency priority. Its final optional `ECrewSpeechAct` argument describes intent. Gameplay may specify a report, question, warning, order, readout or recovery, or leave it on automatic. A warning can interrupt because of its scheduling priority. Changing the delivery by itself never issues an order or changes gameplay.
+
+`speech.plan` turns this into an immutable `Performance`. It keeps the original caption separate from the spoken form. It expands ranks, percentages, registrations and three-digit headings. It then combines the officer’s emotional state and style with the line’s intent to choose an ending, relative tempo, intensity and clause spacing. A pressured officer can slow down for digits. A yes/no question can rise while a factual report falls. The explicit act contributes to the cache key. Automatic delivery keeps the existing seven-field identity so reviewed banks still match.
+
+Kokoro maps the plan to syllable timing, stressed vowels and the final pitch curve. Qwen uses a stock speaker, sampling seed, punctuation and natural-language instructions. Model controls are approximate. The same direction may sound different across speakers and engines. R157 changes the helm preset from Serena to Sohee. Sorek’s impact warning retains the previous speaker, seed and instruction.
+
+### Adding a local model
+
+1. Create a Python module beside `worker.py`. Implement `load(root: Path) -> Adapter`. Load the model once and return a callable taking a `Performance`. Map the stable `voice` to a speaker, map `delivery` to supported controls and render `spoken`. Keep provider-specific changes here. Use `sample_seed` for repeatability when available.
+2. Yield one or more nonempty blocks of signed 16-bit little-endian mono PCM at 24 kHz. Resample inside the adapter if necessary. The whole performance must be audible and between 0.2 and 24 seconds. Raise on failure. Clean up generators when interrupted. The worker owns queuing, cancellation, validation, partial-file publication and the bounded cache.
+3. Register a lower-case model ID in `models.ini` with `Adapter` (module name), `Environment` (virtual environment directory under the voice root), and `Revision` (integer). Use `MacOnly=yes` where required. Enable `Banks=yes` only when prepared banks are appropriate. The virtual environment needs NumPy and the model's dependencies. Run trusted adapters only. Bump the revision after changing weights, speaker mapping or delivery rules. Old cache directories remain separate.
+4. Run `python -B -m unittest discover` in the Kokoro environment. `test_speech.py` includes an example third adapter with no model weights. Build a bank with `bank.py <model ID> <voice root> drill.json <output>`. Listen before enabling it. Then run the game with the new ID. New adapters using the existing contract require no changes to the Unreal mixer or gameplay.
+
+### Comparing deliveries
+
+Use the editor recording setup below with `delivery.txt`, `-CrewMixTest=49` and `-ExecCmds="au.nrt.RenderEveryTick 0,au.NeverDisableSubmixes 1"`. Run each model with the same isolated roster. The first two reports have identical captions, voice, mood and take index. The first is a statement and the second a question. Compare the warning, navigation readout and recovery across models. The drill deliberately leaves space after each cue for synthesis. Measure delay from the log and verify the mixer output for truncation.
+
 ## What changes
 
 - The officer actually on duty, including a named relief, supplies the identity for station reports. Post-incident watch remarks use their original witness. Incoming transmissions, anonymous reports and private debrief screens remain text. The full bridge log is always immediate.
 - Name, home and species deterministically select a voice blend, pitch and rate. Pronouns select an initial voice pool, with a seeded choice for other pronouns. Rank, position, trust and mood never reroll the blend. Two identical profiles can share a voice. No save migration is needed.
 - Emergencies take precedence. A clear stand-down or a return to safe limits overrides lingering stress. High stress relative to resolve gives an anxious reading. Low mood or low trust under pressure gives a frustrated one. Recovery lines can sound relieved. Moderate stress adds tension before panic. The remaining lines use the calm reading.
 - Strong discipline favors measured phrasing. High empathy favors warmth. Bold or reserved crew can be brisk. Other speakers use a steady delivery. Temperament controls rate, pitch range, pauses and the starting choice for four authored versions of grid advice, securing overdrive and standing down. Both the log and voice get the same wording. Other reports keep the original text.
-- The worker extends the pinned ONNX graph in memory. It scales predicted phoneme durations before rounding, uses the resulting alignment to map accents onto acoustic frames, then adjusts the predicted fundamental frequency before harmonic generation. This keeps the original speaker blend across stress levels. High-pressure readings also mix a second rhythm profile into the predictor half of the style vector. The decoder voice and weights on disk are unchanged. Different exports may require different graph connections. The emotion curves are hand-authored and do not use any actor recordings.
+- The Kokoro adapter extends the pinned ONNX graph in memory. It scales predicted phoneme durations before rounding, uses the resulting alignment to map accents onto acoustic frames, then adjusts the predicted fundamental frequency before harmonic generation. This keeps the original speaker blend across stress levels. High-pressure readings also mix a second rhythm profile into the predictor half of the style vector. The decoder voice and weights on disk are unchanged. Different exports may require different graph connections. The emotion curves are hand-authored and do not use any actor recordings.
 - The speech-only pronunciation pass expands rank abbreviations, reads three-digit bearings and registry numbers digit by digit, and applies an editable phonetic lexicon to names and equipment. Edit `PRONUNCIATION` in `prosody.py` for alternate readings. Keep a clean copy of the original report for the bridge log.
 - Human, Vulcan, Klingon, Andorian, Tellarite, Orion, Romulan and Caitian profiles alter resonance, pace or articulation. Unlisted species use the neutral treatment. Presets do not change roster generation or assign an accent to a species.
 - Each routine line rotates through four takes per person and mood. The sequence restarts on launch. A single urgent reading permits preparing the tactical officer's red alert at startup. Priority stops routine playback and removes stale requests. An inference already running may finish before an uncached warning can be rendered.
 - A local process writes 24 kHz mono PCM atomically. Unreal reads audio on a background thread and plays it through the game mixer. The queue holds up to three lines. Stale replies expire after eight seconds, alerts after twelve. Push-to-talk has priority over playback. During automatic listening, microphone input is silenced while crew speak. This is half duplex and has no acoustic echo cancellation.
-- Local request files contain dialogue. The persistent clip cache under `Saved/CrewSpeech/v3/clips` is bounded to 96 MiB by creation time. Delete the cache with the game closed to forget the audio. Bump the cache version when replacing weights or changing the render recipe.
+- Local request files contain dialogue. The persistent clip cache under `Saved/CrewSpeech/kokoro/2/clips` is bounded to 96 MiB by creation time. Delete the cache with the game closed to forget the audio. Bump the cache version when replacing weights or changing the render recipe.
 
 ## R155 crew timing and a second voice model
 
@@ -50,10 +71,10 @@ python3.12 -m venv "$root/mlx"
 "$root/mlx/bin/python" -m pip install -r requirements-mlx.txt
 "$root/mlx/bin/hf" download mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-4bit --revision f35faf19b0cc2160865af64ecf0f22f83d335135 --local-dir "$root/qwen" --include '*.json' '*.safetensors' '*.txt'
 "$root/.venv/bin/python" bank.py kokoro "$root" drill.json "$root/Banks/Local"
-HF_HUB_OFFLINE=1 "$root/mlx/bin/python" bank.py qwen "$root/qwen" drill.json "$root/Banks/Directed"
+HF_HUB_OFFLINE=1 "$root/mlx/bin/python" bank.py qwen "$root" drill.json "$root/Banks/Directed"
 ```
 
-The bank builder prints row index, key, render seconds, audio seconds and delivery. Use `--only 21 24` to regenerate specific rows. Review every take before enabling it. A retry changes the sampling seed. The manifest contains authored dialogue, built-in speaker choices and the roster fingerprints of the drill, with no actor recordings in the manifest. The optional bank must be a trusted subfolder of `Banks` containing 24 kHz mono signed 16-bit little-endian PCM. The filename matches the full runtime request including the stable officer seed, style, species, mood, take and original text. A missing, empty, odd-sized or oversized entry falls back to the local worker. A different save can have different officers or home worlds, so a new campaign may not hit these entries. A partial bank can change the apparent speaker between lines. Use the bank for scripted comparisons only.
+The bank builder prints row index, key, render seconds, audio seconds and delivery. Use `--only 21 24` to regenerate specific rows. Review every take before enabling it. A retry changes the sampling seed. The manifest records expected Qwen speaker assignments as test data. The adapter chooses the voice from each officer’s seed and voice pool. The optional bank must be a trusted subfolder of `Banks` containing 24 kHz mono signed 16-bit little-endian PCM. The filename matches the full runtime request including the stable officer seed, style, species, mood, take and original text. A missing, empty, odd-sized or oversized entry falls back to the local worker. A different save can have different officers or home worlds, so a new campaign may not hit these entries. A partial bank can change the apparent speaker between lines. Use the bank for scripted comparisons only.
 
 ### Replaying the ensemble
 
@@ -70,11 +91,11 @@ The officer seed and voice bank choose one of four stock speakers. Reassignment 
 - The worker estimates one gain from the first 960 ms of speech. It publishes that prefix and appends 480 ms chunks while Unreal plays. Short lines and background remarks can use completed clips. A chunk is a transport unit, never a new utterance.
 - A private job ID keeps an interrupted take separate from a later request. Unreal reads only new samples from the active file and continues at the same byte offset when the worker publishes the completed clip. A cancelled or failed generation leaves no partial cache entry.
 - Startup prepares the head of tactical’s red alert. Calling red alert predicts the same officer’s next all-clear. Predictions do not change captions, issue orders or advance take rotation. Unrelated speech can preempt a prediction between chunks. Different duty officers or changes in delivery can miss the prediction.
-- Completed clips occupy up to 96 MiB under `Saved/CrewSpeech/qwen1/clips`. They contain dialogue and survive restarts. Clear this folder with the game closed after changing models or voice settings. Change the cache namespace when changing the render recipe.
+- Completed clips occupy up to 96 MiB under `Saved/CrewSpeech/qwen/1/clips`. They contain dialogue and survive restarts. Clear this folder with the game closed after changing models or voice settings. Change the cache namespace when changing the render recipe.
 
 ### Reproducing the live and restart comparison
 
-Run `python -B -m unittest test_worker test_live_qwen` in the Kokoro environment. The protocol tests need no MLX device. For the game exercise use an isolated save directory, a crew on duty and an empty Qwen cache. Use the same directory and crew after quitting. Run `stream.txt` first with `-CrewMixTest=53`, then `replay.txt` with `-CrewMixTest=52`. Both scripts use the same dialogue, with time for initial synthesis in the first run.
+Run `python -B -m unittest discover` in the Kokoro environment. The protocol tests need no MLX device. For the game exercise use an isolated save directory, a crew on duty and an empty Qwen cache. Use the same directory and crew after quitting. Run `stream.txt` first with `-CrewMixTest=53`, then `replay.txt` with `-CrewMixTest=52`. Both scripts use the same dialogue, with time for initial synthesis in the first run.
 
 In the Development editor use `-game -nullrhi -NoMicrophone -DisablePython -DeterministicAudio -CrewMixClock -ini:Engine:[Audio]:UseAudioThread=false -ExecCmds="au.nrt.RenderEveryTick 0" -SlonkScript=<absolute script path>` plus the voice and duration flags. Leave fixed time stepping off. This opt-in recorder advances Unreal’s non-realtime renderer by elapsed frame time. Without it the renderer takes its interval from engine startup and can lose words during slow frames.
 

@@ -1,0 +1,75 @@
+"""The contract is shared by the bank builder, live worker and future adapters."""
+from configparser import ConfigParser
+from pathlib import Path
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from live_qwen import direction
+from prosody import controls
+from speech import Performance, load_adapter, plan, unpack
+
+
+class TestDelivery(unittest.TestCase):
+    def line(self, text='The shields are holding', **overrides):
+        row = dict(seed=1001, bank='m', species='Human', tone='calm',
+                   style='steady', take=0, text=text)
+        return plan({**row, **overrides})
+
+    def test_act_changes_delivery_without_changing_voice_or_caption(self):
+        report = self.line(act='report')
+        question = self.line(act='question')
+        self.assertEqual(report.voice, question.voice)
+        self.assertEqual(report.text, question.text)
+        self.assertNotEqual(report.key, question.key)
+        self.assertEqual(report.spoken, 'The shields are holding.')
+        self.assertEqual(question.spoken, 'The shields are holding?')
+        self.assertNotEqual(direction(report), direction(question))
+        self.assertEqual(self.line('Holding?', act='report').spoken, 'Holding.')
+        self.assertEqual(self.line('Course 010.').spoken, 'Course zero one zero.')
+        def tail(line):
+            return controls('ʃˈiːldz hˈoʊldɪŋ', 'calm', 0, 'steady', line.delivery)[2][0,-2]
+        self.assertGreater(tail(question), tail(report))
+        self.assertEqual(self.line('Where are they?').delivery.ending, 'fall')
+
+    def test_warning_is_distinct_from_an_urgent_report(self):
+        warning = self.line('Port shields down! Brace for impact!', tone='urgent')
+        update = self.line('Reserve feed connected! Try it now!', tone='urgent')
+        self.assertEqual(warning.delivery.act, 'warning')
+        self.assertEqual(update.delivery.act, 'report')
+        self.assertGreater(warning.delivery.intensity, update.delivery.intensity)
+        self.assertIn('Shout', direction(warning))
+        self.assertNotIn('Shout', direction(update))
+
+    def test_readout_is_precise_even_under_pressure(self):
+        line = self.line('Bearing 014. Shields 53%.', tone='anxious')
+        self.assertEqual(line.spoken, 'Bearing zero one four. Shields 53 percent.')
+        self.assertEqual(line.delivery.ending, 'level')
+        self.assertLess(line.delivery.tempo, self.line(tone='anxious').delivery.tempo)
+        self.assertEqual(self.line('Deck 014.').spoken, 'Deck 014.')
+
+    def test_untrusted_input_cannot_choose_executable_code(self):
+        with self.assertRaises(ValueError):
+            load_adapter('../os', Path('.'))
+        for invalid in [dict(act='shout'), dict(take=4), dict(seed=-1), dict(text='a\nb')]:
+            with self.assertRaises(ValueError):
+                self.line(**invalid)
+
+    def test_wire_format_and_third_adapter(self):
+        config = ConfigParser()
+        config.read_dict({'example': {'Adapter': 'fake_adapter'}})
+        seen = []
+        def load(root):
+            def speak(line):
+                seen.append(line)
+                yield b'\x10\x01' * 5000
+            return speak
+        with patch('speech.registry', return_value=config), patch('speech.import_module',
+                return_value=SimpleNamespace(load=load)) as importer:
+            synth = load_adapter('example', Path('.'))
+            line = plan(unpack('1001\nm\nHuman\ncalm\nsteady\n0\nThe shields are holding\nquestion'))
+            self.assertIsInstance(line, Performance)
+            self.assertEqual(line, self.line(act='question'))
+            self.assertEqual(len(b''.join(synth(line))), 10000)
+            self.assertEqual(seen, [line])
+            importer.assert_called_once_with('fake_adapter')

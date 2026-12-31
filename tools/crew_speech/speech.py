@@ -1,0 +1,157 @@
+"""Model-independent contract for bridge speech. No synthesis or device dependencies."""
+from configparser import ConfigParser
+from dataclasses import dataclass
+from hashlib import md5
+from importlib import import_module
+from pathlib import Path
+import re
+from typing import Iterable, Protocol
+
+RATE = 24000
+TONES = {'calm', 'tense', 'anxious', 'urgent', 'frustrated', 'relieved'}
+STYLES = {'steady', 'warm', 'precise', 'brisk'}
+ACTS = {'report', 'warning', 'order', 'question', 'readout', 'recovery'}
+
+
+@dataclass(frozen=True)
+class Voice:
+    seed: int
+    bank: str
+    species: str
+
+
+@dataclass(frozen=True)
+class Delivery:
+    act: str
+    tone: str
+    style: str
+    ending: str            # rise / fall / level
+    tempo: float           # relative to this officer's natural speaking rate
+    intensity: float       # 0..1, independent of mixer priority
+    pause: float           # relative clause spacing
+
+
+@dataclass(frozen=True)
+class Performance:
+    voice: Voice
+    text: str              # verbatim caption
+    spoken: str            # expanded ranks, headings, punctuation
+    delivery: Delivery
+    take: int
+    key: str               # request identity within this adapter and revision
+    sample_seed: int
+
+
+class Adapter(Protocol):
+    def __call__(self, line: Performance) -> Iterable[bytes]:
+        """Yield consecutive blocks of 24 kHz mono signed little-endian PCM16."""
+        ...
+
+
+def registry():
+    config = ConfigParser(interpolation=None)
+    config.read(Path(__file__).with_name('models.ini'), encoding='utf-8')
+    return config
+
+
+def load_adapter(name: str, root: Path) -> Adapter:
+    # Executable code comes only from the trusted checkout, never from a speech job.
+    config = registry()
+    if name not in config.sections():
+        raise ValueError('unregistered speech adapter')
+    module = config[name]['Adapter']
+    if not re.fullmatch('[a-z][a-z0-9_]*', module):
+        raise ValueError('invalid adapter module')
+    return import_module(module).load(root)
+
+
+def key_for(row):
+    fields = [row['seed'], row['bank'], row['species'], row['tone'], row['style'], row.get('take', 0), row['text']]
+    if row.get('act', 'auto') != 'auto':
+        fields.append(row['act'])
+    return md5('\n'.join(map(str, fields)).encode('utf-8')).hexdigest().upper()
+
+
+def unpack(payload):
+    fields = payload.split('\n')
+    if len(fields) not in (7, 8):
+        raise ValueError('invalid speech request')
+    seed, bank, species, tone, style, take, text = fields[:7]
+    return dict(seed=int(seed), bank=bank, species=species, tone=tone, style=style,
+                take=int(take), text=text, act=fields[7] if len(fields) == 8 else 'auto')
+
+
+def interpret(text, tone):
+    if text.endswith('?'):
+        return 'question'
+    if tone == 'urgent' and re.search(r'\b(brace|torpedoes|incoming|collision|impact|red alert|overload)\b', text, re.I):
+        return 'warning'
+    if re.search(r'\b(bearing|heading|course)\s+\d', text, re.I):
+        return 'readout'
+    if tone == 'relieved':
+        return 'recovery'
+    if re.match(r'(?:I need |Raise |Lower |Divert |Route |Engage |Disengage |Hold |Fire\b)', text, re.I):
+        return 'order'
+    return 'report'
+
+
+def plan(row) -> Performance:
+    voice = Voice(row['seed'], row['bank'], row['species'])
+    text, take = row['text'], row.get('take', 0)
+    tone, style = row['tone'], row['style']
+    act = row.get('act', 'auto')
+    if (voice.bank not in ('m', 'f', 'x') or not 0 <= voice.seed < 2**32 or take not in range(4)
+            or not text.strip() or len(text) > 240 or any(c in text + voice.species for c in '\r\n\x00')
+            or tone not in TONES or style not in STYLES):
+        raise ValueError('invalid speech request')
+    if act == 'auto':
+        act = interpret(text, tone)
+    if act not in ACTS:
+        raise ValueError('unknown speech act')
+    # Emotional state colours the report. A technical readout still needs clear digits.
+    tempo, intensity, pause = {
+        'calm': (1., .35, 1.), 'tense': (1.07, .55, .88),
+        'anxious': (1.09, .68, .94), 'urgent': (1.16, .86, .73),
+        'frustrated': (1.02, .71, .92), 'relieved': (.97, .38, 1.08)
+    }[tone]
+    ending = 'fall'
+    if act == 'question':
+        ending = 'fall' if re.match(r'^(who|what|where|when|why|how)\b', text, re.I) else 'rise'
+    elif act == 'readout':
+        ending, tempo, intensity, pause = 'level', .97, min(.48, intensity), 1.06
+    elif act == 'warning':
+        intensity = 1. if tone == 'urgent' else max(.65, intensity)
+    elif act == 'recovery':
+        intensity = min(intensity, .45)
+    elif act == 'report' and tone == 'calm':
+        intensity = .30
+    delivery = Delivery(act, tone, style, ending, tempo, intensity, pause)
+    spoken = normalize(text).strip()
+    if act == 'question':
+        spoken = spoken.rstrip('.!')
+        if not spoken.endswith('?'):
+            spoken += '?'
+    elif spoken.endswith('?'):
+        spoken = spoken.rstrip('?') + '.'
+    elif not spoken.endswith(('.', '!')):
+        spoken += '.'
+    key = key_for(row)
+    return Performance(voice, text, spoken, delivery, take, key,
+                       int(key[:7], 16) + row.get('retry', 0))
+
+
+DIGITS = 'zero one two three four five six seven eight nine'.split()
+
+
+def normalize(text):
+    text = text.replace('’', "'")
+    text = re.sub(r'\bLt\.\s*Cmdr\.', 'Lieutenant Commander', text, flags=re.I)
+    text = re.sub(r'\bCmdr\.', 'Commander', text, flags=re.I)
+    text = re.sub(r'\bLt\.', 'Lieutenant', text, flags=re.I)
+    text = re.sub(r'\bU\.?S\.?S\.?\s+', 'U S S ', text)
+    text = re.sub(r'\bNCC[- ](\d+)(?:-([A-Z]))?\b',
+                  lambda m: 'N C C ' + ' '.join(DIGITS[int(n)] for n in m[1]) +
+                  (' ' + m[2] if m[2] else ''), text)
+    text = re.sub(r'\b(bearing|heading|course) (\d{3})\b',
+                  lambda m: m[1] + ' ' + ' '.join(DIGITS[int(n)] for n in m[2]), text, flags=re.I)
+    return re.sub(r'(?<=\d)%', ' percent', text)
