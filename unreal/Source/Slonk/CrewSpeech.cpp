@@ -1,5 +1,6 @@
 #include "CrewSpeech.h"
 #include "CrewTempo.h"
+#include "CrewSpeechBudget.h"
 #include "SlonkSettings.h"
 #include "CrewRoster.h"
 #include "Async/Async.h"
@@ -67,6 +68,8 @@ struct FBridgeSpeechState
 		return !bLaunchFailed;
 	}
 	FString Model;
+	FCrewSpeechBudget Budget;
+	bool bLimitPredictions = false;
 	bool bReadLive = false;
 	BridgeSpeech::FLine Stream;
 	int32 Sent = 0; // raw input bytes, independent of playback speed
@@ -238,6 +241,7 @@ void UCrewSpeech::Initialize(FSubsystemCollectionBase& Collection)
 	State = MakeShared<FBridgeSpeechState>();
 	State->Queue = Queue;
 	State->Model = Model;
+	State->bLimitPredictions = Model == TEXT("qwen") && !FParse::Param(FCommandLine::Get(), TEXT("CrewVoiceUnthrottled"));
 	if (const auto* Prefs = GetGameInstance()->GetSubsystem<USlonkSettingsSubsystem>())
 	{
 		UE_LOG(LogTemp, Log, TEXT("CrewPrefs loaded reports=%d pace=%d"), int32(Prefs->GetReports()), Prefs->GetSpeechPercent());
@@ -412,6 +416,11 @@ uint64 UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool b
 			{
 				if (!FPaths::FileExists(It.Value())) { It.RemoveCurrent(); }
 			}
+			if (S.Budget.bBusy)
+			{
+				UE_LOG(LogTemp, Log, TEXT("CrewSpeech skipped prediction under load %s"), *Line.Key);
+				return 0;
+			}
 			if (S.ForecastJobs.Contains(Line.Key) || S.ForecastJobs.Num() >= 4) { return 0; }
 		}
 		if (!S.EnsureWorker()) { return 0; }
@@ -515,6 +524,26 @@ bool UCrewSpeech::Pump(float DeltaTime)
 {
 	auto& S = *State;
 	const double Now = FApp::GetCurrentTime();
+	if (S.bLimitPredictions)
+	{
+		const bool bWasBusy = S.Budget.bBusy;
+		S.Budget.Sample(FPlatformTime::Seconds(), GFrameCounter);
+		if (S.Budget.bBusy != bWasBusy)
+		{
+			UE_LOG(LogTemp, Log, TEXT("CrewSpeech predictions %s"), S.Budget.bBusy ? TEXT("paused") : TEXT("resumed"));
+			if (S.Budget.bBusy)
+			{
+				// Deleting a speculative job stops it at the next decoder block.
+				// Preserve work already promoted by a matching live request.
+				for (auto It = S.ForecastJobs.CreateIterator(); It; ++It)
+				{
+					if (S.Pending.ContainsByPredicate([&](const auto& Line) { return Line.Key == It.Key(); })) { continue; }
+					IFileManager::Get().Delete(*It.Value());
+					It.RemoveCurrent();
+				}
+			}
+		}
+	}
 	if (S.Worker.IsValid() && Now >= S.Pulse)
 	{
 		if (!FPlatformProcess::IsProcRunning(S.Worker))

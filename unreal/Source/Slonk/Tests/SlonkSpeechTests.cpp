@@ -2,9 +2,33 @@
 #include "../CrewRoster.h"
 #include "../CrewSpeech.h"
 #include "../CrewTempo.h"
+#include "../CrewSpeechBudget.h"
 #include "../SlonkSettings.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBridgeBudgetTest, "Slonk.Crew.SpeechBudget",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FBridgeBudgetTest::RunTest(const FString&)
+{
+	FCrewSpeechBudget Budget;
+	Budget.Sample(1., 100);
+	Budget.Sample(1.5, 105);
+	TestFalse(TEXT("ignore a single hitch"), Budget.bBusy);
+	Budget.Sample(2., 120);
+	Budget.Sample(2.5, 130);
+	TestFalse(TEXT("require successive slow windows"), Budget.bBusy);
+	Budget.Sample(3., 140);
+	TestTrue(TEXT("pause below 22 fps"), Budget.bBusy);
+	Budget.Sample(3.5, 152);
+	Budget.Sample(4., 164);
+	TestTrue(TEXT("remain paused at 24 fps"), Budget.bBusy);
+	Budget.Sample(4.5, 178);
+	TestTrue(TEXT("wait for sustained recovery"), Budget.bBusy);
+	Budget.Sample(5., 193);
+	TestFalse(TEXT("resume after recovery"), Budget.bBusy);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBridgePrefsTest, "Slonk.Crew.BridgePreferences",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FBridgePrefsTest::RunTest(const FString&)
@@ -244,7 +268,13 @@ void RunBridgeCue(UShipSystemsComponent* Systems, int32 Index)
 		{ D::Helm, .38f, .7f, false, TEXT("I've got the helm back. We're clear."), false, ECrewSpeechAct::Recovery },
 		{ D::Engineering, .24f, .7f, false, TEXT("Good. Keep her steady."), false, ECrewSpeechAct::Acknowledgement },
 		{ D::Helm, .52f, .6f, false, TEXT("I'm holding her steady."), false, ECrewSpeechAct::Acknowledgement },
-		{ D::Helm, .92f, .4f, false, TEXT("I can't hold this course much longer!"), false, ECrewSpeechAct::Acknowledgement }
+		{ D::Helm, .92f, .4f, false, TEXT("I can't hold this course much longer!"), false, ECrewSpeechAct::Acknowledgement },
+		{ D::Helm, .5f, .6f, false, TEXT("We're losing the signal."), false, ECrewSpeechAct::Report },
+		{ D::Science, .5f, .6f, false, TEXT("We're losing the signal."), false, ECrewSpeechAct::Report },
+		{ D::Helm, .92f, .4f, false, TEXT("We're losing the signal."), false, ECrewSpeechAct::Report },
+		{ D::Science, .92f, .4f, false, TEXT("We're losing the signal."), false, ECrewSpeechAct::Report },
+		{ D::Science, .3f, .7f, false, TEXT("The signal is steady again."), false, ECrewSpeechAct::Recovery },
+		{ D::Helm, .3f, .7f, false, TEXT("The signal is steady again."), false, ECrewSpeechAct::Recovery }
 	};
 	if (Index < 0 || Index >= int32(UE_ARRAY_COUNT(Cues))) { return; }
 	const auto& Cue = Cues[Index];

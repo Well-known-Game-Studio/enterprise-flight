@@ -1,0 +1,37 @@
+clock 1
+mission dev quiet
+bridge mesh
+camera bridge
+wait 15
+exec t.MaxFPS 18
+wait 3
+exec csvprofile start
+wait 2
+say yellow alert
+wait 10
+say red alert
+wait 9
+exec csvprofile stop
+exec t.MaxFPS 30
+wait 4
+exec csvprofile start
+wait 2
+bridgecue 36
+wait 5.4
+bridgecue 38
+wait 5.4
+bridgecue 41
+wait 5.4
+bridgecue 37
+wait 5.4
+bridgecue 39
+wait 5.4
+bridgecue 40
+wait 5.4
+bridgecue 28
+wait 9
+bridgecue 32
+wait 9
+exec csvprofile stop
+wait 9
+quit

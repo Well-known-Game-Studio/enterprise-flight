@@ -15,9 +15,9 @@ DIRECTION = {
     'calm': 'Calm and matter of fact. Give a concise routine status report.',
     'tense': 'You sense danger. Speak more quickly, guarded and alert, keeping your voice controlled.',
     'frustrated': 'Angry and impatient. Stress the demand sharply, through clenched teeth. Firm falling finish.',
-    'anxious': 'Frightened, breath catching, slightly trembling. Speak quickly, trying to stay professional.',
+    'anxious': 'Alarmed. Call out the danger quickly and clearly. Project your voice.',
     'urgent': 'Shout an urgent warning over a battle. Loud, fast, clear clipped commands. Lives are at risk!',
-    'relieved': 'The danger just passed. Sound exhausted and deeply relieved, softer, slowing down with a gentle sigh.',
+    'relieved': 'The danger just passed. Audible relief. Speak clearly at normal volume.',
 }
 STYLE = {'steady': 'Experienced professional.', 'precise': 'Precise and restrained.',
          'warm': 'Empathetic and warm.', 'brisk': 'Direct and terse.'}
@@ -48,27 +48,36 @@ def linked_reply(line: Performance):
     return lead + ', ' + body
 
 
+def personal_reply(line: Performance) -> bool:
+    return bool(re.match(r"^(I|we)\b", line.spoken, re.I))
+
+
 def performance_seed(line: Performance) -> int:
-    """Keep the same officer and take. Offset sampling only for fragile deliveries."""
-    d = line.delivery
-    if speaker(line.voice.seed, line.voice.bank) == 'Sohee':
-        # This preset can stretch a two-word confirmation or swallow the
-        # ending of an all-clear. Use a repeatable alternate draw, no retries.
+    """Sample the resolved performance once, irrespective of how it was requested."""
+    d, voice = line.delivery, line.voice
+    if not projected_delivery(line):
+        return line.sample_seed
+    # A scripted and an inferred act can have different wire keys. Keep the
+    # cache contract and explicit retry offset while using the same performance.
+    directed = key_for(dict(seed=voice.seed, bank=voice.bank, species=voice.species,
+                            tone=d.tone, style=d.style, take=line.take,
+                            text=line.text, act=d.act))
+    seed = int(directed[:7], 16) + line.sample_seed - int(line.key[:7], 16)
+    if speaker(voice.seed, voice.bank) == 'Sohee':
+        # Repeatable alternate draws for deliveries prone to stretching a
+        # short response or swallowing a clause. No extra inference.
         if d.act == 'recovery':
-            # Automatic and directed all-clears should sound the same. Keep
-            # their wire keys independent and preserve the retry offset.
-            voice = line.voice
-            directed = key_for(dict(seed=voice.seed, bank=voice.bank, species=voice.species,
-                                    tone=d.tone, style=d.style, take=line.take,
-                                    text=line.text, act=d.act))
-            retry = line.sample_seed - int(line.key[:7], 16)
-            return int(directed[:7], 16) + retry + 1
+            if '. ' in line.spoken:
+                return seed + (4 if personal_reply(line) else 3)
+            return seed + 1
         if d.act == 'acknowledgement':
             if d.tone == 'tense' and len(line.spoken.split()) <= 3:
-                return line.sample_seed + 1
+                return seed + 3
             if d.tone == 'anxious' and '!' in line.spoken and not asking_for_help(line):
-                return line.sample_seed + 2
-    return line.sample_seed
+                return seed + 2
+        if d.act == 'report' and d.tone == 'anxious' and '. ' in line.spoken:
+            return seed + 2
+    return seed
 
 
 def asking_for_help(line: Performance):
@@ -81,7 +90,58 @@ CONFIRMATION = ('Speak in English. A short, confident answer to the officer besi
                 'Clear, low and matter of fact.')
 
 
+# Use the same voice and delivery settings throughout a take. In particular,
+# "breathless" and "sigh" directions can produce a gasp in place of a word.
+CRISP_REPORT = ('Speak in English. A crisp, assertive report to the captain. '
+                'Speak at a brisk conversational pace.')
+FULL_VOICE = ('Speak in English. A confident officer. Give a short, firm and clear '
+              'answer in a normal speaking voice.')
+
+
+def reassurance(line: Performance) -> bool:
+    d = line.delivery
+    return d.act == 'acknowledgement' and (
+        d.tone == 'relieved' or (d.tone == 'calm' and line.spoken.startswith('Good. ')))
+
+
+def projected_delivery(line: Performance):
+    """Return the tested instruction and sampling temperature together."""
+    d = line.delivery
+    actor = speaker(line.voice.seed, line.voice.bank)
+    if actor == 'Ryan' and reassurance(line):
+        return ('Speak in English. A professional officer. Reassure the pilot in a firm, '
+                'conversational voice. A short, quick reply.'), .48
+    if actor not in ('Sohee', 'Vivian'):
+        return None
+    if d.act == 'recovery':
+        return (CRISP_REPORT if actor == 'Sohee' else FULL_VOICE), .48
+    # Leave questions, digit groups, alerts and explicit commands to their
+    # own directors. A stressed officer still has to pronounce every bearing.
+    if d.act not in ('report', 'acknowledgement'):
+        return None
+    if actor == 'Sohee':
+        if d.tone == 'tense':
+            if d.act == 'acknowledgement':
+                return CRISP_REPORT, .48
+            return ('Speak in English. Give a firm, clipped response in a strong clear voice. '
+                    'Controlled tension.'), .48
+        if d.tone == 'anxious':
+            return 'Speak in English. A clear, loud, urgent shout across a noisy room. Quick and direct!', .48
+    elif d.tone == 'tense':
+        return ('Speak in clear American English. A professional officer with a firm, resonant speaking voice. '
+                'Alert and focused. Answer crisply with steady volume and a falling finish.'), .73
+    elif d.tone == 'anxious':
+        return ('Speak in English. Clear, strong voice. Project across the bridge. '
+                'You are frightened. Raise your voice, speak urgently and stress the danger.'), .73
+    return None
+
+
 def direction(line: Performance):
+    projected = projected_delivery(line)
+    return projected[0] if projected else general_direction(line)
+
+
+def general_direction(line: Performance):
     d = line.delivery
     actor = speaker(line.voice.seed, line.voice.bank)
     if d.act == 'report' and d.tone == 'calm':
@@ -98,16 +158,16 @@ def direction(line: Performance):
     if d.act == 'acknowledgement':
         if d.tone == 'calm' and line.spoken.lower().endswith(' confirmed.'):
             return CONFIRMATION
-        if d.tone == 'relieved' or (d.tone == 'calm' and line.spoken.startswith('Good. ')):
+        if reassurance(line):
             return ('Speak in English. Calm reassurance. A quick approving word, '
-                    'then a quiet but firm instruction.')
+                    'then a clear, firm instruction at normal speaking volume.')
         if d.tone == 'anxious' and asking_for_help(line):
             return ('Speak in English. Your voice is strained. Shout back a short, desperate reply '
                     'across the room. You need help now.')
         if d.tone == 'anxious':
             return 'Speak in English. Urgent and afraid. You are losing control. Fast but clear.'
         if d.tone in ('tense', 'urgent'):
-            return 'Speak in English. Answer your colleague quickly, under pressure. Short of breath but clear.'
+            return 'Speak in English. Answer your colleague quickly, under pressure. Firm, projected and clear.'
         if actor == 'Sohee':
             return 'Speak in English. Alert, firm and professional. Speak quickly, giving a short status update to your team.'
         if actor == 'Vivian' and linked_reply(line):
@@ -139,11 +199,8 @@ def direction(line: Performance):
         return 'Speak in English. ' + STYLE[d.style] + ' ' + DIRECTION['urgent']
     if d.act == 'report' and d.tone == 'urgent':
         return 'Speak in English. An urgent update for your team. Project clearly, quick and confident, with a decisive finish.'
-    if d.act == 'recovery' and actor == 'Sohee':
-        return ('Speak in English. The danger has passed. A quiet sigh of relief, '
-                'then speak naturally at normal volume.')
     if d.act == 'recovery':
-        return 'Speak in English. The emergency has passed. Give the all clear with quiet relief. Still on duty, composed and clearly audible.'
+        return 'Speak in English. The emergency has passed. Give the all clear with audible relief. Still on duty, composed and clearly audible.'
     if d.act == 'order' and d.tone == 'frustrated' and '!' in line.spoken:
         return ('Speak in English. A short, sharp order under fire. Angry but controlled. '
                 'Stress the first verb and project clearly.')
@@ -161,8 +218,6 @@ def direction(line: Performance):
             return 'Speak in English. ' + STYLE['precise'] + ' ' + DIRECTION['tense']
         return 'Speak in English. Even tempo, measured and precise. Read every digit clearly.'
     if d.tone == 'tense' and d.style == 'steady':
-        if actor == 'Sohee':
-            return 'Speak in English. ' + STYLE['precise'] + ' ' + DIRECTION['tense']
         return 'Speak in English. A seasoned officer under pressure. Alert, controlled and clear. Articulate the whole report, even the final consonants.'
     if d.tone == 'anxious':
         return 'Speak in English. Urgent and afraid. You are losing control. Fast but clear.'
@@ -179,7 +234,7 @@ def direction(line: Performance):
 
 def level(parts, tone):
     """Use the existing prebuffer to estimate gain once, then preserve dynamics."""
-    target = {'urgent': .17, 'frustrated': .155, 'anxious': .105, 'relieved': .11}.get(tone, .125)
+    target = {'urgent': .17, 'frustrated': .155, 'anxious': .14, 'relieved': .12}.get(tone, .125)
     def initial_gain(audio):
         return float(np.clip(target / max(.001, np.std(audio)), 1.3, 4.2))
 
@@ -257,10 +312,12 @@ def load(root):
 
     def chunks(line):
         text = (linked_reply(line) or line.spoken).replace('Khitomer', 'Kitomer')
+        delivery = projected_delivery(line)
+        instruction, temperature = delivery or (general_direction(line), .73)
         mx.random.seed(performance_seed(line))
         parts = model.generate_custom_voice(text=text, language='English',
-                    speaker=speaker(line.voice.seed, line.voice.bank), instruct=direction(line),
-                    temperature=.73, max_tokens=min(250, 26+len(text)*2),
+                    speaker=speaker(line.voice.seed, line.voice.bank), instruct=instruction,
+                    temperature=temperature, max_tokens=min(250, 26+len(text)*2),
                     verbose=False, stream=True, streaming_interval=STREAM_INTERVAL)
         for part in parts:
             y = np.asarray(part.audio, dtype='f').ravel()
@@ -275,7 +332,7 @@ def load(root):
         if line.delivery.act == 'acknowledgement':
             habit = replace(habit, spacing=max(.68, min(.9, line.delivery.pause)))
         elif line.delivery.act == 'recovery' and speaker(line.voice.seed, line.voice.bank) == 'Sohee':
-            # Keep the breath, shorten the unusually long silence after it.
+            # Shorten long silences between clauses in the all-clear.
             habit = replace(habit, spacing=.56)
         return shape(parts, habit)
     return synth

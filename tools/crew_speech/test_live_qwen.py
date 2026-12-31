@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from live_qwen import PREBUFFER as GAIN_WINDOW, level, direction, speaker, performance_seed
+from live_qwen import PREBUFFER as GAIN_WINDOW, level, direction, speaker, performance_seed, projected_delivery
 from speech import key_for, plan, unpack
 from worker import PREBUFFER, process
 
@@ -140,16 +140,77 @@ class LiveSpeech(unittest.TestCase):
             return plan(dict(seed=3402795419, bank='f', species='Human', tone=tone,
                              style='steady', text=words, act=act))
         for words, tone, act, offset in [
-                ('Holding course.', 'tense', 'acknowledgement', 1),
+                ('Holding course.', 'tense', 'acknowledgement', 3),
                 ("It's jammed. Give me a second!", 'anxious', 'acknowledgement', 0),
                 ("I can't hold this course much longer!", 'anxious', 'acknowledgement', 2),
-                ("Steering restored. We're clear, Captain.", 'relieved', 'recovery', 1),
+                ("Steering restored. We're clear, Captain.", 'relieved', 'recovery', 3),
                 ('Brace for impact!', 'urgent', 'warning', 0)]:
             line = pilot(words, tone, act)
             self.assertEqual(performance_seed(line), line.sample_seed + offset)
             self.assertEqual(performance_seed(line), performance_seed(pilot(words, tone, act)))
             self.assertEqual(speaker(line.voice.seed, line.voice.bank), 'Sohee')
             self.assertEqual(line.spoken, words)
+
+    def test_projection_keeps_the_speaker_and_distinguishes_fear(self):
+        for seed in (3402795419, 2291139593):
+            row = dict(seed=seed, bank='f', species='Human', style='steady',
+                       text="We're losing the signal.")
+            for act in ('report', 'acknowledgement'):
+                for take in range(4):
+                    lines = [plan(dict(row, act=act, tone=tone, take=take))
+                             for tone in ('tense', 'anxious')]
+                    self.assertEqual(lines[0].voice, lines[1].voice)
+                    self.assertEqual(lines[0].spoken, lines[1].spoken)
+                    self.assertNotEqual(direction(lines[0]), direction(lines[1]))
+                    for line in lines:
+                        instruction, temperature = projected_delivery(line)
+                        self.assertEqual(direction(line), instruction)
+                        self.assertLessEqual(temperature, .73)
+                        self.assertNotRegex(instruction.lower(), 'whisper|breath|sigh|quiet')
+                        self.assertEqual(line.text, row['text'])
+
+    def test_projected_report_matches_automatic_delivery(self):
+        for seed in (3402795419, 2291139593):
+            row = dict(seed=seed, bank='f', species='Human', style='steady', tone='anxious',
+                       text="Captain, she's still coming. We're losing steering!")
+            seeds = set()
+            for take in range(4):
+                auto = plan(dict(row, take=take))
+                direct = plan(dict(row, take=take, act='report'))
+                self.assertEqual(auto.delivery.act, 'report')
+                self.assertNotEqual(auto.key, direct.key)
+                self.assertEqual(performance_seed(auto), performance_seed(direct))
+                seeds.add(performance_seed(auto))
+            self.assertEqual(len(seeds), 4)
+
+    def test_projection_preserves_specialized_cues(self):
+        for seed in (3402795419, 2291139593):
+            for act, words in [('readout', 'Bearing 014.'), ('question', 'How long?'),
+                               ('order', 'Raise shields.'), ('warning', 'Brace for impact!')]:
+                line = plan(dict(seed=seed, bank='f', species='Human', style='steady',
+                                 tone='anxious', text=words, act=act))
+                self.assertIsNone(projected_delivery(line))
+                self.assertEqual(performance_seed(line), line.sample_seed)
+
+    def test_closing_reassurance_preserves_the_engineers_voice(self):
+        base = dict(seed=1053093759, bank='m', species='Human', style='steady')
+        order = plan(dict(base, tone='frustrated', act='order', text='Cut the power!'))
+        reply = plan(dict(base, tone='calm', act='acknowledgement', text='Good. Keep her steady.'))
+        self.assertEqual(order.voice, reply.voice)
+        self.assertIsNone(projected_delivery(order))
+        self.assertIn('conversational', direction(reply))
+        self.assertEqual(projected_delivery(reply)[1], .48)
+        self.assertEqual(performance_seed(reply), reply.sample_seed)
+
+    def test_recovery_keeps_first_person_and_technical_reports_distinct(self):
+        row = dict(seed=3402795419, bank='f', species='Human', tone='relieved',
+                   style='steady', act='recovery')
+        personal = plan(dict(row, text="I've got the helm back. We're clear."))
+        status = plan(dict(row, text="Steering restored. We're clear, Captain."))
+        self.assertEqual(personal.voice, status.voice)
+        self.assertEqual(projected_delivery(personal), projected_delivery(status))
+        self.assertEqual(performance_seed(personal), personal.sample_seed + 4)
+        self.assertEqual(performance_seed(status), status.sample_seed + 3)
 
     def test_inferred_all_clear_matches_directed_take_and_keeps_retry(self):
         row = dict(seed=3402795419, bank='f', species='Human', tone='relieved',

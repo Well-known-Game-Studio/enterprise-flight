@@ -1,6 +1,6 @@
 # Local bridge speech
 
-R162 is an opt-in source-build experiment for a trusted checkout. It uses the game's existing crew and bridge messages. It does not replace the captain's speech recognition, send dialogue to a service or bundle Python or model weights with the game. Shipping, dedicated servers, commandlets and runs with `-NoSound` skip the worker.
+R163 is an opt-in source-build experiment for a trusted checkout. It uses the game's existing crew and bridge messages. It does not replace the captain's speech recognition, send dialogue to a service or bundle Python or model weights with the game. Shipping, dedicated servers, commandlets and runs with `-NoSound` skip the worker.
 
 ## Set up
 
@@ -19,6 +19,38 @@ cp SHA256SUMS "$root/"
 ```
 
 Add `-CrewVoiceRoot="$HOME/SlonkVoices"` to the Development editor's `-game` command. This runs the environment's interpreter with the repository worker. Use only a directory you trust. To disable it, remove the flag. Windows uses `.venv/Scripts/python.exe` and still needs native validation. Check frontend, voice and model distribution rights before packaging.
+
+## R163 projected speech and rendering load
+
+Helm and science can deliver the same report under different stress levels. The Qwen adapter retains the roster's speaker, cadence, species and take. It directs a tense update as a controlled report and a frightened update as a projected call. The Sohee and Vivian presets respond differently to those instructions. Sohee uses lower sampling temperature for these calls. Recovery uses a clear speaking voice. A readout, question, command or emergency warning retains its own handling. The Qwen cache revision is 6. Kokoro remains on 4.
+
+For directed and inferred versions of the same projected line, sampling uses the resolved speech act. Independent cache keys remain compatible with the game protocol. Each request generates at most one take. A small gain adjustment at the start of anxious and relieved lines preserves the relative level across syllables. Directions avoid asking for gasps, sighs or breathless replies. Unfamiliar lines and later takes can still vary in accent or emphasis.
+
+### Prediction budget
+
+Qwen uses wall time and rendered game frame progression as an indirect measure of load. Two successive windows of at least half a second below 22 fps suspend optional predictions. Two windows at 26 fps or higher resume them. The gap prevents rapid toggling. A frame cap below 22 fps also suspends predictions. This is a conservative policy and cannot distinguish a CPU bottleneck from Metal contention.
+
+When paused, Unreal discards unclaimed optional work. The worker notices cancellation at a block boundary. A queued matching request keeps its prediction. Direct speech, cached playback and the emergency warmup remain available. This can increase the wait for a future uncached order. The worker and model remain resident. Use `-CrewVoiceUnthrottled` to disable the frame budget for comparison. `-CrewVoiceOnDemand` still disables routine predictions altogether.
+
+### Reproduce the comparison
+
+Use the Mac development device setup below with Qwen, **All**, 110% pace, identical starting saves, and separate user directories. Use the same two cached tactical calls for yellow and red alert, leaving the rest of the clip directory empty. Run `Slonk.Crew.SpeechBudget` for the threshold and recovery tests.
+
+1. Run `pressure.txt` with `-CrewMixTest=17 -CrewVoiceUnthrottled`. Yellow alert makes the two shield power reports likely. Red alert makes stand-down likely. Neither order actually requests those replies.
+2. Run `projection.txt` with `-CrewMixTest=78` and the default budget. Both scripts deliberately cap the first exercise at 18 fps and restore the test cap to 30. Compare the first CSV capture, the prediction log and cache contents for the two runs.
+3. The longer exercise follows with three reports apiece from helm and science, then two linked exchanges between engineering and helm. The stress values apply to copies of the actual officers. This tests speaking style without changing the saved roster or simulating a relay failure. The waits separate the calls for listening. They are independent of the response gaps inside an exchange.
+
+### Rendered Mac check
+
+The pressure exercise used the same two cached calls in three isolated saves. All three runs played both calls. When unrestricted, the worker also synthesized three unused replies. Both runs with the budget skipped all three. The first CSV capture in each session covered the same alert exercise.
+
+| Prediction budget | Extra clips | Average fps | Median GPU time | 95th percentile GPU time |
+| --- | --- | --- | --- | --- |
+| Disabled | 3 | 6.71 | 23.2 ms | 100.1 ms |
+| Enabled, first run | 0 | 7.61 | 26.3 ms | 89.8 ms |
+| Enabled, second run | 0 | 7.12 | 22.1 ms | 37.1 ms |
+
+These samples show that the budget avoids unused synthesis. System load varied between sessions and the mixer reported underruns. The GPU column measures the game's frames and does not isolate the cost of the external MLX process. These timings cannot establish a repeatable speedup.
 
 ## R162 situational delivery and predicted replies
 
