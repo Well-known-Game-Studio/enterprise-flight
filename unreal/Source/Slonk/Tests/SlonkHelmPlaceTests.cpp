@@ -252,6 +252,13 @@ bool FSlonkHelmFollowTest::RunTest(const FString& Parameters)
 		for (int32 i = 0; i < 24 * 40; ++i) { M.Frame(); const FVector At = M.Us->GetActorLocation() - Dock->GetActorLocation(); Least = FMath::Min(Least, FMath::PointDistToSegment(At, FVector(0.0, 0.0, -0.73 * D), FVector(0.0, 0.0, 0.73 * D))); }
 		AddInfo(FString::Printf(TEXT("By the shaft of a Spacedock (%.2f km in radius, %.2f from its middle): %.2f km from the shaft at the least"), Dock->GetBoundingRadiusCm() / 1.0e5, FVector::Dist(Dock->GetActorLocation(), FVector::ZeroVector) / 1.0e5, Least / 1.0e5)); TestTrue(*FString::Printf(TEXT("Not through the shaft (%.2f km)"), Least / 1.0e5), Least > 1.0e5 && Told(*M.Us, TEXT("is between us")));
 	}
+	// Both of us close in by the same station, and nearer to each other than was asked: she makes room, and does not stand there for a hair's breadth.
+	for (int32 k = 0; k < 6; ++k)
+	{
+		const double A = 0.35 * k, R = 1.8e5 + 5.0e3 * k; const FVector Us(FMath::Cos(A) * R, FMath::Sin(A) * R, 1.0e4 * k), Her(FMath::Cos(A + 0.55) * R, FMath::Sin(A + 0.55) * R, 0.0);
+		FHelmStage M(TEXT("SlonkHelmBothIn"), 1.f); M.World->SpawnActor<ASpaceStation>(-Us, FRotator::ZeroRotator); AProceduralStarship* S = M.Add(EStarshipClass::Freighter, TEXT("Windfall"), (Her - Us) / 1.0e5); M.Us->Weapons->LockedTarget = S; M.Hud->GetNavObjects(true); TestTrue(TEXT("Given"), Hear(*M.Us, TEXT("Follow her at three kilometers")));
+		const float T = Settle(M, S, 60.f); AddInfo(FString::Printf(TEXT("Both close in by a station, %.2f km apart: there in %.1f s, %.2f km off"), FVector::Dist(Us, Her) / 1.0e5, T, M.Km(S))); TestTrue(*FString::Printf(TEXT("Not held for ever by a hair's breadth (%.2f km)"), M.Km(S)), T < 60.f);
+	}
 	// A cube comes at us and nowhere else: that is no way that we would go with it.
 	{
 		FHelmStage M(TEXT("SlonkHelmPlaceCube"), 1.f); ABorgCube* Cube = M.World->SpawnActor<ABorgCube>(FVector(1.0e7, 0.0, 0.0), FRotator::ZeroRotator); Cube->GetRootComponent()->ComponentVelocity = FVector(-1.2e6, 0.0, 0.0); TestTrue(TEXT("A cube has no way of its own by us"), M.Us->PlaceWay(Cube).IsZero());
@@ -400,6 +407,14 @@ bool FSlonkHelmSideTest::RunTest(const FString& Parameters)
 	{
 		const double Km = Ms > 1000.0 ? 100.0 : 3.0; FHelmStage M(TEXT("SlonkHelmDriftsOff"), 1.f); AProceduralStarship* S = M.Add(EStarshipClass::Freighter, TEXT("Windfall"), FVector(Km, 0.0, 0.0)); S->SetVelocityOf(FVector(Ms * 100.0, 0.0, 0.0)); M.Hud->GetNavObjects(true); TestTrue(TEXT("Given"), Hear(*M.Us, TEXT("Keep the Windfall to starboard"))); Watch(M, S, 60.f); const FStood St = Watch(M, S, 40.f);
 		AddInfo(FString::Printf(TEXT("At rest %.0f km off, and she goes away at %.0f m/s: after a minute %.2f to %.2f km off"), Km, Ms, St.Nearest, St.Farthest)); TestTrue(*FString::Printf(TEXT("One that drifts off is stayed with (%.0f m/s, %.2f km)"), Ms, St.Farthest), St.Farthest < 1.35 * Km);
+	}
+	// But when it is the captain who has moved us, by hand, it is there that we stay.
+	for (const bool bLifts : { false, true })
+	{
+		FHelmStage M(TEXT("SlonkHelmMovedByHand"), 1.f); AProceduralStarship* S = M.Add(EStarshipClass::Freighter, TEXT("Windfall"), FVector(0.0, 3.0, 0.0)); M.Hud->GetNavObjects(true); TestTrue(TEXT("Given"), Hear(*M.Us, TEXT("Keep the Windfall to starboard"))); Watch(M, S, 3.f);
+		for (int32 i = 0; i < 24 * 4; ++i) { M.Us->HandOnHelm(FVector::ZeroVector, bLifts ? 1.f : 0.f, !bLifts); if (bLifts) { M.Us->Movement->SetVerticalInput(0.0008f); } else { M.Us->Movement->SetThrusterInput(FVector(0.0, -1.0, 0.0)); } M.Frame(); } M.Us->Movement->SetVerticalInput(0.f); M.Us->Movement->SetThrusterInput(FVector::ZeroVector);
+		const double Km = M.Km(S); const FStood St = Watch(M, S, 20.f); AddInfo(FString::Printf(TEXT("Moved by hand with the %s to %.2f km: then %.2f to %.2f km off"), bLifts ? TEXT("lifters") : TEXT("thrusters"), Km, St.Nearest, St.Farthest));
+		TestTrue(*FString::Printf(TEXT("Moved by hand she stays there (%.2f km, %.2f to %.2f)"), Km, St.Nearest, St.Farthest), Km > 3.3 && St.Nearest > Km - 0.05 && St.Farthest < Km + 0.4 && M.Us->GetPlace().Kind == EPlace::Side && FMath::IsNearlyZero(M.Us->GetPlace().Asked, 0.01));
 	}
 	// By a world it is over its ground that the distance is.
 	{

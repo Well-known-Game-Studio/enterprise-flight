@@ -192,11 +192,11 @@ bool AStarshipPawn::TickPlace(float DeltaTime)
 			if (St)
 			{
 				const double Ours = Movement->HullExtentCm.X, Off = St->GetBoundingRadiusCm() * 1.1 + Ours, Body = St->SizeCm * 0.5 + Ours, We = At.Size(), She = bToHer ? FVector::Dist(At, Rel) : We;
-				const FVector Mast = St->GetActorUpVector() * FMath::Max(St->GetBoundingRadiusCm() - St->SizeCm * 0.5, 0.0), Top = At + Mast, Foot = At - Mast; const double Near = FMath::PointDistToSegment(FVector::ZeroVector, Top, Foot); FVector Here, There;
+				const FVector Mast = St->GetActorUpVector() * FMath::Max(St->GetBoundingRadiusCm() - St->SizeCm * 0.5, 0.0), Top = At + Mast, Foot = At - Mast; const double Near = FMath::ClosestPointOnSegment(FVector::ZeroVector, Top, Foot).Size(); FVector Here, There;
 				if (bToHer && FMath::PointDistToSegment(Rel, Top, Foot) < Body) { Far = FMath::Max(Reach - HelmPlace.RangeCm, 0.0); }
 				FMath::SegmentDistToSegmentSafe(FVector::ZeroVector, Dir * Far, Top, Foot, Here, There);
 				// (As near as we are already we may be, to go by it or away from it: but no nearer little by little.)
-				if (FVector::Dist(Here, There) < FMath::Min(Body, Near - 0.05 * FMath::Min(Near, Far))) { return &B; }
+				if (FVector::Dist(Here, There) < FMath::Min(Body, Near - 0.05 * FMath::Min(Near, Far)) - 1.0) { return &B; }
 				if (We < Off) { continue; }
 				R = FMath::Min(Off, FMath::Max(Body, 0.95 * FMath::Min(We, She)));
 			}
@@ -235,6 +235,8 @@ bool AStarshipPawn::TickPlace(float DeltaTime)
 		const double Side = HelmPlace.Bearing < 0.0 ? -1.0 : 1.0, Size = FMath::Abs(HelmPlace.Bearing); const bool bAhead = Size < 20.0, bAstern = Size > 160.0;
 		// One that goes too fast to be gone round: we run with her, and she is on that side of us all the way. (Not till she is a good deal slower is it round her again.)
 		const double Goes = Way.Size(); HelmPlace.bRuns = !bAstern && Goes > Slow && Goes > (HelmPlace.bRuns ? 0.25 : 0.4) * Round; HelmPlace.bGoes = HelmPlace.bRuns;
+		// (The captain has moved us with the thrusters or the lifters, and nobody has said how far off: then it is as far as this.)
+		if (bPlaceMoved && !HelmPlace.bNamed) { HelmPlace.RangeCm = Dist; }
 		// (By a world it is over its ground that she is so far off.)
 		const double Base = PlaceBaseCm(By), Wide = FMath::Max(HelmPlace.RangeCm - Base, 0.1 * HelmPlace.RangeCm), Now = FMath::Max(Dist - Base, 0.1 * Dist), Circle = Round * Now / Dist, From = Dist - HelmPlace.RangeCm;
 		if (HelmPlace.bRuns)
@@ -281,7 +283,7 @@ bool AStarshipPawn::TickPlace(float DeltaTime)
 	}
 	else
 	{
-		// (The captain has moved us with the thrusters: then it is there that we stay.)
+		// (The captain has moved us with the thrusters or the lifters: then it is there that we stay.)
 		if (bPlaceMoved) { HelmPlace.Offset = HelmPlace.bHers ? By->GetActorTransform().InverseTransformVectorNoScale(-Rel) : -Rel; HelmPlace.RangeCm = HelmPlace.Offset.Size(); }
 		const FVector Offset = HelmPlace.bHers ? By->GetActorTransform().TransformVectorNoScale(HelmPlace.Offset) : HelmPlace.Offset; Keep(Offset, HelmPlace.RangeCm * 0.05 + 1.0e4);
 	}
@@ -411,6 +413,6 @@ void AStarshipPawn::HandOnHelm(const FVector& Stick, float Lift, bool bThrusters
 {
 	HelmHand = Stick;
 	// (Half way down, a hand on the lifters is the captain's own height. There, it moves the height that she keeps.)
-	if (FMath::Abs(Lift) > 0.15f) { if (bKeepsHeight && !bHeightThere) { LeaveHeight(); } bHelmLifts = false; }
+	if (FMath::Abs(Lift) > 0.15f) { if (bKeepsHeight && !bHeightThere) { LeaveHeight(); } bHelmLifts = false; bPlaceMoved = HelmPlace.Kind != EHelmPlace::None; }
 	if (bThrusters && HelmPlace.Kind != EHelmPlace::None) { bHelmThrusts = false; bPlaceMoved = true; }
 }
