@@ -45,7 +45,9 @@ Smaller shifts show in blue on the list and count as neutral. The personnel file
   At the destination it can justify nonweapon systems. Raising alert alone gives no credit.
 - An uneventful burst under two seconds is ignored. A flush is judged at the heat reached before cooling.
   A bypass has to restore more than five points of power. Each person can gain trust from a burst and
-  benefit from a bypass once each per 15 minutes of ship time. Repeated failures still count.
+  benefit from a bypass once each per 15 minutes of ship time. Bursts that you stop at or below the heat
+  warning can cost trust and nerves as well, and several within 15 minutes cost no more than the worst
+  of them. Trips, cutoffs, lost feeds and every run past the warning count in full each time.
 - A strong impression goes into memory. Memories fade and color later judgments about overdrive.
   Significant changes and faults also enter the service history. The crew save keeps those records, the
   latest account and the time limits. Stress and trust already affect skill checks.
@@ -100,10 +102,10 @@ request open. A second phaser burst before the transfer can count against the ca
 
 | What the person asked for | What counts |
 | --- | --- |
-| Power transfer | An explicit transfer that raises power on the named system before the next burst. |
+| Power transfer | A transfer or a diversion that raises power on the named system, or one already in place, before the next burst. |
 | Short burst | A manual stop or coolant flush at or below 60% heat on that system. An early failure is inconclusive. |
 | Preflight check | A power, coolant or engineering casualty report as requested, before the next burst. Reading a panel does not issue the order. |
-| Repair crew | A team actually assigned to the named system by a dispatch order. |
+| Repair crew | A team actually assigned to the named system by a dispatch order. Nothing is asked for with a team on it already, and the request closes when the repair is done. |
 
 A person tracks one request at a time. Reading an account creates no obligation. Hearing another
 recommendation replaces the open one without a penalty. Unresolved requests expire after two active

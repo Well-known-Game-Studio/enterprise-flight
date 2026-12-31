@@ -101,6 +101,7 @@ bool UShipSystemsComponent::BeginOverdrive(EShipSystem System,float Roll)
 	Burst.Load=System;
 	Burst.bUnderFire=IsUnderFire();
 	Burst.bRescue=OnRescueCourse(System);
+	Burst.bFed=FeedTo==System;
 	Pushed=System;
 	bWarnedHot=false;
 	// One exponential hazard threshold per run. A zero/one roll also lets

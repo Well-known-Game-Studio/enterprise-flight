@@ -297,7 +297,9 @@ namespace SlonkOrders
 				for (const FRule& R : Rules()) { for (const FPhrase& P : R.Ways) { Take(P); } }
 				for (const auto* To : { &ToStrangers(), &ToFriends() }) { for (const FWordsTo& T : *To) { for (const FPhrase& P : T.Ways) { Take(P); } } }
 				// (And what nobody aboard knows how to do yet, or is only part of the ship.)
-				TArray<FString> More; FString(TEXT("retreat|evade|evasive|ram|evacuate|abandon|eject|jettison|beam|energize|energise|intercept|pursue|chase|flee|escape|sensors|sensor|engines|nacelles|deflectors|deflector|launchers|tubes|scanners")).ParseIntoArray(More, TEXT("|")); Out.Append(More); return Out;
+				TArray<FString> More; FString(TEXT("retreat|evade|evasive|ram|evacuate|abandon|eject|jettison|beam|energize|energise|intercept|pursue|chase|flee|escape|sensors|sensor|engines|nacelles|deflectors|deflector|launchers|tubes|scanners")).ParseIntoArray(More, TEXT("|")); Out.Append(More);
+				// ("Officer, raise the shields" is said to somebody, for all that there is an officer in "show officer trust".)
+				Out.Remove(TEXT("officer")); return Out;
 			}();
 			return All;
 		}

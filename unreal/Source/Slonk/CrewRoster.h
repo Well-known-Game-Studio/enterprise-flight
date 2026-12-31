@@ -228,6 +228,10 @@ struct FCrewReaction
 	UPROPERTY() bool bEngineering = false;
 	UPROPERTY() double LastCredit = -1.0;
 	UPROPERTY() double LastBypass = -1.0;
+	// What the bursts that went as they should have cost since LastEasy, up to now.
+	UPROPERTY() double LastEasy = -1.0;
+	UPROPERTY() float EasyTrust = 0.f;
+	UPROPERTY() float EasyStress = 0.f;
 };
 
 /** One person aboard. */
@@ -424,7 +428,10 @@ public:
 	void NoteDecision(const FCommandDecision& Decision);
 	int32 LatestDecision() const;
 	const FCrewMember* DebriefOfficer() const;
-	bool DiscussDecision(int32 Id, int32 Sequence, FString& Reply);
+	/** With the repair that they ask for in hand already (a team is on it, or it is mended), it is no request that is left open. */
+	bool DiscussDecision(int32 Id, int32 Sequence, FString& Reply, bool bRepairInHand = false);
+	/** Nothing is left to repair there: whoever still asks for a team has no more to ask for. */
+	void NoteMended(EShipSystem System);
 	const FCrewMember* TakeBridgeRemark(float Seconds, bool bQuiet);
 	FString DecisionReport() const;
 	/** Something happened: everyone it reaches lives it in their own terms (see FCrewExperience). */

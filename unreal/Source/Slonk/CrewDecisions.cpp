@@ -161,10 +161,12 @@ namespace
 		}
 		else if (Opinion < -.006f)
 		{
-			View.Advice = View.bEngineering && M.Stress <= .6f ? ECrewAdvice::Transfer : ECrewAdvice::CheckPower;
+			// Nobody asks for the transfer that we had all along.
+			View.Advice = View.bEngineering && M.Stress <= .6f && !D.bFed ? ECrewAdvice::Transfer : ECrewAdvice::CheckPower;
 			View.WatchLine = System + (View.Advice == ECrewAdvice::Transfer ? TEXT(" came off overdrive safely. I'd try a transfer first next time.") :
 				TEXT(" came off overdrive safely. I'd check our reserves first next time."));
 			View.Recommendation = M.Stress > .6f ? TEXT("Give the watch a moment to settle. Let us check the power report before we run again.") :
+				View.bEngineering && D.bFed ? TEXT("We had a transfer running already. Ask me for a power report before we go past the limits again.") :
 				View.bEngineering ? TEXT("Let me check the spare capacity first. We may be able to transfer power and leave the limits in place.") :
 				TEXT("Tell us what we stand to gain before the next burst. I'd start by checking the power report.");
 		}
@@ -245,11 +247,20 @@ void UCrewRosterSubsystem::NoteDecision(const FCommandDecision& D)
 		const bool Credit=J.Trust>0.f && (Cable || Now-View.LastCredit>=.25);
 		if (Cable) { View.LastBypass=Now; }
 		if (Credit && !Cable) { View.LastCredit=Now; }
-		const float Change=(Credit || J.Trust<0.f) ? J.Trust*Weight : 0.f;
+		float Change=(Credit || J.Trust<0.f) ? J.Trust*Weight : 0.f, Toll=J.Stress*Weight;
+		// Stopped by order, and by the heat warning, a burst has gone as it should. However many of those there are
+		// in a quarter of an hour, together they weigh no more on anybody than the worst of them.
+		const bool Easy=(D.Result==ERuling::Secured || D.Result==ERuling::Flushed) && D.Heat<=.6f;
+		if (Easy)
+		{
+			if (Now-View.LastEasy>=.25) { View.LastEasy=Now; View.EasyTrust=View.EasyStress=0.f; }
+			if (Change<0.f) { Change=FMath::Min(0.f,Change+View.EasyTrust); View.EasyTrust-=Change; }
+			Toll=FMath::Max(0.f,Toll-View.EasyStress); View.EasyStress+=Toll;
+		}
 		DescribeDecision(View, M, D, J.Trust);
-		View.bCreditHeld = J.Trust > 0.f && !Credit;
+		View.bCreditHeld = J.Trust > 0.f ? !Credit : Easy && Change > .5f*J.Trust*Weight;
 		M.Trust=FMath::Clamp(M.Trust+Change,-1.f,1.f);
-		M.Stress=FMath::Clamp(M.Stress+J.Stress*Weight,0.f,1.f);
+		M.Stress=FMath::Clamp(M.Stress+Toll,0.f,1.f);
 		View.Sequence=Sequence;
 		View.Order=Order;
 		View.Reason=J.Why;
@@ -329,7 +340,7 @@ const FCrewMember* UCrewRosterSubsystem::TakeBridgeRemark(float Seconds, bool bQ
 	return M;
 }
 
-bool UCrewRosterSubsystem::DiscussDecision(int32 Id, int32 Sequence, FString& Reply)
+bool UCrewRosterSubsystem::DiscussDecision(int32 Id, int32 Sequence, FString& Reply, bool bRepairInHand)
 {
 	auto* M = FindMutable(Id);
 	if (!M || !M->IsFit() || !Sequence || Sequence != LatestDecision() || M->Reaction.Sequence != Sequence)
@@ -346,7 +357,8 @@ bool UCrewRosterSubsystem::DiscussDecision(int32 Id, int32 Sequence, FString& Re
 	M->Trust += Recovery;
 	View.FollowUp = FString::Printf(TEXT("Heard out   /   Trust %+.1f   /   Stress %+.1f"),
 		100.f * Recovery, Relief > 0.f ? -100.f * Relief : 0.f);
-	if (View.Advice != ECrewAdvice::None)
+	if (View.Advice == ECrewAdvice::Repair && bRepairInHand) { View.FollowUp += TEXT("   /   Repair in hand"); }
+	else if (View.Advice != ECrewAdvice::None)
 	{
 		auto& Bond = M->Captain;
 		Bond.Pending = View.Advice;

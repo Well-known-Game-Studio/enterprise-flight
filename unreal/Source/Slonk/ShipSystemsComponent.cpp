@@ -782,14 +782,16 @@ float UShipSystemsComponent::Urgency(int32 Index) const
 	return FMath::Min(Live,.5f+.5f*Pair.Worst())-(Index==int32(EShipSystem::LifeSupport) && Live<.5f ? 1.f : 0.f);
 }
 
+bool UShipSystemsComponent::NeedsRepair(EShipSystem Sys) const
+{
+	return Sys<EShipSystem::Count && (Systems[int32(Sys)].Integrity<MendsTo(Sys) || Conduits(Sys).Worst()<1.f);
+}
+
 void UShipSystemsComponent::AssignTeams()
 {
 	// Reserve both valid assignments first. An idle team helps the
 	// worst remaining casualty, without displacing the other team.
-	auto NeedsWork = [this](EShipSystem Sys)
-	{
-		return Sys<EShipSystem::Count && (Systems[int32(Sys)].Integrity<MendsTo(Sys) || Conduits(Sys).Worst()<1.f);
-	};
+	auto NeedsWork = [this](EShipSystem Sys) { return NeedsRepair(Sys); };
 	const EShipSystem Prior[2]={Working[0],Working[1]};
 	Working[0] = NeedsWork(RepairPriority) ? RepairPriority : EShipSystem::Count;
 	Working[1] = NeedsWork(TeamTwo) ? TeamTwo : EShipSystem::Count;
@@ -878,7 +880,11 @@ void UShipSystemsComponent::TickRepairs(float DeltaTime)
 			St.Integrity += FMath::Min(Need,Work-Used);
 			Stores.SpareParts = FMath::Max(0.f, Stores.SpareParts - (Used+St.Integrity-Before) * 0.12f);
 			if (Stores.SpareParts <= 0.f && !bPartsOutReported) { bPartsOutReported = true; Report(EStation::Engineering, TEXT("We're out of spare parts. I'm stripping what I can from the shuttles and the lounge."), FLinearColor(1.f, 0.6f, 0.4f)); }
-			if (St.Integrity>=Best && Lines[i].Worst()>=1.f && Team) { St.bRepairing=false; Working[Team-1]=EShipSystem::Count; }
+			if (St.Integrity>=Best && Lines[i].Worst()>=1.f && Team)
+			{
+				St.bRepairing=false; Working[Team-1]=EShipSystem::Count;
+				if (bCrewModel && Roster.IsValid()) { Roster->NoteMended(EShipSystem(i)); }
+			}
 			if (Lines[i].Worst()>=1.f && Hurts[i].Mended(St.Integrity))
 			{
 				Report(EStation::Engineering, FString::Printf(TEXT("%s back to full."), *SystemName((EShipSystem)i)), FLinearColor(0.6f, 1.f, 0.6f));
@@ -1114,9 +1120,11 @@ void UShipSystemsComponent::DivertPower(EShipSystem To)
 {
 	if (To>=EShipSystem::Count) { return; }
 	if (const FString No=CheckDivert(To); !No.IsEmpty()) { Report(EStation::Engineering,No); return; }
+	const float Before=GetSystem(To).Power;
 	FeedFrom = EShipSystem::Count;
 	FeedTo = To;
 	UpdatePower(0.f);
+	CreditTransfer(To,Before);
 	Report(EStation::Engineering, FString::Printf(TEXT("Diverting power to %s."), *SystemName(To).ToLower()));
 }
 

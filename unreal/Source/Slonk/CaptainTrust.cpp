@@ -75,10 +75,28 @@ void UCrewRosterSubsystem::NoteAdviceAction(ECrewAdvice Action, EShipSystem Syst
 	}
 }
 
+void UCrewRosterSubsystem::NoteMended(EShipSystem System)
+{
+	for (auto& M : Roster)
+	{
+		auto& Bond = M.Captain;
+		if (Bond.Pending != ECrewAdvice::Repair || Bond.Load != System) { continue; }
+		Bond.LastResult = UShipSystemsComponent::SystemName(System) + TEXT("   /   Repaired. No judgment on who sent the team.");
+		Bond.Pending = ECrewAdvice::None;
+		Dirty();
+		RequestSave();
+	}
+}
+
 void UCrewRosterSubsystem::ReviewBurst(FCrewMember& M, const FCommandDecision& D)
 {
 	auto& Bond = M.Captain;
 	if (Bond.Pending == ECrewAdvice::None || Bond.Load != D.Load || Bond.Pending == ECrewAdvice::Repair) { return; }
+	if (Bond.Pending == ECrewAdvice::Transfer && D.bFed)
+	{
+		AssessAdvice(M, true, TEXT("A transfer was in place before the burst."));
+		return;
+	}
 	const bool Limit = Bond.Pending == ECrewAdvice::Heat;
 	const bool Stopped = D.Result == EShipOrderResult::Secured || D.Result == EShipOrderResult::Flushed;
 	if (Limit && D.Heat <= .6f)

@@ -36,6 +36,15 @@ FString UShipSystemsComponent::CheckDivert(EShipSystem To) const
 	return To<NoneAssigned && GetSystem(To).Integrity<=0.f ? FString(TEXT("Repair that system first, Captain.")) : FString();
 }
 
+/** "Transfer power to phasers" is the transfer that was asked for, whether one system pays for it or all of them. */
+void UShipSystemsComponent::CreditTransfer(EShipSystem To, float Before)
+{
+	if (bCrewModel && Roster.IsValid() && Pushed != To && GetSystem(To).Power > Before + .001f)
+	{
+		Roster->NoteAdviceAction(ECrewAdvice::Transfer, To);
+	}
+}
+
 bool UShipSystemsComponent::TransferPower(EShipSystem From, EShipSystem To)
 {
 	if (!CheckTransfer(From,To).IsEmpty()) { return false; }
@@ -43,10 +52,7 @@ bool UShipSystemsComponent::TransferPower(EShipSystem From, EShipSystem To)
 	FeedFrom=From;
 	FeedTo=To;
 	UpdatePower(0.f);
-	if (bCrewModel && Roster.IsValid() && Pushed != To && GetSystem(To).Power > BeforeTransfer + .001f)
-	{
-		Roster->NoteAdviceAction(ECrewAdvice::Transfer, To);
-	}
+	CreditTransfer(To,BeforeTransfer);
 	Report(EStation::Engineering,FString::Printf(TEXT("Transferring power from %s to %s. Receiving %.0f percent."),
 		*SystemName(From).ToLower(),*SystemName(To).ToLower(),100.f*GetSystem(To).Power));
 	return true;

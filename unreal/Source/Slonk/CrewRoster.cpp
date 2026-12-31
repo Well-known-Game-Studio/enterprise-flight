@@ -318,6 +318,11 @@ void UCrewRosterSubsystem::Validate()
 			Bond.Pending = ECrewAdvice::None;
 		}
 		if (Bond.Milestones.Num() > 4) { Bond.Milestones.SetNum(4); }
+		auto& View = M.Reaction;
+		if (View.Subject >= EShipSystem::Count || View.Advice > ECrewAdvice::CheckPower) { View.Advice = ECrewAdvice::None; View.Subject = EShipSystem::Count; }
+		for (float* Points : { &View.TrustChange, &View.StressChange, &View.EasyTrust, &View.EasyStress }) { if (!FMath::IsFinite(*Points)) { *Points = 0.f; } }
+		// A time that has not come yet would hold back credit, or a conversation, till it does.
+		for (double* At : { &Bond.LastCredit, &Bond.LastListen, &View.LastCredit, &View.LastBypass, &View.LastEasy }) { if (!FMath::IsFinite(*At) || *At > GetExactHours()) { *At = -1.0; } }
 		if (M.Pronoun.IsEmpty()) { M.Pronoun = TEXT("they"); }
 		// Ship names are "USS X" everywhere now (the fleet keys its records by them); older saves wrote "U.S.S. X".
 		for (FCrewTie& T : M.Ties) { if (T.Kind == ECrewTiePlace::Ship && T.Place.StartsWith(TEXT("U.S.S. "))) { T.Place = TEXT("USS ") + T.Place.Mid(7); } }
@@ -1960,7 +1965,6 @@ bool UCrewRosterSubsystem::Talk(int32 Id, const FString& How, FString& OutReply)
 	if (!M->IsAboard()) { OutReply = FString::Printf(TEXT("%s is %s"), *M->Styled(), *ConditionName(M->Condition).ToLower()); return false; }
 	const FString H = How.ToLower();
 	const FCrewWant* Want = nullptr; for (const FCrewWant& W : M->Wants) { if (!W.bFear && !W.bGranted) { Want = &W; break; } }
-	M->Needs[(int32)ECrewNeed::Recognition] = FMath::Min(M->Needs[(int32)ECrewNeed::Recognition] + 0.3f, 1.f);
 	if (H == TEXT("listen"))
 	{
 		const double Now = GetExactHours();
@@ -1970,6 +1974,10 @@ bool UCrewRosterSubsystem::Talk(int32 Id, const FString& How, FString& OutReply)
 			return true;
 		}
 		M->Captain.LastListen = Now;
+	}
+	M->Needs[(int32)ECrewNeed::Recognition] = FMath::Min(M->Needs[(int32)ECrewNeed::Recognition] + 0.3f, 1.f);
+	if (H == TEXT("listen"))
+	{
 		M->Trust = FMath::Min(M->Trust + 0.04f, 1.f);
 		M->Stress = FMath::Max(M->Stress - 0.15f * (0.5f + M->Facet(ECrewFacet::Empathy) / 200.f), 0.f);
 		Remember(*M, TEXT("The captain listened"), 0.1f);

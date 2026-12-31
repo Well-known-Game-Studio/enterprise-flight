@@ -99,7 +99,8 @@ bool UCrewPanel::DiscussSelected(FString& Reply)
 		Reply = TEXT("Finish the current burst before discussing this system.");
 		return false;
 	}
-	return R->DiscussDecision(SelectedId, DisplayedDecision, Reply);
+	const bool InHand = Officer && S && S->Systems && (S->Systems->WorkingTeam(Officer->Reaction.Subject) || !S->Systems->NeedsRepair(Officer->Reaction.Subject));
+	return R->DiscussDecision(SelectedId, DisplayedDecision, Reply, InHand);
 }
 
 void UCrewPanel::ShowPage(int32 Page)
@@ -295,7 +296,7 @@ void UCrewPanel::FillReading()
 		PutPara(View.Reason,Lcars::Ink);
 		PutPoint(FString::Printf(TEXT("At the time   /   Trust %+.1f   /   Stress %+.1f"),
 			100.f*View.TrustChange,100.f*View.StressChange),Lcars::Peach);
-		if (View.bCreditHeld) { PutPara(TEXT("Recent credit already counted toward trust."), Lcars::Dim); }
+		if (View.bCreditHeld) { PutPara(TEXT("Much the same as the last one. That counts once in 15 minutes."), Lcars::Dim); }
 		if (!View.FollowUp.IsEmpty()) { PutPoint(View.FollowUp, Lcars::Green); }
 		if (!View.Exchange.IsEmpty())
 		{
