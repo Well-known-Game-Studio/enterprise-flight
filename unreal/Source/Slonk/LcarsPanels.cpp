@@ -572,6 +572,8 @@ void UEngineeringPanel::BuildContent()
 	{
 		if (AStarshipPawn* S=GetShip()) { SlonkOrders::Give(*S,SlonkOrders::FOrder(Id,nullptr,To,From),false); }
 	};
+	StopButton=AddSidebarButton(TEXT("End overdrive"),Lcars::Red,[Issue]() { Issue(TEXT("power.safe")); });
+	AddSidebarButton(TEXT("Reactor report"),Lcars::Gold,[Issue]() { Issue(TEXT("power.grid")); });
 	AddSidebarButton(TEXT("Bypass damage"), Lcars::Gold, [Issue]() { Issue(TEXT("power.bypass")); });
 	AddSidebarButton(TEXT("Conduit report"), Lcars::Sky, [Issue]() { Issue(TEXT("power.faults")); });
 	AddSidebarButton(TEXT("Balance Power"), Lcars::Tan, [this,Issue]() { PendingSource=INDEX_NONE; Issue(TEXT("power.even")); });
@@ -586,6 +588,12 @@ void UEngineeringPanel::BuildContent()
 	AddFigure(TEXT("Condition"), [this]() { const UShipSystemsComponent* Y = SystemsOf(GetShip()); return Y ? FString(Y->GetAlert() == EAlertState::Red ? TEXT("Red alert") : Y->GetAlert() == EAlertState::Yellow ? TEXT("Yellow alert") : TEXT("Green")) : FString(TEXT("-")); });
 	AddFigure(TEXT("Hull"), [this]() { AStarshipPawn* S = GetShip(); return S ? Percent(S->GetHullFraction()) : FString(TEXT("-")); });
 
+	AddFigure(TEXT("Reactor"), [this]()
+	{
+		const auto* Y=SystemsOf(GetShip());
+		if (!Y || Y->ReactorRating()<=0.f) { return FString(TEXT("Offline")); }
+		return FString::Printf(TEXT("%.0f%%  /  %.2f of %.2f"),100.f*Y->Output()/Y->ReactorRating(),Y->Output(),Y->ReactorRating());
+	});
 	UHorizontalBox* Columns = AddColumns(Content);
 	UVerticalBox* Left = AddColumn(Columns, 0.f);
 	AddHeading(Left, TEXT("Systems   /   Integrity"), 0.f);
@@ -637,8 +645,11 @@ void UEngineeringPanel::BuildContent()
 	Put(Left,Network);
 	auto* Key=WidgetTree->ConstructWidget<UVerticalBox>();
 	Network->AddChildToHorizontalBox(Sized(Key,100.f));
-	Put(Key,Lcars::MakeText(WidgetTree,TEXT("Port"),16.f,Lcars::Peach),6.f);
-	Put(Key,Lcars::MakeText(WidgetTree,TEXT("Starboard"),16.f,Lcars::Sky),52.f);
+	for (int32 Side=0; Side<2; ++Side)
+	{
+		TrunkReadout[Side]=Lcars::MakeText(WidgetTree,TEXT(""),14.f,Side==0 ? Lcars::Peach : Lcars::Sky);
+		Put(Key,TrunkReadout[Side],Side==0 ? 0.f : 38.f);
+	}
 	static const TCHAR* const Labels[]={TEXT("Shields"),TEXT("Phasers"),TEXT("Tubes"),TEXT("Warp"),TEXT("Impulse"),TEXT("Sensors"),TEXT("Life sup.")};
 	static_assert(UE_ARRAY_COUNT(Labels)==int32(EShipSystem::Count));
 	for (int32 I=0; I<Rows.Num(); ++I)
@@ -708,7 +719,9 @@ void UEngineeringPanel::BuildContent()
 		auto Control=[&](const TCHAR* Label,const FString& Full,TFunction<void()> Fn)
 		{
 			ULcarsButton* B=nullptr;
-			auto* Box=MakePill(Label,FString(),Lcars::Sky,[](){},FVector4(0,0,0,0),37.f,94.f,&B);
+			auto* Box=MakePill(Label,FString(),Lcars::Sky,[](){},FVector4(0,0,0,0),37.f,79.f,&B);
+			if (auto* Face=Cast<UButtonSlot>(B->GetContentSlot())) { Face->SetPadding(FMargin(6.f,0.f,6.f,4.f)); }
+			B->Label->SetJustification(ETextJustify::Center);
 			Unbind(B);
 			Bind(B,MoveTemp(Fn),Full);
 			Actions->AddChildToHorizontalBox(Box)->SetPadding(FMargin(3.f,0.f,0.f,0.f));
@@ -724,14 +737,29 @@ void UEngineeringPanel::BuildContent()
 			Issue(Y && Y->EmergencyLoad()==Bus ? TEXT("power.secure") : TEXT("power.reserve"),I);
 		});
 		Rows[I].Second=Control(TEXT("Team 2"),TEXT("Team two to ")+Name,[I,Issue]() { Issue(TEXT("repair.second"),I); });
-		AddGauge(Right,Name,[this,Bus](FLinearColor& Color)
+		Rows[I].Push=Control(TEXT("Push"),TEXT("Overdrive ")+Name,[this,Bus,Name]()
+		{
+			AStarshipPawn* ShipNow=GetShip();
+			auto* Y=SystemsOf(ShipNow);
+			if (!Y) { return; }
+			const FString No=Y->CheckOverdrive(Bus);
+			if (!No.IsEmpty()) { Y->Report(EStation::Engineering,No); return; }
+			const FString Load=Bus==EShipSystem::Sensors ? FString(TEXT("sensors and communications")) : Name.ToLower();
+			ULcarsPopup::Show(GetUIRoot(),TEXT("Exceed safe limits?"),
+				TEXT("Overdrive ")+Load+TEXT(" for up to 15 seconds. Heat raises the risk of a trip that damages the reactor and other systems' power supply."),
+				{TEXT("Cancel"),TEXT("Overdrive")},[Weak=TWeakObjectPtr<AStarshipPawn>(ShipNow),Bus](int32 Choice)
+				{
+					if (Choice==1 && Weak.IsValid()) { SlonkOrders::Give(*Weak.Get(),SlonkOrders::FOrder(TEXT("power.push"),nullptr,int32(Bus)),false); }
+				});
+		});
+		AddGauge(Right,Bus==EShipSystem::Sensors ? FString(TEXT("Sensors / comm")) : Name,[this,Bus](FLinearColor& Color)
 		{
 			const auto* Y=SystemsOf(GetShip());
 			if (!Y) { return 0.f; }
 			const float Draw=Y->GetSystem(Bus).Power;
 			Color=Draw<=0.f ? Lcars::Red : Y->EmergencyLoad()==Bus ? Lcars::Gold :
 				Y->Recipient()==Bus ? Lcars::Green : Draw<.999f ? Lcars::Orange : Lcars::Sky;
-			return Draw/1.5f;
+			return Draw/2.f;
 		},[this,Bus]()
 		{
 			const auto* Y=SystemsOf(GetShip());
@@ -751,6 +779,11 @@ void UEngineeringPanel::BuildContent()
 			Y->ReserveCharge()>=1.f ? TEXT("Ready") : Y->IsUnderFire() ? TEXT("Holding") : TEXT("Charging");
 		return Percent(Y->ReserveCharge())+TEXT("   ")+Load;
 	},133.f,225.f);
+	AddLiveRow(Right,TEXT("Overdrive"),[this]()
+	{
+		const auto* Y=SystemsOf(GetShip());
+		return Y ? Y->LimitStatus() : FString();
+	},Lcars::Gold);
 	AddHeading(Right,TEXT("Bridge log"),10.f);
 	LogBox = AddColumn(AddColumns(Right), 0.f);
 }
@@ -759,6 +792,21 @@ void UEngineeringPanel::Refresh()
 {
 	UShipSystemsComponent* Sys = SystemsOf(GetShip());
 	if (!Sys) { return; }
+	const bool bPushing=Sys->PushedSystem()!=EShipSystem::Count;
+	Lcars::SetButtonColor(StopButton,bPushing ? Lcars::Orange : Lcars::Darker(Lcars::Red,.4f));
+	for (int32 Side=0; Side<2; ++Side)
+	{
+		const float Limit=Sys->TrunkRating(Side);
+		const float Ratio=Limit>0.f ? Sys->TrunkDraw(Side)/Limit : 0.f;
+		const FString Load=Limit>0.f ? Percent(Ratio) : FString(TEXT("OFF"));
+		const FString Label=FString(Side==0 ? TEXT("PORT") : TEXT("STARBOARD"))+TEXT("\n")+Load;
+		auto* Readout=TrunkReadout[Side];
+		if (Readout && Readout->GetText().ToString()!=Label)
+		{
+			Readout->SetText(FText::FromString(Label));
+			Readout->SetColorAndOpacity(Ratio>1.f || Limit<=0.f ? Lcars::Red : Side==0 ? Lcars::Peach : Lcars::Sky);
+		}
+	}
 	const EShipSystem RepairPriority = Sys->GetRepairPriority();
 	const FLinearColor Quiet = Lcars::Darker(Lcars::Lilac, 0.35f);
 	for (int32 i = 0; i < Rows.Num(); ++i)
@@ -781,6 +829,7 @@ void UEngineeringPanel::Refresh()
 				Button->Label->SetText(FText::FromString(Value==0 ? FString(TEXT("CUT")) : FString::Printf(TEXT("%d%%"),Value)));
 			}
 		}
+		if (Rows[i].Push) { Rows[i].Push->SetBase(Sys->PushedSystem()==Bus ? Lcars::Red : bPushing ? Quiet : Lcars::Peach); }
 		if (Rows[i].PowerButton) { Rows[i].PowerButton->SetBase(Sys->Recipient()==Bus ? Lcars::Orange : PendingSource!=INDEX_NONE ? Lcars::Sky : Quiet); }
 		if (Rows[i].Source) { Rows[i].Source->SetBase(PendingSource==i ? Lcars::Peach : Sys->Donor()==Bus ? Lcars::Orange : Quiet); }
 		if (Rows[i].Reserve) { Rows[i].Reserve->SetBase(Sys->EmergencyLoad()==Bus ? Lcars::Gold : Quiet); }

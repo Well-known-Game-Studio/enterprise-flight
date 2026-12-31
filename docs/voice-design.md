@@ -15,6 +15,8 @@ The strip with that button is there whenever somebody may be listened to, also u
 
 Try “Transfer power from phasers to shields”, then “Power report”. See [Engineering](engineering.md) for battery and repair team orders. “Engineering casualty report” identifies damaged lines. “Switch shields to starboard” changes one feed. “Reroute power around damaged lines” selects the healthier side for each system.
 
+“Reactor report” checks the load and heat. “Overdrive shields” deliberately exceeds safe limits. The recognizer uses the stricter confidence threshold for starting overdrive. Say “End overdrive” to stop or “Restore safe limits” to cancel the burst. [Engineering](engineering.md) explains the risks and how the sensor circuit extends hailing range.
+
 ## 1. What happens to a sound
 
 1. **The microphone** (`CaptainsVoice`) is the system's own. It is open only while somebody is listened to, and never while

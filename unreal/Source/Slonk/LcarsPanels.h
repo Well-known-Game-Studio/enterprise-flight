@@ -137,11 +137,14 @@ private:
 		ULcarsButton* RepairButton = nullptr;
 		ULcarsButton* Source = nullptr;
 		ULcarsButton* Reserve = nullptr;
+		ULcarsButton* Push = nullptr;
 		ULcarsButton* Second = nullptr;
 		ULcarsButton* Breakers[2] = {};
 		UBorder* Branch[2] = {};
 		int32 Displayed[2] = { -1, -1 };
 	};
+	UTextBlock* TrunkReadout[2] = {};
+	UButton* StopButton = nullptr;
 	int32 PendingSource = INDEX_NONE;
 	TArray<FSystemRow> Rows;
 	UPROPERTY() TObjectPtr<UVerticalBox> LogBox;

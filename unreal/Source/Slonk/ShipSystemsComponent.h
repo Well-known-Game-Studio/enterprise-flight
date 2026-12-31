@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "GridCondition.h"
 #include "ShipSystemsComponent.generated.h"
 
 UENUM(BlueprintType)
@@ -190,6 +191,20 @@ public:
 	void BypassDamage();
 	FString ConduitReport() const;
 	void RestoreConduits(TConstArrayView<float> Values, uint8 Starboard);
+	const FGridCondition& GridState() const { return Grid; }
+	void RestoreGrid(const FGridCondition& Saved);
+	float ReactorRating() const { return Grid.Reactor * float(EShipSystem::Count); }
+	float TrunkRating(int32 Side) const { return 4.25f * (Side==0 ? Grid.Port : Grid.Starboard); }
+	float TrunkDraw(int32 Side) const { return Draw[Side]; }
+	float Output() const { return Draw[0]+Draw[1]; }
+	float HailScale() const;
+	EShipSystem PushedSystem() const { return Pushed; }
+	FString CheckOverdrive(EShipSystem System) const;
+	bool BeginOverdrive(EShipSystem System, float Roll);
+	void StopOverdrive();
+	FString ReactorReport() const;
+	FString LimitStatus() const;
+	float TripChance() const;
 	float FeedCapacity(EShipSystem System) const;
 	float ReserveCharge() const { return Battery; }
 	EShipSystem Donor() const { return FeedFrom; }
@@ -338,6 +353,20 @@ private:
 	float Battery = 1.f;
 	FShipConduits Lines[int32(EShipSystem::Count)];
 	float RepairConduits(int32 Index, float Work);
+	FGridCondition Grid;
+	EShipSystem Pushed = EShipSystem::Count;
+	float Draw[2] = {4.f,3.f};
+	float Local[int32(EShipSystem::Count)] = {1.f,1.f,1.f,1.f,1.f,1.f,1.f};
+	float ExposureLeft = 0.f;
+	float AddedPower = 0.f;
+	bool bLimited = false;
+	void SupplyGrid();
+	void TickGrid(float DeltaTime, float Sim);
+	void DrawExtra();
+	float StressRate() const;
+	float Exposure(float Seconds) const;
+	float PushRoom(EShipSystem System) const;
+	void UpdateBasePower(float Seconds);
 	void UpdatePower(float Seconds);
 	TArray<FBridgeLogEntry> Log;
 	int32 LogRevision = 0;
@@ -377,6 +406,7 @@ private:
 	void FinishResupply();
 	// the pawn's own numbers before any system scales them
 	float BaseMaxShield = 100.f, BaseShieldRecharge = 5.f, BasePhaserDps = 30.f, BasePhaserRecharge = 8.f, BaseTorpedoCooldown = 2.5f, BaseMaxWarp = 9.99f;
+	double BaseWarpOne = 2.99792458e10;
 	double BaseImpulse = 7.4948e9;
 	bool bBaseCached = false;
 	void CacheBase();

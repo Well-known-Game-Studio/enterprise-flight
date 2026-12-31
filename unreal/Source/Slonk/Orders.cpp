@@ -453,6 +453,18 @@ namespace SlonkOrders
 			auto Valid = [](double N) { return N>=0 && N<int32(EShipSystem::Count) && N==FMath::FloorToDouble(N); };
 			return Valid(K.Order.A) && (!K.Order.Is(TEXT("power.route")) || Valid(K.Order.B)) ? FString() : FString(TEXT("Which system, Captain?"));
 		};
+		Add(TEXT("power.push"),Eng,TEXT("Overdrive"),
+			[Sys](const FAsk& K) { return TEXT("Overdrive ")+UShipSystemsComponent::SystemName(Sys(K)).ToLower(); },
+			[CheckSystem,Sys](const FAsk& K)
+			{
+				const FString No=CheckSystem(K);
+				return No.IsEmpty() ? K.Us.Systems->CheckOverdrive(Sys(K)) : No;
+			},
+			[Sys](const FAsk& K,FString&) { return K.Us.Systems->BeginOverdrive(Sys(K),FMath::FRand()); });
+		Add(TEXT("power.safe"),Eng,TEXT("End overdrive"),T(TEXT("End overdrive")),Crewed,
+			[](const FAsk& K,FString&) { K.Us.Systems->StopOverdrive(); return true; });
+		Add(TEXT("power.grid"),Eng,TEXT("Reactor report"),T(TEXT("Reactor report")),Crewed,
+			[](const FAsk& K,FString&) { K.Us.Systems->Report(EStation::Engineering,K.Us.Systems->ReactorReport()); return true; });
 		auto LineOrder = [&](const TCHAR* Id, const TCHAR* Side, int32 Index)
 		{
 			Add(Id,Eng,Side,
@@ -556,7 +568,7 @@ namespace SlonkOrders
 	EStation Whose(const FOrder& O) { const FKind* K = Find(O.Id); return K ? K->To : EStation::Operations; }
 	FString Say(AStarshipPawn& Us, const FOrder& O) { const FKind* K = Find(O.Id); return K ? K->Say(Asked(Us, O)) : FString(); }
 
-	bool IsGrave(const FOrder& O) { for (const TCHAR* X : { TEXT("weapons.phasers"), TEXT("weapons.torpedo"), TEXT("shields.down"), TEXT("alert.green"), TEXT("hail.say"), TEXT("help.call"), TEXT("company.ask"), TEXT("company.order"), TEXT("dark.callout"), TEXT("dark.prove"), TEXT("dark.accuse") }) { if (O.Is(X)) { return true; } } return false; }
+	bool IsGrave(const FOrder& O) { for (const TCHAR* X : { TEXT("power.push"), TEXT("weapons.phasers"), TEXT("weapons.torpedo"), TEXT("shields.down"), TEXT("alert.green"), TEXT("hail.say"), TEXT("help.call"), TEXT("company.ask"), TEXT("company.order"), TEXT("dark.callout"), TEXT("dark.prove"), TEXT("dark.accuse") }) { if (O.Is(X)) { return true; } } return false; }
 
 	FString SayAll(AStarshipPawn& Us, const TArray<FOrder>& All)
 	{

@@ -10,7 +10,7 @@
 | [Worlds](worlds.md) | what there is to find on a world, and how to get to it |
 | [Stars, moons and nebulae](space.md) | the systems, the rarer stars, space weather |
 | [Warp and relativity](warp-and-relativity.md) | what faster than light would look like; wormholes |
-| [Engineering](engineering.md) | voice orders, conduit routing, power transfers, the battery and repair teams |
+| [Engineering](engineering.md) | voice orders, reactor limits, overdrive, conduit routing, the battery and repair teams |
 | [Ship sectors](ship-sectors.md) | scan generated ships, lock equipment and disable systems |
 | [Hull damage and repairs](hull-damage.md) | shield hits, breaches, temporary plates and station repairs |
 | [The ship](the-ship.md) | combat, command, the shuttle, on foot, the rooms |

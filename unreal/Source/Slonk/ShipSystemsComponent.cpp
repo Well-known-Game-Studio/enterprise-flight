@@ -362,7 +362,7 @@ void UShipSystemsComponent::CacheBase()
 	if (!S || bBaseCached) { return; }
 	BaseMaxShield = S->MaxShieldStrength; BaseShieldRecharge = S->ShieldRechargePerSecond;
 	if (S->Weapons) { BasePhaserDps = S->Weapons->PhaserDamagePerSecond; BasePhaserRecharge = S->Weapons->PhaserRechargeSeconds; BaseTorpedoCooldown = S->Weapons->TorpedoCooldown; }
-	if (S->WarpDrive) { BaseMaxWarp = S->WarpDrive->MaxWarpFactor; }
+	if (S->WarpDrive) { BaseMaxWarp = S->WarpDrive->MaxWarpFactor; BaseWarpOne = S->WarpDrive->Warp1Speed; }
 	if (S->Movement) { BaseImpulse = S->Movement->FullImpulseSpeed; }
 	bBaseCached = true;
 }
@@ -404,6 +404,8 @@ void UShipSystemsComponent::ApplyEffects()
 		// Warp holds its top factor until the drive is well hurt, then falls off fast: 9.99 down to 1 at 30 % integrity.
 		const float W = Systems[(int32)EShipSystem::Warp].Integrity;
 		const float WarpPower=GetSystem(EShipSystem::Warp).Power;
+		// Scale the whole curve, including its inverse, without raising the warp factor ceiling.
+		S->WarpDrive->Warp1Speed=BaseWarpOne * (1.0 + .4 * FMath::Max(0.f,WarpPower-1.f));
 		S->WarpDrive->MaxWarpFactor = FMath::Clamp(FMath::Lerp(1.f, BaseMaxWarp, FMath::Clamp((W - 0.3f) / 0.5f, 0.f, 1.f)) * FMath::Min(FMath::Clamp(0.6f + 0.4f * WarpPower, 0.5f, 1.f), 1.6f * WarpPower), 1.f, BaseMaxWarp);
 		// The selected factor drives the cruise speed directly: pull it down to the new limit.
 		if (S->WarpDrive->WarpFactor > S->WarpDrive->MaxWarpFactor) { S->WarpDrive->SetWarpFactor(S->WarpDrive->MaxWarpFactor); }
@@ -420,6 +422,7 @@ void UShipSystemsComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	const float Sim = UGameClockSubsystem::Sim(this, DeltaTime);
 	TickRepairs(Sim);
 	TickResupply(Sim);
+	TickGrid(DeltaTime,Sim);
 	UpdatePower(Sim);
 	if (bCrewModel) { TickLifeSupport(Sim); TickCrew(Sim); TickRoster(Sim, DeltaTime); }
 	ApplyEffects();
@@ -620,6 +623,8 @@ void UShipSystemsComponent::FinishResupply()
 	bCrippled = false;
 	Crew.Fit = Crew.Complement; Crew.Injured = 0.f; Crew.Critical = 0.f; Crew.Dead = 0.f;
 	Stores.SpareParts = 1.f; Stores.MedicalSupplies = 1.f; bPartsOutReported = false; bSuppliesOutReported = false;
+	Grid=FGridCondition{};
+	Pushed=EShipSystem::Count;
 	for (auto& Pair : Lines) { Pair.Health[0]=Pair.Health[1]=1.f; }
 	for (FShipSystemState& St : Systems) { St.Integrity = 1.f; }
 	for (FHurtTold& H : Hurts) { H = FHurtTold(); }
@@ -687,6 +692,8 @@ void UShipSystemsComponent::RestoreDamage(bool bDisabled, TConstArrayView<float>
 		const float Value = Values.IsValidIndex(Index) && FMath::IsFinite(Values[Index]) ? Values[Index] : 1.f;
 		Systems[Index].Integrity = FMath::Clamp(Value, 0.f, MendsTo(static_cast<EShipSystem>(Index)));
 	}
+	Grid=FGridCondition{};
+	Pushed=EShipSystem::Count;
 	Battery = FMath::IsFinite(Charge) ? FMath::Clamp(Charge,0.f,1.f) : 0.f;
 	FeedFrom = FeedTo = Auxiliary = EShipSystem::Count;
 	for (int32 I=0; I<Systems.Num(); ++I) { Lines[I]=FShipConduits{}; Lines[I].Active=I%2; }
@@ -876,6 +883,15 @@ void UShipSystemsComponent::OnHitAt(float Applied, float ThroughShields, const F
 			if (Distance<BestDistance) { BestDistance=Distance; Load=Bay.System; }
 		}
 	}
+	// A penetrating hit also stresses the trunk on the struck side. Only the
+	// reactor and engineering spaces can take generating capacity off line.
+	float& Trunk=LocalPoint.Y>0.0 ? Grid.Starboard : Grid.Port;
+	Trunk=FMath::Max(0.f,Trunk-Loss*1.5f);
+	if (K.Station==EStation::Engineering || K.Name==TEXT("Reactor"))
+	{
+		Grid.Reactor=FMath::Max(0.f,Grid.Reactor-Loss*3.f);
+		Report(EStation::Engineering,FString::Printf(TEXT("Reactor damaged. Rated output %.0f percent."),100.f*Grid.Reactor));
+	}
 	DamageConduit(Load,LocalPoint.Y>0.0 ? 1 : 0,Loss*8.f);
 	if (K.System != EShipSystem::Count) { DamageSystem((int32)K.System, Loss * 0.7f, K.Name); DamageSystem(PickRandomSystem(), Loss * 0.3f, FString()); }
 	else { DamageSystem(PickRandomSystem(), Loss * 0.4f, K.Name); }
@@ -1033,6 +1049,7 @@ void UShipSystemsComponent::DivertPower(EShipSystem To)
 
 void UShipSystemsComponent::BalancePower()
 {
+	Pushed=EShipSystem::Count;
 	FeedFrom = FeedTo = Auxiliary = EShipSystem::Count;
 	UpdatePower(0.f);
 	Report(EStation::Engineering, TEXT("Power balanced across all systems."));

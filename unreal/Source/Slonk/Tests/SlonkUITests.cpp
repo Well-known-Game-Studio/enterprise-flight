@@ -340,6 +340,9 @@ bool FSlonkUIEngineeringTest::RunTest(const FString&)
 	ULcarsPanel::StandInShip=Us;
 	auto* Panel=S.Open<UEngineeringPanel>();
 	auto* Sys=Us->Systems.Get();
+	TestTrue(TEXT("grid readout"),Panel->ClickButton(TEXT("Reactor report")) && Sys->GetLog().Last().Text.Contains(TEXT("Reactor")));
+	Sys->BeginOverdrive(EShipSystem::Impulse,1.f);
+	TestTrue(TEXT("restore limits"),Panel->ClickButton(TEXT("End overdrive")) && Sys->PushedSystem()==EShipSystem::Count);
 	Sys->DamageConduit(EShipSystem::Shields,0,.9f);
 	TestTrue(TEXT("operate starboard breaker"),Panel->ClickButton(TEXT("Switch Shields to starboard")) &&
 		Sys->Conduits(EShipSystem::Shields).Active==1);

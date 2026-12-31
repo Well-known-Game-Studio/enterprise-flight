@@ -3,6 +3,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/DecalComponent.h"
+#include "GridCondition.h"
 #include "HullScarComponent.generated.h"
 
 class UMaterialInstanceDynamic;
@@ -34,6 +35,7 @@ struct FHullDamage
 	UPROPERTY() TArray<float> SystemIntegrity;
 	UPROPERTY() TArray<float> ConduitHealth; // port/starboard pairs in system order
 	UPROPERTY() uint8 StarboardFeeds = 0;
+	UPROPERTY() FGridCondition Grid;
 	UPROPERTY() float ReserveCharge = 1.f;
 	UPROPERTY() TMap<FName,float> SectorIntegrity;
 	UPROPERTY() bool bCrippled = false;

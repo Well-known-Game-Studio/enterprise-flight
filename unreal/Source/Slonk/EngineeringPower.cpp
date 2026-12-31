@@ -26,7 +26,7 @@ FString UShipSystemsComponent::CheckTransfer(EShipSystem From, EShipSystem To) c
 {
 	if (From>=NoneAssigned || To>=NoneAssigned || From==To) { return TEXT("Choose two different systems, Captain."); }
 	if (GetSystem(To).Integrity<=0.f) { return TEXT("Repair the receiving system first, Captain."); }
-	if (FeedCapacity(From)<=DonorFloor(From)) { return TEXT("That source has no power to spare, Captain."); }
+	if (Local[int32(From)]<=DonorFloor(From)) { return TEXT("That source has no power to spare, Captain."); }
 	return {};
 }
 
@@ -46,7 +46,7 @@ FString UShipSystemsComponent::CheckReserve(EShipSystem To) const
 	if (To>=NoneAssigned || GetSystem(To).Integrity<=0.f) { return TEXT("That system needs repairs first, Captain."); }
 	if (Battery<=0.f) { return TEXT("The emergency battery is empty, Captain."); }
 	if (To==Auxiliary) { return TEXT("Already on emergency power, Captain."); }
-	if (1.5f-GetSystem(To).Power<.001f) { return TEXT("Already at maximum power, Captain."); }
+	if (1.5f-GetSystem(To).Power+(Pushed==To ? AddedPower : 0.f)<.001f) { return TEXT("Already at maximum power, Captain."); }
 	return {};
 }
 
@@ -69,11 +69,17 @@ void UShipSystemsComponent::SecureReserve()
 
 void UShipSystemsComponent::UpdatePower(float Seconds)
 {
-	for (int32 I=0; I<Systems.Num(); ++I) { Systems[I].Power=FeedCapacity(EBus(I)); }
+	SupplyGrid();
+	UpdateBasePower(Seconds);
+	DrawExtra();
+}
+
+void UShipSystemsComponent::UpdateBasePower(float Seconds)
+{
 	if (FeedTo!=NoneAssigned)
 	{
 		auto& Load=Systems[int32(FeedTo)];
-		if (Load.Integrity<=0.f || (FeedFrom!=NoneAssigned && FeedCapacity(FeedFrom)<=DonorFloor(FeedFrom)))
+		if (Load.Integrity<=0.f || (FeedFrom!=NoneAssigned && Local[int32(FeedFrom)]<=DonorFloor(FeedFrom)))
 		{
 			FeedTo=FeedFrom=NoneAssigned;
 			Report(EStation::Engineering,TEXT("Power transfer interrupted. Returning to local feeds."));

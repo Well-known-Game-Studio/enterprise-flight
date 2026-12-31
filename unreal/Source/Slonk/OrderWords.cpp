@@ -141,6 +141,9 @@ namespace SlonkOrders
 				Add(TEXT("shields.up"), TEXT("raise|activate|hoist [all] shields; shields up|on; [bring|put|get] shields [back] up|on; bring|put|get up shields"));
 				Add(TEXT("shields.down"), TEXT("lower|drop|deactivate [all] shields; shields down|off; bring|put|take shields down; bring|put|take down shields"));
 				Add(TEXT("power.even"), TEXT("balance|even|equalize|equalise [out|up] [all] power; [put|set|return|back] power [back] to normal; normal power"));
+				Add(TEXT("power.push"), TEXT("[engage|start] overdrive [on|for] <sys>; push <sys> past|beyond [safe] limits; put <sys> in|into overdrive"));
+				Add(TEXT("power.safe"), TEXT("end|stop|disengage|cancel overdrive; restore [safe] limits; return to safe limits"));
+				Add(TEXT("power.grid"), TEXT("reactor report|status; report on reactor; overdrive report|status; grid status"));
 				Add(TEXT("power.port"), TEXT("switch|route|reroute [power to] <sys> to|through|via port [conduit|feed|line]; use port conduit|feed|line for <sys>"));
 				Add(TEXT("power.starboard"), TEXT("switch|route|reroute [power to] <sys> to|through|via starboard [conduit|feed|line]; use starboard conduit|feed|line for <sys>"));
 				Add(TEXT("power.bypass"), TEXT("bypass [damaged|broken] conduits|feeds|lines; reroute [power] around [damaged|broken] conduits|feeds|lines; bypass damage"));
@@ -293,7 +296,7 @@ namespace SlonkOrders
 		static const struct { const TCHAR* Words; double Is; } Shares[] = { { TEXT("one quarter"), 0.25 }, { TEXT("1 quarter"), 0.25 }, { TEXT("quarter"), 0.25 }, { TEXT("one half"), 0.5 }, { TEXT("half"), 0.5 }, { TEXT("three quarters"), 0.75 }, { TEXT("three quarter"), 0.75 }, { TEXT("3 quarters"), 0.75 }, { TEXT("3 quarter"), 0.75 },
 			{ TEXT("two thirds"), 2.0 / 3.0 }, { TEXT("2 thirds"), 2.0 / 3.0 }, { TEXT("one third"), 1.0 / 3.0 }, { TEXT("full"), 1.0 }, { TEXT("flank"), 1.0 }, { TEXT("maximum"), 1.0 }, { TEXT("top"), 1.0 }, { TEXT("dead slow"), 0.1 }, { TEXT("slow"), 0.1 } };
 		static const TCHAR* const Sides[] = { TEXT("forward|fore|front|bow"), TEXT("aft|rear|stern"), TEXT("port|left"), TEXT("starboard|right") };
-		static const TCHAR* const Systems[(int32)EShipSystem::Count] = { TEXT("shields|shield|shield generators|deflectors"), TEXT("phasers|phaser|phaser banks|weapons"), TEXT("torpedoes|torpedo launchers|torpedo launcher|torpedo tubes|tubes|launchers|torpedo"), TEXT("warp drive|warp|warp engines|warp core"), TEXT("impulse engines|impulse|impulse drive|engines|impulse power"), TEXT("sensors|sensor|sensor array|scanners"), TEXT("life support") };
+		static const TCHAR* const Systems[(int32)EShipSystem::Count] = { TEXT("shields|shield|shield generators|deflectors"), TEXT("phasers|phaser|phaser banks|weapons"), TEXT("torpedoes|torpedo launchers|torpedo launcher|torpedo tubes|tubes|launchers|torpedo"), TEXT("warp drive|warp|warp engines|warp core"), TEXT("impulse engines|impulse|impulse drive|engines|impulse power"), TEXT("sensors|sensor|sensor array|scanners|communications|comms"), TEXT("life support") };
 
 		// -----------------------------------------------------------------------------------------------------------------
 		// The reader

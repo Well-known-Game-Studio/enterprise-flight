@@ -2,6 +2,8 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "SlonkHelmStage.h"
 #include "../Orders.h"
+#include "../WarpDriveComponent.h"
+#include "../StarshipWeaponsComponent.h"
 #include "../Fleet.h"
 #include "Kismet/GameplayStatics.h"
 #include "../HullScarComponent.h"
@@ -212,5 +214,138 @@ bool FSlonkConduitHitTest::RunTest(const FString&)
 	}
 	AddError(TEXT("No port nacelle on the refit map"));
 	return false;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkGridLimitsTest,"Slonk.Engineering.SharedGrid",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FSlonkGridLimitsTest::RunTest(const FString&)
+{
+	using E=EShipSystem;
+	SlonkTest::FHelmStage M(TEXT("SlonkGrid"),1.f);
+	auto& Y=*M.Us->Systems;
+	Y.RepairPerSecond=0.f;
+	TestEqual(TEXT("nominal demand"),Y.Output(),7.f);
+	// Close five loads onto the port trunk. Protect breathing air and share the reduction.
+	Y.SwitchConduit(E::Warp,0);
+	TestTrue(TEXT("port rated limit"),FMath::IsNearlyEqual(Y.TrunkDraw(0),Y.TrunkRating(0),1.e-4f));
+	TestTrue(TEXT("local shedding"),Y.GetSystem(E::Shields).Power<1.f && Y.GetSystem(E::Phasers).Power==1.f &&
+		Y.GetSystem(E::LifeSupport).Power>=.75f);
+	FGridCondition Damaged;
+	Damaged.Reactor=.45f;
+	Damaged.Port=.6f;
+	Y.RestoreGrid(Damaged);
+	TestTrue(TEXT("capacity conservation"),Y.Output()<=Y.ReactorRating()+.0001f && Y.TrunkDraw(0)<=Y.TrunkRating(0)+.0001f);
+	TestTrue(TEXT("protected air under both constraints"),Y.GetSystem(E::LifeSupport).Power>=.75f);
+	float Total=0.f;
+	for (int32 I=0; I<int32(E::Count); ++I) { Total+=Y.GetSystem(E(I)).Power; }
+	TestTrue(TEXT("accounted draw"),FMath::IsNearlyEqual(Total,Y.Output(),.0001f));
+	for (int32 I=0; I<60; ++I) { Y.TickComponent(.1f,LEVELTICK_All,nullptr); }
+	TestTrue(TEXT("ordinary brownout cannot cause overdrive faults"),Y.GridState().Heat==0.f && Y.GridState().Reactor==.45f);
+	Damaged.Reactor=0.f;
+	Y.RestoreGrid(Damaged);
+	TestTrue(TEXT("loss of generation"),Y.Output()==0.f && !Y.BeginOverdrive(E::Shields,1.f));
+	TestTrue(TEXT("battery downstream"),Y.UseReserve(E::LifeSupport) && Y.GetSystem(E::LifeSupport).Power==.5f && Y.Output()==0.f);
+	Y.RestoreDamage(false,{});
+	Y.BuildCompartments();
+	for (const auto& Bay : Y.GetCompartments())
+	{
+		if (Bay.Name!=TEXT("Reactor")) { continue; }
+		Y.OnHitAt(20.f,0.f,Bay.Center,FVector::ZeroVector);
+		TestEqual(TEXT("shields stop reactor damage"),Y.GridState().Reactor,1.f);
+		Y.OnHitAt(20.f,20.f,Bay.Center,FVector::ZeroVector);
+		TestTrue(TEXT("penetration derates reactor and local trunk"),Y.GridState().Reactor<1.f && Y.GridState().Port<1.f);
+		return true;
+	}
+	AddError(TEXT("missing reactor"));
+	return false;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkOverdriveTest,"Slonk.Engineering.Overdrive",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FSlonkOverdriveTest::RunTest(const FString&)
+{
+	using E=EShipSystem;
+	using namespace SlonkOrders;
+	SlonkTest::FHelmStage M(TEXT("SlonkOverdrive"),1.f);
+	auto& Y=*M.Us->Systems;
+	Y.RepairPerSecond=0.f;
+	auto Tick=[&](float Dt) { Y.TickComponent(Dt,LEVELTICK_All,nullptr); };
+	Tick(0.f);
+	const float Normal=M.Us->MaxShieldStrength;
+	TestTrue(TEXT("opt in"),Y.BeginOverdrive(E::Shields,1.f));
+	TestTrue(TEXT("rated power exceeded"),Y.Output()>Y.ReactorRating() && Y.TrunkDraw(0)>Y.TrunkRating(0));
+	TestFalse(TEXT("no reset or stacking"),Y.BeginOverdrive(E::Phasers,1.f));
+	TestTrue(TEXT("explicit start carries increased voice scrutiny"),IsGrave(FOrder(TEXT("power.push"))) && !IsGrave(FOrder(TEXT("power.safe"))));
+	const float Chance=Y.TripChance();
+	TestTrue(TEXT("bounded forecast"),Chance>.1f && Chance<.6f);
+	Tick(.05f);
+	TestTrue(TEXT("real grid output rises"),M.Us->MaxShieldStrength>Normal*1.4f);
+	for (int32 I=1; I<300; ++I) { Tick(.05f); }
+	TestTrue(TEXT("thermal shutdown"),Y.PushedSystem()==E::Count && Y.GridState().Heat>.99f &&
+		M.Us->MaxShieldStrength==Normal && !Y.BeginOverdrive(E::Shields,1.f));
+	for (int32 I=0; I<410; ++I) { Tick(.1f); }
+	auto* Drive=M.Us->WarpDrive.Get();
+	const double Cruise=Drive->GetWarpSpeedForFactor(6.f);
+	TestTrue(TEXT("cooled"),Y.BeginOverdrive(E::Warp,1.f));
+	Tick(.02f);
+	TestTrue(TEXT("cruise and inverse respond"),Drive->GetWarpSpeedForFactor(6.f)>1.29*Cruise &&
+		FMath::IsNearlyEqual(Drive->GetFactorForSpeed(Drive->GetWarpSpeedForFactor(6.f)),6.,.001));
+	Hear(*M.Us,TEXT("End overdrive"));
+	Tick(.02f);
+	TestTrue(TEXT("end restores travel speed"),Drive->GetWarpSpeedForFactor(6.f)==Cruise && Y.PushedSystem()==E::Count);
+	auto* Friend=M.Add(EStarshipClass::Miranda,TEXT("Visitor"),FVector(4000.,0.,0.));
+	auto Reach=[&]() { return UShipConductComponent::InHail(*M.Us).Contains(Friend->Conduct.Get()); };
+	TestFalse(TEXT("outside normal hail"),Reach());
+	Hear(*M.Us,TEXT("Overdrive communications"));
+	TestTrue(TEXT("voice extends hailing range"),Y.PushedSystem()==E::Sensors && Reach());
+	Hear(*M.Us,TEXT("Restore safe limits"));
+	TestFalse(TEXT("range restored"),Reach());
+	const float Beam=M.Us->Weapons->PhaserDamagePerSecond;
+	Y.BeginOverdrive(E::Phasers,1.f);
+	Tick(.05f);
+	TestTrue(TEXT("phaser output"),M.Us->Weapons->PhaserDamagePerSecond>Beam*1.4f);
+	Y.BalancePower();
+	TestTrue(TEXT("balance cancels override"),Y.PushedSystem()==E::Count);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkGridTripTest,"Slonk.Engineering.GridTrip",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FSlonkGridTripTest::RunTest(const FString&)
+{
+	using E=EShipSystem;
+	SlonkTest::FHelmStage M(TEXT("SlonkGridTrip"),1.f);
+	auto& Y=*M.Us->Systems;
+	Y.RepairPerSecond=0.f;
+	// Both time steps should land on the same side of the integrated failure threshold.
+	for (float Dt : {.05f,.25f})
+	{
+		for (float Offset : {-.005f,.005f})
+		{
+			Y.RestoreDamage(false,{});
+			Y.BeginOverdrive(E::Shields,1.f);
+			const float Roll=Y.TripChance()+Offset;
+			Y.StopOverdrive();
+			Y.BeginOverdrive(E::Shields,Roll);
+			for (int32 I=0; I<FMath::RoundToInt(15.f/Dt); ++I) { Y.TickComponent(Dt,LEVELTICK_All,nullptr); }
+			TestEqual(TEXT("integrated risk independent of frame rate"),Y.GridState().Reactor<1.f,Offset<0.f);
+		}
+	}
+	Y.RestoreDamage(false,{});
+	Y.BeginOverdrive(E::Phasers,0.f);
+	Y.TickComponent(.05f,LEVELTICK_All,nullptr);
+	TestTrue(TEXT("isolate line, transfer to backup"),Y.Conduits(E::Phasers).Health[1]==0.f && Y.Conduits(E::Phasers).Active==0);
+	TestTrue(TEXT("cascade constrained"),Y.GridState().Starboard<1.f && Y.GridState().Reactor<1.f &&
+		Y.GetSystem(E::Shields).Power<1.f && Y.PushedSystem()==E::Count && Y.Output()<=Y.ReactorRating()+.001f);
+	FHullDamage Save;
+	UHullScarComponent::Capture(M.Us,Save);
+	SlonkTest::FMeeting Reload(TEXT("SlonkGridTripSave"));
+	UHullScarComponent::Restore(Reload.Us,Save);
+	auto& Z=*Reload.Us->Systems;
+	TestTrue(TEXT("restart cannot clear heat or damage"),Z.GridState().Heat==1.f && Z.GridState().Starboard==Y.GridState().Starboard &&
+		Z.GridState().Reactor==Y.GridState().Reactor && !Z.BeginOverdrive(E::Warp,1.f));
+	Y.RepairPerSecond=1.f;
+	Y.TickComponent(.1f,LEVELTICK_All,nullptr);
+	TestTrue(TEXT("grid repairs draw on stores"),Y.GridState().Reactor>Z.GridState().Reactor && Y.GetStores().SpareParts<1.f);
+	return true;
 }
 #endif
