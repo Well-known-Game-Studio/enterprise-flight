@@ -122,22 +122,32 @@ bool FSlonkVoiceSayingsTest::RunTest(const FString&)
 	}
 	// Grammar and numeric argument both matter. An incorrect number can still
 	// resolve to the same order ID and hit the wrong piece of equipment.
-	for (const auto& Phrase : { TEXT("target sector three"), TEXT("aim at sector six"), TEXT("target center mass"),
-		TEXT("transfer power from phasers to shields"), TEXT("reroute power from shields to phasers"),
-		TEXT("emergency power to life support"), TEXT("secure emergency power"), TEXT("power report"),
-		TEXT("send repair team one to sensors"), TEXT("send repair team two to warp drive"),
-		TEXT("emergency bypass to shields"), TEXT("emergency bypass to life support"), TEXT("disconnect bypass"),
-		TEXT("engineering advice"), TEXT("what do you recommend"), TEXT("flush the coolant"), TEXT("flush coolant"), TEXT("coolant report"), TEXT("cooling system status"),
-		TEXT("overdrive communications"), TEXT("overdrive warp drive"), TEXT("overdrive shields"),
-		TEXT("push weapons past safe limits"), TEXT("end overdrive"), TEXT("reactor report"),
-		TEXT("conduit report"), TEXT("engineering casualty report"), TEXT("bypass damaged lines"), TEXT("switch shields to starboard"), TEXT("switch warp drive to port"),
-		TEXT("reroute power around damaged conduits"), TEXT("use starboard feed for sensors"),
-		TEXT("repair shield conduits"), TEXT("send repair team two to warp drive conduits"),
-		TEXT("repair report"), TEXT("automatic repairs") })
+	const struct { const TCHAR* Words; const TCHAR* Id; } Exact[] = {
+		{ TEXT("target sector three"), TEXT("target.sector") }, { TEXT("aim at sector six"), TEXT("target.sector") },
+		{ TEXT("target center mass"), TEXT("target.sector") }, { TEXT("transfer power from phasers to shields"), TEXT("power.route") },
+		{ TEXT("reroute power from shields to phasers"), TEXT("power.route") }, { TEXT("emergency power to life support"), TEXT("power.reserve") },
+		{ TEXT("secure emergency power"), TEXT("power.secure") }, { TEXT("power report"), TEXT("power.report") },
+		{ TEXT("send repair team one to sensors"), TEXT("repair.first") }, { TEXT("send repair team two to warp drive"), TEXT("repair.second") },
+		{ TEXT("overdrive communications"), TEXT("power.push") }, { TEXT("overdrive warp drive"), TEXT("power.push") },
+		{ TEXT("overdrive shields"), TEXT("power.push") }, { TEXT("push weapons past safe limits"), TEXT("power.push") },
+		{ TEXT("end overdrive"), TEXT("power.safe") }, { TEXT("reactor report"), TEXT("power.grid") },
+		{ TEXT("conduit report"), TEXT("power.faults") }, { TEXT("engineering casualty report"), TEXT("power.faults") },
+		{ TEXT("bypass damaged lines"), TEXT("power.bypass") }, { TEXT("switch shields to starboard"), TEXT("power.starboard") },
+		{ TEXT("switch warp drive to port"), TEXT("power.port") }, { TEXT("reroute power around damaged conduits"), TEXT("power.bypass") },
+		{ TEXT("use starboard feed for sensors"), TEXT("power.starboard") }, { TEXT("repair shield conduits"), TEXT("repair.first") },
+		{ TEXT("send repair team two to warp drive conduits"), TEXT("repair.second") }, { TEXT("repair report"), TEXT("repair.report") },
+		{ TEXT("automatic repairs"), TEXT("repair.auto") },
+		{ TEXT("emergency bypass to shields"), TEXT("power.jumper") }, { TEXT("emergency bypass to life support"), TEXT("power.jumper") },
+		{ TEXT("disconnect bypass"), TEXT("power.unhook") }, { TEXT("engineering advice"), TEXT("power.advice") },
+		{ TEXT("what do you recommend"), TEXT("power.advice") }, { TEXT("flush the coolant"), TEXT("power.flush") },
+		{ TEXT("flush coolant"), TEXT("power.flush") }, { TEXT("coolant report"), TEXT("power.coolant") },
+		{ TEXT("cooling system status"), TEXT("power.coolant") },
+	};
+	for (const auto& Phrase : Exact)
 	{
-		const SlonkEar::FHeard H = SlonkEar::Listen(S, Clear(P, Phrase), P.Its.Num());
+		const SlonkEar::FHeard H = SlonkEar::Listen(S, Clear(P, Phrase.Words), P.Its.Num());
 		FOrder Spoken, Expected;
-		TestTrue(Phrase, Read(Us, Phrase, Expected) &&
+		TestTrue(Phrase.Words, Read(Us, Phrase.Words, Expected) && Expected.Is(Phrase.Id) &&
 			Read(Us, H.Text(), Spoken) && Spoken==Expected);
 	}
 	for (const TCHAR* Same : { TEXT("target her"), TEXT("scan that ship"), TEXT("could you raise the shields"), TEXT("i want you to hail the enemy") }) { const SlonkEar::FHeard H = SlonkEar::Listen(S, Clear(P, Same), P.Its.Num()); TestEqual(*FString::Printf(TEXT("Heard as it was said (off by %.1f)"), H.Off()), H.Text(), FString(Same)); TestTrue(TEXT("and surely enough"), H.Off() < 7.f); }

@@ -148,14 +148,18 @@ void UFleetSubsystem::BindFlagship(AStarshipPawn* Ship)
 
 void UFleetSubsystem::SampleDamage()
 {
-	// Compare the actual hull fraction so cooling alone never schedules disk writes.
+	// Compare the actual hull fraction so cooling alone never schedules disk writes. (The grid's heat and the battery's
+	// charge, which drift for minutes after every use, are written with whatever else has changed, or by quarters.)
 	auto Sample = [this](AActor* Ship, float Fraction, FHullDamage& Record)
 	{
 		if (Fraction <= 0.f || (Fraction == 1.f && Record.Integrity == 1.f && Ship != Flagship.Get())) { return; }
 		// Plating and subsystem work can continue at fixed hull integrity.
 		FHullDamage Current;
 		UHullScarComponent::Capture(Ship, Current);
-		if (FHullDamage::StaticStruct()->CompareScriptStruct(&Current, &Record, 0)) { return; }
+		FHullDamage Same = Current;
+		auto Drift = [](float& Now, float Then) { if (Now > 0.f && Now < 1.f && FMath::Abs(Now - Then) < 0.25f) { Now = Then; } };
+		Drift(Same.Grid.Heat, Record.Grid.Heat); Drift(Same.ReserveCharge, Record.ReserveCharge);
+		if (FHullDamage::StaticStruct()->CompareScriptStruct(&Same, &Record, 0)) { return; }
 		Record = MoveTemp(Current);
 		if (!bSaveWanted) { bSaveWanted = true; SaveDelaySeconds = 3.f; }
 	};
