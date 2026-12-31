@@ -71,6 +71,8 @@ namespace SlonkMind
 	struct FOwn
 	{
 		float Shields = 1.f, Hull = 1.f;
+		/** She has something left to shoot with; and no engine left at all. */
+		bool bArmed = true, bAdrift = false;
 		/** What her people, and she, think of the other: -1 a sworn enemy, 1 a friend. */
 		float Regard = 0.f;
 		/** In space her people call their own. */
@@ -150,6 +152,8 @@ namespace SlonkMind
 		bool bCaught = false, bOnlyWatched = false;
 		float Taken = 0.f, SinceFirst = 1000.f, SinceStruck = 1000.f, InMood = 0.f, Patience = 0.f, ArmLeft = 0.f;
 		float LockedFor = 0.f, Content = 0.f, Truce = 0.f, Deaf = 0.f, CloakLeft = 0.f;
+		/** Seconds for which nothing she carries has been fit to fire. */
+		float Spent = 0.f;
 		int32 Refusals = 0;
 		/** How often we have said that we are going, and are still here. */
 		int32 Promises = 0;
@@ -166,6 +170,8 @@ namespace SlonkMind
 		/** The other is nearer than she will have it. */
 		bool Unwelcome(const FOther& Other, const FOwn& Own, double Margin = 1.0) const;
 		bool WouldFire(const FOther& Other) const;
+		/** She has weapons, and they work: or are only waiting for power to be brought round from the other engine, which takes some seconds. */
+		bool Able() const { return Nature.IsArmed() && Spent < 6.f; }
 		/** The same, of one that has been found out: most of them had counted on the surprise. */
 		bool Dares(const FOther& Other) const { return WouldFire(Other) && !bOnlyWatched && !(bCaught && Nature.Temper != ETemper::Proud && Other.Might > 0.9f); }
 	};

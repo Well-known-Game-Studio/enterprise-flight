@@ -349,4 +349,93 @@ bool FSlonkBankFireTest::RunTest(const FString&)
 	}
 	return true;
 }
+
+// What a ship can still do with her engines, her weapons or her shield grid gone, and what of it is kept.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkDisabledShipTest,"Slonk.Conduct.Disabled",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSlonkDisabledShipTest::RunTest(const FString&)
+{
+	using SlonkSectors::ESystem;
+	using SlonkTest::EMood;
+	auto Ready=[](AProceduralStarship* Ship) { Ship->Hull->bUseAsyncCooking=false; Ship->Rebuild(); return Ship; };
+	auto Break=[](AProceduralStarship* Ship,ESystem Which)
+	{
+		for (const auto& Site : Ship->Sectors.Sites)
+		{
+			if (Site.System==Which) { Ship->Sectors.Strike(Site.Aim,Ship->MaxHealth,Ship->MaxHealth); }
+		}
+	};
+	{
+		SlonkTest::FMeeting M(TEXT("DriveDrill"));
+		GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(M.World);
+		auto* Ship=Ready(M.Add(EStarshipClass::D7,TEXT("Drill"),FVector(40.,1.,0.)));
+		Ship->bCanWarp=true;
+		M.Hit(Ship,10.f);
+		M.Run(1.f);
+		TestTrue(TEXT("She fights"),M.Mood(Ship)==EMood::Fighting);
+		Break(Ship,ESystem::Drive);
+		M.Run(4.f);
+		TestTrue(TEXT("Both engines gone, nothing has power"),!Ship->HasDrive() && Ship->BeamOutput()==0.f && Ship->LauncherOutput()==0.f);
+		TestEqual(TEXT("but for her thrusters"),Ship->DriveOutput(),.1f);
+		M.Run(8.f);
+		TestTrue(TEXT("She fights no more"),M.Mood(Ship)==EMood::Leaving);
+		M.Run(20.f);
+		TestTrue(TEXT("and has no warp to go to"),M.Km(Ship)>20. && !Ship->IsInWarp() && !Ship->IsAway());
+		Ship->Sectors.Repair(1.f);
+		M.Run(12.f);
+		TestTrue(TEXT("With her engines mended she goes"),Ship->IsInWarp() || Ship->IsAway());
+		GEngine->DestroyWorldContext(M.World);
+	}
+	{
+		SlonkTest::FMeeting M(TEXT("GunDrill"));
+		GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(M.World);
+		auto* Ship=Ready(M.Add(EStarshipClass::D7,TEXT("Drill"),FVector(40.,1.,0.)));
+		M.Hit(Ship,10.f);
+		M.Run(1.f);
+		Break(Ship,ESystem::Beam);
+		M.Run(9.f);
+		TestTrue(TEXT("With a tube left she fights on"),M.Mood(Ship)==EMood::Fighting);
+		Break(Ship,ESystem::Launcher);
+		M.Run(8.f);
+		TestTrue(TEXT("Without it she leaves, with her engines whole"),M.Mood(Ship)==EMood::Leaving && Ship->DriveOutput()==1.f);
+		GEngine->DestroyWorldContext(M.World);
+	}
+	SlonkTest::FMeeting M(TEXT("Disabled"));
+	auto* Whole=Ready(M.Add(EStarshipClass::Miranda,TEXT("Whole"),FVector(500.,0.,0.),68));
+	auto* Lame=Ready(M.Add(EStarshipClass::Miranda,TEXT("Lame"),FVector(0.,500.,0.),68));
+	Break(Lame,ESystem::Drive);
+	for (auto* Ship : {Whole,Lame})
+	{
+		Ship->CruiseSpeed=2.e6;
+		Ship->PatrolRadiusCm=1.e9;
+		Ship->Velocity=FVector::ZeroVector;
+		Ship->Tick(.1f);
+	}
+	TestTrue(TEXT("A ship about her own business gathers way"),Whole->Velocity.Size()>1000.);
+	TestTrue(TEXT("and on thrusters a tenth of it"),FMath::IsNearlyEqual(Lame->Velocity.Size()/Whole->Velocity.Size(),.1,.01));
+
+	Lame->Sectors.Repair(1.f);
+	Break(Lame,ESystem::Shields);
+	for (auto* Ship : {Whole,Lame})
+	{
+		Ship->CruiseSpeed=0.;
+		Ship->Shields=.5f*Ship->MaxShields;
+		for (int32 I=0; I<200; ++I) { Ship->ASpaceVessel::Tick(.1f); }
+	}
+	TestTrue(TEXT("Shields come back"),Whole->Shields>.55f*Whole->MaxShields);
+	TestEqual(TEXT("and with no grid they do not"),Lame->Shields,.5f*Lame->MaxShields);
+
+	// What was broken is broken still on the ship that takes her place when she is next met.
+	Break(Lame,ESystem::Launcher);
+	Lame->Health=.7f*Lame->MaxHealth;
+	FHullDamage Kept;
+	UHullScarComponent::Capture(Lame,Kept);
+	auto* Again=Ready(M.Add(EStarshipClass::Miranda,TEXT("Again"),FVector(0.,-500.,0.),68));
+	TestEqual(TEXT("New from the yard"),Again->LauncherOutput(),1.f);
+	UHullScarComponent::Restore(Again,Kept);
+	TestTrue(TEXT("The same systems are down"),Again->LauncherOutput()==0.f && Again->Sectors.Output(ESystem::Shields)==0.f);
+	TestTrue(TEXT("and the others are not"),Again->BeamOutput()==1.f && Again->HasDrive());
+	return true;
+}
 #endif

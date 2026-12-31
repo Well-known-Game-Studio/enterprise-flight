@@ -120,6 +120,8 @@ FOwn UShipConductComponent::Self() const
 	const AProceduralStarship* S = Ship();
 	FOwn Own;
 	Own.Hull = S->Health / FMath::Max(S->MaxHealth, 1.f); Own.Shields = S->MaxShields > 0.f ? S->Shields / S->MaxShields : 0.f;
+	// (What she has left to fight and to run with is another matter than how much of her is left.)
+	Own.bArmed = S->BeamOutput() > 0.f || S->LauncherOutput() > 0.f; Own.bAdrift = !S->HasDrive();
 	// (A ship that is there for the sake of something else keeps to it, and minds nobody till she is hurt.)
 	if (S->bStays || !Cast<AStarshipPawn>(Foe.Get())) { return Own; }
 	const UStandingSubsystem* Standing = UStandingSubsystem::Get(this);
@@ -533,8 +535,8 @@ void UShipConductComponent::TickDeparture(float Dt)
 	if (Mind.GetMood() != EMood::Leaving || S->bStays || S->IsTractored() || S->IsCloakActive()) { LeavingFor = 0.f; return; }
 	LeavingFor += Dt;
 	const AActor* F = Foe.Get(); const FVector Off = F ? S->GetActorLocation() - F->GetActorLocation() : S->GetActorForwardVector();
-	// She needs a few seconds and some room; and one hurt as badly as this has no warp to go to.
-	if (LeavingFor < 9.f || Off.Size() < 2.0e6 || S->Health < S->MaxHealth * 0.2f) { return; }
+	// She needs a few seconds and some room; and one hurt as badly as this, or with no engine left, has no warp to go to.
+	if (LeavingFor < 9.f || Off.Size() < 2.0e6 || S->Health < S->MaxHealth * 0.2f || !S->HasDrive()) { return; }
 	LeavingFor = 0.f; bFlying = false;
 	S->GoFrom(Off.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector));
 }

@@ -20,13 +20,15 @@ Shields absorb damage first. Only penetrating point hits and explosions can woun
 
 | Equipment | Effect |
 | --- | --- |
-| Drives and coils | Reduces acceleration under normal flight and combat helm control. Two equal drives share the load. The stronger of sector loss and existing engine circuit damage applies. |
+| Drives and coils | Reduces acceleration under normal flight and combat helm control. Two equal drives share the load. The stronger of sector loss and existing engine circuit damage applies. With both offline a ship has a tenth of its thrust, from its thrusters, and cannot go to warp. |
 | Port and starboard banks | Both banks contribute to a forward burst. If one fails, the surviving bank fires at half the combined output. A broadside uses only the bank on the facing side. |
 | Fore tube | Reduces the damage of new torpedoes. An offline tube prevents launches. Photons already in flight continue on their previous course. |
 | Shield grid | Reduces shield recharge after the normal delay. Stored shield charge remains available. |
 | Borg cube | Two drive feeds share propulsion. The two cutters and two launchers have separate pools of firepower. The systems regenerate over 90 seconds from zero after eight quiet seconds. The hull stays damaged. |
 
 A local breaker trips below 15% integrity. A site at 10% still has repairable hardware, but supplies no power. An ordinary sector takes 16% of the ship’s maximum hull strength in penetrating damage to reach zero integrity. A Borg feed takes 4.5%. Equipment condition follows registered fleet hulls through the existing damage save and yard repair system. Transient contacts use the lifetime of the actor. The Enterprise retains its existing player ship systems.
+
+A captain knows what is left. A ship with nothing fit to fire for six seconds stops fighting and runs for it, whatever is left of its hull. If its drives are gone as well it surrenders, unless it belongs to people who never do, such as the Klingons. Six seconds is longer than an emergency power transfer takes, so a bank that is only waiting for power does not end a fight.
 
 ## Reading the schematic
 
@@ -77,6 +79,8 @@ As plates cover a deep wound, blue weld points trace their edges and fade to amb
 [ShipSectors.cpp](../unreal/Source/Slonk/ShipSectors.cpp) uses the generated nacelle axes when available. The Klingon muzzle sits below the command pod. Romulan escorts use an outboard fairing and Orion raiders use a swivel mount above the wing. Andorian pods follow the selected wing kit, Vulcan coils target the fixed ring supports and Tellarite drives use the lateral thrust pods. Placement snaps local reference points to the generated hull. Unknown civilizations fall back to positions in their generated bounds. These are estimates, especially for unusual alien hulls. The six cube aim points project the R141 power feeds onto the collision box. There is no route through the recessed geometry. Stations and probes retain whole-object targeting.
 
 [The tactical display](../unreal/Source/Slonk/SectorSchematic.cpp) rasterizes the generated hull mesh once per view of the current layout. Moving trim and other cosmetic components are omitted. A change of target or layout invalidates the old selection. The numbered rows, schematic and spoken commands all use the same order checks.
+
+`Slonk.Mind.Spent` and `Slonk.Conduct.Disabled` check what captains do without weapons or drives, thrust, shield recharge and the damage a fleet ship keeps.
 
 Run `Slonk.Vessel.Sectors` to check Starfleet, Klingon, Romulan, Orion, Andorian, Vulcan, Tellarite, unknown and Borg targets. Check an unscanned lock, a completed scan, the tactical rows, rotation, intercepted damage, power loss and repair. For a visual check, use the four ships pictured above and watch the selected row as each beam hits.
 

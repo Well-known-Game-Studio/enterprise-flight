@@ -502,7 +502,7 @@ void ASpaceVessel::Tick(float DeltaTime)
 float ASpaceVessel::DriveOutput() const
 {
 	// A scar and its sector describe the same hit. Avoid charging it twice.
-	return FMath::Min(UHullScarComponent::Thrust(this), Sectors.Output(SlonkSectors::ESystem::Drive));
+	return FMath::Max(.1f, FMath::Min(UHullScarComponent::Thrust(this), Sectors.Output(SlonkSectors::ESystem::Drive)));
 }
 
 float ASpaceVessel::TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser)
@@ -3118,7 +3118,7 @@ void AProceduralStarship::Tick(float DeltaTime)
 		Velocity = FVector::ZeroVector;
 		return;
 	}
-	if (bCanWarp && !IsCloakActive() && WarpPhase == EShipWarpPhase::None)
+	if (bCanWarp && HasDrive() && !IsCloakActive() && WarpPhase == EShipWarpPhase::None)
 	{
 		WarpTimer -= SimDt;
 		if (WarpTimer <= 0.f)

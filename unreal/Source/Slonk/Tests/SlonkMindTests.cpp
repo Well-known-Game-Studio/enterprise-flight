@@ -63,6 +63,23 @@ bool FSlonkMindTemper::RunTest(const FString&)
 	return true;
 }
 
+// What a ship does whose weapons, or engines, have been shot from under her while her hull still holds.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkMindSpent, "Slonk.Mind.Spent", SLONK_TEST_FLAGS)
+bool FSlonkMindSpent::RunTest(const FString&)
+{
+	using C = EStarshipClass;
+	auto Fighting = [this](FHead& H) { H.Other.Might = 0.8f; H.Hit(20.f); H.Run(0.4f); TestTrue(TEXT("She fights"), H.Mind.GetMood() == EMood::Fighting); };
+	{ FHead H(C::D7); Fighting(H); H.Own.bArmed = false; H.Run(4.6f); H.Own.bArmed = true; H.Run(3.f); H.Own.bArmed = false; H.Run(4.6f); TestTrue(TEXT("Seconds without power are nothing to give up for"), H.Mind.GetMood() == EMood::Fighting); }
+	{ FHead H(C::D7); Fighting(H); H.Own.bArmed = false; H.Run(8.f); TestTrue(TEXT("Nothing left to fire, she goes"), H.Mind.GetMood() == EMood::Leaving && H.Heard(ESay::Leave)); }
+	{ FHead H(C::D7); Fighting(H); H.Own.bArmed = false; H.Own.bAdrift = true; H.Run(8.f); H.Hit(1.f); H.Run(1.f); TestTrue(TEXT("A Klingon does not give in for want of engines"), H.Mind.GetMood() == EMood::Leaving && !H.Heard(ESay::Yield)); }
+	{ FHead H(C::OrionPirate); Fighting(H); H.Own.bArmed = false; H.Run(8.f); TestTrue(TEXT("One who gives in at times still runs while she can"), H.Mind.GetMood() == EMood::Leaving); }
+	{ FHead H(C::OrionPirate); Fighting(H); H.Own.bArmed = false; H.Own.bAdrift = true; H.Run(8.f); TestTrue(TEXT("and gives in when she cannot"), H.Mind.GetMood() == EMood::Yielded && H.Heard(ESay::Yield)); }
+	{ FHead H(C::Freighter); H.Own.bArmed = false; H.Hit(20.f); H.Run(0.4f); TestTrue(TEXT("A freighter runs"), H.Mind.GetMood() == EMood::Leaving); H.Own.bAdrift = true; H.Run(4.f); TestTrue(TEXT("and would still, let be"), H.Mind.GetMood() == EMood::Leaving); H.Hit(5.f); H.Run(0.4f); TestTrue(TEXT("Hit with no engines, she gives in"), H.Mind.GetMood() == EMood::Yielded); }
+	{ FHead H(C::D7); H.Own.bArmed = false; H.Run(10.f); H.Hit(5.f); H.Run(0.4f); TestTrue(TEXT("Disarmed before it begins, she does not begin it"), H.Mind.GetMood() == EMood::Leaving && !H.Heard(ESay::Fight)); }
+	{ FHead H(C::D7); H.Own.bArmed = false; H.Run(10.f); H.Mind.Ordered(); TestTrue(TEXT("nor when she is asked to"), H.Mind.GetMood() == EMood::Calm); H.Own.bArmed = true; H.Run(0.4f); H.Mind.Ordered(); TestTrue(TEXT("Mended, she does"), H.Mind.GetMood() == EMood::Fighting); }
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkMindWarnings, "Slonk.Mind.Warnings", SLONK_TEST_FLAGS)
 bool FSlonkMindWarnings::RunTest(const FString&)
 {

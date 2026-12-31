@@ -121,12 +121,12 @@ void FMind::Struck(float Share)
 void FMind::Alarmed()
 {
 	// (What is done to one of them is done to her, near enough: she does not think it over while it is going on.)
-	if ((Mood == EMood::Calm || Mood == EMood::Warning) && Nature.IsArmed()) { bAlarmed = true; SinceStruck = 0.f; }
+	if ((Mood == EMood::Calm || Mood == EMood::Warning) && Able()) { bAlarmed = true; SinceStruck = 0.f; }
 }
 
 void FMind::Ordered()
 {
-	if (!Nature.IsArmed() || Mood == EMood::Leaving || Mood == EMood::Yielded) { return; }
+	if (!Able() || Mood == EMood::Leaving || Mood == EMood::Yielded) { return; }
 	if (Mood != EMood::Fighting) { Enter(EMood::Fighting); ArmLeft = Nature.ArmSeconds; }
 	bOrdered = true;
 }
@@ -138,7 +138,7 @@ void FMind::Released()
 
 void FMind::Spring(float Arm)
 {
-	if (!Nature.IsArmed()) { return; }
+	if (!Able()) { return; }
 	Enter(EMood::Fighting); Say(ESay::Ambush); ArmLeft = Arm; bWeBegan = false;
 }
 
@@ -215,7 +215,7 @@ bool FMind::Unwelcome(const FOther& Other, const FOwn& Own, double Margin) const
 
 bool FMind::WouldFire(const FOther& Other) const
 {
-	if (!Nature.IsArmed()) { return false; }
+	if (!Able()) { return false; }
 	switch (Nature.Temper)
 	{
 	case ETemper::Proud: return Other.Might < 3.5f;
@@ -230,17 +230,17 @@ void FMind::Provoked(const FOther& Other, const FOwn& Own)
 	bWeBegan = true; Truce = 0.f;
 	switch (Nature.Temper)
 	{
-	case ETemper::Proud: case ETemper::Sly: Fight(); break;
-	case ETemper::Greedy: if (Other.Might < 1.3f) { Fight(); } else { Leave(ESay::Leave); } break;
-	case ETemper::Steady: if (Nature.IsArmed()) { Warn(ESay::Protest, false); } else { Leave(ESay::Help); } break;
-	case ETemper::Wary: if (Nature.IsArmed() && Other.Might < 0.8f) { Fight(); } else { Leave(ESay::Protest); } break;
+	case ETemper::Proud: case ETemper::Sly: if (Able()) { Fight(); } else { Leave(ESay::Leave); } break;
+	case ETemper::Greedy: if (Able() && Other.Might < 1.3f) { Fight(); } else { Leave(ESay::Leave); } break;
+	case ETemper::Steady: if (Able()) { Warn(ESay::Protest, false); } else { Leave(ESay::Help); } break;
+	case ETemper::Wary: if (Able() && Other.Might < 0.8f) { Fight(); } else { Leave(ESay::Protest); } break;
 	default: Leave(ESay::Help); break;
 	}
 }
 
 void FMind::Think(float Dt, const FOther& Other, const FOwn& Own)
 {
-	InMood += Dt; SinceStruck += Dt; SinceFirst += Dt;
+	InMood += Dt; SinceStruck += Dt; SinceFirst += Dt; Spent = Own.bArmed ? 0.f : Spent + Dt;
 	Truce = FMath::Max(0.f, Truce - Dt); Deaf = FMath::Max(0.f, Deaf - Dt);
 	const bool bHit = bStruck; bStruck = false;
 	const bool bAlarm = bAlarmed; bAlarmed = false;
@@ -268,7 +268,7 @@ void FMind::Think(float Dt, const FOther& Other, const FOwn& Own)
 			const bool bSteady = Nature.Temper == ETemper::Steady;
 			if (!bSteady || SinceFirst > 2.5f || Taken > 0.2f)
 			{
-				if (!Nature.IsArmed() || Nature.Temper == ETemper::Meek || (Nature.Temper == ETemper::Wary && Other.Might > 0.8f)) { Leave(ESay::Help); } else { Fight(); }
+				if (!Able() || Nature.Temper == ETemper::Meek || (Nature.Temper == ETemper::Wary && Other.Might > 0.8f)) { Leave(ESay::Help); } else { Fight(); }
 				return;
 			}
 		}
@@ -293,6 +293,8 @@ void FMind::Think(float Dt, const FOther& Other, const FOwn& Own)
 		if (!bOrdered && (Other.bGone || (Other.RangeCm > Nature.SpaceCm * 1.5 + 2.0e7 && SinceStruck > 10.f))) { Enter(EMood::Calm); Truce = 60.f; return; }
 		if (Own.Hull < Nature.YieldAt) { Yield(); return; }
 		if (Own.Hull < Nature.BreakAt || (Own.Shields < 0.15f && Other.Might > 2.2f)) { Leave(ESay::Leave); return; }
+		// Nothing left to fight with: she runs for it, and if there is nothing to run with either, gives in, if she is one who ever does.
+		if (Nature.IsArmed() && !Able()) { if (Own.bAdrift && Nature.YieldAt > 0.f) { Yield(); } else { Leave(ESay::Leave); } return; }
 		// Those who never wanted it leave off as soon as we do.
 		const bool bUnwilling = !bOrdered && (Nature.Temper == ETemper::Steady || Nature.Temper == ETemper::Wary);
 		if (bUnwilling && SinceStruck > 8.f && !bLocked) { Peace(ESay::Truce, 60.f); }
@@ -301,7 +303,7 @@ void FMind::Think(float Dt, const FOther& Other, const FOwn& Own)
 	{
 		if (CloakLeft > 0.f) { CloakLeft = 0.f; }
 		// (Nobody strikes twice to the one who fired on her for it.)
-		if (bHit && Own.Hull < Nature.YieldAt && !bSpared && !bBetrayed) { Yield(); return; }
+		if (bHit && Nature.YieldAt > 0.f && (Own.Hull < Nature.YieldAt || Own.bAdrift) && !bSpared && !bBetrayed) { Yield(); return; }
 		// She does not need to be hidden to be gone, and cannot go to warp till she can be seen.
 		if (bCloak && InMood > 14.f && SinceStruck > 6.f && Other.RangeCm > 4.0e6) { bCloak = false; }
 		if (Other.bGone || Other.RangeCm > 3.0e8) { Enter(EMood::Calm); Truce = FMath::Max(Truce, 120.f); }
@@ -373,7 +375,7 @@ bool FMind::Hear(EHail Hail, float Roll, float Skill, const FOther& Other, const
 		break;
 	case EHail::StandDown:
 		if (Mood != EMood::Leaving && Nature.YieldAt <= 0.f) { Leave(ESay::Leave); }
-		else if (Own.Hull < 0.6f || Own.Shields < 0.25f || !Nature.IsArmed()) { Yield(); }
+		else if (Own.Hull < 0.6f || Own.Shields < 0.25f || !Able()) { Yield(); }
 		else { Leave(ESay::Leave); }
 		break;
 	case EHail::Withdraw:
