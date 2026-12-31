@@ -211,7 +211,7 @@ namespace SlonkOrders
 		// ---- Weapons.
 		Add(TEXT("target.this"), Tac, TEXT("Lock weapons on"), [](const FAsk& K) { return FString::Printf(TEXT("Lock weapons on %s"), *K.The()); },
 			[](const FAsk& K) { const FString No = WhyNoTarget(K); return !No.IsEmpty() ? No : K.Us.Weapons->LockedTarget == K.Of ? FString(TEXT("Locked already, Captain.")) : FString(); },
-			[](const FAsk& K, FString& Reply) { K.Us.Weapons->LockedTarget = K.Of; Reply = FString::Printf(TEXT("Target locked: %s."), *K.The()); return true; });
+			[](const FAsk& K, FString& Reply) { K.Us.Weapons->SetLockedTarget(K.Of); Reply = FString::Printf(TEXT("Target locked: %s."), *K.The()); return true; });
 		auto Locked = [](const FAsk& K, FString& Reply) { const AActor* A = K.Us.Weapons->LockedTarget; Reply = A ? FString::Printf(TEXT("Target locked: %s."), *Named(K.Us, A)) : FString(TEXT("No targets in range.")); return A != nullptr; };
 		const FSay Armed = [](const FAsk& K) { return K.Us.Weapons ? FString() : FString(TEXT("We carry no weapons, Captain.")); };
 		Add(TEXT("target.sector"), Tac, TEXT("Aim at sector"),
@@ -244,7 +244,7 @@ namespace SlonkOrders
 				return Off > K.Us.Weapons->PhaserRange ? FString::Printf(TEXT("Out of phaser range, Captain: %s, and they reach %.0f km."), *SlonkWatch::SayRange(Off), K.Us.Weapons->PhaserRange / 1.0e5)
 					: K.Us.Weapons->GetPhaserEnergy() <= 0.02f ? FString(TEXT("The banks are empty, Captain.")) : FString();
 			},
-			[](const FAsk& K, FString& Reply) { if (K.Of) { K.Us.Weapons->LockedTarget = K.Of; } K.Us.Weapons->FirePhasersFor(3.f); Reply = TEXT("Firing phasers."); return K.Us.Weapons->IsFiringPhasers(); });
+			[](const FAsk& K, FString& Reply) { if (K.Of) { K.Us.Weapons->SetLockedTarget(K.Of); } K.Us.Weapons->FirePhasersFor(3.f); Reply = TEXT("Firing phasers."); return K.Us.Weapons->IsFiringPhasers(); });
 		Add(TEXT("weapons.torpedo"), Tac, TEXT("Fire a torpedo"), [](const FAsk& K) { return K.Of ? FString::Printf(TEXT("Fire a torpedo at %s"), *K.The()) : FString(TEXT("Fire a torpedo")); },
 			[](const FAsk& K)
 			{
@@ -253,7 +253,7 @@ namespace SlonkOrders
 				return !W.bUnlimitedTorpedoes && W.TorpedoesCarried <= 0 ? FString(TEXT("Magazine's empty, Captain.")) : W.GetTorpedoReadiness() < 1.f ? FString(TEXT("Tubes reloading.")) : FString();
 			},
 			// (Whatever else may be in the way of it has been said already.)
-			[](const FAsk& K, FString& Reply) { if (K.Of) { K.Us.Weapons->LockedTarget = K.Of; } const bool bGone = K.Us.Weapons->FireTorpedo(); if (bGone) { Reply = TEXT("Torpedo away."); } return bGone; });
+			[](const FAsk& K, FString& Reply) { if (K.Of) { K.Us.Weapons->SetLockedTarget(K.Of); } const bool bGone = K.Us.Weapons->FireTorpedo(); if (bGone) { Reply = TEXT("Torpedo away."); } return bGone; });
 		Add(TEXT("weapons.cease"), Tac, TEXT("Cease fire"), T(TEXT("Cease fire")), Armed, [](const FAsk& K, FString& Reply) { K.Us.Weapons->StopPhasers(); Reply = TEXT("Holding fire."); return true; });
 
 		// ---- What is said to other ships, and asked of them.

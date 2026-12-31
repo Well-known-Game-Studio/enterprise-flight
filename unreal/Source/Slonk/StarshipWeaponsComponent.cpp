@@ -382,7 +382,6 @@ static double SurfaceDistance(const AActor& A, double ToCentre)
 
 void UStarshipWeaponsComponent::CycleTarget()
 {
-	SelectSector(0);
 	if (!SlonkCloak::WeaponsFree(GetOwner())) { ClearTarget(); return; }
 	AActor* Owner = GetOwner();
 	UWorld* World = GetWorld();
@@ -418,7 +417,7 @@ void UStarshipWeaponsComponent::CycleTarget()
 	}
 	if (Candidates.Num() == 0)
 	{
-		LockedTarget = nullptr;
+		ClearTarget();
 		return;
 	}
 	Candidates.Sort([](const FCandidate& L, const FCandidate& R) { return L.Score < R.Score; });
@@ -432,18 +431,24 @@ void UStarshipWeaponsComponent::CycleTarget()
 			break;
 		}
 	}
-	LockedTarget = Candidates[(CurrentIndex + 1) % Candidates.Num()].Actor;
+	SetLockedTarget(Candidates[(CurrentIndex + 1) % Candidates.Num()].Actor);
+}
+
+void UStarshipWeaponsComponent::SetLockedTarget(AActor* NewTarget)
+{
+	// Several orders may run in a single frame. Invalidate immediately,
+	// even when the final order returns to the first contact.
+	if (!NewTarget || NewTarget!=LockedTarget) { SelectSector(0); }
+	LockedTarget = NewTarget;
 }
 
 void UStarshipWeaponsComponent::ClearTarget()
 {
-	SelectSector(0);
-	LockedTarget = nullptr;
+	SetLockedTarget(nullptr);
 }
 
 void UStarshipWeaponsComponent::LockNearest()
 {
-	SelectSector(0);
 	if (!SlonkCloak::WeaponsFree(GetOwner())) { ClearTarget(); return; }
 	AActor* Owner = GetOwner();
 	UWorld* World = GetWorld();
@@ -469,7 +474,7 @@ void UStarshipWeaponsComponent::LockNearest()
 			Best = A;
 		}
 	}
-	LockedTarget = Best;
+	SetLockedTarget(Best);
 }
 
 void UStarshipWeaponsComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -481,12 +486,12 @@ void UStarshipWeaponsComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 	if ((IsValid(LockedTarget) && !SlonkCloak::CanTrack(LockedTarget)) || !SlonkCloak::WeaponsFree(GetOwner()))
 	{
 		if (bPhasersFiring) { StopPhasers(); }
-		LockedTarget = nullptr;
+		ClearTarget();
 	}
 	// A lock does not outlive its target: gone, dying, or out of the system on a run (the tag goes with it).
 	if (LockedTarget && (!IsValid(LockedTarget) || !LockedTarget->ActorHasTag(ASpaceTarget::TargetableTag)))
 	{
-		LockedTarget = nullptr;
+		ClearTarget();
 	}
 	if (Selected && !SectorNumber()) { SelectSector(0); }
 	// Nor is there any holding a ship that has gone to warp.

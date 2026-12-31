@@ -37,6 +37,9 @@ This is a flyable piece of the Star Trek galaxy in Unreal Engine 5.8, at its rea
 <td width="50%" valign="top"><a href="docs/hull-damage.md"><img width="100%" alt="Photon torpedoes open the engineering hull, then repair crews plate the breaches" src="docs/media/clips/damage.webp" /></a><br /><b><a href="docs/hull-damage.md">Damage and repairs</a></b><br />See what got through the shields, from the torn decks to the last temporary plate.</td>
 <td width="50%" valign="top"><a href="docs/hull-damage.md#containment-failure"><img width="100%" alt="Secondary explosions and a blue-white front expanding from the warp core" src="docs/media/clips/containment.webp" /></a><br /><b><a href="docs/hull-damage.md#containment-failure">Containment failure</a></b><br />The blasts reach engineering and the warp core lets go.</td>
 </tr>
+<tr>
+<td colspan="2"><a href="docs/ship-sectors.md"><img width="100%" alt="Tactical locks onto the port drive. A photon opens the nacelle, the starboard drive powers both banks, and the yard welds plates over the breach." src="docs/media/clips/sectors.webp" /></a><br /><b><a href="docs/ship-sectors.md">Target a ship’s systems</a></b><br />Scan a ship and pick a sector on the schematic. Watch the port bank lose power, the other drive take up the load and the yard patch the breach. Repairs are sped up here.</td>
+</tr>
 </table>
 
 ## Playing it
@@ -52,7 +55,7 @@ To build it from source you need Unreal Engine 5.8: see [building it](docs/build
 | [Flying](docs/flying.md): scale, warp, the clock, the controls | [How worlds are made](docs/how-worlds-are-made.md): land, water, clouds, towns |
 | [Worlds](docs/worlds.md): what is on them, and how to find it | [Warp and relativity](docs/warp-and-relativity.md): the physics of the view |
 | [Stars, moons and nebulae](docs/space.md) | [Building, testing, packaging](docs/building.md) |
-| [The ship](docs/the-ship.md) and [hull damage](docs/hull-damage.md) | [Ships and stations](docs/vessel-generation.md): how the designs are made |
+| [The ship](docs/the-ship.md), [sector targeting](docs/ship-sectors.md) and [hull damage](docs/hull-damage.md) | [Ships and stations](docs/vessel-generation.md): how the designs are made |
 | [Crew and missions](docs/crew-and-missions.md) | [The design documents](docs/README.md#designs), [research and measurements](docs/README.md#research-and-measurements) |
 
 ## Credits

@@ -10,7 +10,7 @@
 4. Read live output on the Tactical tab. The science report shows the readings at the time of the scan. Scan again to refresh the report without earning more points.
 5. Choose **Center mass** or give the order **target center mass** to keep the ship locked and clear the subsystem aim. **Release** drops the lock.
 
-The scan belongs to the observing ship and the specific target actor and layout. A different contact with the same name needs its own scan. A cloaked contact that has degraded to a bearing cannot be targeted. A fresh scan is needed after reloading the game.
+The scan belongs to the observing ship and the specific target actor and layout. A different contact with the same name needs its own scan. A cloaked contact that has degraded to a bearing cannot be targeted. A fresh scan is needed after reloading the game. Switching contacts clears sector aim immediately. If you switch back to a ship you already scanned, you can select another sector without scanning again.
 
 ![Generated ships in plan and side elevation](media/r144_views.jpg)
 

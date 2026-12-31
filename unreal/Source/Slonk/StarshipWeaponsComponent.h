@@ -118,6 +118,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Starship|Weapons")
 	bool FireTorpedo();
 
+	/** A new contact starts at center mass. Orders on the same ship retain the gunner's aim. */
+	void SetLockedTarget(AActor* NewTarget);
+
 	/** Lock the next closest target in front of the ship (sorted by angle, then distance). */
 	UFUNCTION(BlueprintCallable, Category = "Starship|Weapons")
 	void CycleTarget();

@@ -55,7 +55,7 @@ bool FSlonkSectorTest::RunTest(const FString&)
 		auto& Sites=Layout.Sites;
 		const bool HasTube=Cube || SlonkMind::NatureOf(Type,Target->Seed).TorpedoDamage>0.f;
 		if (!TestEqual(TEXT("sites match loadout"),Sites.Num(),HasTube ? 6 : 5)) { continue; }
-		Guns->LockedTarget=Target;
+		Guns->SetLockedTarget(Target);
 		TestFalse(TEXT("cannot borrow earlier scan"),Guns->SelectSector(1));
 		FString Reason;
 		TestTrue(TEXT("start scan"),Scanner->BeginScan(Target,TEXT("Test ship"),Reason));
@@ -65,6 +65,18 @@ bool FSlonkSectorTest::RunTest(const FString&)
 		TestTrue(TEXT("no overlay before scan"),Diagram->GetVisibility()==ESlateVisibility::Collapsed);
 		Scanner->TickComponent(120.f,LEVELTICK_All,nullptr);
 		TestTrue(TEXT("scan unlocks"),Guns->CanSelectSector());
+		if (Count==1)
+		{
+			auto* Other=M.Add(EStarshipClass::Miranda,TEXT("Other ship"),FVector(5.,4.,0.));
+			Other->Rebuild();
+			TestTrue(TEXT("initial sector lock"),Guns->SelectSector(2));
+			Guns->SetLockedTarget(Target);
+			TestEqual(TEXT("repeat order preserves aim"),Guns->SectorNumber(),2);
+			TestTrue(TEXT("switch contact by order"),Give(*M.Us,FOrder(TEXT("target.this"),Other),false));
+			TestTrue(TEXT("switch back before tick"),Give(*M.Us,FOrder(TEXT("target.this"),Target),false));
+			TestEqual(TEXT("old sector does not reactivate"),Guns->SectorNumber(),0);
+			TestTrue(TEXT("original scan remains usable"),Guns->CanSelectSector());
+		}
 		Diagram->Observe(M.Us);
 		const TArray<FVector2D> Pins(Diagram->Markers());
 		if (!TestEqual(TEXT("each site has a marker"),Pins.Num(),Sites.Num())) { continue; }
