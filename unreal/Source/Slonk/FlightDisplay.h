@@ -58,7 +58,7 @@ struct FFlightReadout
 	FString Hints;
 	/** The map's frame and what stands in it. */
 	/** The corner: its head, here, with what is under it (the map, or a station's rows), and whether there are tabs beside it. */
-	bool bMap = false, bTabs = false; FString MapName = TEXT("System map"), MapNote;
+	bool bMap = false, bTabs = false; FString MapName = TEXT("System map"), MapNote; FLinearColor MapColor = Lcars::Tan;
 	/** 1 yellow, 2 red: the blocks take its colour. */
 	int32 Alert = 0;
 };
@@ -177,6 +177,8 @@ private:
 	UPROPERTY() TObjectPtr<UTextBlock> MapTitle;
 	UPROPERTY() TObjectPtr<UTextBlock> MapText;
 	bool bMapTabs = false;
+	/** The first of the three blocks of that head among the Trim. */
+	int32 HeadTrim = INDEX_NONE;
 	UPROPERTY() TObjectPtr<USizeBox> MessageHold;
 	UPROPERTY() TObjectPtr<UVerticalBox> MessageBox;
 	UPROPERTY() TArray<TObjectPtr<UBorder>> Trim;

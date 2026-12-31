@@ -3,11 +3,15 @@
 #include "../ContactWatch.h"
 #include "../CloakContact.h"
 #include "../CornerDisplay.h"
+#include "../CornerParts.h"
 #include "../FleetCompany.h"
 #include "../FlightDisplay.h"
 #include "../LcarsTheme.h"
 #include "../LcarsWidgets.h"
 #include "../PlanetBody.h"
+#include "../ShuttlecraftPawn.h"
+#include "../ScienceLog.h"
+#include "../ScienceScannerComponent.h"
 #include "../PointerLayer.h"
 #include "../SnareComponent.h"
 #include "../SpaceTraffic.h"
@@ -17,6 +21,7 @@
 #include "Components/TextBlock.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
+#include "Fonts/FontMeasure.h"
 #include "HAL/IConsoleManager.h"
 #include "Input/HittestGrid.h"
 #include "Layout/WidgetPath.h"
@@ -40,6 +45,8 @@ namespace SlonkPointerHelpers
 	struct FPart
 	{
 		TSharedPtr<SVirtualWindow> Window; FHittestGrid Grid; FVector2D Size; double AppWas = FApp::GetCurrentTime(); UUserWidget* Its = nullptr; ELcarsTypeface FaceWas = Lcars::GetTypeface();
+		/** How many pixels there are to one of the display's units: 2/3 in a window of 720 lines. */
+		float Scale = 1.f;
 		FPart(FHelmStage& M, UClass* Class, const FVector2D& InSize, ELcarsTypeface Face = ELcarsTypeface::Lcars) : Size(InSize)
 		{
 			Lcars::SetTypeface(Face); UOrderWidget::StandInShip = M.Us; Its = CreateWidget<UUserWidget>(M.World, Class); Its->AddToRoot(); Window = SNew(SVirtualWindow).Size(Size); Window->SetContent(Its->TakeWidget());
@@ -52,8 +59,8 @@ namespace SlonkPointerHelpers
 		{
 			for (float T = 0.f; T < Seconds; T += Dt)
 			{
-				FApp::SetCurrentTime(FApp::GetCurrentTime() + Dt); Each(Dt); const FGeometry Whole = FGeometry::MakeRoot(Size, FSlateLayoutTransform(1.f));
-				Window->SlatePrepass(1.f); FSlateWindowElementList Out(Window); Grid.SetHittestArea(FVector2f::ZeroVector, FVector2f(Size)); Grid.Clear();
+				FApp::SetCurrentTime(FApp::GetCurrentTime() + Dt); Each(Dt); const FGeometry Whole = FGeometry::MakeRoot(Size / Scale, FSlateLayoutTransform(Scale));
+				Window->SlatePrepass(Scale); FSlateWindowElementList Out(Window); Grid.SetHittestArea(FVector2f::ZeroVector, FVector2f(Size)); Grid.Clear();
 				Window->Paint(FPaintArgs(nullptr, Grid, FVector2f::ZeroVector, FApp::GetCurrentTime(), Dt), Whole, FSlateRect(FVector2D::ZeroVector, Size), Out, 0, FWidgetStyle(), true);
 			}
 		}
@@ -460,6 +467,207 @@ bool FSlonkPointerCornerTest::RunTest(const FString& Parameters)
 	}
 	// On foot, or with the display put away, there are no tabs.
 	H.bShowMinimap = false; P.Frames(Run); TestTrue(TEXT("Put away, but not itself: it would have no tick to come back by"), !D->IsShown() && D->GetVisibility() != ESlateVisibility::Collapsed); H.PickTab(ECornerTab::Science); P.Frames(Run); TestTrue(TEXT("Asked for, it is there again"), D->IsShown());
+	return true;
+}
+
+/** A drawing: every word is on it, whole, but for names, and none is over another; and every button has a place of its own under the pointer. */
+static void Drawn(FAutomationTestBase& T, const UCornerDisplay& D, const FCornerReadout& R, const TArray<FString>& Names, const FString& On)
+{
+	const FOkudaInk& Pen = D.PictureWidget()->Last(); if (!T.TestTrue(*FString::Printf(TEXT("%s: it is drawn (%d words, %d corners)"), *On, Pen.Words.Num(), Pen.Points.Num()), Pen.Words.Num() > 0 && Pen.Points.Num() > 100)) { return; }
+	int32 Off = 0; FVector2f Worst = FVector2f::ZeroVector; for (const FOkudaInk::FPoint& P : Pen.Points) { if (P.At.X < -1.f || P.At.Y < -1.f || P.At.X > UFlightDisplay::MapW + 1.f || P.At.Y > UFlightDisplay::MapH + 1.f) { ++Off; Worst = P.At; } } T.TestTrue(*FString::Printf(TEXT("%s: all of it is on the display (%d corners are not, one at %.0f, %.0f)"), *On, Off, Worst.X, Worst.Y), Off == 0);
+	for (int32 i = 0; i < Pen.Words.Num(); ++i)
+	{
+		const FOkudaInk::FWord& W = Pen.Words[i]; const FSlateRect& B = W.Box; T.TestTrue(*FString::Printf(TEXT("%s: \"%s\" is on the display (%.0f to %.0f, %.0f to %.0f)"), *On, *W.Text, B.Left, B.Right, B.Top, B.Bottom), B.Left >= -0.5f && B.Right <= UFlightDisplay::MapW + 0.5f && B.Top >= -0.5f && B.Bottom <= UFlightDisplay::MapH + 0.5f);
+		// (By the renderer's own word for it, at the size that it has on the screen.)
+		const float Broad = (float)FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(W.Text, W.Font, Pen.Pixels).X / Pen.Pixels; if (Broad > B.Right - B.Left + 1.f || (W.Room > 0.f && Broad > W.Room + 1.f)) { T.AddError(FString::Printf(TEXT("%s: \"%s\" is %.1f broad on the screen, and was taken for %.1f (room for %.0f)"), *On, *W.Text, Broad, B.Right - B.Left, W.Room)); }
+		if (W.bCut && !Names.ContainsByPredicate([&](const FString& N) { return W.Full.Contains(N); })) { T.AddError(FString::Printf(TEXT("%s: \"%s\" is all that there is of \"%s\" (room for %.0f)"), *On, *W.Text, *W.Full, W.Room)); }
+		for (int32 j = 0; j < i; ++j) { const FSlateRect& A = Pen.Words[j].Box; const float X = FMath::Min(A.Right, B.Right) - FMath::Max(A.Left, B.Left), Y = FMath::Min(A.Bottom, B.Bottom) - FMath::Max(A.Top, B.Top); if (X > 1.f && Y > 1.f) { T.AddError(FString::Printf(TEXT("%s: \"%s\" is over \"%s\" (by %.0f and %.0f)"), *On, *W.Text, *Pen.Words[j].Text, X, Y)); } }
+	}
+	for (int32 i = 0; i < R.Things.Num(); ++i)
+	{
+		const FCornerCell& C = R.Things[i]; if (!C.IsButton()) { continue; } int32 Met = 0; bool bThere = false;
+		for (const FOkudaInk::FSpot& S : Pen.Spots) { bThere |= S.Which == i; } for (float X = 1.f; X < UFlightDisplay::MapW; X += 2.f) { for (float Y = 1.f; Y < UFlightDisplay::MapH; Y += 2.f) { const FOkudaInk::FSpot* S = Pen.SpotAt(FVector2f(X, Y)); Met += S && S->Which == i ? 1 : 0; } }
+		// (Of a crowd at one place on a scope only the first can be met. A button has a place to itself.)
+		T.TestTrue(*FString::Printf(TEXT("%s: \"%s %s\" can be clicked (%d square units)"), *On, *C.Text, *C.Order.Id.ToString(), Met * 4), bThere && (Met >= 20 || (C.Look == ECornerLook::Part && (C.Order.Of.IsValid() || C.Thing.IsValid()))));
+	}
+}
+
+/** Whatever can be ordered on the rows can be on the drawing. */
+static void SameOrders(FAutomationTestBase& T, AStarshipHUD& H, const FString& On)
+{
+	FCornerReadout Words, Picture; H.CornerDrawnForTest = false; H.ReadCorner(Words); H.CornerDrawnForTest = true; H.ReadCorner(Picture); int32 N = 0; T.TestTrue(*(On + TEXT(": the one in words, the other drawn")), !Words.bDrawn && Words.Rows.Num() > 0 && Picture.bDrawn && Picture.Rows.Num() == 0 && Picture.Picture);
+	for (const FCornerRow& R : Words.Rows) { for (const FCornerCell& C : R.Cells)
+	{
+		if (C.Order.Id.IsNone()) { continue; } ++N; const FCornerCell* As = Picture.Its([&](const FCornerCell& X) { return X.Order == C.Order; });
+		// (Not needed: the board that has the rest of a list, where all of them are drawn; a lock to let go, when there is none. What is out
+		// of the scanners' reach has instead all that can be ordered of it.)
+		if (!As && ((C.Order.Is(TEXT("board")) && C.Value.EndsWith(TEXT(" more"))) || (C.bDull && C.Order.Is(TEXT("target.clear"))))) { continue; }
+		if (!As && C.bDull && C.Order.Is(TEXT("scan.this"))) { T.TestNotNull(*FString::Printf(TEXT("%s: \"%s\" is there to be asked about"), *On, *C.Text), Picture.Its([&](const FCornerCell& X) { return X.Thing == C.Order.Of; })); continue; }
+		if (T.TestNotNull(*FString::Printf(TEXT("%s: \"%s\" (%s) is there"), *On, *C.Text, *C.Order.Id.ToString()), As)) { T.TestEqual(*FString::Printf(TEXT("%s: \"%s\" is as dull"), *On, *C.Text), As->bDull, C.bDull); if (!C.Order.Is(TEXT("target.clear"))) { T.TestEqual(*FString::Printf(TEXT("%s: \"%s\" is as lit"), *On, *C.Text), As->bLit, C.bLit); } }
+	} }
+	T.TestTrue(*FString::Printf(TEXT("%s: there were some (%d)"), *On, N), N > 0);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkPointerDrawnTest, "Slonk.Pointer.Drawn", SLONK_TEST_FLAGS)
+bool FSlonkPointerDrawnTest::RunTest(const FString& Parameters)
+{
+	using namespace SlonkPointerHelpers;
+	FHelmStage M(TEXT("SlonkDrawn"), 1.f); AStarshipPawn& Us = *M.Us; AStarshipHUD& H = *M.Hud; H.CornerDrawnForTest = true;
+	AProceduralStarship* Haul = M.Add(EStarshipClass::Freighter, TEXT("Long Haul"), FVector(20.0, 3.0, 0.0)); AProceduralStarship* Hood = M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(-40.0, 30.0, 0.0), 5); AProceduralStarship* Kesh = M.Add(EStarshipClass::D7, TEXT("Kesh'dar of the House of Mogh"), FVector(4.0, -60.0, 25.0), 6); M.Add(EStarshipClass::Miranda, TEXT("USS Reliance the seventh of her name"), FVector(-15.0, -12.0, 0.0), 7);
+	APlanetBody* World = M.World->SpawnActor<APlanetBody>(FVector(6.0e9, 1.5e9, 0.0), FRotator::ZeroRotator); World->RadiusKm = 6000.f; H.GetNavObjects(true); for (int32 i = 0; i < 40; ++i) { Us.Watch->TickComponent(0.05f, LEVELTICK_All, nullptr); }
+	const TArray<FString> Names = { TEXT("KESH'DAR"), TEXT("RELIANCE"), TEXT("LONG HAUL"), TEXT("HOOD") };
+	auto Now = [&]() { FCornerReadout R; H.ReadCorner(R); return R; };
+	struct FCase { const TCHAR* Name; ECornerTab Tab; TFunction<void()> Set; }; const TArray<FCase> Cases =
+	{
+		{ TEXT("nobody locked"), ECornerTab::Tactical, [&] { Us.Weapons->ClearTarget(); } }, { TEXT("a Klingon locked, a shield down to a third"), ECornerTab::Tactical, [&] { Us.Weapons->LockedTarget = Kesh; Us.ShieldFacing[0] = Us.ShieldFacingMax[0] * 0.3f; Us.Systems->ReinforceShields(3); } },
+		{ TEXT("all in order"), ECornerTab::Systems, [&] { Us.Weapons->ClearTarget(); } }, { TEXT("the torpedoes first"), ECornerTab::Systems, [&] { Us.Systems->SetRepairPriority(EShipSystem::Torpedoes); } },
+		{ TEXT("no channel"), ECornerTab::Comms, [&] { H.OnChannel = nullptr; } }, { TEXT("the Klingon called"), ECornerTab::Comms, [&] { H.OnChannel = Kesh; } }, { TEXT("the freighter called"), ECornerTab::Comms, [&] { H.OnChannel = Haul; } },
+		{ TEXT("nothing scanned"), ECornerTab::Science, [&] { H.OnChannel = nullptr; } }, { TEXT("no mission"), ECornerTab::Mission, [&] {} },
+	};
+	for (const FCase& C : Cases) { C.Set(); H.PickTab(C.Tab); SameOrders(*this, H, FString::Printf(TEXT("%s, %s"), SlonkCorner::TabName(C.Tab), C.Name)); }
+	// (Windows of 1080, 720 and 2160 lines: the display is as large on all of them, and its type has as many pixels as there are.)
+	for (const FVector2D& Size : { FVector2D(1920.0, 1080.0), FVector2D(1280.0, 720.0), FVector2D(3840.0, 2160.0) }) { for (ELcarsTypeface Face : { ELcarsTypeface::Lcars, ELcarsTypeface::Condensed, ELcarsTypeface::Standard })
+	{
+		FPart P(M, UCornerDisplay::StaticClass(), Size, Face); P.Scale = (float)Size.Y / 1080.f; UCornerDisplay* D = CastChecked<UCornerDisplay>(P.Its); auto Run = [&](float Dt) { D->Show(Now()); D->Advance(Dt); };
+		for (const FCase& C : Cases)
+		{
+			const FString On = FString::Printf(TEXT("%.0f x %.0f, %s, %s, %s"), Size.X, Size.Y, Lcars::TypefaceName(Face), SlonkCorner::TabName(C.Tab), C.Name); C.Set(); H.PickTab(C.Tab); P.Frames(Run); const FSlateRect Rail = FPart::RectOf(D->RailWidget()), F = FPart::RectOf(D->PictureWidget());
+			TestTrue(*FString::Printf(TEXT("%s: it stands beside the tabs, as large as the rows (%.0f, %.0f)"), *On, F.GetSize().X, F.GetSize().Y), F.Right <= Rail.Left && FMath::IsNearlyEqual(F.GetSize().Y, UFlightDisplay::MapH * P.Scale, 1.f) && FMath::IsNearlyEqual(F.GetSize().X, UFlightDisplay::MapW * P.Scale, 1.f)); Drawn(*this, *D, Now(), Names, On);
+			// Figures change and nothing is made again.
+			const int32 Times = D->TimesBuilt(); Us.ShieldFacing[2] = 40.f + (float)(int32)C.Tab; P.Frames(Run, 0.2f); TestEqual(*(On + TEXT(": the same display")), D->TimesBuilt(), Times);
+		}
+	} }
+
+	auto Drawing = [](AStarshipPawn& Of, const FCornerReadout& R, float Pixels = 1.f) { FOkudaInk Pen(Pixels, 0.0); Pen.bMoves = false; SlonkCorner::Paint(Pen, R, &Of); return Pen; }; auto Says = [](const FOkudaInk& Pen, const TCHAR* What) { return Pen.Words.ContainsByPredicate([What](const FOkudaInk::FWord& W) { return W.Full.Contains(What); }); };
+	// Nobody at all, one, and forty; and what a frame of it takes.
+	for (const int32 Many : { 0, 1, 40 })
+	{
+		FHelmStage K(TEXT("SlonkDrawnMany"), 1.f); K.Hud->CornerDrawnForTest = true; TArray<FString> All; for (int32 i = 0; i < Many; ++i) { All.Add(FString::Printf(TEXT("Barge %d"), i)); const float a = i * 2.4f; K.Add(EStarshipClass::Freighter, *All.Last(), FVector(FMath::Cos(a), FMath::Sin(a), 0.1 * (i % 3)) * FMath::Pow(10.0, 0.5 + 0.09 * i)); All.Last().ToUpperInline(); } K.Hud->GetNavObjects(true); for (int32 i = 0; i < 40; ++i) { K.Us->Watch->TickComponent(0.05f, LEVELTICK_All, nullptr); }
+		FPart Q(K, UCornerDisplay::StaticClass(), FVector2D(1920.0, 1080.0)); UCornerDisplay* E = CastChecked<UCornerDisplay>(Q.Its);
+		for (const ECornerTab T : { ECornerTab::Tactical, ECornerTab::Systems, ECornerTab::Comms, ECornerTab::Science, ECornerTab::Mission })
+		{
+			K.Hud->PickTab(T); FCornerReadout R; Q.Frames([&](float Dt) { R = FCornerReadout(); K.Hud->ReadCorner(R); E->Show(R); E->Advance(Dt); }, 0.2f); Drawn(*this, *E, R, All, FString::Printf(TEXT("%s with %d about"), SlonkCorner::TabName(T), Many));
+			if (Many == 40) { for (const float Pixels : { 1.f, 2.f }) { Drawing(*K.Us, R, Pixels); const double From = FPlatformTime::Seconds(); for (int32 i = 0; i < 100; ++i) { Drawing(*K.Us, R, Pixels); } AddInfo(FString::Printf(TEXT("%s with forty about, %.0f pixels to a unit: %.3f ms a frame"), SlonkCorner::TabName(T), Pixels, (FPlatformTime::Seconds() - From) * 10.0)); } }
+		}
+	}
+	// What is not known of a ship is not told by her drawing; nor is where she is once she has gone from sight, though the button be down on something.
+	{
+		FHelmStage K(TEXT("SlonkDrawnUnknown"), 1.f); K.Hud->CornerDrawnForTest = true; AProceduralStarship* Far = K.Add(EStarshipClass::D7, TEXT("Vor'nak"), FVector(9000.0, 0.0, 0.0)); K.Hud->GetNavObjects(true); for (int32 i = 0; i < 40; ++i) { K.Us->Watch->TickComponent(0.05f, LEVELTICK_All, nullptr); } K.Us->Weapons->LockedTarget = Far;
+		auto Read = [&]() { K.Hud->PickTab(ECornerTab::Tactical); FCornerReadout R; K.Hud->ReadCorner(R); return R; }; const EContactKnown Known = UContactWatchComponent::KnownOf(K.Us, Far); TestTrue(*FString::Printf(TEXT("Far off she is not made out (%d)"), (int32)Known), Known < EContactKnown::Kind);
+		{ const FOkudaInk Pen = Drawing(*K.Us, Read()); TestTrue(TEXT("It says so, and not how strong she is"), Says(Pen, TEXT("ot made out yet")) && Says(Pen, TEXT("not known")) && !Says(Pen, TEXT("Klingon")) && !Says(Pen, TEXT("KLINGON"))); }
+		// (And when the watch has lost her altogether, though the lock is held.)
+		Far->SetActorLocation(FVector(4.0e12, 0.0, 0.0)); for (int32 i = 0; i < 400 && UContactWatchComponent::KnownOf(K.Us, Far) != EContactKnown::Nothing; ++i) { K.Us->Watch->TickComponent(0.05f, LEVELTICK_All, nullptr); } { TestTrue(TEXT("Lost, and still locked"), UContactWatchComponent::KnownOf(K.Us, Far) == EContactKnown::Nothing && K.Us->Weapons->LockedTarget == Far); const FOkudaInk Pen = Drawing(*K.Us, Read()); TestTrue(TEXT("What she is is not told"), Says(Pen, TEXT("ot made out yet")) && !Says(Pen, TEXT("lingon")) && !Says(Pen, TEXT("KLINGON"))); }
+		Far->SetActorLocation(FVector(3.0e6, 0.0, 0.0)); K.Hud->GetNavObjects(true); for (int32 i = 0; i < 400 && UContactWatchComponent::KnownOf(K.Us, Far) < EContactKnown::Kind; ++i) { K.Us->Watch->TickComponent(0.05f, LEVELTICK_All, nullptr); }
+		const FCornerReadout Near = Read(); { const FOkudaInk Pen = Drawing(*K.Us, Near); TestTrue(TEXT("Near by she is"), !Says(Pen, TEXT("not known")) && Says(Pen, TEXT("lingon"))); }
+		auto OnScope = [&](const FCornerReadout& R) { const FOkudaInk Pen = Drawing(*K.Us, R); return Pen.Spots.ContainsByPredicate([&](const FOkudaInk::FSpot& P) { const FCornerCell& C = R.Things[P.Which]; return C.Look == ECornerLook::Part && (C.Order.Of == Far || C.Thing == Far); }); };
+		K.Hud->PickTab(ECornerTab::Science); FCornerReadout Reads; K.Hud->ReadCorner(Reads); TestTrue(TEXT("She is on both scopes"), OnScope(Near) && OnScope(Reads)); Far->bDark = true; TestFalse(TEXT("Dark, she is gone from a drawing that was read before"), OnScope(Near)); TestFalse(TEXT("and from the scanners' too"), OnScope(Reads)); Far->bDark = false;
+		// (Dark within five kilometres she is a trace; farther off she is nothing, and a trace that was read is gone as well.)
+		Far->SetActorLocation(FVector(4.0e5, 0.0, 0.0)); Far->bDark = true; const FCornerReadout Trace = Read(); auto Traced = [&]() { return Drawing(*K.Us, Trace).Words.ContainsByPredicate([](const FOkudaInk::FWord& W) { return W.Full == TEXT("DISTORTION") && W.At.X < 200.f; }); }; TestTrue(TEXT("A trace is on the scope"), Traced());
+		// (And whoever can be clicked is over it: the farthest is drawn at the edge, where the traces are.)
+		{
+			AProceduralStarship* Barge = K.Add(EStarshipClass::Freighter, TEXT("Slow Barge"), FVector(600.0, 0.0, 0.0)); K.Hud->GetNavObjects(true); for (int32 i = 0; i < 40; ++i) { K.Us->Watch->TickComponent(0.05f, LEVELTICK_All, nullptr); } const FCornerReadout Both = Read(); const FOkudaInk Pen = Drawing(*K.Us, Both); const FOkudaInk::FSpot* Hers = Pen.Spots.FindByPredicate([&](const FOkudaInk::FSpot& P) { const FCornerCell& C = Both.Things[P.Which]; return P.bRing && C.Look == ECornerLook::Part && (C.Order.Of == Barge || C.Thing == Barge); });
+			if (TestNotNull(TEXT("The barge is on the scope"), Hers)) { int32 Over = 0; for (const FOkudaInk::FSpot& P : Pen.Spots) { Over += P.bRing && &P != Hers && P.To < 10.f && FVector2f::Distance(P.At, Hers->At) < 9.f ? 1 : 0; } TestTrue(TEXT("with the trace about her"), Over > 0); TestTrue(TEXT("and it is she who is clicked"), Pen.SpotAt(Hers->At) == Hers); }
+			Barge->Destroy(); K.Ships.Remove(Barge);
+		}
+		 Far->SetActorLocation(FVector(4.0e6, 0.0, 0.0)); TestFalse(TEXT("and is not when there is none"), Traced()); Far->bDark = false;
+	}
+	// What has just been scanned stays up for as long as it takes to read it; then the likeliest is there.
+	{
+		H.PickTab(ECornerTab::Science); auto About = [&]() { const FCornerReadout R = Now(); const FCornerCell* C = R.Its([](const FCornerCell& X) { return X.Look == ECornerLook::Edge && X.Thing.IsValid(); }); return C ? C->Thing.Get() : nullptr; }; const AActor* First = About(); TestTrue(TEXT("Somebody else is the likeliest"), First && First != Kesh);
+		FString Why; Kesh->SetActorLocation(FVector(4.0e6, 0.0, 0.0)); if (TestTrue(*FString::Printf(TEXT("The scan is begun (%s)"), *Why), Us.Scanner->BeginScan(Kesh, Kesh->GetDisplayName(), Why)))
+		{
+			TestTrue(TEXT("It is about her"), About() == Kesh); for (int32 i = 0; i < 4000 && Us.Scanner->IsBusy(); ++i) { Us.Scanner->TickComponent(0.05f, LEVELTICK_All, nullptr); } TestTrue(TEXT("Done, and the scanners have let go of her"), !Us.Scanner->IsBusy() && !Us.Scanner->GetTarget()); TestTrue(TEXT("What was found is still up"), About() == Kesh);
+			const double Was = M.World->TimeSeconds; M.World->TimeSeconds += 14.0; TestTrue(TEXT("A while later as well"), About() == Kesh); M.World->TimeSeconds += 2.0; TestTrue(TEXT("and then the next"), About() && About() != Kesh); M.World->TimeSeconds = Was; H.LastRead = nullptr;
+		}
+	}
+	// Landed, it is about the ground under us, which has an entry of its own in the log; and what was just read is told from the log though it be out of reach by now.
+	{
+		UScienceLogSubsystem* Log = NewObject<UScienceLogSubsystem>(NewObject<UGameInstance>()); Log->AddToRoot(); Log->InitForTest(); UScienceLogSubsystem::StandIn = Log; ON_SCOPE_EXIT { UScienceLogSubsystem::StandIn = nullptr; Log->RemoveFromRoot(); };
+		APlanetBody* Moon = M.World->SpawnActor<APlanetBody>(FVector(-9.0e9, 2.0e9, 0.0), FRotator::ZeroRotator); Moon->RadiusKm = 1500.f; Moon->PlanetName = TEXT("Selene"); H.PickTab(ECornerTab::Science); H.GetNavObjects(true); H.LastRead = nullptr;
+		auto Note = [&](const APlanetBody& Of, const TCHAR* More, const TCHAR* Fact) { FScanRecord Is; Is.Label = Of.GetDisplayName() + More; Is.Key = UScienceScannerComponent::KeyFor(&Of, Is.Label); Is.Facts = { Fact }; Log->Add(Is); }; auto Tells = [&](const TCHAR* What) { return Says(Drawing(Us, Now()), What); };
+		auto About = [&]() { const FCornerReadout R = Now(); const FCornerCell* C = R.Its([](const FCornerCell& X) { return X.Look == ECornerLook::Edge && X.Thing.IsValid(); }); return C ? C->Thing.Get() : nullptr; };
+		Note(*World, TEXT(""), TEXT("Round from afar")); Us.Movement->bLanded = true; Us.Movement->GroundBody = World;
+		TestTrue(TEXT("Landed, it is about the world that we stand on"), About() == World); TestTrue(TEXT("and its ground is not surveyed"), Tells(TEXT("ot surveyed yet")) && !Tells(TEXT("Round from afar")));
+		FString Why; if (TestTrue(TEXT("The survey is begun"), Us.Scanner->BeginSurfaceSurvey(World, Why)))
+		{
+			TestTrue(TEXT("It is being done"), About() == World && Tells(TEXT("eing scanned"))); for (int32 i = 0; i < 4000 && Us.Scanner->IsBusy(); ++i) { Us.Scanner->TickComponent(0.05f, LEVELTICK_All, nullptr); } Note(*World, TEXT(" surface"), TEXT("Basalt underfoot")); TestTrue(TEXT("and it is done"), !Us.Scanner->IsBusy() && About() == World && Tells(TEXT("asalt underfoot"))); Us.Movement->bLanded = false; Us.Movement->GroundBody = nullptr; TestTrue(TEXT("Off the ground again, what was found there is still up"), About() == World && Tells(TEXT("asalt underfoot"))); Us.Movement->bLanded = true; Us.Movement->GroundBody = World; H.LastRead = nullptr; TestTrue(TEXT("and so it stays"), About() == World && Tells(TEXT("asalt underfoot")));
+		}
+		Note(*Moon, TEXT(""), TEXT("Craters on craters")); H.LastRead = Moon; H.LastReadAt = M.World->GetTimeSeconds(); TestTrue(TEXT("A moon, read from the ground"), About() == Moon && Tells(TEXT("raters on craters")) && !Tells(TEXT("ot surveyed yet")));
+		Us.Movement->bLanded = false; Us.Movement->GroundBody = nullptr; Moon->SetActorLocation(FVector(-9.0e14, 0.0, 0.0)); H.GetNavObjects(true); TestFalse(TEXT("Far behind us it is not about"), SlonkCorner::ThingsAbout(Us).ContainsByPredicate([&](const SlonkCorner::FThing& X) { return X.A == Moon; })); TestTrue(TEXT("and what was read of it is still up"), About() == Moon && Tells(TEXT("raters on craters")) && Tells(TEXT("SELENE")));
+		H.LastRead = nullptr; Moon->Destroy(); H.GetNavObjects(true);
+	}
+	// In the shuttle it is the shuttle.
+	{
+		AShuttlecraftPawn* Boat = M.World->SpawnActor<AShuttlecraftPawn>(FVector(0.0, 0.0, 1.0e6), FRotator::ZeroRotator); H.PickTab(ECornerTab::Map); H.LayMapForTest(); FCornerReadout R; SlonkCorner::DrawMap(H, Boat, R); const FOkudaInk Pen = Drawing(*Boat, R); TestTrue(TEXT("The shuttle, on the map"), Says(Pen, TEXT("SHUTTLE")) && !Says(Pen, TEXT("ENTERPRISE")));
+		// (Every corner of an outline is on the drawing of the one, and is not on that of the other.)
+		auto Lines = [](const FOkudaInk& Pen, const FHullDrawing& Hull, const FVector2f& At, float Long, bool bUp) { int32 N = 0; for (const FVector2f& V : Hull.Points) { const FVector2f Is = FOkudaInk::OnShip(At, Long, bUp, V); N += Pen.Points.ContainsByPredicate([&](const FOkudaInk::FPoint& Q) { return Q.At.Equals(Is, 0.02f); }) ? 1 : 0; } return (float)N / Hull.Points.Num(); };
+		for (AStarshipPawn* Craft : { &Us, (AStarshipPawn*)Boat })
+		{
+			// (Her rooms are laid out as the game begins; without them there is nothing on her drawing.)
+			Craft->Systems->BuildCompartments(); TestTrue(TEXT("She has rooms"), Craft->Systems->GetCompartments().Num() > 10); for (const FCompartment& Room : Craft->Systems->GetCompartments()) { const float Long = Craft->GetShipLengthCm(); TestTrue(*FString::Printf(TEXT("%s: %s is aboard (%.2f of her length from the middle, %.2f up)"), Craft == Boat ? TEXT("The shuttle") : TEXT("The ship"), *Room.Name, Room.Center.X / Long, Room.Center.Z / Long), FMath::Abs(Room.Center.X) < Long * 0.55f && FMath::Abs(Room.Center.Z) < Long * 0.3f); }
+			const bool bBoat = Craft == Boat; FCornerReadout Above, Side; SlonkCorner::Draw(*Craft, ECornerTab::Tactical, Above); SlonkCorner::Draw(*Craft, ECornerTab::Systems, Side); const FOkudaInk A = Drawing(*Craft, Above), B = Drawing(*Craft, Side); const FVector2f Mid(107.f, 112.f), Flank(UFlightDisplay::MapW * 0.5f, 47.f);
+			for (const FOkudaInk* Its : { &A, &B }) { int32 Off = 0; for (const FOkudaInk::FPoint& P : Its->Points) { Off += P.At.X < -1.f || P.At.Y < -1.f || P.At.X > UFlightDisplay::MapW + 1.f || P.At.Y > UFlightDisplay::MapH + 1.f ? 1 : 0; } TestEqual(*FString::Printf(TEXT("%s, %s: corners that are off the display"), bBoat ? TEXT("The shuttle") : TEXT("The ship"), Its == &A ? TEXT("from above") : TEXT("from the side")), Off, 0); }
+			const float Ship = Lines(A, FHullDrawing::Plan(), Mid, 78.f, true), Shuttle = Lines(A, FHullDrawing::ShuttlePlan(), Mid, 78.f, true), ShipSide = Lines(B, FHullDrawing::Profile(), Flank, 268.f, false), ShuttleSide = Lines(B, FHullDrawing::ShuttleProfile(), Flank, 200.f, false);
+			TestTrue(*FString::Printf(TEXT("%s: of the ship's corners %.2f and %.2f, of the shuttle's %.2f and %.2f"), bBoat ? TEXT("The shuttle") : TEXT("The ship"), Ship, ShipSide, Shuttle, ShuttleSide), bBoat ? Shuttle > 0.99f && ShuttleSide > 0.99f && Ship < 0.3f && ShipSide < 0.3f : Ship > 0.99f && ShipSide > 0.99f && Shuttle < 0.3f && ShuttleSide < 0.3f);
+		}
+		Boat->Destroy();
+	}
+
+	// By the hand: what is on the drawing is what can be clicked.
+	FPart P(M, UCornerDisplay::StaticClass(), FVector2D(1920.0, 1080.0)); UCornerDisplay* D = CastChecked<UCornerDisplay>(P.Its); auto Run = [&](float Dt) { D->Show(Now()); D->Advance(Dt); }; FHand Hand(P);
+	auto Place = [&](TFunctionRef<bool(const FCornerCell&)> Is, FVector2D& At) { const FCornerReadout R = Now(); const FCornerCell* C = R.Its(Is); if (!C) { return false; } const int32 i = (int32)(C - R.Things.GetData()); const FSlateRect F = FPart::RectOf(D->PictureWidget()); const FOkudaInk& Pen = D->PictureWidget()->Last(); for (float X = 1.f; X < UFlightDisplay::MapW; X += 1.f) { for (float Y = 1.f; Y < UFlightDisplay::MapH; Y += 1.f) { const FOkudaInk::FSpot* S = Pen.SpotAt(FVector2f(X, Y)); if (S && S->Which == i && Pen.SpotAt(FVector2f(X + 3.f, Y + 3.f)) == S) { At = FVector2D(F.Left + X + 1.5f, F.Top + Y + 1.5f); return true; } } } return false; };
+	auto Click = [&](const TCHAR* What, TFunctionRef<bool(const FCornerCell&)> Is) { FVector2D At; if (!TestTrue(*FString::Printf(TEXT("%s: there"), What), Place(Is, At))) { return; } Hand.Move(At - Hand.At); P.Frames(Run, 0.1f); TestTrue(*FString::Printf(TEXT("%s: the press is taken"), What), Hand.Press(EKeys::LeftMouseButton)); P.Frames(Run, 0.1f); Hand.Release(EKeys::LeftMouseButton); P.Frames(Run, 0.2f); };
+	auto Orders = [](const TCHAR* Id, const AActor* Of = nullptr, double A = 0.0) { return [=](const FCornerCell& C) { return C.Order.Is(Id) && C.Order.Of == Of && C.Order.A == A; }; };
+	Us.Weapons->ClearTarget(); Us.Systems->ReinforceShields(-1); H.PickTab(ECornerTab::Tactical); P.Frames(Run);
+	Click(TEXT("Red alert"), Orders(TEXT("alert.red"))); TestTrue(TEXT("Red alert"), Us.Systems->GetAlert() == EAlertState::Red);
+	for (int32 f = 0; f < 4; ++f) { Click(TEXT("A side of her shields"), Orders(TEXT("shields.reinforce"), nullptr, f)); TestEqual(TEXT("is the one that is strengthened"), Us.Systems->GetReinforcedFacing(), f); } Click(TEXT("The same again"), Orders(TEXT("shields.even"))); TestEqual(TEXT("and they are even"), Us.Systems->GetReinforcedFacing(), -1);
+	{
+		// A mark on the scope, and not only the button in the column: she is locked; and with another tab come up meanwhile the click is what it was.
+		auto Mark = [&](const AActor* A) { return [A](const FCornerCell& C) { return C.Look == ECornerLook::Part && C.Order.Of == A; }; }; Click(TEXT("The Hood on the scope"), Mark(Hood)); TestTrue(TEXT("is locked"), Us.Weapons->LockedTarget == Hood); TestTrue(TEXT("and her mark has now all that can be ordered of her"), Now().Its([&](const FCornerCell& C) { return C.Look == ECornerLook::Part && C.Thing == Hood; }) != nullptr);
+		FVector2D At; if (TestTrue(TEXT("The freighter"), Place(Mark(Haul), At))) { Hand.Move(At - Hand.At); P.Frames(Run, 0.1f); Hand.Press(EKeys::LeftMouseButton); const int32 Times = D->TimesBuilt(); H.PickTab(ECornerTab::Systems); P.Frames(Run, 0.3f); TestEqual(TEXT("Another tab comes up, and waits"), D->TimesBuilt(), Times); Hand.Release(EKeys::LeftMouseButton); TestTrue(TEXT("The click is what it was"), Us.Weapons->LockedTarget == Haul); P.Frames(Run, 0.3f); TestTrue(TEXT("and now the tab is up"), D->TimesBuilt() > Times); H.PickTab(ECornerTab::Tactical); P.Frames(Run); }
+		// Down on one thing and up on another is nothing; nor is the other button, though it goes no further.
+		if (TestTrue(TEXT("The Hood"), Place(Mark(Hood), At))) { Hand.Move(At - Hand.At); Hand.Press(EKeys::LeftMouseButton); Hand.Move(FVector2D(-60.0, 40.0)); Hand.Release(EKeys::LeftMouseButton); TestTrue(TEXT("Let go beside her she is left alone"), Us.Weapons->LockedTarget == Haul && !Hand.Has()); Hand.Move(At - Hand.At); TestTrue(TEXT("The right button is kept"), Hand.Press(EKeys::RightMouseButton)); Hand.Release(EKeys::RightMouseButton); TestTrue(TEXT("and does nothing"), Us.Weapons->LockedTarget == Haul); }
+		// What is dull says why, and does nothing.
+		Us.Weapons->ClearTarget(); P.Frames(Run); const FCornerReadout R = Now(); const FCornerCell* Dull = R.Its([](const FCornerCell& C) { return C.bDull && C.IsButton(); }); if (TestNotNull(TEXT("Something is dull"), Dull)) { const FSlateRect F = FPart::RectOf(D->PictureWidget()); Hand.Move(FVector2D(F.Left + Dull->At.GetCenter().X, F.Top + Dull->At.GetCenter().Y) - Hand.At); P.Frames(Run, 0.15f); const FString Why = SlonkOrders::Why(Us, Dull->Order); TestTrue(*FString::Printf(TEXT("Why not: %s"), *Why), D->PictureWidget()->Last().Words.ContainsByPredicate([&](const FOkudaInk::FWord& W) { return W.Full == Why; })); TestTrue(TEXT("It keeps the click"), Hand.Press(EKeys::LeftMouseButton)); Hand.Release(EKeys::LeftMouseButton); }
+	}
+	H.PickTab(ECornerTab::Systems); P.Frames(Run); Click(TEXT("The sensors' column"), Orders(TEXT("repair.first"), nullptr, (int32)EShipSystem::Sensors)); TestTrue(TEXT("they come first"), Us.Systems->GetRepairPriority() == EShipSystem::Sensors); const float Was = Us.Systems->GetSystem(EShipSystem::Warp).Power; Click(TEXT("The power of the warp drive"), Orders(TEXT("power.to"), nullptr, (int32)EShipSystem::Warp)); TestTrue(TEXT("she has more of it"), Us.Systems->GetSystem(EShipSystem::Warp).Power > Was);
+	// The map is drawn, and the mouse goes through to it: what is on it is among the marks of the view.
+	{
+		H.PickTab(ECornerTab::Map); auto Map = [&](float Dt) { H.LayMapForTest(); ++GFrameCounter; Run(Dt); }; P.Frames(Map); const FSlateRect F = FPart::RectOf(D->PictureWidget()); TestTrue(TEXT("Nothing is in the way of the mouse"), P.Clear(FVector2D(F.Left + 40.0, F.Top + 40.0))); const FCornerMap* Is = H.GetMap();
+		if (TestTrue(TEXT("There is a map"), Is && Is->bThere)) { TestTrue(TEXT("with the world on it, among the marks"), Is->Bodies.ContainsByPredicate([&](const FCornerMap::FBody& B) { return B.Of == World; }) && H.GetMarks().ContainsByPredicate([&](const AStarshipHUD::FNavMark& K) { return K.Of == World; })); TestTrue(TEXT("and us"), D->PictureWidget()->Last().Words.ContainsByPredicate([](const FOkudaInk::FWord& W) { return W.Full == TEXT("ENTERPRISE"); })); }
+		H.CornerDrawnForTest = false; P.Frames(Run); TestTrue(TEXT("In words alone, the display is the HUD's own there"), D->FaceWidget()->GetVisibility() == ESlateVisibility::Collapsed); H.CornerDrawnForTest = true;
+	}
+	// A side of the shields on the drawing is the side that a shot from there falls on.
+	{
+		int32 Wrong = 0, Asked = 0; for (float a = 0.f; a < 360.f; a += 3.f) { const FVector2f W = FOkudaInk::Way(a); const int32 Is = Us.ShieldFacingOfLocal(FVector(-W.Y, W.X, 0.0) * 1.0e6); int32 As = INDEX_NONE; for (int32 f = 0; f < 4; ++f) { float A, B; FOkudaInk::SideOf(FHullDrawing::Plan(), f, A, B); if (FMath::Fmod(a - A + 720.f, 360.f) <= B - A) { As = f; } } ++Asked; Wrong += Is != As ? 1 : 0; }
+		TestTrue(*FString::Printf(TEXT("%d of %d ways are another side on the drawing than in a fight"), Wrong, Asked), Wrong <= Asked / 20);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkOkudaInkTest, "Slonk.Lcars.Ink", SLONK_TEST_FLAGS)
+bool FSlonkOkudaInkTest::RunTest(const FString& Parameters)
+{
+	using V2 = FVector2f; auto Area = [](const FOkudaInk& Pen, bool bSolid) { double A = 0.0; for (int32 i = 0; i + 2 < Pen.Tris.Num(); i += 3) { const FOkudaInk::FPoint& P = Pen.Points[Pen.Tris[i]]; const FOkudaInk::FPoint& Q = Pen.Points[Pen.Tris[i + 1]]; const FOkudaInk::FPoint& R = Pen.Points[Pen.Tris[i + 2]]; const double Its = 0.5 * FMath::Abs((Q.At.X - P.At.X) * (R.At.Y - P.At.Y) - (Q.At.Y - P.At.Y) * (R.At.X - P.At.X)); A += Its * (bSolid ? 1.0 : (P.Color.A + Q.Color.A + R.Color.A) / 765.0); } return A; };
+	// As much ink as there is shape, whatever its size and the screen's.
+	for (const float Pixels : { 0.67f, 1.f, 1.5f, 2.f })
+	{
+		auto Of = [&](const TCHAR* What, double Want, double Off, TFunctionRef<void(FOkudaInk&)> Draw) { FOkudaInk Pen(Pixels, 0.0); Draw(Pen); const double Is = Area(Pen, false); TestTrue(*FString::Printf(TEXT("%s at %.2f pixels: %.1f for %.1f"), What, Pixels, Is, Want), FMath::Abs(Is - Want) <= Off); };
+		const FLinearColor C = FLinearColor::White; Of(TEXT("A box"), 600.0, 40.0, [&](FOkudaInk& Pen) { Pen.Box(3.f, 4.f, 30.f, 20.f, C); }); Of(TEXT("A disc"), PI * 100.0, 8.0, [&](FOkudaInk& Pen) { Pen.Disc(V2(20.f, 20.f), 10.f, C); }); Of(TEXT("A line"), 100.0, 4.0, [&](FOkudaInk& Pen) { Pen.Line(V2(0.f, 0.f), V2(30.f, 40.f), C, 2.f); }); Of(TEXT("A hair"), 20.0, 2.0, [&](FOkudaInk& Pen) { Pen.Line(V2(0.f, 0.f), V2(30.f, 40.f), C, 0.4f); });
+		Of(TEXT("A ring"), 2.0 * PI * 30.0 * 3.0, 12.0, [&](FOkudaInk& Pen) { Pen.Ring(V2(50.f, 50.f), 30.f, C, 3.f); }); Of(TEXT("Half a ring"), PI * 30.0 * 3.0, 8.0, [&](FOkudaInk& Pen) { Pen.Arc(V2(50.f, 50.f), 30.f, 20.f, 200.f, C, 3.f); }); Of(TEXT("Dashes"), 60.0, 4.0, [&](FOkudaInk& Pen) { const V2 P[3] = { V2(0.f, 0.f), V2(50.f, 0.f), V2(50.f, 50.f) }; Pen.Dashed(P, 6.f, 4.f, C, 1.f); }); Of(TEXT("Dashes on their way"), 60.0, 5.0, [&](FOkudaInk& Pen) { const V2 P[3] = { V2(0.f, 0.f), V2(50.f, 0.f), V2(50.f, 50.f) }; Pen.Dashed(P, 6.f, 4.f, C, 1.f, -7.3f); });
+		// Of a row of blocks as many are lit as there is of it, to a part of one.
+		for (const float Share : { 0.f, 0.31f, 0.5f, 1.f }) { FOkudaInk Pen(Pixels, 0.0); Pen.Blocks(5.f, 5.f, 100.f, 8.f, 10, Share, FLinearColor::White, false, FLinearColor(0.f, 0.f, 0.f, 0.f), 2.f); const double Is = Area(Pen, false); TestTrue(*FString::Printf(TEXT("%.0f%% of ten blocks at %.2f: %.0f"), Share * 100.f, Pixels, Is), FMath::Abs(Is - 800.0 * 0.82 * Share) < 90.0); }
+	}
+	// The ship: her outline is covered once, no more and no less; and she is as she is from either side.
+	for (const FHullDrawing* Ship : { &FHullDrawing::Plan(), &FHullDrawing::Profile(), &FHullDrawing::ShuttlePlan(), &FHullDrawing::ShuttleProfile() })
+	{
+		double Ring = 0.0, Covered = 0.0; for (const TArray<V2>& R : Ship->Outline) { double A = 0.0; for (int32 i = 0; i < R.Num(); ++i) { const V2& P = R[i]; const V2& Q = R[(i + 1) % R.Num()]; A += P.X * Q.Y - Q.X * P.Y; } Ring += FMath::Abs(A) * 0.5; } int32 Out = 0;
+		for (int32 i = 0; i + 2 < Ship->Tris.Num(); i += 3) { const V2& A = Ship->Points[Ship->Tris[i]]; const V2& B = Ship->Points[Ship->Tris[i + 1]]; const V2& C = Ship->Points[Ship->Tris[i + 2]]; const double Its = 0.5 * FMath::Abs((B.X - A.X) * (C.Y - A.Y) - (B.Y - A.Y) * (C.X - A.X)); Covered += Its; Out += Its > 1.0e-5 && !Ship->Has((A + B + C) / 3.f) ? 1 : 0; }
+		TestTrue(*FString::Printf(TEXT("Covered: %.5f of %.5f, %d outside"), Covered, Ring, Out), Ring > 0.05 && FMath::IsNearlyEqual(Covered, Ring, Ring * 0.002) && Out == 0); int32 In = 0; for (float Y = -0.25f; Y < 0.25f; Y += 0.01f) { In += Ship->Outside(V2(0.1f, Y)) == 0.f ? 1 : 0; } TestTrue(*FString::Printf(TEXT("What is in her is not outside (%d), and what is ahead of her is as far off as it is (%.3f)"), In, Ship->Outside(V2(1.5f, 0.f))), In >= 3 && FMath::IsNearlyEqual(Ship->Outside(V2(1.5f, 0.f)), 1.f, 0.03f));
+	}
+	{ int32 Odd = 0; for (float X = -0.48f; X < 0.5f; X += 0.02f) { for (float Y = 0.01f; Y < 0.25f; Y += 0.02f) { Odd += FHullDrawing::Plan().Has(V2(X, Y)) != FHullDrawing::Plan().Has(V2(X, -Y)) ? 1 : 0; } } TestTrue(*FString::Printf(TEXT("The one side of her is as the other (%d places are not)"), Odd), Odd <= 6); }
+	// A sector is met where it is and nowhere else, across the top as well.
+	{ FOkudaInk Pen; Pen.Touch(1, V2(50.f, 50.f), 10.f, 40.f, -30.f, 30.f); Pen.Touch(2, 45.f, 20.f, 10.f, 10.f); auto At = [&](float X, float Y) { const FOkudaInk::FSpot* S = Pen.SpotAt(V2(X, Y)); return S ? S->Which : 0; }; TestTrue(TEXT("The sector"), At(50.f, 32.f) == 1 && At(38.f, 25.f) == 1 && At(62.f, 25.f) == 1); TestTrue(TEXT("The box that lies on it"), At(50.f, 25.f) == 2); TestTrue(TEXT("Beside them"), At(50.f, 45.f) == 0 && At(50.f, 70.f) == 0 && At(80.f, 40.f) == 0 && At(50.f, 5.f) == 0); }
 	return true;
 }
 

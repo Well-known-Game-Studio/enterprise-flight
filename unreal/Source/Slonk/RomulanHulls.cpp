@@ -596,7 +596,8 @@ namespace SlonkDesign
 					Plate(2,Side*.079,X,Z,.009,{{.07,.15},{.063,.214},{.084,.217},{.172,.172}});
 					Plate(4,Side*.079,X,Z,.011,{{.072,.194},{.073,.201},{.12,.18},{.115,.177}});
 					Light(W,{.078,S*.079,.216},{.008,.005,.003});
-					for (int J=0; J<10; ++J)
+					// (Forward of this the brow falls away from the line they are on.)
+					for (int J=6; J<13; ++J)
 					{
 						SlonkGlass::PaneAt(L,W,{.114+.0048*J,S*(.052+.00065*J),.198},{.003,.002,.0018});
 					}
@@ -1196,7 +1197,7 @@ namespace SlonkDesign
 					if (J%6==5 || (J+Row*3)%7==0) { continue; }
 					const double A=J*.004-.032;
 					SlonkGlass::PaneAt(L,W,Gallery+Cant.RotateVector({A,S*.0088,(.5-Row)*.0056}),
-						{.00145,.0016,.00125},Cant);
+						{.00145,.0016,.00125},Cant,false,Cant.RotateVector(Y*S));
 				}
 			}
 			Lamps.Emplace(FVector(-.302+D,B+S*.031,.007)*L,URunningLightsComponent::FormationAmber(),

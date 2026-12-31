@@ -27,6 +27,8 @@ namespace SlonkAid
 		EFleetTrouble Trouble = (EFleetTrouble)0;
 		EMissionKind Work = EMissionKind::Patrol;
 		float Condition = 1.f;
+		/** Something she carries can be fired. */
+		bool bArmed = true;
 		/** What they think of us, -1 to 1. */
 		float Relation = 0.f;
 		/** We are fighting, or crippled: it is a call for help, and not for company. */

@@ -230,7 +230,7 @@ namespace SlonkDesign
 					{.008,-.414},{0,-.402}},1.,1.);
 				for (int I=0; I<5; ++I)
 				{
-					SlonkGlass::PaneAt(L,W,{-.471+.014*I,S*.034,.052},{.008,.003,.003});
+					SlonkGlass::PaneAt(L,W,{-.471+.014*I,S*.034,.052},{.008,.003,.003},{},false,Y*-S);   // (over the deck between the walls)
 				}
 				CurrentMaterialID()=3;
 				Box(H,FVector(-.432,S*.011,.036)*L,FVector(.029,.007,.017)*L);
@@ -345,7 +345,9 @@ namespace SlonkDesign
 				{
 					const double A=(.21+.041*J)*PI;
 					const FVector P=C+X*(.337*FMath::Cos(A))+V*((Belt+.034)*FMath::Sin(A));
-					if (J%4!=3) { SlonkGlass::PaneAt(L,W,P,{.0038,.004,.0022}); }
+					// Square to the belt, all the way round it.
+					const FVector Outward=X*(FMath::Cos(A)/.337)+V*(FMath::Sin(A)/(Belt+.034));
+					if (J%4!=3) { SlonkGlass::PaneAt(L,W,P,{.004,.0038,.0022},FRotationMatrix::MakeFromXZ(Outward,Z).Rotator(),true); }
 				}
 			}
 			const FVector Nav=Survey ? X*(Axis+(Kit==1?.058:0.))+V*(R+(Kit==1?.023:.025))

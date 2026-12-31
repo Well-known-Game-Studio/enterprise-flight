@@ -59,6 +59,8 @@ UShipConductComponent* UShipConductComponent::AboutUs(const UObject* Context)
 
 bool UShipConductComponent::IsAboutUs() const { const AStarshipPawn* Us = Cast<AStarshipPawn>(Foe.Get()); return IsEngaged() && Us && !Us->IsShuttle(); }
 
+bool UShipConductComponent::HasFire() const { const AProceduralStarship* S = Ship(); return S->BeamOutput() > 0.f || S->LauncherOutput() > 0.f; }
+
 void UShipConductComponent::SetFoe(AActor* InFoe)
 {
 	if (InFoe == Foe.Get() && bMinded) { return; }
@@ -66,7 +68,7 @@ void UShipConductComponent::SetFoe(AActor* InFoe)
 	if (bAbreast && !(InFoe && InFoe->IsA<AStarshipPawn>())) { FallBack(); }
 	// (Where we were when she was last put in her place by us is known.)
 	Foe = InFoe; bFoeSeen = bAbreast; bMinded = InFoe != nullptr; bToldBegan = bToldSpared = bFought = bDefied = false; SaidCount = 0; LowFor = 0.f;
-	Mind.Begin(NatureOf(S->GetBuiltClass(), S->Seed), S->Seed); Helm.Begin(S->Seed);
+	Mind.Begin(NatureOf(S->GetBuiltClass(), S->Seed), S->Seed, HasFire() ? 0.f : Mind.SpentFor()); Helm.Begin(S->Seed);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -120,6 +122,8 @@ FOwn UShipConductComponent::Self() const
 	const AProceduralStarship* S = Ship();
 	FOwn Own;
 	Own.Hull = S->Health / FMath::Max(S->MaxHealth, 1.f); Own.Shields = S->MaxShields > 0.f ? S->Shields / S->MaxShields : 0.f;
+	// (What she has left to fight and to run with is another matter than how much of her is left.)
+	Own.bArmed = HasFire(); Own.bAdrift = !S->HasDrive();
 	// (A ship that is there for the sake of something else keeps to it, and minds nobody till she is hurt.)
 	if (S->bStays || !Cast<AStarshipPawn>(Foe.Get())) { return Own; }
 	const UStandingSubsystem* Standing = UStandingSubsystem::Get(this);
@@ -165,6 +169,12 @@ void UShipConductComponent::Struck(float Share, AActor* By)
 	if (By != Foe.Get() && Foe.IsValid() && (S->HadStruck() || IsSettled()) && UFleetCompanyComponent::SideOf(By).Contains(Foe.Get()))
 	{
 		if (bOurs) { Mind.Struck(Share); RaiseAlarm(*S, By); }
+		return;
+	}
+	// And running from us, she runs from all of us: a parting shot from one who is with us does not begin it all over again.
+	if (By != Foe.Get() && Cast<AStarshipPawn>(Foe.Get()) && Mind.GetMood() == EMood::Leaving && UFleetCompanyComponent::SideOf(By).Contains(Foe.Get()))
+	{
+		Mind.Struck(Share); RaiseAlarm(*S, By);
 		return;
 	}
 	// (Fired on by us, she takes no more orders from us.)
@@ -366,7 +376,7 @@ void UShipConductComponent::Utter(AStarshipPawn& Us, const FString& Words, bool 
 {
 	if (Words.IsEmpty() || !Us.Systems) { return; }
 	const AProceduralStarship* S = Ship();
-	LastWords = Words;
+	LastWords = Words; SaidAt = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 	// (Whatever she keeps from the board, a captain on the screen can be seen to be a Klingon.)
 	const FString Kind = SlonkWatch::KindOf(*S), Who = S->Declares() || UContactWatchComponent::KnownOf(this, S) == EContactKnown::Name ? S->GetDisplayName() : Kind.Left(1).ToUpper() + Kind.Mid(1);
 	Us.Systems->ReportAs(Who, TEXT("\u201c") + Words + TEXT("\u201d"), bHard ? FLinearColor(1.f, 0.6f, 0.4f) : FLinearColor(0.85f, 0.85f, 1.f));
@@ -453,6 +463,8 @@ TArray<UShipConductComponent*> UShipConductComponent::InHail(const AStarshipPawn
 	return Out;
 }
 
+double UShipConductComponent::SinceSaid() const { return GetWorld() ? GetWorld()->GetTimeSeconds() - SaidAt : 1.0e6; }
+
 FString UShipConductComponent::StateText() const
 {
 	if (IsEngaged() && !IsAboutUs()) { return TEXT("She has her hands full with somebody else."); }
@@ -532,8 +544,8 @@ void UShipConductComponent::TickDeparture(float Dt)
 	if (Mind.GetMood() != EMood::Leaving || S->bStays || S->IsTractored() || S->IsCloakActive()) { LeavingFor = 0.f; return; }
 	LeavingFor += Dt;
 	const AActor* F = Foe.Get(); const FVector Off = F ? S->GetActorLocation() - F->GetActorLocation() : S->GetActorForwardVector();
-	// She needs a few seconds and some room; and one hurt as badly as this has no warp to go to.
-	if (LeavingFor < 9.f || Off.Size() < 2.0e6 || S->Health < S->MaxHealth * 0.2f) { return; }
+	// She needs a few seconds and some room; and one hurt as badly as this, or with no engine left, has no warp to go to.
+	if (LeavingFor < 9.f || Off.Size() < 2.0e6 || S->Health < S->MaxHealth * 0.2f || !S->HasDrive()) { return; }
 	LeavingFor = 0.f; bFlying = false;
 	S->GoFrom(Off.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector));
 }

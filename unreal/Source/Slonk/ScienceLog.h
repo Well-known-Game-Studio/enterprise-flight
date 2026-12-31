@@ -72,6 +72,9 @@ class SLONK_API UScienceLogSubsystem : public UGameInstanceSubsystem
 
 public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	/** For a test, in a world that has no game to it: a log that starts empty and never touches the disk. */
+	static TWeakObjectPtr<UScienceLogSubsystem> StandIn;
+	void InitForTest() { bNoDisk = true; Records.Reset(); Total = 0; }
 
 	/** Add a completed scan: applies the first-of-kind bonus, stores and saves. Returns the record's total points. */
 	int32 Add(FScanRecord& Record);
@@ -112,5 +115,6 @@ private:
 
 	UPROPERTY() TArray<FScanRecord> Records;
 	int32 Total = 0;
+	bool bNoDisk = false;
 	static const TCHAR* SlotName;
 };
