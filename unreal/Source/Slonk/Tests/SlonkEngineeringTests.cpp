@@ -431,6 +431,12 @@ bool FSlonkBypassTest::RunTest(const FString&)
 	Y.DamageConduit(E::Sensors,1,1.f);
 	TestTrue(TEXT("the advice is about what was hit"),Y.GetLog().Last().Text.Contains(TEXT("Sensors")) && Y.GetLog().Last().Text.Contains(TEXT("emergency power to sensors")));
 	TestFalse(TEXT("one portable cable"),Y.FitBypass(E::Sensors));
+	Y.UseReserve(E::LifeSupport);
+	Y.DamageConduit(E::Warp,0,1.f);
+	Y.DamageConduit(E::Warp,1,1.f);
+	TestTrue(TEXT("the battery stays on the air, and a dead line is not in service"),Y.GetLog().Last().Text.Contains(TEXT("Both lines severed")) &&
+		!Y.EngineeringAdvice().Contains(TEXT("emergency power")));
+	Y.SecureReserve();
 	SlonkOrders::Hear(*M.Us,TEXT("Disconnect bypass"));
 	TestTrue(TEXT("disconnect restores cut"),Y.GetSystem(E::Shields).Power==0.f);
 	TestFalse(TEXT("no cable, nothing to disconnect"),SlonkOrders::Why(*M.Us,SlonkOrders::FOrder(TEXT("power.unhook"))).IsEmpty());

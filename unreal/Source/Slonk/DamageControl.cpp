@@ -147,7 +147,8 @@ FString UShipSystemsComponent::AdviceOn(EShipSystem Load) const
 	if ((Pair.Health[Pair.Active]<BypassRating || TrunkRating(Pair.Active)<=0.f) &&
 		Pair.Health[1-Pair.Active]>=BypassRating && TrunkRating(1-Pair.Active)>0.f) { return TEXT("Switch ")+Name+(Pair.Active ? TEXT(" to port.") : TEXT(" to starboard.")); }
 	if (CheckBypass(Load).IsEmpty()) { return TEXT("Fit an emergency bypass to ")+Name+TEXT(" while repairs are under way."); }
-	if (CheckReserve(Load).IsEmpty()) { return TEXT("Send emergency power to ")+Name+TEXT("."); }
+	// (The battery is never talked away from the air.)
+	if (Auxiliary!=ELoad::LifeSupport && CheckReserve(Load).IsEmpty()) { return TEXT("Send emergency power to ")+Name+TEXT("."); }
 	return {};
 }
 

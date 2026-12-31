@@ -213,7 +213,8 @@ void UShipSystemsComponent::DamageConduit(EShipSystem System, int32 Side, float 
 		const FString Remedy=Pair.Health[Pair.BestSide()]<.5f ? AdviceOn(System) : FString();
 		const FString Advice=!Remedy.IsEmpty() ? Remedy :
 			Pair.Active!=Side ? TEXT("Standby line.") :
-			Pair.BestSide()!=Side ? FString::Printf(TEXT("Switch to %s."),FeedSide(1-Side)) : TEXT("In service.");
+			Pair.BestSide()!=Side ? FString::Printf(TEXT("Switch to %s."),FeedSide(1-Side)) :
+			Line>0.f ? TEXT("In service.") : System==Jumper ? TEXT("Both lines severed. The bypass is carrying it.") : TEXT("Both lines severed.");
 		Report(EStation::Engineering,FString::Printf(TEXT("%s %s conduit at %.0f percent. %s"),
 			*SystemName(System),FeedSide(Side),Line*100.f,*Advice),FLinearColor(1.f,.57f,.3f));
 	}
