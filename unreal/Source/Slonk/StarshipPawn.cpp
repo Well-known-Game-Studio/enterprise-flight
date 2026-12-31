@@ -5201,6 +5201,13 @@ void AStarshipPawn::ProcessDebugCommand()
 		AStarshipPlayerController* PC = GetWorld() ? Cast<AStarshipPlayerController>(GetWorld()->GetFirstPlayerController()) : nullptr;
 		if (const FString No = PC ? PC->PointerCommand(Args) : FString(TEXT("pointer: there is nobody to hold it")); !No.IsEmpty()) { ScreenMessage(No, FColor::Orange); }
 	}
+#if WITH_DEV_AUTOMATION_TESTS
+	else if (Op == TEXT("bridgecue") && Systems && Args.Num() == 2)
+	{
+		extern void RunBridgeCue(UShipSystemsComponent*, int32);
+		RunBridgeCue(Systems, FCString::Atoi(*Args[1]));
+	}
+#endif
 	else if (Op == TEXT("say"))
 	{
 		// say hail the Long Haul | say twenty degrees to port | say ahead one quarter: an order in the captain's own words.

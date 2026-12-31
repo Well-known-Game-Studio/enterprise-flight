@@ -64,4 +64,79 @@ void StartBridgeMixTest(UWorld* World)
 		return false;
 	}), float(Seconds));
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBridgePersonalityTest, "Slonk.Crew.BridgePersonality",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FBridgePersonalityTest::RunTest(const FString&)
+{
+	FCrewMember M;
+	M.Facets.Init(50.f, int32(ECrewFacet::Count));
+	M.Stress = .49f;
+	const FString Report = TEXT("Grid stable. Conserve coolant and leave the safety limits engaged.");
+	TestEqual(TEXT("pressure before panic"), FString(UCrewSpeech::Delivery(M, Report, false)), FString(TEXT("tense")));
+	M.Stress = .9f;
+	TestEqual(TEXT("stand down after danger"), FString(UCrewSpeech::Delivery(M, TEXT("Standing down."), false)), FString(TEXT("relieved")));
+	TSet<FString> Versions;
+	for (int32 Take = 0; Take < 4; ++Take)
+	{
+		Versions.Add(UCrewSpeech::Response(M, Report, Take));
+		const FString Value = TEXT("Port shields at 17%. Deck 8.");
+		TestEqual(TEXT("numbers preserved"), UCrewSpeech::Response(M, Value, Take), Value);
+	}
+	TestEqual(TEXT("four versions"), Versions.Num(), 4);
+	TestEqual(TEXT("baseline"), UCrewSpeech::Style(M), FString(TEXT("steady")));
+	M.Facets[int32(ECrewFacet::Courage)] = 80.f;
+	TestEqual(TEXT("decisive"), UCrewSpeech::Style(M), FString(TEXT("brisk")));
+	M.Facets[int32(ECrewFacet::Empathy)] = 90.f;
+	TestEqual(TEXT("empathetic"), UCrewSpeech::Style(M), FString(TEXT("warm")));
+	M.Facets[int32(ECrewFacet::Discipline)] = 95.f;
+	TestEqual(TEXT("disciplined"), UCrewSpeech::Style(M), FString(TEXT("precise")));
+	return true;
+}
+
+// Scripted casualty exercise. The chief, pilot and science officer are the ship's actual
+// officers. The incident is fictional and changes only the copies used for delivery.
+void RunBridgeCue(UShipSystemsComponent* Systems, int32 Index)
+{
+	using D = ECrewDepartment;
+	struct FCue
+	{
+		D Post;
+		float Stress;
+		float Mood;
+		bool bAlarm;
+		const TCHAR* Words;
+	};
+	static const FCue Cues[] = {
+		{ D::Helm, .1f, .7f, false, TEXT("Khitomer dead ahead. Holding at one quarter impulse.") },
+		{ D::Science, .2f, .6f, false, TEXT("Captain, the freighter has stopped transmitting.") },
+		{ D::Helm, .5f, .6f, false, TEXT("She's turning across our bow. I can't see her running lights.") },
+		{ D::Tactical, .6f, .5f, true, TEXT("Torpedoes! Port side!") },
+		{ D::Engineering, .54f, .5f, false, TEXT("Port relay's gone. I'm switching to the reserve feed.") },
+		{ D::Helm, .92f, .42f, false, TEXT("Captain, she's still coming. We're losing steering!") },
+		{ D::Engineering, .44f, .12f, false, TEXT("I need that circuit open. It's feeding straight into the short!") },
+		{ D::Tactical, .84f, .3f, true, TEXT("Port shields down! Brace for impact!") },
+		{ D::Science, .51f, .6f, false, TEXT("A gap in the debris. Bearing 014.") },
+		{ D::Helm, .91f, .5f, false, TEXT("Come on. Give me the helm.") },
+		{ D::Engineering, .82f, .2f, true, TEXT("Reserve feed connected! Try it now!") },
+		{ D::Helm, .38f, .7f, false, TEXT("Steering restored. We're clear, Captain.") },
+		{ D::Engineering, .26f, .68f, false, TEXT("Port shields back online. The repair team made it out.") },
+		{ D::Science, .15f, .65f, false, TEXT("Khitomer is hailing us, Captain.") }
+	};
+	if (Index < 0 || Index >= int32(UE_ARRAY_COUNT(Cues))) { return; }
+	const auto& Cue = Cues[Index];
+	const auto* Roster = Systems->GetRoster();
+	const auto* Head = Roster ? Roster->Head(Cue.Post) : nullptr;
+	if (!Head) { return; }
+	auto* Speech = UGameInstance::GetSubsystem<UCrewSpeech>(Systems->GetTypedOuter<UGameInstance>());
+	if (!Speech && Systems->GetWorld()) { Speech = UGameInstance::GetSubsystem<UCrewSpeech>(Systems->GetWorld()->GetGameInstance()); }
+	if (!Speech) { return; }
+	FCrewMember Officer = *Head;
+	Officer.Stress = Cue.Stress;
+	Officer.Mood = Cue.Mood;
+	Officer.Trust = .25f;
+	UE_LOG(LogTemp, Log, TEXT("BridgeCue %d %s %s"), Index, *Officer.FullName(), *UCrewSpeech::Style(Officer));
+	Systems->ReportAs(Officer.Styled(), Cue.Words, FLinearColor::White);
+	Speech->Speak(Officer, Cue.Words, Cue.bAlarm);
+}
 #endif

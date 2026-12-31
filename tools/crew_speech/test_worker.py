@@ -7,6 +7,7 @@ from unittest.mock import patch
 import numpy as np
 
 import worker
+from prosody import controls, normalize, READINGS
 from audition import officer
 
 
@@ -14,12 +15,16 @@ class TestBridgeRenderer(unittest.TestCase):
     def test_blend_is_stable(self):
         class TestModel:
             def get_voice_style(self, name):
-                return np.array([float(sum(map(ord, name)))])
+                return np.full((1, 256), float(sum(map(ord, name))))
 
-            def create(self, text, voice, speed, lang):
-                blends.append((voice.item(), lang))
-                return .15 * np.sin(np.arange(int(worker.RATE / speed)) * .052), worker.RATE
+        def fake(model, voice, text, lang, pace, tone, take, style):
+            blends.append((voice[0, 0], lang, voice[0, 128]))
+            speed, _, _ = controls('kˈæptən, ʃˈiːldz.', tone, take, style)
+            return .15 * np.sin(np.arange(int(worker.RATE / (pace * speed))) * .052)
 
+        synth_patch = patch.object(worker, 'synthesize', side_effect=fake)
+        synth_patch.start()
+        self.addCleanup(synth_patch.stop)
         blends = []
         voice = officer('Rhys Dahl|Human|Kyoto, Earth', 'm')
         self.assertEqual(voice[0], 4183764033)
@@ -31,11 +36,12 @@ class TestBridgeRenderer(unittest.TestCase):
             return x.tobytes()
 
         self.assertEqual(synth(), synth())
-        self.assertEqual(len({synth(take=i) for i in range(3)}), 3)
-        self.assertEqual(len({synth(tone=t) for t in worker.READINGS}), 5)
+        self.assertEqual(len({synth(take=i) for i in range(4)}), 4)
+        self.assertEqual(len({synth(tone=t) for t in worker.READINGS}), 6)
         self.assertEqual(len({synth(species=s) for s in worker.SPECIES}), 8)
         self.assertEqual(synth(), synth(species='Unlisted'))
-        self.assertEqual(len(set(blends)), 1)
+        self.assertEqual(len({b[:2] for b in blends}), 1)
+        self.assertGreater(len({b[2] for b in blends}), 1)
 
     def test_emergency_first_and_no_duplicate_inference(self):
         with TemporaryDirectory() as directory:
@@ -47,13 +53,29 @@ class TestBridgeRenderer(unittest.TestCase):
             jobs = [('1', 'a', 'Routine'), ('2', 'b', 'Warm'), ('0', 'b', 'Alert')]
             for priority, key, line in jobs:
                 path = queue / (priority + '-' + key * 32 + '.job')
-                path.write_text('12\nm\nVulcan\nurgent\n0\n' + line, encoding='utf-8')
-            with patch.object(worker, 'Kokoro'), patch.object(worker, 'render', return_value=np.ones(100, '<i2')) as play, \
+                path.write_text('12\nm\nVulcan\nurgent\nsteady\n0\n' + line, encoding='utf-8')
+            with patch.object(worker, 'performance_model'), patch.object(worker, 'render', return_value=np.ones(100, '<i2')) as play, \
                     patch.object(worker.time, 'sleep', side_effect=lambda _: worker.os.utime(alive, (1, 1))):
                 worker.serve(root, queue)
-            self.assertEqual([call.args[-1] for call in play.call_args_list], ['Alert', 'Routine'])
+            self.assertEqual([call.args[-2] for call in play.call_args_list], ['Alert', 'Routine'])
             self.assertEqual(list(queue.glob('*.job')), [])
             self.assertEqual(len(list((root / 'clips').glob('*.pcm'))), 2)
+
+    def test_navigation_and_ranks(self):
+        self.assertEqual(normalize("Lt. Cmdr. Dahl, bearing 014. Shields 32%."),
+                         "Lieutenant Commander Dahl, bearing zero one four. Shields 32 percent.")
+        self.assertEqual(normalize("NCC-1701-A"), "N C C one seven zero one A")
+        self.assertEqual(normalize("Deck 14, 3.2 seconds."), "Deck 14, 3.2 seconds.")
+
+    def test_contour(self):
+        text = "kˈæptən, ʃˈiːldz."
+        for tone in READINGS:
+            speed, timing, pitch = controls(text, tone, 0, 'steady')
+            self.assertEqual(timing.shape, (1, len(text) + 2))
+            self.assertEqual(timing.shape, pitch.shape)
+            self.assertTrue(np.all(timing > 0) and np.all(pitch < 1.45))
+        self.assertGreater(controls(text, 'urgent', 0, 'brisk')[0],
+                           controls(text, 'relieved', 0, 'warm')[0])
 
     def test_prune_oldest_first(self):
         with TemporaryDirectory() as directory, patch.object(worker, 'LIMIT', 10):

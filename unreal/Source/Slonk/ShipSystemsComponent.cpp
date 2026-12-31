@@ -104,8 +104,9 @@ const FOfficer* UShipSystemsComponent::OfficerAt(EStation Station) const
 	return nullptr;
 }
 
-void UShipSystemsComponent::Report(EStation From, const FString& Text, const FLinearColor& Color)
+void UShipSystemsComponent::Report(EStation From, const FString& ReportText, const FLinearColor& Color)
 {
+	FString Text = ReportText;
 	const FOfficer* O = OfficerAt(From);
 	if (O && Roster.IsValid())
 	{
@@ -118,7 +119,7 @@ void UShipSystemsComponent::Report(EStation From, const FString& Text, const FLi
 			{
 				const bool Emergency = Text.StartsWith(TEXT("Red alert")) || Text.Contains(TEXT("overload!")) ||
 					Text.StartsWith(TEXT("Feed compromised")) || (Color.R > .85f && Color.G < .42f);
-				Voice->Speak(*Member, Text, Emergency);
+				Voice->Speak(*Member, ReportText, Emergency, false, &Text);
 			}
 		}
 	}

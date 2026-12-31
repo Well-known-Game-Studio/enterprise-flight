@@ -69,14 +69,64 @@ uint32 UCrewSpeech::VoiceSeed(const FCrewMember& Member)
 	return FCrc::StrCrc32(*Identity);
 }
 
+FString UCrewSpeech::Style(const FCrewMember& Member)
+{
+	const float Discipline = Member.Facet(ECrewFacet::Discipline);
+	const float Empathy = Member.Facet(ECrewFacet::Empathy);
+	const float Courage = Member.Facet(ECrewFacet::Courage);
+	if (Discipline >= 65.f && Discipline >= FMath::Max(Empathy,Courage)) { return TEXT("precise"); }
+	if (Empathy >= 62.f && Empathy > Courage) { return TEXT("warm"); }
+	if (Courage >= 64.f || Member.Facet(ECrewFacet::Sociability) < 34.f) { return TEXT("brisk"); }
+	return TEXT("steady");
+}
+
+FString UCrewSpeech::Response(const FCrewMember& Member, const FString& Text, int32 Take)
+{
+	// Only paraphrase complete, authored reports. Dynamic readings and alarms stay verbatim.
+	const FString Manner = Style(Member);
+	const int32 Pick = (Take + (Manner == TEXT("precise") ? 1 : Manner == TEXT("warm") ? 2 :
+		Manner == TEXT("brisk") ? 3 : 0)) % 4;
+	if (Text == TEXT("Grid stable. Conserve coolant and leave the safety limits engaged."))
+	{
+		static const TCHAR* const Options[] = {
+			TEXT("The grid is stable, Captain. I'd save the coolant and keep the safety limits on."),
+			TEXT("Grid stable. Maintain safety limits. Conserve coolant."),
+			TEXT("We're steady, Captain. Let's keep the limits on and save our coolant."),
+			TEXT("Grid's steady. Keep the limits on. Save the coolant.") };
+		return Options[Pick];
+	}
+	if (Text == TEXT("Overdrive off. Safety limits restored."))
+	{
+		static const TCHAR* const Options[] = {
+			TEXT("Overdrive off. Safety limits restored."),
+			TEXT("Overdrive disengaged. Safety limits are back in force."),
+			TEXT("We're out of overdrive, Captain. The safety limits are back on."),
+			TEXT("Overdrive's off. Limits restored.") };
+		return Options[Pick];
+	}
+	if (Text == TEXT("Standing down. Condition green, shields lowered."))
+	{
+		static const TCHAR* const Options[] = {
+			TEXT("Standing down. Condition green, shields lowered."),
+			TEXT("Condition green. Shields lowered. Standing down."),
+			TEXT("We're standing down, Captain. Condition green. Shields are lowered."),
+			TEXT("Standing down. Shields lowered. Condition green.") };
+		return Options[Pick];
+	}
+	return Text;
+}
+
 const TCHAR* UCrewSpeech::Delivery(const FCrewMember& Member, const FString& Text, bool bEmergency)
 {
 	if (bEmergency) { return TEXT("urgent"); }
 	const float Resolve = .01f * Member.Facet(ECrewFacet::Resolve);
+	// An all-clear after a scare sounds different from the next incoming hit.
+	if (Text.StartsWith(TEXT("Standing down.")) || Text.Contains(TEXT("Safety limits restored."))) { return TEXT("relieved"); }
 	if (Member.Stress >= .52f + .23f * Resolve) { return TEXT("anxious"); }
 	if (Member.Mood < .3f || (Member.Trust < -.2f && Member.Stress > .32f)) { return TEXT("frustrated"); }
 	if (Text.Contains(TEXT("restored")) || Text.Contains(TEXT("standing down")) ||
 		Text.Contains(TEXT("back online")) || Text.Contains(TEXT("ended safely"))) { return TEXT("relieved"); }
+	if (Member.Stress > .36f + .13f * Resolve) { return TEXT("tense"); }
 	return TEXT("calm");
 }
 
@@ -93,7 +143,7 @@ void UCrewSpeech::Initialize(FSubsystemCollectionBase& Collection)
 	const FString Python = Root / TEXT(".venv/bin/python");
 #endif
 	const FString Script = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("../tools/crew_speech/worker.py"));
-	const FString Base = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("CrewSpeech/v1"));
+	const FString Base = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("CrewSpeech/v2"));
 	const FString Queue = Base / FGuid::NewGuid().ToString();
 	if (!FPaths::FileExists(Python) || !FPaths::FileExists(Script) || !FPaths::FileExists(Root / TEXT("voices.bin")) ||
 		!FPaths::FileExists(Root / TEXT("kokoro.onnx")) || !IFileManager::Get().MakeDirectory(*Queue, true) ||
@@ -135,11 +185,11 @@ void UCrewSpeech::Deinitialize()
 	Super::Deinitialize();
 }
 
-void UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool bEmergency, bool bWarm)
+void UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool bEmergency, bool bWarm, FString* Caption)
 {
 	if (!State || Text.IsEmpty() || !Member.IsFit()) { return; }
 	auto& S = *State;
-	const double Now = FPlatformTime::Seconds();
+	const double Now = FApp::GetCurrentTime();
 	const FString Tone = Delivery(Member, Text, bEmergency);
 	const TCHAR* Bank = Member.Pronoun == TEXT("he") ? TEXT("m") : Member.Pronoun == TEXT("she") ? TEXT("f") : TEXT("x");
 	FString Phrase = Text.Replace(TEXT("\n"), TEXT(" ")).Replace(TEXT("\r"), TEXT(" ")).TrimStartAndEnd();
@@ -151,8 +201,8 @@ void UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool bEm
 		if (Break == INDEX_NONE || Break >= 170) { return; }
 		Phrase.LeftInline(Break + 1);
 	}
-	const FString Profile = FString::Printf(TEXT("%u\n%s\n%s\n%s\n"), VoiceSeed(Member), Bank,
-		*Member.Species.Replace(TEXT("\n"),TEXT(" ")).Replace(TEXT("\r"),TEXT(" ")), *Tone);
+	const FString Profile = FString::Printf(TEXT("%u\n%s\n%s\n%s\n%s\n"), VoiceSeed(Member), Bank,
+		*Member.Species.Replace(TEXT("\n"),TEXT(" ")).Replace(TEXT("\r"),TEXT(" ")), *Tone, *Style(Member));
 	const FString Id = BridgeSpeech::Digest(Profile + Phrase);
 #if WITH_DEV_AUTOMATION_TESTS
 	if (!bWarm && S.LastLine.IsEmpty())
@@ -164,6 +214,11 @@ void UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool bEm
 	if (!bWarm && Id == S.LastLine && Now - S.LastAt < 1.2) { return; }
 	if (S.NextTake.Num() >= 256) { S.NextTake.Reset(); }
 	int32& Take = S.NextTake.FindOrAdd(Id);
+	if (!bEmergency && Phrase == Text)
+	{
+		Phrase = Response(Member, Text, Take);
+		if (Caption) { *Caption = Phrase; }
+	}
 	// One consistent emergency call can be prepared before it is needed.
 	const FString Payload = Profile + FString::FromInt(bEmergency ? 0 : Take) + TEXT("\n") + Phrase;
 	BridgeSpeech::FLine Line;
@@ -195,7 +250,7 @@ void UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool bEm
 		}
 		S.LastLine = Id;
 		S.LastAt = Now;
-		if (!bEmergency) { Take = (Take + 1) % 3; }
+		if (!bEmergency) { Take = (Take + 1) % 4; }
 	}
 	if (!Line.bCached)
 	{
@@ -216,7 +271,7 @@ bool UCrewSpeech::GateMicrophone(bool bCaptainSpeaking)
 	if (bCaptainSpeaking)
 	{
 		StopVoice();
-		State->Resume = FPlatformTime::Seconds() + .18;
+		State->Resume = FApp::GetCurrentTime() + .18;
 		return false;
 	}
 	return Playing != nullptr;
@@ -225,7 +280,7 @@ bool UCrewSpeech::GateMicrophone(bool bCaptainSpeaking)
 bool UCrewSpeech::Pump(float DeltaTime)
 {
 	auto& S = *State;
-	const double Now = FPlatformTime::Seconds();
+	const double Now = FApp::GetCurrentTime();
 	if (Now >= S.Pulse)
 	{
 		if (!S.Worker.IsValid() || !FPlatformProcess::IsProcRunning(S.Worker))

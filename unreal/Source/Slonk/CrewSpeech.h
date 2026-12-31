@@ -18,7 +18,9 @@ public:
 	virtual void Deinitialize() override;
 
 	// Only pass actual roster members, never names inferred from incoming transmissions.
-	void Speak(const FCrewMember& Member, const FString& Text, bool bEmergency, bool bWarm = false);
+	void Speak(const FCrewMember& Member, const FString& Text, bool bEmergency, bool bWarm = false, FString* Caption = nullptr);
+	static FString Style(const FCrewMember& Member);
+	static FString Response(const FCrewMember& Member, const FString& Text, int32 Take);
 	static const TCHAR* Delivery(const FCrewMember& Member, const FString& Text, bool bEmergency);
 	static uint32 VoiceSeed(const FCrewMember& Member);
 	// A live microphone must not route crew replies back through the command interpreter.
