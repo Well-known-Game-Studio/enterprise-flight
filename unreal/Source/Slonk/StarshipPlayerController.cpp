@@ -509,6 +509,7 @@ void AStarshipPlayerController::PlayerTick(float DeltaTime)
 
 	// An order to come about is the helm's until the stick is touched.
 	if (Ship->IsComingAbout() && FMath::Max3(FMath::Abs(Pitch), FMath::Abs(Yaw + YawKeyInput), FMath::Abs(RollInput)) > 0.15f) { Ship->BelayComeAbout(); }
+	Ship->HandOnHelm(FVector(Pitch, FMath::Clamp(Yaw + YawKeyInput, -1.f, 1.f), RollInput), VerticalInput, FMath::Abs(ThrusterFore) + FMath::Abs(ThrusterSide) > 0.15f);
 	if (!Ship->IsDebugSteering())
 	{
 		Ship->Movement->SetSteeringInput(Pitch, FMath::Clamp(Yaw + YawKeyInput, -1.f, 1.f), RollInput);
@@ -756,7 +757,7 @@ void AStarshipPlayerController::OnThrottle(const FInputActionValue& Value)
 	ThrottleAxis = Value.Get<float>();
 	if (AStarshipPawn* Ship = GetStarship())
 	{
-		Ship->Movement->AdjustThrottle(Value.Get<float>() * ThrottleRate * GetWorld()->GetDeltaSeconds());
+		Ship->AskSpeed(Ship->SpeedAsked() + Value.Get<float>() * ThrottleRate * GetWorld()->GetDeltaSeconds());
 	}
 }
 
@@ -772,15 +773,15 @@ void AStarshipPlayerController::OnThrottleWheel(const FInputActionValue& Value)
 		}
 		else
 		{
-			Ship->Movement->AdjustThrottle(Value.Get<float>() * ThrottleWheelStep);
+			Ship->AskSpeed(Ship->SpeedAsked() + Value.Get<float>() * ThrottleWheelStep);
 		}
 	}
 }
 
-void AStarshipPlayerController::OnImpulse1() { if (AStarshipPawn* Ship = GetStarship()) Ship->Movement->SetThrottle(0.25); }
-void AStarshipPlayerController::OnImpulse2() { if (AStarshipPawn* Ship = GetStarship()) Ship->Movement->SetThrottle(0.5); }
-void AStarshipPlayerController::OnImpulse3() { if (AStarshipPawn* Ship = GetStarship()) Ship->Movement->SetThrottle(0.75); }
-void AStarshipPlayerController::OnImpulse4() { if (AStarshipPawn* Ship = GetStarship()) Ship->Movement->SetThrottle(1.0); }
+void AStarshipPlayerController::OnImpulse1() { if (AStarshipPawn* Ship = GetStarship()) Ship->AskSpeed(0.25); }
+void AStarshipPlayerController::OnImpulse2() { if (AStarshipPawn* Ship = GetStarship()) Ship->AskSpeed(0.5); }
+void AStarshipPlayerController::OnImpulse3() { if (AStarshipPawn* Ship = GetStarship()) Ship->AskSpeed(0.75); }
+void AStarshipPlayerController::OnImpulse4() { if (AStarshipPawn* Ship = GetStarship()) Ship->AskSpeed(1.0); }
 
 void AStarshipPlayerController::OnAllStop()
 {
@@ -792,7 +793,7 @@ void AStarshipPlayerController::OnReverse()
 {
 	if (AStarshipPawn* Ship = GetStarship())
 	{
-		Ship->Movement->SetThrottle(-Ship->Movement->ReverseThrottleLimit);
+		Ship->AskSpeed(-Ship->Movement->ReverseThrottleLimit);
 	}
 }
 

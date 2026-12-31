@@ -501,6 +501,13 @@ void AStarshipHUD::ReadShip(const AStarshipPawn& Ship, FFlightReadout& Out)
 				Helm.Add(TEXT("Orbit"), FString::Printf(TEXT("%s, %s up"), *Movement->OrbitBodyName.ToUpper(), *FormatDistance(Movement->OrbitRadius - Movement->OrbitBodyRadius)), 0, Sky).With(Its + TEXT(". O releases, PgUp and PgDn the height."));
 			}
 		}
+		// A place that the helm keeps by somebody.
+		if (const AStarshipPawn::FHelmPlace& Place = Ship.GetPlace(); Place.Kind != AStarshipPawn::EHelmPlace::None && Ship.GetNoseOn())
+		{
+			const AActor* By = Ship.GetNoseOn(); const FString Who = UContactWatchComponent::Label(&Ship, By).ToUpper(); const bool bBehind = Place.Kind == AStarshipPawn::EHelmPlace::Behind, bSide = Place.Kind == AStarshipPawn::EHelmPlace::Side;
+			Helm.Add(bBehind ? TEXT("Following") : bSide ? TEXT("Keeping") : TEXT("Alongside"), bSide ? FString::Printf(TEXT("%s %s"), *Who, *AStarshipPawn::SayPlace(Place.Bearing)) : Who, 0, Sky)
+				.With(FString::Printf(TEXT("%s off%s. The stick takes the helm back."), *FormatDistance(FVector::Dist(By->GetActorLocation(), Ship.GetActorLocation())), Place.bWaits ? TEXT(", with a world between us") : bSide && !Place.bRuns && Place.bMost && Place.bThere ? TEXT(", as fast as we can go round") : Place.bThere ? TEXT("") : *FString::Printf(TEXT(", making it %s"), *FormatDistance(Place.RangeCm))));
+		}
 		if (const AShuttlecraftPawn* Shuttle = Cast<AShuttlecraftPawn>(&Ship))
 		{
 			const AStarshipPawn* Home = Shuttle->Mothership.Get();
@@ -514,6 +521,7 @@ void AStarshipHUD::ReadShip(const AStarshipPawn& Ship, FFlightReadout& Out)
 			const FString Name = World ? World->GetDisplayName() : Movement->GroundBody->GetActorNameOrLabel();
 			const FString Sea = FString::Printf(TEXT("%s; the ground %s above the sea."), *Name, *FormatDistance(Movement->GroundHeightCm));
 			if (Movement->bLanded) { Helm.Add(TEXT("Landed"), Name.ToUpper(), 0, Sky).With(FString::Printf(TEXT("The ground %s above the sea. Throttle or PgUp lifts off."), *FormatDistance(Movement->GroundHeightCm))); }
+			else if (Ship.KeepsHeight() && !Ship.IsAtHeight()) { Helm.Add(TEXT("Altitude"), FString::Printf(TEXT("%s, going %s to %s"), *FormatDistance(Movement->AltitudeAGLCm), Ship.GetHeightCm() < Movement->AltitudeAGLCm ? TEXT("down") : TEXT("up"), *FormatDistance(Ship.GetHeightCm())), 0, Sky).With(Sea); }
 			else if (Movement->bTerrainFollow) { Helm.Add(TEXT("Following"), FString::Printf(TEXT("THE GROUND, %s up"), *FormatDistance(Movement->HoverAltitudeCm)), 0, Sky).With(Sea + TEXT(" PgUp and PgDn the height.")); }
 			else if (World && World->IsGiant() && Movement->AltitudeAGLCm < 1.0e8)
 			{

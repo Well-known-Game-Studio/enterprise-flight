@@ -1752,6 +1752,7 @@ void AStarshipPawn::Tick(float DeltaTime)
 		Movement->SetSteeringInput(DebugSteer.X, DebugSteer.Y, DebugSteer.Z);
 	}
 	TickComeAbout(DeltaTime);
+	TickHeight(DeltaTime);
 	TickAutopilot(DeltaTime);
 	if (DebugLookTime > 0.f)
 	{
@@ -6842,6 +6843,8 @@ void AStarshipPawn::Ship(const FString& Command)
 void AStarshipPawn::AllStop()
 {
 	if (AutopilotState != 0) { SetAutopilot(0, 0.0, 0.f); }
+	// (A place by another ship is kept with the throttle; a height over the ground is not.)
+	if (HelmPlace.Kind != EHelmPlace::None) { BelayComeAbout(); }
 	if (Movement) { Movement->EndScriptedFlight(); Movement->SetThrottle(0.0); }
 	if (WarpDrive && WarpDrive->IsWarpEngaged()) { WarpDrive->DisengageWarp(); }
 }
@@ -6977,6 +6980,7 @@ void AStarshipPawn::TickClock(float DeltaTime)
 			Low((float)UStarshipMovementComponent::ClockToGo(Left / FMath::Max(UStarshipMovementComponent::ApproachSpeed(Left, Movement->ImpulseAcceleration, Movement->FullImpulseSpeed, AutopilotSeconds), 1.0)), TEXT("closing on her mark"));
 		}
 	}
+	if (HelmPlace.Kind != EHelmPlace::None) { Low(PlaceClock(), TEXT("keeping our place by another ship")); }
 	Clock->Allow(Cap, Why);
 }
 
@@ -7046,7 +7050,9 @@ void AStarshipPawn::TickComeAbout(float DeltaTime)
 			if (Systems) { Systems->Report(EStation::Helm, TEXT("We've lost it, Captain. Steady as she goes.")); }
 			return;
 		}
-		ComeAboutTo = (NoseOn->GetActorLocation() - GetActorLocation()).GetSafeNormal(); ComeAboutTime = 120.f;
+		ComeAboutTime = 120.f;
+		if (HelmPlace.Kind != EHelmPlace::None && !TickPlace(DeltaTime)) { return; }
+		if (HelmPlace.Kind == EHelmPlace::None) { ComeAboutTo = (NoseOn->GetActorLocation() - GetActorLocation()).GetSafeNormal(); }
 	}
 	if (NoseDelay > 0.f) { NoseDelay -= DeltaTime; ComeAboutWas = ComeAboutError(); Movement->SetSteeringInput(0.f, 0.f, 0.f); return; }
 	// Steered as the autopilot steers, at half the rudder (by order of the captain's, as smartly as the helmsman can). Given up on the
@@ -7065,7 +7071,7 @@ void AStarshipPawn::TickComeAbout(float DeltaTime)
 	if (ComeAboutTime <= 0.f) { BelayComeAbout(); Movement->SetSteeringInput(0.f, 0.f, 0.f); return; }
 	// (Pitch only as far as it is before her: with it abaft the beam, to pitch toward it is to roll her over on the way round.)
 	const double Before = FMath::Max(FMath::Cos(FMath::DegreesToRadians(Err.Y)), 0.0);
-	Movement->SetSteeringInput((float)(Before * FMath::Clamp(Err.X * 0.1 + Rate.X * 0.02, -Rudder, Rudder)), (float)FMath::Clamp(Err.Y * 0.1 + Rate.Y * 0.02, -Rudder, Rudder), 0.f);
+	Movement->SetSteeringInput((float)(Before * FMath::Clamp(Err.X * 0.1 + Rate.X * 0.02, -Rudder, Rudder)), (float)FMath::Clamp(Err.Y * 0.1 + Rate.Y * 0.02, -Rudder, Rudder), (float)PlaceRoll);
 }
 
 void AStarshipPawn::SetAutopilot(int32 Mode, double StandoffKm, float Seconds)
@@ -7406,6 +7412,8 @@ void AStarshipPawn::SetOrbitHold(bool bEnable)
 		Movement->ClearOrbitHold();
 		return;
 	}
+	// (Held in an orbit, or in formation, she keeps no place of her own by anybody.)
+	if (HelmPlace.Kind != EHelmPlace::None) { BelayComeAbout(); }
 	AActor* Body = nullptr;
 	double Radius = 0.0;
 	FString Name;

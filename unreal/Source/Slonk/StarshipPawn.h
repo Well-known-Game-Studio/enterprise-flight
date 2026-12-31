@@ -121,7 +121,7 @@ public:
 	/** So fast a warp leg is to go from here on, however long it takes: the rest of it is planned anew. */
 	void SetAutopilotCruise(float Factor) { AutopilotCruiseFactor = Factor; AutopilotScale0 = 0.f; }
 	/** A frame of the clock's holds and of the autopilot, for tests that fly her themselves. */
-	void HelmForTest(float DeltaTime) { TickClock(DeltaTime); TickAutopilot(DeltaTime); TickComeAbout(DeltaTime); }
+	void HelmForTest(float DeltaTime) { TickClock(DeltaTime); TickAutopilot(DeltaTime); TickComeAbout(DeltaTime); TickHeight(DeltaTime); }
 	/** The player's HUD: through our controller, or the player's while they are on foot or in the shuttle from here. */
 	class AStarshipHUD* PlayerHUD() const;
 	/** No way on her: the throttle shut, the warp drive off, and the autopilot's leg ended with them (left on, it would go to warp again
@@ -760,14 +760,14 @@ public:
 
 	/** True while a debug "steer" command is driving the ship (the controller leaves steering alone). */
 	UFUNCTION(BlueprintPure, Category = "Starship")
-	/** The controller leaves the steering alone while a debug steer, an order to come about or the autopilot owns it. */
-	bool IsDebugSteering() const { return DebugSteerTime > 0.f || ComeAboutTime > 0.f || AutopilotState != 0; }
+	/** The controller leaves the steering alone while a debug steer, an order to come about, a height that is kept or the autopilot owns it. */
+	bool IsDebugSteering() const { return DebugSteerTime > 0.f || ComeAboutTime > 0.f || AutopilotState != 0 || bKeepsHeight; }
 
 	/** All stop, and the helm brings her head round to lie along Dir; the stick is given back when it does, or as soon as it
 	 *  is touched. */
 	void ComeAbout(const FVector& Dir);
 	bool IsComingAbout() const { return ComeAboutTime > 0.f; }
-	void BelayComeAbout() { ComeAboutTime = 0.f; NoseOn = nullptr; bNoseKept = false; }
+	void BelayComeAbout();
 	/** The helm brings her head round to lie along Dir with whatever way she has on her, at warp as well, and says so when it does
 	 *  (Goal is what it is called; with none, nothing is said). With something to keep it on, it is kept there, wherever that goes,
 	 *  till another order or a hand on the stick. How smartly it is done is a matter of who has the helm. */
@@ -778,14 +778,61 @@ public:
 	FVector HeadingOff(const FVector& From, const FVector2D& UpAndOver) const;
 	/** What her head is kept on, if anything. */
 	AActor* GetNoseOn() const { return bNoseKept && IsComingAbout() ? NoseOn.Get() : nullptr; }
+	/** A place by another ship that the helm keeps, wherever she goes, till another order or a hand on the stick (HelmPlaces.cpp). Behind
+	 *  her, nose on her, so far off. With her on one side of us (Bearing, degrees from our nose and to starboard): round one that lies still
+	 *  at the pace that the captain has set, and running with one that is under way. Or with her: where we were by her when it was
+	 *  ordered, on her course and at her speed; or abeam of her as she turns (bHers). */
+	enum class EHelmPlace : uint8 { None, Behind, Side, With };
+	struct FHelmPlace
+	{
+		EHelmPlace Kind = EHelmPlace::None; double RangeCm = 0.0, Bearing = 0.0; bool bHers = false;
+		/** Where we are by her (With). The throttle that the captain has set, and the last that the helm has. */
+		FVector Offset = FVector::ZeroVector; double Asked = 0.0, Set = 0.0;
+		/** Where that was a moment ago, in the world: it goes round with her when she turns. */
+		FVector Was = FVector::ZeroVector;
+		/** She has been told that we are there; a world is between us; we run with her; and we go round her as fast as we can. */
+		bool bThere = false, bWaits = false, bRuns = false, bMost = false;
+	};
+	const FHelmPlace& GetPlace() const { return HelmPlace; }
+	/** Keep it (RangeCm 0: as far off as we are, or near enough to see her by). And what there is against it. */
+	void KeepPlace(AActor* By, FHelmPlace Its);
+	FString WhyNoPlace(const AActor* By, EHelmPlace Kind) const;
+	/** The captain gives the speed: what the helm was keeping by the throttle it keeps no longer (to go round one, it is only how fast). */
+	void TakeThrottle();
+	/** How fast, as the captain has it, whoever has the throttle just now. */
+	double SpeedAsked() const;
+	void AskSpeed(double Throttle);
+	/** As near as we go to anything, centre to centre; and as far off as a place is kept, short of a course. */
+	double PlaceClearCm(const AActor* By) const;
+	static constexpr double MostPlaceCm = 1.0e11;
+	/** "10 kilometres", "350 metres"; "to starboard", "off the port bow". */
+	static FString SayRange(double Cm);
+	static FString SayPlace(double Deg);
+
+	/** Down or up to a height over the ground (0: as high as we are) and there, on an even keel, as the ground rises and falls; to port or
+	 *  starboard, and how fast, as the captain has it. (Or along the canyon under us.) */
+	void KeepHeight(double AltitudeCm, bool bCanyon = false);
+	FString WhyNoHeight(double AltitudeCm = 0.0) const;
+	void LeaveHeight();
+	bool KeepsHeight() const { return bKeepsHeight; }
+	bool IsAtHeight() const { return bKeepsHeight && bHeightThere; }
+	double GetHeightCm() const { return HeightCm; }
+	static constexpr double MostHeightCm = 1.0e7;
+	/** A way through the sky, brought down (or up) to the horizon; and whether it goes under it. */
+	FVector OverGround(const FVector& Dir) const;
+	bool IsUnder(const FVector& Dir) const;
+	bool IsOverCanyon() const;
+	/** What the captain's own hands are doing: the stick, the lifters and the thrusters. */
+	void HandOnHelm(const FVector& Stick, float Lift, bool bThrusters);
+
 	/** The last correction that the helm was given (up, and to starboard; degrees): what "a little more" is more of. */
 	FVector2D LastTurn = FVector2D::ZeroVector;
 
 	UFUNCTION(BlueprintPure, Category = "Starship")
-	bool IsDebugVertical() const { return DebugVerticalTime > 0.f; }
+	bool IsDebugVertical() const { return DebugVerticalTime > 0.f || bHelmLifts; }
 
 	UFUNCTION(BlueprintPure, Category = "Starship")
-	bool IsDebugThrusting() const { return DebugThrustTime > 0.f; }
+	bool IsDebugThrusting() const { return DebugThrustTime > 0.f || bHelmThrusts; }
 
 	UFUNCTION()
 	void HandleCollision(const FHitResult& Hit);
@@ -947,6 +994,20 @@ private:
 	/** How good the officer at the helm is, 0 to 1. */
 	float HelmWits() const;
 	void TickComeAbout(float DeltaTime);
+	/** The place that the helm keeps, and by whom; how she leans for it; and whether she has the lifters or the thrusters in hand. */
+	FHelmPlace HelmPlace;
+	TWeakObjectPtr<AActor> PlaceBy;
+	double PlaceRoll = 0.0;
+	bool bHelmLifts = false, bHelmThrusts = false, bPlaceMoved = false;
+	bool TickPlace(float DeltaTime);
+	void ForgetPlace();
+	float PlaceClock() const;
+	void HelmSays(const FString& Text) const;
+	/** The height that she keeps over the ground, or is on her way to. */
+	bool bKeepsHeight = false, bHeightThere = false, bHeightCanyon = false;
+	double HeightCm = 0.0;
+	FVector HelmHand = FVector::ZeroVector;
+	void TickHeight(float DeltaTime);
 	double AutopilotStandoffCm = 0.0;
 	float AutopilotSeconds = 5.f;
 	bool bAutopilotWarpEngaged = false;

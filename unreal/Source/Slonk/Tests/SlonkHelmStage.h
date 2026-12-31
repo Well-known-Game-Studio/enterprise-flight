@@ -21,12 +21,13 @@ namespace SlonkTest
 			Hud = World->SpawnActor<AStarshipHUD>(); Hud->PlayerOwner = PC; Hud->CornerDrawnForTest = false; PC->MyHUD = Hud; PC->Possess(Us);
 			Clock = UGameClockSubsystem::Get(Us); Clock->SetRequested(Asked);
 		}
-		/** Every ship goes on by the way that she has on her. */
+		/** Every ship goes on by the way that she has on her; and in the order of the game: they move, we move, and then the helm looks where
+		 *  everybody is and says what is to be done in the next. */
 		void Frame(float Dt = 1.f / 24.f)
 		{
 			World->DeltaTimeSeconds = Dt; ++GFrameCounter; const float Sim = UGameClockSubsystem::Sim(Us, Dt);
 			for (AProceduralStarship* S : Ships) { S->SetActorLocation(S->GetActorLocation() + S->Velocity * Sim); }
-			Us->HelmForTest(Dt); Us->Movement->TickComponent(Dt, LEVELTICK_All, nullptr); Seconds += Dt; Least = FMath::Min(Least, Clock->GetScale());
+			Us->Movement->TickComponent(Dt, LEVELTICK_All, nullptr); Us->HelmForTest(Dt); Seconds += Dt; Least = FMath::Min(Least, Clock->GetScale());
 		}
 		/** To the mark on impulse. How many seconds it took her, or -1. */
 		float Leg(AActor* Mark, double StandoffKm, float Most = 200.f)
