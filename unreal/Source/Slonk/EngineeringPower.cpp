@@ -141,6 +141,11 @@ FString UShipSystemsComponent::PowerReport() const
 		const FString Source=FeedFrom==NoneAssigned ? FString(TEXT("Shared")) : SystemName(FeedFrom);
 		Route=FString::Printf(TEXT("%s to %s, receiving %.0f percent"),*Source,*SystemName(FeedTo),100.f*GetSystem(FeedTo).Power);
 	}
+	if (Jumper!=NoneAssigned)
+	{
+		const FString Cable=FString::Printf(TEXT("%s bypass, receiving %.0f percent"),*SystemName(Jumper),100.f*GetSystem(Jumper).Power);
+		Route=FeedTo==NoneAssigned ? Cable : Route+TEXT(". ")+Cable;
+	}
 	const FString Load=Auxiliary==NoneAssigned ? FString() : TEXT(" on ")+SystemName(Auxiliary);
 	return FString::Printf(TEXT("%s. Battery %.0f percent%s."),*Route,100.f*Battery,*Load);
 }
@@ -252,7 +257,7 @@ void UShipSystemsComponent::BypassDamage()
 	{
 		auto& Pair=Lines[I];
 		const int32 Side=Pair.BestSide();
-		if (Pair.Health[Side]<=0.f) { ++Isolated; }
+		if (Pair.Health[Side]<=0.f && EBus(I)!=Jumper) { ++Isolated; }
 		if (Pair.Active==Side) { continue; }
 		Pair.Active=Side;
 		Changed.Add(SystemName(EBus(I)).ToLower()+TEXT(" to ")+FeedSide(Side));

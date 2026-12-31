@@ -730,7 +730,12 @@ void UEngineeringPanel::BuildContent()
 	{
 		const auto* Y=SystemsOf(GetShip());
 		if (PendingSource!=INDEX_NONE) { return UShipSystemsComponent::SystemName(EShipSystem(PendingSource))+TEXT("   /   Choose destination with Power"); }
-		if (!Y || Y->Recipient()==EShipSystem::Count) { return FString(TEXT("Local feeds")); }
+		if (!Y) { return FString(); }
+		if (Y->Recipient()==EShipSystem::Count)
+		{
+			return Y->BypassLoad()==EShipSystem::Count ? FString(TEXT("Local feeds")) :
+				TEXT("Emergency bypass to ")+Y->SystemName(Y->BypassLoad()).ToLower();
+		}
 		const FString From=Y->Donor()==EShipSystem::Count ? FString(TEXT("Shared")) : Y->SystemName(Y->Donor());
 		return From+TEXT("   >   ")+Y->SystemName(Y->Recipient());
 	},Lcars::Sky);

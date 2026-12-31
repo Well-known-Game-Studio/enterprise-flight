@@ -402,6 +402,8 @@ bool FSlonkBypassTest::RunTest(const FString&)
 	SlonkOrders::Hear(*M.Us,TEXT("Emergency bypass to shields"));
 	TestTrue(TEXT("trunk carries bypass even with both branches out"),Y.BypassLoad()==E::Shields &&
 		Y.Output()==Before+.5f && Y.GetSystem(E::Shields).Power==.5f && Y.Conduits(E::Shields).Worst()==0.f);
+	TestTrue(TEXT("report identifies temporary supply"),Y.PowerReport().Contains(TEXT("Shields bypass")) &&
+		!Y.PowerReport().Contains(TEXT("Local feeds")));
 	TestFalse(TEXT("no overdrive on the jumper"),Y.BeginOverdrive(E::Shields,1.f));
 	Y.DamageConduit(E::Sensors,0,1.f);
 	Y.DamageConduit(E::Sensors,1,1.f);
@@ -412,6 +414,30 @@ bool FSlonkBypassTest::RunTest(const FString&)
 	Y.RepairPerSecond=1.f;
 	for (int32 I=0; I<1200 && Y.BypassLoad()==E::Shields; ++I) { Y.TickComponent(.05f,LEVELTICK_All,nullptr); }
 	TestTrue(TEXT("automatic removal when repaired"),Y.BypassLoad()==E::Count && Y.GetSystem(E::Shields).Power>=.5f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkAdviceTest,"Slonk.Engineering.BlackoutAdvice",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FSlonkAdviceTest::RunTest(const FString&)
+{
+	using E=EShipSystem;
+	SlonkTest::FHelmStage M(TEXT("GridAdvice"),1.f);
+	auto& Y=*M.Us->Systems;
+	FGridCondition Blackout;
+	Blackout.Port=0.f;
+	Y.RestoreGrid(Blackout);
+	TestTrue(TEXT("healthy branch on dead trunk"),Y.EngineeringAdvice().Contains(TEXT("Switch life support to starboard")));
+	Y.DamageConduit(E::LifeSupport,0,1.f);
+	Blackout.Reactor=0.f;
+	Y.RestoreGrid(Blackout);
+	TestTrue(TEXT("no generation needs the battery"),Y.EngineeringAdvice().Contains(TEXT("emergency power to life support")));
+	Y.UseReserve(E::LifeSupport);
+	TestTrue(TEXT("preserve the live battery feed"),Y.EngineeringAdvice().Contains(TEXT("Keep life support")));
+	Y.RestoreDamage(false,{},0.f);
+	Y.RestoreGrid(Blackout);
+	TestTrue(TEXT("exhausted reserve"),Y.EngineeringAdvice().Contains(TEXT("battery empty")));
 	return true;
 }
 

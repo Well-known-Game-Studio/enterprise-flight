@@ -141,6 +141,13 @@ FString UShipSystemsComponent::EngineeringAdvice() const
 	{
 		return TEXT("End overdrive now. ")+(Grid.Coolant ? FString(TEXT("Flush coolant before another burst.")) : FString(TEXT("Let the grid cool.")));
 	}
+	if (ReactorRating()<=0.f)
+	{
+		if (Battery<=0.f) { return TEXT("Reactor offline and battery empty. We need repairs or station service."); }
+		if (Auxiliary==ELoad::LifeSupport) { return TEXT("Reactor offline. Keep life support on the battery while we restore power."); }
+		if (GetSystem(ELoad::LifeSupport).Integrity<=0.f) { return TEXT("Reactor offline. Prioritize life support repairs."); }
+		return TEXT("Reactor offline. Send emergency power to life support.");
+	}
 	// Check the air supply first, then the remaining equipment.
 	for (int32 I=0; I<Systems.Num(); ++I)
 	{
@@ -150,14 +157,18 @@ FString UShipSystemsComponent::EngineeringAdvice() const
 		if (Machine.Power>=.5f && Machine.Integrity>=.25f) { continue; }
 		const FString Name=SystemName(Load).ToLower();
 		if (Machine.Integrity<.25f) { return TEXT("Prioritize repairs to ")+Name+TEXT(". Equipment damage limits power."); }
-		if (Pair.Health[Pair.Active]<BypassRating && Pair.Health[Pair.BestSide()]>=BypassRating &&
-			TrunkRating(Pair.BestSide())>0.f) { return TEXT("Switch ")+Name+(Pair.Active ? TEXT(" to port.") : TEXT(" to starboard.")); }
+		if ((Pair.Health[Pair.Active]<BypassRating || TrunkRating(Pair.Active)<=0.f) &&
+			Pair.Health[1-Pair.Active]>=BypassRating && TrunkRating(1-Pair.Active)>0.f) { return TEXT("Switch ")+Name+(Pair.Active ? TEXT(" to port.") : TEXT(" to starboard.")); }
 		if (CheckBypass(Load).IsEmpty()) { return TEXT("Fit an emergency bypass to ")+Name+TEXT(" while repairs are under way."); }
 		if (CheckReserve(Load).IsEmpty()) { return TEXT("Send emergency power to ")+Name+TEXT("."); }
 	}
 	if (bLimited)
 	{
-		if (Output()>=ReactorRating()-.001f) { return TEXT("Reactor at capacity. Use the battery or transfer power to critical equipment."); }
+		if (Output()>=ReactorRating()-.001f)
+		{
+			return Battery>0.f ? TEXT("Reactor at capacity. Use the battery or transfer power to critical equipment.") :
+				TEXT("Reactor at capacity. Transfer power to critical equipment.");
+		}
 		const int32 Busy=Draw[0]>=TrunkRating(0)-.001f ? 0 : 1;
 		for (int32 I=0; I<Systems.Num(); ++I)
 		{
