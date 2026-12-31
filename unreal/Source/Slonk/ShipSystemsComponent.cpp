@@ -945,7 +945,8 @@ void UShipSystemsComponent::OnHitAt(float Applied, float ThroughShields, const F
 	// A penetrating hit also stresses the trunk on the struck side. Only the
 	// reactor and engineering spaces can take generating capacity off line.
 	float& Trunk=LocalPoint.Y>0.0 ? Grid.Starboard : Grid.Port;
-	Trunk=FMath::Max(0.f,Trunk-Loss*1.5f);
+	// (By what the hit is worth: at half as much again, a fight on the port side left the shields under a third.)
+	Trunk=FMath::Max(0.f,Trunk-Loss);
 	if (K.Station==EStation::Engineering || K.Name==TEXT("Reactor"))
 	{
 		// (By no more than her systems lose: at three times it, one enemy abeam put out every light in a ship
