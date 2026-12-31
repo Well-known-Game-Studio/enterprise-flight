@@ -827,9 +827,9 @@ void UCrewRosterSubsystem::Record(FCrewMember& M, ECrewEventKind Kind, const FSt
 	Dirty();
 }
 
-void UCrewRosterSubsystem::Remember(FCrewMember& M, const FString& Text, float Weight, bool bPermanent)
+void UCrewRosterSubsystem::Remember(FCrewMember& M, const FString& Text, float Weight, bool bPermanent, FName Command)
 {
-	FCrewMemory Mem; Mem.Text = Text; Mem.Weight = Weight; Mem.Stardate = GetStardate(); Mem.bPermanent = bPermanent;
+	FCrewMemory Mem; Mem.Command = Command; Mem.Text = Text; Mem.Weight = Weight; Mem.Stardate = GetStardate(); Mem.bPermanent = bPermanent;
 	M.Memories.Add(Mem);
 	// Two dozen at most, ten of them for good: the lightest of the rest goes first, then the lightest permanent.
 	int32 Permanent = 0; for (const FCrewMemory& Me : M.Memories) { if (Me.bPermanent) { ++Permanent; } }
@@ -2020,7 +2020,7 @@ bool UCrewRosterSubsystem::Join(FCrewMember M, const FString& Why, FString& OutR
 {
 	M.Id = NextId++;
 	M.Service.JoinedStardate = GetStardate();
-	M.History.Reset(); M.bHead = false; M.bSecond = false; M.Condition = ECrewCondition::Fit; M.ConditionHours = 0.f;
+	M.History.Reset(); M.Reaction=FCrewReaction{}; M.bHead = false; M.bSecond = false; M.Condition = ECrewCondition::Fit; M.ConditionHours = 0.f;
 	{ FRandomStream R(M.Id * 31 + Seed); M.Posting = PostingFor(R, M.Department, R.RandRange(0, 20)); }
 	Record(M, ECrewEventKind::Joined, Why, true);
 	Place(M);

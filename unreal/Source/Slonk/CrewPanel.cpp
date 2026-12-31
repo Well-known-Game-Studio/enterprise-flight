@@ -24,6 +24,7 @@ void UCrewPanel::BuildContent()
 	AddTab(TEXT("Senior Staff"), Lcars::Gold, [this]() { ShowPage(Staff); });
 	AddTab(TEXT("In Trouble"), Lcars::Salmon, [this]() { ShowPage(Trouble); });
 	AddTab(TEXT("Everyone"), Lcars::Sky, [this]() { ShowPage(Everyone); });
+	AddTab(TEXT("Reactions"), Lcars::Peach, [this]() { ShowPage(Reactions); });
 	const FLinearColor Colors[] = { Lcars::Gold, Lcars::Peach, Lcars::Tan, Lcars::Orange, Lcars::Periwinkle, Lcars::Sky, Lcars::Red, Lcars::Lilac, Lcars::Lavender };
 	for (int32 d = 0; d < (int32)ECrewDepartment::Count; ++d) { AddTab(UCrewRosterSubsystem::DepartmentName((ECrewDepartment)d), Colors[d % UE_ARRAY_COUNT(Colors)], [this, d]() { ShowPage(FirstDepartment + d); }); }
 	SetTab(Show);
@@ -80,6 +81,10 @@ void UCrewPanel::Refresh()
 	if (R->GetRevision() != CountRevision)
 	{
 		CountRevision = R->GetRevision();
+		const int32 Latest=R->LatestDecision();
+		int32 Heard=0;
+		for (const auto& M : R->GetRoster()) { if (Latest && M.Reaction.Sequence==Latest && M.IsAboard()) { ++Heard; } }
+		SetTabCount(Reactions,FString::FromInt(Heard));
 		int32 Seniors = 0, All = 0, In[(int32)ECrewDepartment::Count] = {};
 		for (const FCrewMember& M : R->GetRoster()) { if (M.Condition == ECrewCondition::Transferred || M.Condition == ECrewCondition::Dead) { continue; } ++All; ++In[(int32)M.Department]; Seniors += M.bHead || M.bSecond ? 1 : 0; }
 		SetTabCount(Staff, FString::FromInt(Seniors)); SetTabCount(Trouble, FString::FromInt(R->InTrouble().Num())); SetTabCount(Everyone, FString::FromInt(All));
@@ -95,6 +100,7 @@ FString UCrewPanel::ListKey() const { const UCrewRosterSubsystem* R = Roster(); 
 
 FString UCrewPanel::ListTitle() const
 {
+	if (Show==Reactions) { return TEXT("Last command"); }
 	return Show == Staff ? TEXT("The senior staff") : Show == Trouble ? TEXT("In trouble, the worst first") : Show == Everyone ? TEXT("Everyone aboard") : UCrewRosterSubsystem::DepartmentName((ECrewDepartment)(Show - FirstDepartment));
 }
 
@@ -105,10 +111,12 @@ void UCrewPanel::GatherRows()
 	// (Whoever's file is open stays in the list while it is, whatever has been done for them.)
 	auto Keep = [&]() { if (IsOpen() && !Rows.Contains(SelectedId) && R->Find(SelectedId)) { Rows.Insert(SelectedId, FMath::Clamp(ChoseAt, 0, Rows.Num())); } };
 	if (Show == Trouble) { for (int32 Id : R->InTrouble()) { if (R->Find(Id)) { Rows.Add(Id); } } Keep(); return; }
+	const int32 Last=Show==Reactions ? R->LatestDecision() : 0;
 	TArray<const FCrewMember*> Found;
 	for (const FCrewMember& M : R->GetRoster())
 	{
 		if (M.Condition == ECrewCondition::Transferred || M.Condition == ECrewCondition::Dead) { continue; }
+		if (Show==Reactions && (!Last || M.Reaction.Sequence!=Last || !M.IsAboard())) { continue; }
 		if (Show == Staff && !(M.bHead || M.bSecond)) { continue; }
 		if (Show >= FirstDepartment && (int32)M.Department != Show - FirstDepartment) { continue; }
 		Found.Add(&M);
@@ -117,7 +125,12 @@ void UCrewPanel::GatherRows()
 	else if (Sort == 1) { Found.Sort([](const FCrewMember& A, const FCrewMember& B) { return A.Mood < B.Mood; }); }
 	else { Found.Sort([](const FCrewMember& A, const FCrewMember& B) { return (A.LastName.IsEmpty() ? A.FirstName : A.LastName) < (B.LastName.IsEmpty() ? B.FirstName : B.LastName); }); }
 	for (const FCrewMember* M : Found) { Rows.Add(M->Id); }
-	Keep();
+	if (Show==Reactions)
+	{
+		if (Rows.IsEmpty()) { SelectedId=INDEX_NONE; }
+		else if (ChosenRow()==INDEX_NONE) { Choose(0); }
+	}
+	else { Keep(); }
 }
 
 FLcarsRow UCrewPanel::RowAt(int32 Index) const
@@ -128,6 +141,15 @@ FLcarsRow UCrewPanel::RowAt(int32 Index) const
 	Row.Name = M->FullName(); Row.Title = M->Styled(); Row.Color = bFit ? MoodColor(M->Mood) : Lcars::Gold;
 	// (In the strip, their initials: a number says nothing about a person.)
 	Row.Cap = M->FirstName.Left(1) + M->LastName.Left(1);
+	if (Show==Reactions)
+	{
+		const auto& View=M->Reaction;
+		Row.Color=View.TrustChange>.005f ? Lcars::Green : View.TrustChange<-.005f ? Lcars::Salmon : Lcars::Sky;
+		Row.Sub=FString::Printf(TEXT("%s   /   Stress %+.1f"),*UCrewRosterSubsystem::DepartmentName(M->Department),View.StressChange*100.f);
+		Row.Due=FString::Printf(TEXT("%+.1f"),View.TrustChange*100.f);
+		Row.DueSub=TEXT("trust");
+		return Row;
+	}
 	Row.Sub = FString::Printf(TEXT("%s, %s watch. %s%s"), *M->Posting, *UCrewRosterSubsystem::WatchName(M->Watch).ToLower(), bFit ? *UCrewRosterSubsystem::ActivityName(M->Activity) : *UCrewRosterSubsystem::ConditionName(M->Condition), M->Stress > 0.7f ? TEXT(", under strain") : TEXT(""));
 	Row.Due = FString::Printf(TEXT("%d%%"), FMath::RoundToInt(M->Mood * 100.f)); Row.DueSub = TEXT("mood");
 	return Row;
@@ -137,7 +159,7 @@ FString UCrewPanel::PageKey() const
 {
 	// (Everything in the file is lived through: their stress, their needs, where they are, the hours a wound has to go.)
 	const UCrewRosterSubsystem* R = Roster();
-	return FString::Printf(TEXT("%d|%d|%s"), SelectedId, R ? R->GetRevision() : 0, *(CameTo == SelectedId ? Came : FString()));
+	return FString::Printf(TEXT("%d|%d|%d|%s"), Show, SelectedId, R ? R->GetRevision() : 0, *(CameTo == SelectedId ? Came : FString()));
 }
 
 void UCrewPanel::PutMeasures(const TArray<FMeasure>& Of)
@@ -174,6 +196,18 @@ void UCrewPanel::FillReading()
 	const FString State = bFit ? UCrewRosterSubsystem::ActivityName(M->Activity) : UCrewRosterSubsystem::ConditionName(M->Condition);
 	PutTitle(M->Styled());
 	PutMeta(State, bFit ? MoodColor(M->Mood) : Lcars::Gold, { UCrewRosterSubsystem::RankName(M->Rank), FString::Printf(TEXT("%s, %s"), *UCrewRosterSubsystem::DepartmentName(M->Department), *M->Posting), UCrewRosterSubsystem::WatchName(M->Watch) + TEXT(" watch") });
+	if (Show==Reactions)
+	{
+		const auto& View=M->Reaction;
+		PutLead(View.Order);
+		PutPara(View.Reason,Lcars::Ink);
+		PutPoint(FString::Printf(TEXT("Change in trust %+.1f     /     Change in stress %+.1f"),
+			100.f*View.TrustChange,100.f*View.StressChange),Lcars::Peach);
+		PutMeasures({ {TEXT("Discipline"),M->Facet(ECrewFacet::Discipline)*.01f,FString::FromInt(FMath::RoundToInt(M->Facet(ECrewFacet::Discipline))),Lcars::Sky},
+			{TEXT("Courage"),M->Facet(ECrewFacet::Courage)*.01f,FString::FromInt(FMath::RoundToInt(M->Facet(ECrewFacet::Courage))),Lcars::Gold} });
+		PutPara(FString::Printf(TEXT("Service record    /    Engagements %d    /    Missions %d"),M->Service.Engagements,M->Service.Missions),Lcars::Dim);
+		PutHeading(TEXT("Personnel file"));
+	}
 	PutLead(FString::Printf(TEXT("%s, %d, of %s (%s). %s."), *M->Species, M->Age, *M->Home, *M->Pronoun, *(M->Backstory.Left(1).ToUpper() + M->Backstory.Mid(1))));
 	if (M->bHead || M->bSecond) { PutPara(FString::Printf(TEXT("%s %s."), M->bHead ? TEXT("Head of") : TEXT("Second in"), *UCrewRosterSubsystem::DepartmentName(M->Department).ToLower()), Lcars::Gold); }
 	PutPara(FString::Printf(TEXT("Now: %s."), *M->Where), Lcars::Dim);
@@ -269,10 +303,10 @@ void UCrewPanel::FillReading()
 
 void UCrewPanel::PutAction(const FString& Label, const FString& Price, const FLinearColor& Color, TFunction<bool(UCrewRosterSubsystem&, FString&)> Do)
 {
-	Put(Aside, MakeChoice(Label, Price, Color, false, [this, Do = MoveTemp(Do)]()
+	Put(Aside, MakeChoice(Label, Price, Color, false, [this, ApplyChoice = MoveTemp(Do)]()
 	{
 		UCrewRosterSubsystem* R = Roster(); if (!R || SelectedId < 0) { return; }
-		FString Reply; bCameWell = Do(*R, Reply);
+		FString Reply; bCameWell = ApplyChoice(*R, Reply);
 		Came = Reply; CameTo = SelectedId; Say(Reply, bCameWell, 8.f);
 	}), 0.f, 6.f);
 }

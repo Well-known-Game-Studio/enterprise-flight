@@ -19,6 +19,9 @@ Try “Transfer power from phasers to shields”, then “Power report”. See [
 
 Ask for “Engineering advice” or a “Repair report” to hear the current recommendation or team ETAs. If both feeds fail, say “Emergency bypass to shields” and later “Disconnect bypass”. “Cooling system status” or “Coolant report” checks stores. Try “Flush the cooling system” if “Flush coolant” is hard to recognize. This order uses the stricter confidence threshold because it consumes a charge and ends any active burst.
 
+“How did the crew react?” and “Crew reaction report” give the last engineering decision and the trust tally.
+“Show crew reactions” opens the [individual accounts](crew-and-missions.md#how-the-watch-judges-an-engineering-order).
+
 ## 1. What happens to a sound
 
 1. **The microphone** (`CaptainsVoice`) is the system's own. It is open only while somebody is listened to, and never while

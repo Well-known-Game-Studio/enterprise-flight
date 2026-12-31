@@ -26,6 +26,30 @@ The crew panel (`=`) lists the roster by department with a personnel file for ea
 sidebar: commend, reprimand, promote, leave, a word. `ship crew ...` does the same from the console, with
 `check <skill> <difficulty>` for the mission checks. The design is in [crew-design.md](crew-design.md).
 
+### How the watch judges an engineering order
+
+After an [overdrive run or emergency bypass](engineering.md), ask **“How did the crew react?”** for a count
+of the people who gained or lost trust. **“Show crew reactions”** opens the same page as **Crew → Reactions**.
+Choose two people and compare their accounts of the last decision. The signed figures show the change
+in trust and stress in points. The report counts trust changes greater than half a point in either direction.
+Smaller shifts show in blue on the list and count as neutral. The personnel file shows the current condition.
+
+![The watch reacts to phaser overdrive in the crew panel](media/crew_reactions.jpg)
+
+- Fit department heads hear about the decision. On watch, command, engineering and the department using
+  the affected system weigh in. A lost feed or tripped breaker reaches the entire active watch. The captain
+  does not judge their own orders.
+- An officer who likes taking risks may welcome a short burst. A seasoned engineer may stay calmer yet
+  object more strongly if heat keeps climbing. Recent hits and active rescue work give the risk a purpose.
+  En route, a rescue counts for propulsion when the autopilot is heading to that mission's destination.
+  At the destination it can justify nonweapon systems. Raising alert alone gives no credit.
+- An uneventful burst under two seconds is ignored. A flush is judged at the heat reached before cooling.
+  A bypass has to restore more than five points of power. Each person can gain trust from a burst and
+  benefit from a bypass once each per 15 minutes of ship time. Repeated failures still count.
+- A strong impression goes into memory. Memories fade and color later judgments about overdrive.
+  Significant changes and faults also enter the service history. The crew save keeps those records, the
+  latest account and the time limits. Stress and trust already affect skill checks.
+
 ## Missions
 
 Missions come three ways. Starfleet's orders arrive over subspace as messages in the inbox, the first a few ship's

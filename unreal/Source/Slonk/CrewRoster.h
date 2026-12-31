@@ -152,6 +152,7 @@ struct FCrewMemory
 	UPROPERTY(BlueprintReadOnly) FString Text;
 	UPROPERTY(BlueprintReadOnly) float Weight = 0.f;
 	UPROPERTY(BlueprintReadOnly) double Stardate = 0.0;
+	UPROPERTY() FName Command;
 	UPROPERTY(BlueprintReadOnly) bool bPermanent = false;
 };
 
@@ -178,6 +179,20 @@ struct FCrewService
 	UPROPERTY(BlueprintReadOnly) int32 Wounds = 0;
 	UPROPERTY(BlueprintReadOnly) int32 Promotions = 0;
 	UPROPERTY(BlueprintReadOnly) int32 Engagements = 0;
+};
+
+/** Last first-hand reaction. The longer account lives in the service log. */
+USTRUCT()
+struct FCrewReaction
+{
+	GENERATED_BODY()
+	UPROPERTY() int32 Sequence = 0;
+	UPROPERTY() FString Order;
+	UPROPERTY() FString Reason;
+	UPROPERTY() float TrustChange = 0.f;
+	UPROPERTY() float StressChange = 0.f;
+	UPROPERTY() double LastCredit = -1.0;
+	UPROPERTY() double LastBypass = -1.0;
 };
 
 /** One person aboard. */
@@ -228,6 +243,7 @@ struct FCrewMember
 	UPROPERTY(BlueprintReadOnly) float ConditionHours = 0.f;
 	/** The station they were left at on leave; they come back aboard only alongside it. */
 	UPROPERTY(BlueprintReadOnly) FString LeaveStation;
+	UPROPERTY() FCrewReaction Reaction;
 	UPROPERTY(BlueprintReadOnly) TArray<FCrewMemory> Memories;
 	UPROPERTY(BlueprintReadOnly) TArray<FCrewEvent> History;
 	UPROPERTY(BlueprintReadOnly) FCrewService Service;
@@ -366,6 +382,10 @@ public:
 	/** The galaxy's own names for the ties generated as placeholders: worlds, stations and ships. */
 	void BindPlaces(const TArray<FString>& Worlds, const TArray<FString>& Stations, const TArray<FString>& Ships);
 	bool HasUnboundTies() const;
+	/** Evaluate one completed engineering order with the people who witnessed it. */
+	void NoteDecision(const FCommandDecision& Decision);
+	int32 LatestDecision() const;
+	FString DecisionReport() const;
 	/** Something happened: everyone it reaches lives it in their own terms (see FCrewExperience). */
 	void Experience(const FCrewExperience& E);
 	/** A disposition moved by experience: toward a group, by this much, for this reason. */
@@ -507,7 +527,7 @@ private:
 	void LearnFromPeers();
 	TMap<int32, int32> PeerHours;
 	TSet<FString> UsedNames;
-	void Remember(FCrewMember& M, const FString& Text, float Weight, bool bPermanent = false);
+	void Remember(FCrewMember& M, const FString& Text, float Weight, bool bPermanent = false, FName Command = NAME_None);
 	void Record(FCrewMember& M, ECrewEventKind Kind, const FString& Text, bool bMilestone = false, const TArray<int32>& Others = {});
 	void Bond(FCrewMember& A, FCrewMember& B, float Delta, ECrewRelation KindIfNew);
 	void Grieve(const FCrewMember& Dead);

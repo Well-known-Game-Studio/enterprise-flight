@@ -3,6 +3,7 @@
 // Each test makes its subsystems with InitForTest, which skips the save slots and never writes them.
 
 #include "Misc/AutomationTest.h"
+#include "Kismet/GameplayStatics.h"
 #include "../CrewRoster.h"
 #include "../Missions.h"
 #include "../Fleet.h"
@@ -117,6 +118,119 @@ bool FSlonkCrewComplementTest::RunTest(const FString& Parameters)
 	// The same seed gives the same people.
 	FSystems T(3);
 	TestEqual(TEXT("deterministic names"), T.Roster->GetRoster()[10].FullName(), S.Roster->GetRoster()[10].FullName());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCommandReactionsTest,"Slonk.Crew.CommandReactions",SLONK_TEST_FLAGS)
+bool FSlonkCommandReactionsTest::RunTest(const FString&)
+{
+	FSystems Stage;
+	auto& R=*Stage.Roster;
+	// Change one feature at a time across a single watch facing the same decision.
+	auto Member=[&](int32 Row) -> FCrewMember&
+	{
+		auto& M=*R.FindMutable(R.GetRoster()[Row].Id);
+		M.Rank=ECrewRank::Lieutenant;
+		M.Department=ECrewDepartment::Tactical;
+		M.Condition=ECrewCondition::Fit;
+		M.Activity=ECrewActivity::OnWatch;
+		M.bHead=M.bSecond=false;
+		M.Stress=.2f; M.Trust=.2f;
+		M.Facets.Init(50.f,int32(ECrewFacet::Count));
+		M.Skills.Init(40.f,int32(ECrewSkill::Count));
+		M.Service=FCrewService{};
+		M.Memories.Reset(); M.Traits.Reset();
+		return M;
+	};
+	auto& Typical=Member(1);
+	auto& Daring=Member(2);
+	Daring.Facets[int32(ECrewFacet::Courage)]=95.f;
+	Daring.Facets[int32(ECrewFacet::Discipline)]=15.f;
+	auto& Cautious=Member(3);
+	Cautious.Facets[int32(ECrewFacet::Courage)]=15.f;
+	Cautious.Facets[int32(ECrewFacet::Discipline)]=95.f;
+	auto& Seasoned=Member(4);
+	Seasoned.Service.Engagements=12;
+	auto& Tense=Member(5);
+	Tense.Stress=.72f;
+	auto& Trusting=Member(6);
+	Trusting.Trust=.85f;
+	auto& Scarred=Member(7);
+	auto& Memory=Scarred.Memories.AddDefaulted_GetRef();
+	Memory.Command=TEXT("Overdrive"); Memory.Weight=-.1f;
+	auto& Absent=Member(8);
+	Absent.Condition=ECrewCondition::Away;
+	auto& Sleeping=Member(9);
+	Sleeping.Activity=ECrewActivity::Sleeping;
+	auto& Other=Member(10);
+	auto& Unrelated=Other.Memories.AddDefaulted_GetRef();
+	Unrelated.Command=TEXT("Bypass"); Unrelated.Weight=-.1f;
+	auto& Captain=Member(11);
+	Captain.Rank=ECrewRank::Captain;
+	FCommandDecision Order;
+	Order.Load=EShipSystem::Phasers; Order.Heat=.3f; Order.Seconds=.1f;
+	R.NoteDecision(Order);
+	TestEqual(TEXT("button tapping leaves no review"),R.LatestDecision(),0);
+	Order.Seconds=4.5f;
+	const float Before=UCrewRosterSubsystem::Able(Cautious,ECrewSkill::Tactical);
+	R.NoteDecision(Order);
+	TestTrue(TEXT("opposing judgments"),Daring.Trust>.2f && Cautious.Trust<.2f && Daring.Reaction.Reason!=Cautious.Reaction.Reason);
+	TestTrue(TEXT("experience moderates stress"),Seasoned.Stress<Typical.Stress);
+	TestTrue(TEXT("strain makes distrust worse"),Tense.Trust<Typical.Trust);
+	TestTrue(TEXT("established trust buffers stress"),Trusting.Stress<Typical.Stress);
+	TestTrue(TEXT("recall is specific"),Scarred.Trust<Typical.Trust && Other.Trust==Typical.Trust);
+	TestTrue(TEXT("only witnesses"),!Absent.Reaction.Sequence && !Sleeping.Reaction.Sequence && !Captain.Reaction.Sequence);
+	TestTrue(TEXT("existing skill checks respond"),UCrewRosterSubsystem::Able(Cautious,ECrewSkill::Tactical)<Before);
+	const float Credited=Daring.Trust;
+	R.NoteDecision(Order);
+	TestEqual(TEXT("no repeated credit"),Daring.Trust,Credited);
+	const float BeforeFault=Daring.Trust;
+	Order.Result=EShipOrderResult::Trip;
+	R.NoteDecision(Order);
+	TestTrue(TEXT("even a bold officer remembers failure"),Daring.Trust<BeforeFault && !Daring.Memories.IsEmpty() &&
+		Daring.Memories.Last().Command==TEXT("Overdrive") && Daring.Reaction.Order.Contains(TEXT("tripped")));
+	auto* Save=NewObject<USlonkCrewSaveGame>();
+	Save->Roster=R.GetRoster();
+	TArray<uint8> Bytes;
+	if (!TestTrue(TEXT("write crew save"),UGameplayStatics::SaveGameToMemory(Save,Bytes))) { return false; }
+	auto* Loaded=Cast<USlonkCrewSaveGame>(UGameplayStatics::LoadGameFromMemory(Bytes));
+	if (!TestTrue(TEXT("load crew save"),Loaded && Loaded->Roster.Num()==Save->Roster.Num())) { return false; }
+	const auto& Again=Loaded->Roster[2];
+	TestTrue(TEXT("opinion and reason persist"),Again.Reaction.Sequence==R.LatestDecision() &&
+		Again.Trust==Daring.Trust && Again.Reaction.Reason==Daring.Reaction.Reason &&
+		Again.Reaction.LastCredit==Daring.Reaction.LastCredit && !Again.Memories.IsEmpty() && Again.Memories.Last().Command==TEXT("Overdrive"));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCommandContextTest,"Slonk.Crew.CommandContext",SLONK_TEST_FLAGS)
+bool FSlonkCommandContextTest::RunTest(const FString&)
+{
+	FSystems Stage;
+	auto& R=*Stage.Roster;
+	const auto* Chief=R.Head(ECrewDepartment::Engineering);
+	if (!TestNotNull(TEXT("chief"),Chief)) { return false; }
+	auto& M=*R.FindMutable(Chief->Id);
+	M.Condition=ECrewCondition::Fit; M.Stress=.3f; M.Trust=.1f;
+	const auto Initial=M;
+	auto JudgeSameOrder=[&](bool Fire,bool Rescue,EShipOrderResult Result)
+	{
+		M=Initial;
+		FCommandDecision D;
+		D.Load=EShipSystem::Warp; D.Heat=.6f; D.Seconds=9.f;
+		D.bUnderFire=Fire; D.bRescue=Rescue; D.Result=Result;
+		R.NoteDecision(D);
+		return M.Reaction.TrustChange;
+	};
+	const float Plain=JudgeSameOrder(false,false,EShipOrderResult::Secured);
+	TestTrue(TEXT("under fire"),JudgeSameOrder(true,false,EShipOrderResult::Secured)>Plain);
+	TestTrue(TEXT("on a rescue"),JudgeSameOrder(false,true,EShipOrderResult::Secured)>Plain);
+	TestTrue(TEXT("automatic cutoff costs trust"),JudgeSameOrder(false,false,EShipOrderResult::ThermalStop)<Plain);
+	const float Effect=JudgeSameOrder(false,false,EShipOrderResult::Bypass);
+	const float Relief=M.Stress;
+	FCommandDecision Cable;
+	Cable.Result=EShipOrderResult::Bypass; Cable.Load=EShipSystem::Warp;
+	R.NoteDecision(Cable);
+	TestTrue(TEXT("bypass relieves strain only once"),Effect>0.f && Relief<Initial.Stress && M.Stress==Relief);
 	return true;
 }
 
@@ -4967,7 +5081,14 @@ bool FSlonkMissionImpactTest::RunTest(const FString& Parameters)
 	// (No court judges it while the rock is out there; and a world that is spared has not paid, whoever let it go by.)
 	{
 		TArray<FMission> Rec; for (int32 i = 0; i < 2; ++i) { Rec.Add(AssizeWas(9010 + 4 * i, EMissionKind::Anomaly, EMissionSource::Event, EMissionState::Completed, TEXT("c"))); Rec.Add(AssizeWas(9011 + 4 * i, EMissionKind::Medical, EMissionSource::Starfleet, EMissionState::Failed, TEXT("f"))); Rec.Add(AssizeWas(9012 + 4 * i, EMissionKind::Medical, EMissionSource::Starfleet, EMissionState::Failed)); }
-		const auto Called = [&](int32 Id) { TArray<FMission> All = Rec; All.Add(*S.Missions->Find(Id)); const TArray<FAssizeDeed> D = SlonkAssize::Call(All); TestTrue(TEXT("a court for the rest"), D.Num() > 0); return D.ContainsByPredicate([Id](const FAssizeDeed& X) { return X.Mission == Id; }); };
+		const auto Called = [&](int32 CaseId)
+		{
+			TArray<FMission> All = Rec;
+			All.Add(*S.Missions->Find(CaseId));
+			const auto Deeds = SlonkAssize::Call(All);
+			TestTrue(TEXT("a court for the rest"), !Deeds.IsEmpty());
+			return Deeds.ContainsByPredicate([CaseId](const FAssizeDeed& X) { return X.Mission == CaseId; });
+		};
 		TestEqual(TEXT("the one that landed: nothing to be said for it"), SlonkAssize::FactsOf(*S.Missions->Find(Id3)), 0);
 		TestFalse(TEXT("not called with the rock on its way"), Called(Id4));
 		S.Missions->ImpactOutcome(S.Missions->Find(Id4)->Site, World3, EImpactOutcome::Averted);

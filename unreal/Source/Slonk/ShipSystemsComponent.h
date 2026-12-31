@@ -20,6 +20,18 @@ enum class EShipSystem : uint8
 	Count UMETA(Hidden)
 };
 
+// A completed command is evaluated once, when its result is known.
+enum class EShipOrderResult : uint8 { Secured, Flushed, ThermalStop, Trip, SupplyLost, Bypass };
+struct FCommandDecision
+{
+	EShipSystem Load = EShipSystem::Count;
+	EShipOrderResult Result = EShipOrderResult::Secured;
+	float Seconds = 0.f;
+	float Heat = 0.f;
+	bool bUnderFire = false;
+	bool bRescue = false;
+};
+
 // A break on one side does not change the other line or repair the load.
 struct FShipConduits
 {
@@ -376,6 +388,10 @@ private:
 	void DispatchTeams();
 	float MoveTeam(int32 Slot, float Seconds);
 	EShipSystem Jumper = EShipSystem::Count;
+	FCommandDecision Burst;
+	bool OnRescueCourse(EShipSystem Load) const;
+	void FinishBurst(EShipOrderResult Result);
+	void RecordDecision(const FCommandDecision& Decision);
 	bool bWarnedHot = false;
 	FGridCondition Grid;
 	EShipSystem Pushed = EShipSystem::Count;

@@ -331,6 +331,35 @@ bool FSlonkUIOddsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkUICrewReactionsTest, "Slonk.UI.CrewReactions", UITestFlags)
+bool FSlonkUICrewReactionsTest::RunTest(const FString&)
+{
+	if (!FSlateApplication::IsInitialized()) { return true; }
+	FUIStage S;
+	auto* P=S.Open<UCrewPanel>();
+	P->ShowPage(UCrewPanel::Reactions);
+	S.Frames(.5f);
+	TestEqual(TEXT("no earlier selection leaks in"),P->GetSelected(),INDEX_NONE);
+	FCommandDecision D;
+	D.Load=EShipSystem::Impulse;
+	D.Seconds=6.f;
+	D.Heat=.4f;
+	S.Roster->NoteDecision(D);
+	S.Frames(.5f);
+	auto* First=S.Roster->FindMutable(P->GetSelected());
+	if (!TestNotNull(TEXT("first observer selected"),First)) { return false; }
+	TestTrue(TEXT("file has an explanation"),First->Reaction.Sequence==1 && !First->Reaction.Reason.IsEmpty());
+	First->Condition=ECrewCondition::Away;
+	D.Load=EShipSystem::Shields;
+	D.Result=EShipOrderResult::Trip;
+	S.Roster->NoteDecision(D);
+	S.Frames(.5f);
+	const auto* Second=S.Roster->Find(P->GetSelected());
+	TestTrue(TEXT("new decision replaces the absent observer"),Second && Second!=First &&
+		Second->Reaction.Sequence==2 && Second->Reaction.Order.Contains(TEXT("tripped")));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkUIEngineeringTest, "Slonk.UI.Engineering", UITestFlags)
 bool FSlonkUIEngineeringTest::RunTest(const FString&)
 {

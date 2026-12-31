@@ -453,6 +453,25 @@ namespace SlonkOrders
 			auto Valid = [](double N) { return N>=0 && N<int32(EShipSystem::Count) && N==FMath::FloorToDouble(N); };
 			return Valid(K.Order.A) && (!K.Order.Is(TEXT("power.route")) || Valid(K.Order.B)) ? FString() : FString(TEXT("Which system, Captain?"));
 		};
+		Add(TEXT("crew.reactions"),Ops,TEXT("Crew reactions"),T(TEXT("Show crew reactions")),
+			[](const FAsk& K) -> FString { return Interface(K.Us) ? FString() : FString(TEXT("There's no crew display here.")); },
+			[](const FAsk& K,FString&)
+			{
+				auto* UI=Interface(K.Us);
+				auto* Panel=Cast<UCrewPanel>(UI->TopMenu());
+				if (!Panel) { UI->CloseAll(); Panel=UI->PushMenu<UCrewPanel>(); }
+				if (!Panel) { return false; }
+				Panel->ShowPage(UCrewPanel::Reactions);
+				return true;
+			});
+		Add(TEXT("crew.opinion"),Ops,TEXT("Crew reaction report"),T(TEXT("Crew reaction report")),Crewed,
+			[](const FAsk& K,FString&)
+			{
+				auto* Systems=K.Us.Systems.Get();
+				const auto* R=Systems->GetRoster();
+				Systems->Report(EStation::Operations,R ? R->DecisionReport() : FString(TEXT("No crew roster aboard.")));
+				return true;
+			});
 		Add(TEXT("power.jumper"),Eng,TEXT("Emergency bypass"),
 			[Sys](const FAsk& K) { return TEXT("Emergency bypass to ")+UShipSystemsComponent::SystemName(Sys(K)).ToLower(); },
 			[CheckSystem,Sys](const FAsk& K)

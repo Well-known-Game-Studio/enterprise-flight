@@ -141,6 +141,8 @@ namespace SlonkOrders
 				Add(TEXT("shields.up"), TEXT("raise|activate|hoist [all] shields; shields up|on; [bring|put|get] shields [back] up|on; bring|put|get up shields"));
 				Add(TEXT("shields.down"), TEXT("lower|drop|deactivate [all] shields; shields down|off; bring|put|take shields down; bring|put|take down shields"));
 				Add(TEXT("power.even"), TEXT("balance|even|equalize|equalise [out|up] [all] power; [put|set|return|back] power [back] to normal; normal power"));
+				Add(TEXT("crew.reactions"), TEXT("show|open [me] crew reactions; show crew opinions"));
+				Add(TEXT("crew.opinion"), TEXT("crew reaction report; report [on] crew reactions; how did crew react"));
 				Add(TEXT("power.jumper"), TEXT("[fit|install|connect] emergency bypass to|for <sys>; bypass [both] <sys> conduits"));
 				Add(TEXT("power.unhook"), TEXT("remove|disconnect|secure [emergency] bypass"));
 				Add(TEXT("power.coolant"), TEXT("coolant report|status; report [on] coolant [reserves]; cooling system report|status; check coolant reserves"));

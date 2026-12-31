@@ -1068,7 +1068,7 @@ void UShipSystemsComponent::DivertPower(EShipSystem To)
 void UShipSystemsComponent::BalancePower()
 {
 	Jumper=EShipSystem::Count;
-	Pushed=EShipSystem::Count;
+	FinishBurst(EShipOrderResult::Secured);
 	FeedFrom = FeedTo = Auxiliary = EShipSystem::Count;
 	UpdatePower(0.f);
 	Report(EStation::Engineering, TEXT("Power balanced across all systems."));
