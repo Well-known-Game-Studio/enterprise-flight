@@ -188,6 +188,7 @@ private:
 	/** What is aimed at was working when last looked at. */
 	bool bAimWorks = false;
 	void KeepAim();
+	void LostContact() const;
 	void UpdatePhasers(float DeltaTime);
 	void DestroyBeams();
 	bool GetViewRay(FVector& OutOrigin, FVector& OutDirection) const;

@@ -181,7 +181,7 @@ namespace SlonkOrders
 	{
 		SlonkSectors::EPart Part; SlonkSectors::EWhere Where; if (K.Of) { K.Us.Weapons->SetLockedTarget(K.Of); } if (!PartOf(K.Order, Part, Where)) { return true; }
 		const bool bAims = TakeAim(K, Reply); if (bAims && !K.Us.Weapons->IsToAim()) { return true; }
-		if (bAims) { K.Us.Weapons->StopPhasers(); Reply += TEXT(" Holding fire till then."); } return false;
+		if (bAims) { if (K.Us.Weapons->PhaserTarget() == K.Us.Weapons->LockedTarget) { K.Us.Weapons->StopPhasers(); } Reply += TEXT(" Holding fire till then."); } return false;
 	}
 	static FString WhyNoHelm(const FAsk& K)
 	{
@@ -285,9 +285,11 @@ namespace SlonkOrders
 				const FString No = bOn ? FString() : WhyNoTarget(K); return No.IsEmpty() ? WhyNoPart(K) : No;
 			},
 			[](const FAsk& K, FString& Reply) { if (K.Of) { K.Us.Weapons->SetLockedTarget(K.Of); } return TakeAim(K, Reply); });
-		Add(TEXT("target.next"), Tac, TEXT("Next target"), T(TEXT("Next target")), Armed, [Locked](const FAsk& K, FString& Reply) { K.Us.Weapons->CycleTarget(); return Locked(K, Reply); });
+		Add(TEXT("target.next"), Tac, TEXT("Next target"), T(TEXT("Next target")), Armed, 
+			// (With more to follow it has been settled already who that is: see the reader.)
+			[Locked](const FAsk& K, FString& Reply) { if (K.Of && WhyNoTarget(K).IsEmpty()) { K.Us.Weapons->SetLockedTarget(K.Of); } else { K.Us.Weapons->CycleTarget(); } return Locked(K, Reply); });
 		Add(TEXT("target.nearest"), Tac, TEXT("Lock on the nearest"), [](const FAsk& K) { return FString(K.Order.A > 0.0 ? TEXT("Lock weapons") : TEXT("Lock on the nearest")); }, Armed,
-			[Locked](const FAsk& K, FString& Reply) { if (K.Order.A <= 0.0 || !K.Us.Weapons->LockedTarget) { K.Us.Weapons->LockNearest(); } return Locked(K, Reply); });
+			[Locked](const FAsk& K, FString& Reply) { if (K.Order.A <= 0.0 || !K.Us.Weapons->LockedTarget || UFleetCompanyComponent::SideOf(&K.Us).Contains(K.Us.Weapons->LockedTarget)) { K.Us.Weapons->LockNearest(); } return Locked(K, Reply); });
 		Add(TEXT("target.clear"), Tac, TEXT("Release the lock"), T(TEXT("Release the lock")), [](const FAsk& K) { return K.Us.Weapons && K.Us.Weapons->LockedTarget ? FString() : FString(TEXT("Nothing is locked, Captain.")); },
 			[](const FAsk& K, FString& Reply) { K.Us.Weapons->ClearTarget(); Reply = TEXT("Weapons released."); return true; });
 		Add(TEXT("weapons.phasers"), Tac, TEXT("Fire phasers"), [](const FAsk& K) { return K.Of || K.Order.A > 0.0 ? FString::Printf(TEXT("Fire phasers at %s"), *ThePart(K)) : FString(TEXT("Fire phasers")); },
@@ -299,7 +301,13 @@ namespace SlonkOrders
 				return Off > K.Us.Weapons->PhaserRange ? FString::Printf(TEXT("Out of phaser range, Captain: %s, and they reach %.0f km."), *SlonkWatch::SayRange(Off), K.Us.Weapons->PhaserRange / 1.0e5)
 					: K.Us.Weapons->GetPhaserEnergy() <= 0.02f ? FString(TEXT("The banks are empty, Captain.")) : WhyNoPart(K);
 			},
-			[](const FAsk& K, FString& Reply) { if (!ReadyToFire(K, Reply)) { return false; } K.Us.Weapons->FirePhasersFor(3.f); Reply = TEXT("Firing phasers."); return K.Us.Weapons->IsFiringPhasers(); });
+			[](const FAsk& K, FString& Reply)
+			{
+				if (!ReadyToFire(K, Reply)) { return false; }
+				// (There is one set of banks. Those who were firing at somebody else say that they are not any more.)
+				UStarshipWeaponsComponent& W = *K.Us.Weapons; const bool bShifts = W.IsFiringPhasers() && W.PhaserTarget() != W.LockedTarget;
+				W.FirePhasersFor(3.f); Reply = bShifts ? FString::Printf(TEXT("Shifting phasers to %s."), *Named(K.Us, W.LockedTarget)) : FString(TEXT("Firing phasers.")); return W.IsFiringPhasers();
+			});
 		Add(TEXT("weapons.torpedo"), Tac, TEXT("Fire a torpedo"), [](const FAsk& K) { return K.Of || K.Order.A > 0.0 ? FString::Printf(TEXT("Fire a torpedo at %s"), *ThePart(K)) : FString(TEXT("Fire a torpedo")); },
 			[](const FAsk& K)
 			{

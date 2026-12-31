@@ -735,8 +735,9 @@ namespace SlonkOrders
 					else if (O.Is(TEXT("target.this")) || bPart) { Aim = { O.Of.Get(), bPart ? O.A : 0.0, bPart ? O.B : 0.0, true }; }
 					// (To fire on somebody is to lock on to her; and what was aimed at stays so, unless that is somebody else.)
 					else if (bShot && (O.Of.IsValid() || O.A > 0.0)) { AActor* On = O.Of.IsValid() ? O.Of.Get() : Aim.On; const bool bKeeps = On == Aim.On && O.A <= 0.0; Aim = { On, bKeeps ? Aim.A : O.A, bKeeps ? Aim.B : O.B, true }; }
-					else if (IsBareLock(O) && Aim.On) {}
-					else if (Us.Weapons && (bNext || O.Is(TEXT("target.nearest")))) { Aim = { bNext ? Us.Weapons->NextAfter(Aim.On) : Us.Weapons->Nearest(), 0.0, 0.0, true }; }
+					// (A ship that has come to fly with us since is nobody to lock on to.)
+					else if (IsBareLock(O) && Aim.On && !UFleetCompanyComponent::SideOf(&Us).Contains(Aim.On)) {}
+					else if (Us.Weapons && (bNext || O.Is(TEXT("target.nearest")))) { Aim = { O.Of.IsValid() ? O.Of.Get() : bNext ? Us.Weapons->NextAfter(Aim.On) : Us.Weapons->Nearest(), 0.0, 0.0, true }; }
 					else if (O.Is(TEXT("target.sector"))) { Aim.A = Aim.B = 0.0; }
 					else if (O.Is(TEXT("target.clear"))) { Aim = FAim(); }
 				}
@@ -949,7 +950,12 @@ namespace SlonkOrders
 					FOrder O; if (!One(i, End, O) || (bHeld && Fires(O)) || (bTill && Lowers(O)) || ForThem(O, i, End, Out)) { continue; }
 					Out.Add(O); if (O.Of.IsValid()) { Lately = O.Of.Get(); bLost = false; }
 					// ("Next target. Fire on her": on that one.)
-					else if (O.Is(TEXT("target.next")) || (O.Is(TEXT("target.nearest")) && !IsBareLock(O))) { Lately = Aimed(Out).On; bLost = Lately == nullptr; }
+					else if (O.Is(TEXT("target.next")) || (O.Is(TEXT("target.nearest")) && !IsBareLock(O))) 
+					{
+						Lately = Aimed(Out).On; bLost = Lately == nullptr;
+						// With more to come it is that one, whatever becomes of the orders before it.
+						if (End < W.Num() && O.Is(TEXT("target.next"))) { Out.Last().Of = Lately; }
+					}
 					else if (TakesBack(O) && Out.Num() > 1) { bLost |= Lately != nullptr; Lately = nullptr; }
 					if (Go(End, Out)) { bRest |= IsTill(O) && Trails(i, End); return true; }
 					Out.Pop(); Lately = Was; bLost = bWasLost;

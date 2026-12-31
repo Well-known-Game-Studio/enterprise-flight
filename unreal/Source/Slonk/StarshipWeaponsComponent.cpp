@@ -549,11 +549,20 @@ void UStarshipWeaponsComponent::LockNearest()
 	SetLockedTarget(Nearest());
 }
 
+/** A ship that we are locked on to has gone to warp: that is said. */
+void UStarshipWeaponsComponent::LostContact() const
+{
+	const AProceduralStarship* Craft = Cast<AProceduralStarship>(LockedTarget); const AStarshipPawn* Us = Cast<AStarshipPawn>(GetOwner());
+	if (Craft && Craft->IsInWarp() && Us && Us->Systems) { Us->Systems->Report(EStation::Tactical, FString::Printf(TEXT("%s has gone to warp. We've lost the lock."), *UContactWatchComponent::Label(Us, Craft))); }
+}
+
 void UStarshipWeaponsComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	if (Burst > 0.f && ((Burst -= DeltaTime) <= 0.f || (!BurstOn.IsExplicitlyNull() && !CanHold(BurstOn.Get())))) { StopPhasers(); }
 
+	// Somebody who is lost while a burst is being finished on another takes none of it along.
+	if (BurstOn.IsValid() && LockedTarget && !CanHold(LockedTarget) && SlonkCloak::WeaponsFree(GetOwner())) { LostContact(); SelectSector(0); LockedTarget = nullptr; }
 	// Drop the held trigger too. Blind fire needs a fresh command after loss of lock.
 	if ((IsValid(LockedTarget) && !SlonkCloak::CanTrack(LockedTarget)) || !SlonkCloak::WeaponsFree(GetOwner()))
 	{
@@ -570,8 +579,7 @@ void UStarshipWeaponsComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 	if (const AProceduralStarship* Craft = Cast<AProceduralStarship>(LockedTarget); Craft && Craft->IsInWarp())
 	{
 		if (bPhasersFiring) { StopPhasers(); }
-		const AStarshipPawn* Us = Cast<AStarshipPawn>(GetOwner());
-		if (Us && Us->Systems) { Us->Systems->Report(EStation::Tactical, FString::Printf(TEXT("%s has gone to warp. We've lost the lock."), *UContactWatchComponent::Label(Us, Craft))); }
+		LostContact();
 		ClearTarget();
 	}
 	KeepAim();

@@ -8,6 +8,7 @@
 #include "../PhaserBeam.h"
 #include "../ScienceScannerComponent.h"
 #include "../SectorNames.h"
+#include "../SpaceTarget.h"
 #include "../StarshipHUD.h"
 #include "../StarshipWeaponsComponent.h"
 #include "Components/DynamicMeshComponent.h"
@@ -99,6 +100,8 @@ bool FSlonkSectionWordsTest::RunTest(const FString&)
 	// To fire on a ship is to lock on to her, and what comes after is said of that.
 	TestTrue(TEXT("The one after her"), Reads(TEXT("Fire on the Hood. Next target. Fire.")) && Two.Num() == 3 && Two[0].Of == Hood && Two[2].Of == Us.Weapons->NextAfter(Hood)); TestTrue(TEXT("A torpedo as well"), Reads(TEXT("Target the Hood. Fire on the Klingon. Fire torpedoes.")) && Two.Num() == 3 && Two[2].Of == Foe);
 	TestTrue(TEXT("and at the same part of her"), Reads(TEXT("Fire phasers at her engines and fire torpedoes")) && Two.Num() == 2 && Two[1].Of == Foe && Two[1].A == 1.0); TestTrue(TEXT("but of nobody else"), Reads(TEXT("Fire on her engines. Fire torpedoes at the Hood")) && Two.Num() == 2 && Two[1].Of == Hood && Two[1].A == 0.0);
+	TestTrue(TEXT("Who is next is settled when it is said"), Reads(TEXT("Fire torpedoes at the Hood. Next target. Fire.")) && Two[1].Of == Us.Weapons->NextAfter(Hood) && Two[2].Of == Two[1].Of); TestTrue(TEXT("and by itself when it is done"), Reads(TEXT("Next target")) && !Two[0].Of.IsValid());
+	Us.Weapons->SetLockedTarget(Foe); AActor* const Then = Us.Weapons->NextAfter(Hood); TestTrue(TEXT("It is that one who is locked on to"), Give(Us, FOrder(TEXT("target.next"), Then)) && Us.Weapons->LockedTarget == Then); Us.Weapons->SetLockedTarget(Foe);
 	// "Lock phasers" is on whom we have. The nearest is somebody else here.
 	const struct { const TCHAR* Said; AActor* At; double Part; } Bare[] = { { TEXT("Target the Hood. Lock weapons. Fire!"), Hood, 0.0 }, { TEXT("Lock phasers and fire on her"), Foe, 0.0 }, { TEXT("Target the Klingon, lock phasers and fire"), Foe, 0.0 }, { TEXT("Target her engines, lock phasers, fire"), Foe, 1.0 } };
 	for (const auto& X : Bare) { TestTrue(X.Said, Reads(X.Said) && Two.Last().Is(TEXT("weapons.phasers")) && Two.Last().Of == X.At && Two.Last().A == X.Part); }
@@ -136,7 +139,12 @@ bool FSlonkSectionAimTest::RunTest(const FString&)
 	auto Fires = [&](float For) { for (float T = 0.f; T < For; T += 0.05f) { Arms.TickComponent(0.05f, LEVELTICK_All, nullptr); } };
 	auto BeamsOn = [&](const AActor* At) { int32 n = 0; for (TActorIterator<APhaserBeam> It(M.World); It; ++It) { if (It->GetOwner() != &Us || It->IsHidden()) { continue; } if (FVector::DotProduct(It->Beam->GetUpVector(), (At->GetActorLocation() - It->GetActorLocation()).GetSafeNormal()) < 0.999) { return false; } ++n; } return n > 0; };
 	Fires(1.f); TestTrue(TEXT("The beams are on her, not on him"), Arms.IsFiringPhasers() && BeamsOn(Other) && !BeamsOn(Foe));
-	Fires(2.5f); TestTrue(TEXT("and then it is over"), !Arms.IsFiringPhasers() && Arms.PhaserTarget() == Foe); Arms.SetLockedTarget(Other); Hear(Us, TEXT("Fire phasers")); Arms.ClearTarget(); TestFalse(TEXT("With the lock given up it is over at once"), Arms.IsFiringPhasers()); Arms.SetLockedTarget(Foe);
+	Fires(2.5f); TestTrue(TEXT("and then it is over"), !Arms.IsFiringPhasers() && Arms.PhaserTarget() == Foe);
+	// A part of the second that has yet to be scanned holds the fire on her, and not on the first; and one that is lost takes none of it along.
+	Hear(Us, TEXT("Fire phasers")); Arms.SetLockedTarget(Other); Hear(Us, TEXT("Fire torpedoes at her weapons")); TestTrue(TEXT("Held for her, and he is fired on still"), Arms.IsToAim() && Arms.IsFiringPhasers() && Arms.PhaserTarget() == Foe); Eyes.Cancel();
+	Other->Tags.Remove(ASpaceTarget::TargetableTag); Fires(0.2f); TestTrue(TEXT("Without her as well"), !Arms.LockedTarget && Arms.IsFiringPhasers() && BeamsOn(Foe)); Other->Tags.Add(ASpaceTarget::TargetableTag); Arms.SetLockedTarget(Other);
+	Hear(Us, TEXT("Fire phasers")); TestTrue(TEXT("Told to, they shift, and say so"), Last(Us).Contains(TEXT("Shifting phasers")) && Arms.PhaserTarget() == Other);
+	Hear(Us, TEXT("Fire phasers")); TestEqual(TEXT("and only then"), Last(Us), FString(TEXT("Firing phasers."))); Arms.ClearTarget(); TestFalse(TEXT("With the lock given up it is over at once"), Arms.IsFiringPhasers()); Arms.SetLockedTarget(Foe);
 	// Known now, it is done at once.
 	TestTrue(TEXT("The other one"), Hear(Us, TEXT("Target her starboard nacelle"))); TestEqual(TEXT("at once"), Id(), FString(TEXT("Stbd drive"))); TestEqual(TEXT("and said so"), Last(Us), FString(TEXT("Aiming at her starboard drive.")));
 	TestTrue(TEXT("By number it is what it always was"), Give(Us, FOrder(TEXT("target.sector"), Foe, 1))); TestEqual(TEXT("said in words"), Last(Us), FString(TEXT("Aiming at her port drive."))); TestTrue(TEXT("The middle of her"), Hear(Us, TEXT("Target center mass")) && Arms.SectorNumber() == 0);
