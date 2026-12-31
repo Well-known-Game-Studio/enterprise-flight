@@ -5,6 +5,7 @@
 #include "CloakContact.h"
 #include "SlonkUIRoot.h"
 #include "ContactWatch.h"
+#include "CrewSpeech.h"
 #include "CrewRoster.h"
 #include "GameClock.h"
 #include "PlanetBody.h"
@@ -106,6 +107,21 @@ const FOfficer* UShipSystemsComponent::OfficerAt(EStation Station) const
 void UShipSystemsComponent::Report(EStation From, const FString& Text, const FLinearColor& Color)
 {
 	const FOfficer* O = OfficerAt(From);
+	if (O && Roster.IsValid())
+	{
+		auto* Voice = UGameInstance::GetSubsystem<UCrewSpeech>(Roster->GetTypedOuter<UGameInstance>());
+		if (Voice)
+		{
+			const auto* Member = O->OnDuty() ? Roster->Find(O->RosterId) :
+				Roster->Second(UCrewRosterSubsystem::DepartmentOf(From));
+			if (Member && (O->OnDuty() || Member->Styled() == O->Acting))
+			{
+				const bool Emergency = Text.StartsWith(TEXT("Red alert")) || Text.Contains(TEXT("overload!")) ||
+					Text.StartsWith(TEXT("Feed compromised")) || (Color.R > .85f && Color.G < .42f);
+				Voice->Speak(*Member, Text, Emergency);
+			}
+		}
+	}
 	const FString Speaker = O ? O->Speaker() : StationName(From);
 	FBridgeLogEntry E; E.Time = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f; E.Station = From; E.Speaker = Speaker; E.Text = Text; E.Color = Color;
 	Log.Add(E);
@@ -252,6 +268,10 @@ void UShipSystemsComponent::TickRoster(float DeltaTime, float RealDeltaTime)
 		Pushed == EShipSystem::Count && (Log.IsEmpty() || GetWorld()->GetTimeSeconds() - Log.Last().Time >= 4.f);
 	if (const FCrewMember* Speaker = R->TakeBridgeRemark(RealDeltaTime, Quiet))
 	{
+		if (auto* Voice = UGameInstance::GetSubsystem<UCrewSpeech>(R->GetTypedOuter<UGameInstance>()))
+		{
+			Voice->Speak(*Speaker, Speaker->Reaction.WatchLine, false);
+		}
 		ReportAs(Speaker->Styled(), Speaker->Reaction.WatchLine);
 	}
 }
@@ -341,6 +361,13 @@ void UShipSystemsComponent::BeginPlay()
 		if (UCrewRosterSubsystem* R = Roster.Get())
 		{
 			if (AStarshipPawn* S = Ship()) { R->SetShipName(S->GetCraftName()); }
+			if (auto* Voice = UGameInstance::GetSubsystem<UCrewSpeech>(R->GetTypedOuter<UGameInstance>()))
+			{
+				if (const auto* Tac = R->Head(ECrewDepartment::Tactical))
+				{
+					Voice->Speak(*Tac, UCrewSpeech::RedAlert(), true, true);
+				}
+			}
 			ResetCountsFromRoster();
 		}
 	}
@@ -1064,7 +1091,7 @@ void UShipSystemsComponent::SetAlert(EAlertState NewAlert, bool bByWatch)
 	if (bByWatch) { return; }
 	switch (Alert)
 	{
-	case EAlertState::Red: Report(EStation::Tactical, TEXT("Red alert. Shields to full, phasers charging, all decks brace."), FLinearColor(1.f, 0.35f, 0.3f)); break;
+	case EAlertState::Red: Report(EStation::Tactical, UCrewSpeech::RedAlert(), FLinearColor(1.f, 0.35f, 0.3f)); break;
 	case EAlertState::Yellow: Report(EStation::Tactical, TEXT("Yellow alert. Shields up."), FLinearColor(1.f, 0.85f, 0.4f)); break;
 	default: Report(EStation::Tactical, TEXT("Standing down. Condition green, shields lowered."), FLinearColor(0.6f, 1.f, 0.6f)); break;
 	}

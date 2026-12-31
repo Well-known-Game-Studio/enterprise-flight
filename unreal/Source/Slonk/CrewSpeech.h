@@ -1,0 +1,34 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/GameInstanceSubsystem.h"
+#include "CrewSpeech.generated.h"
+
+struct FCrewMember;
+struct FBridgeSpeechState;
+class UAudioComponent;
+
+/** Optional development voice output. The regular bridge log is always immediate. */
+UCLASS()
+class SLONK_API UCrewSpeech : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+public:
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
+
+	// Only pass actual roster members, never names inferred from incoming transmissions.
+	void Speak(const FCrewMember& Member, const FString& Text, bool bEmergency, bool bWarm = false);
+	static const TCHAR* Delivery(const FCrewMember& Member, const FString& Text, bool bEmergency);
+	static uint32 VoiceSeed(const FCrewMember& Member);
+	// A live microphone must not route crew replies back through the command interpreter.
+	bool GateMicrophone(bool bCaptainSpeaking);
+	static const TCHAR* RedAlert();
+
+private:
+	bool Pump(float DeltaTime);
+	void StopVoice();
+	FTSTicker::FDelegateHandle Ticker;
+	TSharedPtr<FBridgeSpeechState> State;
+	UPROPERTY(Transient) TObjectPtr<UAudioComponent> Playing;
+};

@@ -1,6 +1,7 @@
 // Slonk - orders by voice: see CaptainsVoice.h.
 
 #include "CaptainsVoice.h"
+#include "CrewSpeech.h"
 #include "Async/Async.h"
 #include "Audio.h"
 #include "AudioCaptureCore.h"
@@ -161,6 +162,16 @@ void UCaptainsVoice::Listen(float Dt)
 			if (Raw.Num() > 0) { bMicFailed = false; GaveAt = Now; if (!ToRate.IsStarted()) { ToRate.Start(Its, Channels); } ToRate.Add(Raw, At16); }
 			// (One that was pulled out says nothing of it, and gives nothing. Some take a second or two to begin.)
 			else if (Now - GaveAt > MicPatience) { Lost(TEXT("The microphone gives nothing any more.")); }
+			// Drain live input but feed silence during replies. Deliberate push-to-talk interrupts
+			// playback instead. Recorded test input above is independent of the speakers.
+			if (auto* GI = GetWorld() ? GetWorld()->GetGameInstance() : nullptr)
+			{
+				auto* Speech = GI->GetSubsystem<UCrewSpeech>();
+				if (Speech && Speech->GateMicrophone(bHeld || Turns.Mode() == FTurns::EMode::Once))
+				{
+					for (float& Sample : At16) { Sample = 0.f; }
+				}
+			}
 		}
 	}
 	Turns.Add(At16);
@@ -175,9 +186,9 @@ void UCaptainsVoice::Know()
 	if (Graph && !Turns.Wants() && Waiting.Num() == 0) { return; }
 	NextLook = Now + 1.0; SlonkOrders::FAround Is = SlonkOrders::FAround::Of(*Us); Is.bAsked = Asked.Num() > 0; if (Graph && Is == Around) { return; }
 	Around = Is; bMaking = true;
-	Async(EAsyncExecution::ThreadPool, [Me = TWeakObjectPtr<UCaptainsVoice>(this), Is = MoveTemp(Is), With = Net.ToSharedRef()]
+	Async(EAsyncExecution::ThreadPool, [Me = TWeakObjectPtr<UCaptainsVoice>(this), Snapshot = MoveTemp(Is), With = Net.ToSharedRef()]
 	{
-		TSharedRef<FGraph> G = MakeShared<FGraph>(With); SlonkOrders::Speakable(Is, G->Its);
+		TSharedRef<FGraph> G = MakeShared<FGraph>(With); SlonkOrders::Speakable(Snapshot, G->Its);
 		AsyncTask(ENamedThreads::GameThread, [Me, G] { if (UCaptainsVoice* V = Me.Get()) { V->Graph = G; V->bMaking = false; } });
 	});
 }
@@ -186,8 +197,8 @@ void UCaptainsVoice::Know()
 void UCaptainsVoice::Next()
 {
 	if (bHearing || bMaking || !Graph || Waiting.Num() == 0) { return; }
-	FSaid One = MoveTemp(Waiting[0]); Waiting.RemoveAt(0); bHearing = true;
-	Async(EAsyncExecution::ThreadPool, [Me = TWeakObjectPtr<UCaptainsVoice>(this), Of = Turn, G = Graph.ToSharedRef(), One = MoveTemp(One)]
+	FSaid Queued = MoveTemp(Waiting[0]); Waiting.RemoveAt(0); bHearing = true;
+	Async(EAsyncExecution::ThreadPool, [Me = TWeakObjectPtr<UCaptainsVoice>(this), Of = Turn, G = Graph.ToSharedRef(), One = MoveTemp(Queued)]
 	{
 		TArray<float> Likely; const double T = FPlatformTime::Seconds(); FHeard H; if (G->Net->Likely(One.Sound, Likely)) { H = SlonkEar::Listen(G->Its, Likely, G->Net->Pieces().Its.Num()); }
 		AsyncTask(ENamedThreads::GameThread, [Me, Of, H, bCalled = One.bCalled, Began = One.Began, Long = (float)One.Sound.Num() / Rate, Took = FPlatformTime::Seconds() - T]

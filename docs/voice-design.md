@@ -133,3 +133,7 @@ Linux the engine has no microphone at all.
 - Learning a player's own way of saying a phrase, from a few examples of it.
 - "Did you mean...?" for what is no phrase of ours but means the same as one.
 - English is all it knows.
+
+## Spoken bridge responses
+
+For optional local voice output in development builds, see [Local bridge speech](../tools/crew_speech/README.md).
