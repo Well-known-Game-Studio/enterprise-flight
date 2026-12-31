@@ -558,6 +558,15 @@ bool FSlonkPointerDrawnTest::RunTest(const FString& Parameters)
 		auto OnScope = [&](const FCornerReadout& R) { const FOkudaInk Pen = Drawing(*K.Us, R); return Pen.Spots.ContainsByPredicate([&](const FOkudaInk::FSpot& P) { const FCornerCell& C = R.Things[P.Which]; return C.Look == ECornerLook::Part && (C.Order.Of == Far || C.Thing == Far); }); };
 		K.Hud->PickTab(ECornerTab::Science); FCornerReadout Reads; K.Hud->ReadCorner(Reads); TestTrue(TEXT("She is on both scopes"), OnScope(Near) && OnScope(Reads)); Far->bDark = true; TestFalse(TEXT("Dark, she is gone from a drawing that was read before"), OnScope(Near)); TestFalse(TEXT("and from the scanners' too"), OnScope(Reads)); Far->bDark = false;
 	}
+	// What has just been scanned stays up for as long as it takes to read it; then the likeliest is there.
+	{
+		H.PickTab(ECornerTab::Science); auto About = [&]() { const FCornerReadout R = Now(); const FCornerCell* C = R.Its([](const FCornerCell& X) { return X.Look == ECornerLook::Edge && X.Thing.IsValid(); }); return C ? C->Thing.Get() : nullptr; }; const AActor* First = About(); TestTrue(TEXT("Somebody else is the likeliest"), First && First != Kesh);
+		FString Why; Kesh->SetActorLocation(FVector(4.0e6, 0.0, 0.0)); if (TestTrue(*FString::Printf(TEXT("The scan is begun (%s)"), *Why), Us.Scanner->BeginScan(Kesh, Kesh->GetDisplayName(), Why)))
+		{
+			TestTrue(TEXT("It is about her"), About() == Kesh); for (int32 i = 0; i < 4000 && Us.Scanner->IsBusy(); ++i) { Us.Scanner->TickComponent(0.05f, LEVELTICK_All, nullptr); } TestTrue(TEXT("Done, and the scanners have let go of her"), !Us.Scanner->IsBusy() && !Us.Scanner->GetTarget()); TestTrue(TEXT("What was found is still up"), About() == Kesh);
+			const double Was = M.World->TimeSeconds; M.World->TimeSeconds += 14.0; TestTrue(TEXT("A while later as well"), About() == Kesh); M.World->TimeSeconds += 2.0; TestTrue(TEXT("and then the next"), About() && About() != Kesh); M.World->TimeSeconds = Was; H.LastRead = nullptr;
+		}
+	}
 	// In the shuttle it is the shuttle.
 	{
 		AShuttlecraftPawn* Boat = M.World->SpawnActor<AShuttlecraftPawn>(FVector(0.0, 0.0, 1.0e6), FRotator::ZeroRotator); H.PickTab(ECornerTab::Map); H.LayMapForTest(); FCornerReadout R; SlonkCorner::DrawMap(H, Boat, R); const FOkudaInk Pen = Drawing(*Boat, R); TestTrue(TEXT("The shuttle, on the map"), Says(Pen, TEXT("SHUTTLE")) && !Says(Pen, TEXT("ENTERPRISE")));

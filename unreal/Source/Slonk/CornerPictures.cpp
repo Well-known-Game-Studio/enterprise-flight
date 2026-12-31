@@ -175,7 +175,7 @@ namespace SlonkCorner
 			if (N->bGuns)
 			{
 				const FLinearColor C = N->Guns < 0.2f ? Alarm : Gold; Pen.Dial(V2(X + 28.f, 76.f), 25.f, N->Guns, C, TEXT("Phasers"), FString::FromInt(FMath::RoundToInt(N->Guns * 100.f)));
-				const int32 Tubes = N->Tubes.Num(); const float Tx = X + 65.f, Tw = Wide - 65.f, Pitch = Tubes > 2 ? 40.f / Tubes : 20.f; Pen.Say(TEXT("Tubes"), Tx, 52.f, Small, Dim);
+				const int32 Tubes = N->Tubes.Num(); const float Tx = X + 65.f, Tw = Wide - 65.f, Pitch = Tubes > 2 ? 40.f / Tubes : 20.f; if (Tubes) { Pen.Say(TEXT("Tubes"), Tx, 52.f, Small, Dim); }
 				for (int32 t = 0; t < Tubes; ++t) { const float Y = 60.f + t * Pitch, High = Pitch - 4.f, Full = N->Tubes[t]; const bool bReady = Full >= 1.f; Pen.Frame(Tx, Y, Tw, High, Clear(Sky, 0.75f), High * 0.5f, 0.9f); Pen.Box(Tx + 2.5f, Y + 2.5f, (Tw - 5.f) * FMath::Clamp(Full, 0.12f, 1.f), High - 5.f, bReady ? Salmon : Hex(0x7A3F3F), (High - 5.f) * 0.5f); if (High > 12.f) { Pen.Say(bReady ? TEXT("Ready") : TEXT("Loading"), Tx + Tw * 0.5f, Y + High * 0.5f, 7.f, bReady ? Black : Lcars::Ink, ESide::Middle, Tw - 8.f); } }
 			}
 			Pen.Box(X, 111.f, Wide, 0.6f, Rule);
@@ -337,11 +337,11 @@ namespace SlonkCorner
 			TArray<FBand> Bands; TArray<FString> Facts; float Kelvin = 0.f; FString System; int32 Done = 0, All = 0;
 		};
 		const TSharedRef<FNow> N = MakeShared<FNow>(); N->Us = &Us; N->Cone = Scan->ConeDeg; const TArray<FThing> Things = ThingsAbout(Us); N->bBusy = Scan->IsBusy(); N->bHeld = Scan->GetState() == EScanState::Held; const bool bDown = Us.Movement && Us.Movement->bLanded;
-		// What the column is about: what is being scanned or was last, if it is still about; else the likeliest.
-		AActor* Of = Scan->GetTarget(); if (Of && !N->bBusy && !Things.ContainsByPredicate([Of](const FThing& X) { return X.A == Of; })) { Of = nullptr; } const double Time = Us.GetWorld()->GetTimeSeconds(); if (N->bBusy) { H_->LastRead = Of; H_->LastReadAt = Time; }
-		// (What has just been read stays up for as long as it takes to read it; then whatever is next.)
+		// What the column is about: what is being scanned; what was last, for as long as it takes to read what was found; and then the likeliest.
+		// (The scanners forget what they were on as soon as they are done with it.)
+		AActor* Of = N->bBusy ? Scan->GetTarget() : nullptr; const double Time = Us.GetWorld()->GetTimeSeconds(); if (N->bBusy) { H_->LastRead = Of; H_->LastReadAt = Time; } else if (AActor* Last = H_->LastRead.Get(); Last && Time - H_->LastReadAt < 15.0 && StillSeen(Us, *Last)) { Of = Last; }
 		TArray<FCornerPlaces::FWho> All; for (const FThing& X : Things) { All.Add({ X.A, X.Rank, X.Far }); } const TArray<AActor*> Next = Settle(Us, ECornerTab::Science, All, 1);
-		if (Next.Num() && (!Of || (!N->bBusy && Things[0].Rank == 0 && (H_->LastRead != Of || Time - H_->LastReadAt > 15.0)))) { Of = Next[0]; }
+		if (!Of && !N->bBusy && Next.Num()) { Of = Next[0]; }
 		double Near = 1.0e13, Far = 1.0e8; for (const FThing& T : Things) { Near = FMath::Min(Near, T.Far); Far = FMath::Max(Far, T.Far); } N->From = FMath::Max(Near * 0.5, 1.0e5); N->To = FMath::Max(Far * 1.3, N->From * 10.0);
 		for (int32 i = 0; i < FMath::Min(Things.Num(), 24); ++i)
 		{
@@ -358,7 +358,8 @@ namespace SlonkCorner
 			N->About = N->bHeld ? Scan->GetStatusText() : N->bBusy ? FString(TEXT("being scanned")) : N->bDone && N->Facts.Num() ? N->Facts[0] : T && T->Rank == 0 ? FString(TEXT("not in the log yet")) : T ? H_->FormatDistance(T->Far) + TEXT(" off") : FString();
 			if (P) { N->bLight = true; BandsOf(*P, N->Bands); } else if (const AStarBody* Star = Cast<AStarBody>(Of)) { const AStarSystem* S = AStarSystem::Nearest(Us.GetWorld(), Star->GetActorLocation()); static const float K[] = { 3200.f, 4600.f, 5780.f, 6800.f, 9000.f, 14000.f, 5780.f }; N->bLight = true; N->Kelvin = K[FMath::Clamp(S ? (int32)S->StarClass : 2, 0, 6)]; }
 			if (N->bBusy) { Out.Put(FCornerCell(TEXT("Stop"), FString(), Orange).Does(FOrder(TEXT("scan.stop"))), X, 134.f, (Wide - 3.f) * 0.5f, 25.f); }
-			else { const FOrder O(TEXT("scan.this"), bDown ? nullptr : Of); Out.Put(Can(Us, bDown ? TEXT("Survey") : TEXT("Scan"), O, Gold), X, 134.f, (Wide - 3.f) * 0.5f, 25.f); }
+			// (With what was found of the one still up, the button is for the next.)
+			else { AActor* On = N->bDone && Next.Num() && Things.ContainsByPredicate([&](const FThing& X) { return X.A == Next[0] && X.Rank == 0; }) ? Next[0] : Of; const FOrder O(TEXT("scan.this"), bDown ? nullptr : On); Out.Put(Can(Us, bDown ? TEXT("Survey") : On != Of ? TEXT("Next") : TEXT("Scan"), O, Gold), X, 134.f, (Wide - 3.f) * 0.5f, 25.f); }
 			if (Of) { Out.Put(FCornerCell(TEXT("..."), FString(), Ink).Opens(Of), W - 19.f, 4.f, 16.f, 17.f, ECornerLook::Edge, 8.f); }
 		}
 		const float Half = (Wide - 3.f) * 0.5f, Left = Scan->SweepSecondsLeft(); Out.Put(Can(Us, TEXT("Sweep"), FOrder(TEXT("scan.sweep")), Sky, Left > 0.f ? FString::Printf(TEXT("%.0f"), FMath::CeilToFloat(Left)) : FString()), X + Half + 3.f, 134.f, Half, 25.f);
