@@ -125,6 +125,9 @@ public:
 	/** Lock the next closest target in front of the ship (sorted by angle, then distance). */
 	UFUNCTION(BlueprintCallable, Category = "Starship|Weapons")
 	void CycleTarget();
+	/** Whom those two would lock on now: the next after this one, and the closest. Nobody, when there is none. */
+	AActor* NextAfter(const AActor* From) const;
+	AActor* Nearest() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Starship|Weapons")
 	void ClearTarget();

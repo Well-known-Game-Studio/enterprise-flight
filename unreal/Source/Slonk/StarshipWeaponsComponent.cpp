@@ -133,7 +133,7 @@ void UStarshipWeaponsComponent::KeepAim()
 			FString No; FindPart(Her->Sectors, Part, Where, From, &No);
 			if (AimAt(Part, Where)) { Say(FString::Printf(TEXT("Scan complete. Aiming at her %s, Captain."), *SaySector(Her->Sectors.Sites[SectorNumber() - 1]))); } else { SelectSector(0); Say(No); }
 		}
-		else if (!Us->Scanner || !Us->Scanner->IsBusy() || Us->Scanner->GetTarget() != Her) { SelectSector(0); Say(FString::Printf(TEXT("We've lost the scan, Captain. I have no fix on her %s."), *SayPart(Part, Where))); }
+		else if (!Us->Scanner || !Us->Scanner->IsBusy() || Us->Scanner->GetTarget() != Her) { SelectSector(0); const bool bFar = Us->Scanner && Us->Scanner->HasSectorScan(Her); Say((bFar ? TEXT("She's too far off, Captain. I have no fix on her ") : TEXT("We've lost the scan, Captain. I have no fix on her ")) + SayPart(Part, Where) + TEXT(".")); }
 		return;
 	}
 	const int32 Number = SectorNumber(); if (!Number || !bAimWorks || Her->Sectors.Sites[Number - 1].LocalPower() > 0.f) { return; }
@@ -194,7 +194,7 @@ void UStarshipWeaponsComponent::FirePhasersFor(float Seconds) { StartPhasers(); 
 
 void UStarshipWeaponsComponent::StopPhasers()
 {
-	bPhasersFiring = false;
+	bPhasersFiring = false; Burst = 0.f;
 	DestroyBeams();
 }
 
@@ -430,14 +430,14 @@ static double SurfaceDistance(const AActor& A, double ToCentre)
 	return T ? FMath::Max(ToCentre - T->Radius, 0.0) : ToCentre;
 }
 
-void UStarshipWeaponsComponent::CycleTarget()
+AActor* UStarshipWeaponsComponent::NextAfter(const AActor* From) const
 {
-	if (!SlonkCloak::WeaponsFree(GetOwner())) { ClearTarget(); return; }
+	if (!SlonkCloak::WeaponsFree(GetOwner())) { return nullptr; }
 	AActor* Owner = GetOwner();
 	UWorld* World = GetWorld();
 	if (!Owner || !World)
 	{
-		return;
+		return nullptr;
 	}
 
 	// (A ship that flies beside us is always the nearest, and never the one that is meant: whoever does mean it says so on the channel.)
@@ -467,21 +467,25 @@ void UStarshipWeaponsComponent::CycleTarget()
 	}
 	if (Candidates.Num() == 0)
 	{
-		ClearTarget();
-		return;
+		return nullptr;
 	}
 	Candidates.Sort([](const FCandidate& L, const FCandidate& R) { return L.Score < R.Score; });
 
 	int32 CurrentIndex = INDEX_NONE;
 	for (int32 i = 0; i < Candidates.Num(); ++i)
 	{
-		if (Candidates[i].Actor == LockedTarget)
+		if (Candidates[i].Actor == From)
 		{
 			CurrentIndex = i;
 			break;
 		}
 	}
-	SetLockedTarget(Candidates[(CurrentIndex + 1) % Candidates.Num()].Actor);
+	return Candidates[(CurrentIndex + 1) % Candidates.Num()].Actor;
+}
+
+void UStarshipWeaponsComponent::CycleTarget()
+{
+	SetLockedTarget(NextAfter(LockedTarget));
 }
 
 void UStarshipWeaponsComponent::SetLockedTarget(AActor* NewTarget)
@@ -489,6 +493,8 @@ void UStarshipWeaponsComponent::SetLockedTarget(AActor* NewTarget)
 	// Several orders may run in a single frame. Invalidate immediately,
 	// even when the final order returns to the first contact.
 	if (!NewTarget || NewTarget!=LockedTarget) { SelectSector(0); }
+	// A burst that was ordered at one ship is not for another.
+	if (NewTarget!=LockedTarget && Burst>0.f) { StopPhasers(); }
 	LockedTarget = NewTarget;
 }
 
@@ -497,14 +503,14 @@ void UStarshipWeaponsComponent::ClearTarget()
 	SetLockedTarget(nullptr);
 }
 
-void UStarshipWeaponsComponent::LockNearest()
+AActor* UStarshipWeaponsComponent::Nearest() const
 {
-	if (!SlonkCloak::WeaponsFree(GetOwner())) { ClearTarget(); return; }
+	if (!SlonkCloak::WeaponsFree(GetOwner())) { return nullptr; }
 	AActor* Owner = GetOwner();
 	UWorld* World = GetWorld();
 	if (!Owner || !World)
 	{
-		return;
+		return nullptr;
 	}
 	const TArray<AActor*> Side = UFleetCompanyComponent::SideOf(Owner);
 	const FVector ShipLoc = Owner->GetActorLocation();
@@ -524,7 +530,12 @@ void UStarshipWeaponsComponent::LockNearest()
 			Best = A;
 		}
 	}
-	SetLockedTarget(Best);
+	return Best;
+}
+
+void UStarshipWeaponsComponent::LockNearest()
+{
+	SetLockedTarget(Nearest());
 }
 
 void UStarshipWeaponsComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)

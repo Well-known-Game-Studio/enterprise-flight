@@ -17,9 +17,12 @@ Say what you want hit and leave the numbers to the bridge: **target her port nac
 - **Without a side** the bridge picks the one nearest to us that still works, and one that has power before one that has none. When it goes out the aim shifts to the next, and you hear about it: “Her port drive is out. Shifting to the starboard drive.” With a side, or a sector you picked yourself, the aim stays where you put it.
 - **Before a scan** the bridge scans her first and aims as soon as the scan is done. The part you asked for is on the display until then. If the ship is outside the sensor cone you are asked to bring her ahead. If the scan is lost, so is the aim, and you are told.
 - **To fire at a part** say **fire on her port nacelle**, **fire a torpedo at her engines**, **take out her weapons**, or **target her port nacelle and fire**. On a ship that has not been scanned nobody fires: the bridge scans her, aims, and holds fire until you give the order again.
-- **“Take out the engines”** and **“disable shields”**, without “her”, are asked for again, because they could be about our own.
+- **“Take out the engines”**, **“disable shields”** and **“disable the ship’s weapons”** are asked for again, because they could be about our own. Say “her”, or whose they are.
+- **By voice**, name another ship when you aim (“target the Hood’s engines”), and fire on “her”. The ear does not listen for a name in “fire on the Hood’s engines”, so that a name heard wrongly never gets a shot. Typed, both work.
 
 The Tactical tab on the corner display has a line for this. It says **Scan sectors** before a scan and shows the progress during one. After it, the line names the part we aim at and how well that still works. Click it to aim at the middle of the ship again.
+
+![The Tactical tab before a scan, during one that was asked for with “fire on her port nacelle”, and firing at the port drive](media/aim_by_name.jpg)
 
 ### What stays valid
 

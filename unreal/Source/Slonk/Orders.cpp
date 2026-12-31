@@ -181,7 +181,7 @@ namespace SlonkOrders
 	{
 		SlonkSectors::EPart Part; SlonkSectors::EWhere Where; if (K.Of) { K.Us.Weapons->SetLockedTarget(K.Of); } if (!PartOf(K.Order, Part, Where)) { return true; }
 		const bool bAims = TakeAim(K, Reply); if (bAims && !K.Us.Weapons->IsToAim()) { return true; }
-		if (bAims) { Reply += TEXT(" Holding fire till then."); } return false;
+		if (bAims) { K.Us.Weapons->StopPhasers(); Reply += TEXT(" Holding fire till then."); } return false;
 	}
 	static FString WhyNoHelm(const FAsk& K)
 	{
