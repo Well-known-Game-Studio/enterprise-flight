@@ -234,6 +234,93 @@ bool FSlonkCommandContextTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCrewDebriefTest, "Slonk.Crew.Debrief", SLONK_TEST_FLAGS)
+bool FSlonkCrewDebriefTest::RunTest(const FString&)
+{
+	FSystems Stage;
+	auto& R = *Stage.Roster;
+	const auto* Head = R.Head(ECrewDepartment::Engineering);
+	if (!TestNotNull(TEXT("chief"),Head)) { return false; }
+	auto& Chief = *R.FindMutable(Head->Id);
+	Chief.Activity = ECrewActivity::OnWatch;
+	Chief.Trust = .3f;
+	Chief.Stress = .2f;
+	FCommandDecision D;
+	D.Load = EShipSystem::Phasers;
+	D.Result = EShipOrderResult::Trip;
+	D.Seconds = 12.f;
+	D.Heat = .8f;
+	R.NoteDecision(D);
+	TestTrue(TEXT("chief and a real watch member discuss the fault"), R.DebriefOfficer() == &Chief &&
+		!Chief.Reaction.Exchange.IsEmpty() && Chief.Reaction.Recommendation.Contains(TEXT("casualty")));
+	const auto Before = Chief;
+	const FString Tally = R.DecisionReport();
+	FString Answer;
+	TestFalse(TEXT("stale decision rejected"), R.DiscussDecision(Chief.Id,0,Answer));
+	TestTrue(TEXT("captain listens"), R.DiscussDecision(Chief.Id,1,Answer));
+	TestTrue(TEXT("partial recovery"), Chief.Trust > Before.Trust && Chief.Trust < .3f &&
+		Chief.Stress < Before.Stress && Chief.Stress > .2f);
+	const float After = Chief.Trust;
+	TestTrue(TEXT("original reaction retained"), R.DecisionReport() == Tally &&
+		Chief.Reaction.Reason == Before.Reaction.Reason && Chief.Reaction.TrustChange == Before.Reaction.TrustChange);
+	TestFalse(TEXT("read once"), R.DiscussDecision(Chief.Id,1,Answer));
+	TestEqual(TEXT("no trust farming"), Chief.Trust, After);
+	auto* Save = NewObject<USlonkCrewSaveGame>();
+	Save->Roster.Add(Chief);
+	TArray<uint8> Bytes;
+	if (!TestTrue(TEXT("write discussion"),UGameplayStatics::SaveGameToMemory(Save,Bytes))) { return false; }
+	auto* Loaded = Cast<USlonkCrewSaveGame>(UGameplayStatics::LoadGameFromMemory(Bytes));
+	if (!TestTrue(TEXT("read discussion"), Loaded && Loaded->Roster.Num()==1)) { return false; }
+	const auto& Saved = Loaded->Roster[0].Reaction;
+	TestTrue(TEXT("conversation and outcome survive"), !Saved.FollowUp.IsEmpty() && Saved.FollowUp==Chief.Reaction.FollowUp &&
+		Saved.Exchange == Chief.Reaction.Exchange && Saved.Recommendation == Chief.Reaction.Recommendation);
+	D.Result = EShipOrderResult::Bypass;
+	R.NoteDecision(D);
+	TestTrue(TEXT("fresh discussion only"), Chief.Reaction.FollowUp.IsEmpty() &&
+		Chief.Reaction.Recommendation.Contains(TEXT("jumper")) && !R.DiscussDecision(Chief.Id,1,Answer));
+	const float Relief = Chief.Stress;
+	const float Goodwill = Chief.Trust;
+	TestTrue(TEXT("listening to good news cannot double the benefit"), R.DiscussDecision(Chief.Id,2,Answer) &&
+		Chief.Stress == Relief && Chief.Trust == Goodwill);
+	Chief.Condition = ECrewCondition::Away;
+	TestTrue(TEXT("unavailable chief gives way"),R.DebriefOfficer()!=&Chief);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkBridgeRemarkTest, "Slonk.Crew.BridgeRemark", SLONK_TEST_FLAGS)
+bool FSlonkBridgeRemarkTest::RunTest(const FString&)
+{
+	FSystems Stage;
+	auto& R = *Stage.Roster;
+	const auto* Head = R.Head(ECrewDepartment::Engineering);
+	if (!TestNotNull(TEXT("chief"),Head)) { return false; }
+	R.FindMutable(Head->Id)->Activity = ECrewActivity::OnWatch;
+	FCommandDecision D;
+	D.Load = EShipSystem::Warp;
+	D.Seconds = 6.f;
+	D.Heat = .4f;
+	R.NoteDecision(D);
+	TestNull(TEXT("no immediate interruption"),R.TakeBridgeRemark(3.f,true));
+	TestNull(TEXT("emergency takes priority"),R.TakeBridgeRemark(3.f,false));
+	D.Load = EShipSystem::Shields;
+	R.NoteDecision(D);
+	const auto* Who = R.TakeBridgeRemark(5.f,true);
+	TestTrue(TEXT("only the newest decision"),Who && Who->Reaction.WatchLine.Contains(TEXT("Shields")) &&
+		Who->Reaction.WatchLine != Who->Reaction.Recommendation);
+	R.NoteDecision(D);
+	TestNull(TEXT("quiet period"),R.TakeBridgeRemark(5.f,true));
+	R.TakeBridgeRemark(45.f,true);
+	R.NoteDecision(D);
+	TestNull(TEXT("drop outdated report"), R.TakeBridgeRemark(17.f,true));
+	R.NoteDecision(D);
+	for (const auto& M : R.GetRoster())
+	{
+		if (M.bHead || M.bSecond) { R.FindMutable(M.Id)->Activity = ECrewActivity::Sleeping; }
+	}
+	TestNull(TEXT("no off-duty speakers"), R.TakeBridgeRemark(5.f,true));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCrewCheckTest, "Slonk.Crew.Check", SLONK_TEST_FLAGS)
 bool FSlonkCrewCheckTest::RunTest(const FString& Parameters)
 {

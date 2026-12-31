@@ -453,6 +453,31 @@ namespace SlonkOrders
 			auto Valid = [](double N) { return N>=0 && N<int32(EShipSystem::Count) && N==FMath::FloorToDouble(N); };
 			return Valid(K.Order.A) && (!K.Order.Is(TEXT("power.route")) || Valid(K.Order.B)) ? FString() : FString(TEXT("Which system, Captain?"));
 		};
+		Add(TEXT("crew.debrief"),Ops,TEXT("Engineering debrief"),T(TEXT("Open engineering debrief")),
+			[](const FAsk& K) -> FString
+			{
+				if (!Interface(K.Us)) { return TEXT("There's no crew display here."); }
+				const auto* R = K.Us.Systems ? K.Us.Systems->GetRoster() : nullptr;
+				return R && R->DebriefOfficer() ? FString() : FString(TEXT("No engineer is available to discuss the last decision."));
+			},
+			[](const FAsk& K,FString&)
+			{
+				auto* UI=Interface(K.Us);
+				auto* Panel=Cast<UCrewPanel>(UI->TopMenu());
+				if (!Panel) { UI->CloseAll(); Panel=UI->PushMenu<UCrewPanel>(); }
+				return Panel && Panel->OpenDebrief();
+			});
+		Add(TEXT("crew.listen"),Ops,TEXT("Hear them out"),T(TEXT("Hear them out")),Free,
+			[](const FAsk& K,FString&)
+			{
+				// Even a refusal or a repeated command stays off the public bridge log.
+				auto* UI = Interface(K.Us);
+				auto* Panel = UI ? Cast<UCrewPanel>(UI->TopMenu()) : nullptr;
+				FString Feedback = TEXT("Open a crew reaction first.");
+				if (Panel && Panel->DiscussSelected(Feedback)) { return true; }
+				K.Us.ScreenMessage(Feedback, FColor::Orange, 4.f);
+				return false;
+			});
 		Add(TEXT("crew.reactions"),Ops,TEXT("Crew reactions"),T(TEXT("Show crew reactions")),
 			[](const FAsk& K) -> FString { return Interface(K.Us) ? FString() : FString(TEXT("There's no crew display here.")); },
 			[](const FAsk& K,FString&)

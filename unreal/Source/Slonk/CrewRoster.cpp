@@ -606,6 +606,8 @@ void UCrewRosterSubsystem::NewComplement(int32 InSeed, int32 Complement)
 	Seed = InSeed != 0 ? InSeed : (int32)(FDateTime::Now().GetTicks() % 1000003);
 	FRandomStream R(Seed);
 	Rng.Initialize(Seed);
+	RemarkFrom = INDEX_NONE;
+	RemarkCooldown = 0.f;
 	Roster.Reset(); Lost.Reset(); Recruits.Reset(); NextId = 0; Hours = 0.0; HourAccumulator = 0.0; DeadBase = 0; MourningDays = 0; PeerHours.Reset(); UsedNames.Reset();
 	Incidents.Reset(); IncidentsToday = 0; RequestsToday = 0; RiftsReported = -100; Reports.Reset();
 	Targets.SetNum((int32)ECrewDepartment::Count);

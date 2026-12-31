@@ -22,6 +22,10 @@ Ask for “Engineering advice” or a “Repair report” to hear the current re
 “How did the crew react?” and “Crew reaction report” give the last engineering decision and the trust tally.
 “Show crew reactions” opens the [individual accounts](crew-and-missions.md#how-the-watch-judges-an-engineering-order).
 
+“Open engineering debrief” or “Show engineering concerns” opens an engineer's account of the last order.
+In an open reaction file, “Hear them out” or “Listen to their concerns” acknowledges that person's account
+once. [Hearing the watch out](crew-and-missions.md#hearing-the-watch-out) explains the follow-up.
+
 ## 1. What happens to a sound
 
 1. **The microphone** (`CaptainsVoice`) is the system's own. It is open only while somebody is listened to, and never while

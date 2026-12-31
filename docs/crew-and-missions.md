@@ -50,6 +50,37 @@ Smaller shifts show in blue on the list and count as neutral. The personnel file
   Significant changes and faults also enter the service history. The crew save keeps those records, the
   latest account and the time limits. Stress and trust already affect skill checks.
 
+### Hearing the watch out
+
+Try **“Open engineering debrief”** after a burst. It opens the engineering head's account of the most recent
+decision. An available engineering witness can stand in if the chief is away. You can also press `=`,
+choose **Reactions** and open any witness's file.
+
+![An engineering debrief in the crew panel](media/crew_debrief.jpg)
+
+1. **At the time** shows what the order did to that person's trust and stress. The signed changes stay
+   fixed. A short exchange below the account gives another witness's view when one is available.
+   Crew with a personal connection or a different judgment are more likely to weigh in.
+2. **For next time** records that person's recommendation. It stays with the order as the ship cools or
+   the teams finish repairs. **Current engineering advice** uses the live grid, like the voice order
+   **“Engineering advice”**. An engineer can remember a close call even after the ship is safe again.
+3. Say **“Hear them out”** or choose the matching button in the open file. The conversation can ease
+   up to half the stress added by this decision and recover one quarter of the trust it cost.
+   **Heard out** shows the actual adjustment. The original reaction and the trust tally stay as they were.
+   Each witness gets one conversation per decision, even after reloading. The ordinary personnel file
+   still has **Talk: Listen** for personal concerns unrelated to this order.
+
+In the example above, Dahl wanted a power transfer and Uribe thought the burst was worth it. Dahl lost
+1.1 trust points and gained 3.6 stress points. Listening restored 0.3 trust points and relieved 1.8 stress
+points, rounded for display. The personnel file and later skill checks use the updated values. The
+reaction report still counts Dahl among the people who lost trust in the original order.
+
+A senior officer on duty may speak up in the bridge log after a bypass, a lost feed, a trip or a burst that
+reaches 30% heat. The bridge waits for four quiet seconds. Red alert, incoming fire, an active burst and
+other reports take priority. An unspoken line expires after 16 seconds, and the watch leaves at least
+45 seconds between spontaneous comments. Private recommendations and the result of listening stay in
+the crew file. Loading a save restores the account without replaying the announcement.
+
 ## Missions
 
 Missions come three ways. Starfleet's orders arrive over subspace as messages in the inbox, the first a few ship's

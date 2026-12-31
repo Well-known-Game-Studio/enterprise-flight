@@ -360,6 +360,34 @@ bool FSlonkUICrewReactionsTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkUIDebriefTest, "Slonk.UI.Debrief", UITestFlags)
+bool FSlonkUIDebriefTest::RunTest(const FString&)
+{
+	if (!FSlateApplication::IsInitialized()) { return true; }
+	FUIStage S;
+	auto* P = S.Open<UCrewPanel>();
+	FString Answer;
+	TestFalse(TEXT("nothing to discuss yet"), P->OpenDebrief());
+	FCommandDecision D;
+	D.Load = EShipSystem::Phasers;
+	D.Seconds = 7.f;
+	D.Heat = .45f;
+	S.Roster->NoteDecision(D);
+	TestFalse(TEXT("voice must have a visible account"), P->DiscussSelected(Answer));
+	TestTrue(TEXT("open engineering debrief"),P->OpenDebrief());
+	S.Frames(1.f);
+	const auto* Engineer = S.Roster->DebriefOfficer();
+	TestTrue(TEXT("the selected engineer witnessed the decision"),Engineer && Engineer->Id == P->GetSelected());
+	TestTrue(TEXT("listen with the button"),P->ClickButton(TEXT("Hear them out")));
+	S.Frames(.5f);
+	TestTrue(TEXT("voice cannot double a click"),Engineer && !Engineer->Reaction.FollowUp.IsEmpty() && !P->DiscussSelected(Answer));
+	S.Roster->NoteDecision(D);
+	TestFalse(TEXT("no acting on an unseen update"), P->DiscussSelected(Answer));
+	S.Frames(.5f);
+	TestTrue(TEXT("new decision now visible"), P->DiscussSelected(Answer));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkUIEngineeringTest, "Slonk.UI.Engineering", UITestFlags)
 bool FSlonkUIEngineeringTest::RunTest(const FString&)
 {

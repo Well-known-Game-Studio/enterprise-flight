@@ -21,6 +21,7 @@
 #include "../LcarsWidgets.h"
 #include "../Orders.h"
 #include "../PointerLayer.h"
+#include "../ShipSystemsComponent.h"
 #include "../SlonkUIRoot.h"
 #include "../StarshipWeaponsComponent.h"
 #include "../VoiceEar.h"
@@ -126,6 +127,8 @@ bool FSlonkVoiceSayingsTest::RunTest(const FString&)
 		TEXT("transfer power from phasers to shields"), TEXT("reroute power from shields to phasers"),
 		TEXT("emergency power to life support"), TEXT("secure emergency power"), TEXT("power report"),
 		TEXT("send repair team one to sensors"), TEXT("send repair team two to warp drive"),
+		TEXT("engineering debrief"), TEXT("open engineering debrief"), TEXT("show engineering concerns"),
+		TEXT("hear them out"), TEXT("listen to their concerns"),
 		TEXT("show crew reactions"), TEXT("crew reaction report"), TEXT("how did the crew react"),
 		TEXT("emergency bypass to shields"), TEXT("emergency bypass to life support"), TEXT("disconnect bypass"),
 		TEXT("engineering advice"), TEXT("what do you recommend"), TEXT("flush the coolant"), TEXT("flush coolant"), TEXT("coolant report"), TEXT("cooling system status"),
@@ -145,6 +148,19 @@ bool FSlonkVoiceSayingsTest::RunTest(const FString&)
 	AddInfo(FString::Printf(TEXT("At the most %.2f ms for 40 ms of sound"), Longest * 1000.0));
 	for (const TCHAR* Talk : { TEXT(""), TEXT("good morning captain"), TEXT("what was that") }) { const SlonkEar::FHeard H = SlonkEar::Listen(S, Clear(P, Talk), P.Its.Num()); TestTrue(*FString::Printf(TEXT("\"%s\" is known, and nothing"), Talk), H.Text().IsEmpty() && H.Off() < 3.f); }
 	for (const TCHAR* Talk : { TEXT("what do you make of it"), TEXT("the dog needs to go out"), TEXT("i think her shields are down"), TEXT("where are my keys"), TEXT("that was a good shot") }) { const SlonkEar::FHeard H = SlonkEar::Listen(S, Clear(P, Talk), P.Its.Num()); TestTrue(*FString::Printf(TEXT("\"%s\" is nothing that may be said (\"%s\", off by %.1f)"), Talk, *H.Text(), H.Off()), H.Off() > 20.f); }
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkVoicePrivateDebriefTest, "Slonk.Voice.PrivateDebrief", SLONK_TEST_FLAGS)
+bool FSlonkVoicePrivateDebriefTest::RunTest(const FString&)
+{
+	FHelmStage Stage(TEXT("SlonkPrivateDebrief"));
+	AStarshipPawn& Us = *Stage.Us;
+	const int32 Before = Us.Systems->GetLogRevision();
+	FOrder Listen;
+	if (!TestTrue(TEXT("recognized"), Read(Us, TEXT("hear them out"), Listen) && Listen.Is(TEXT("crew.listen")))) { return false; }
+	TestFalse(TEXT("no open file"), Give(Us, Listen, true));
+	TestEqual(TEXT("private feedback stays off the bridge log"), Us.Systems->GetLogRevision(), Before);
 	return true;
 }
 

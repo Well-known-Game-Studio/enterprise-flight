@@ -116,6 +116,89 @@ namespace
 		else { Why=TEXT("I can see why we did it. I still have my doubts."); }
 		return { Opinion, (.012f+.055f*D.Heat+(Automatic ? .04f : 0.f))*Strain, Why };
 	}
+
+	// What a witness is prepared to say on the open circuit is distinct from
+	// a private recommendation. Both describe the same completed order.
+	void DescribeDecision(FCrewReaction& View, const FCrewMember& M, const FCommandDecision& D, float Opinion)
+	{
+		const FString System = UShipSystemsComponent::SystemName(D.Load);
+		View.bEngineering = M.Department == EDept::Engineering;
+		View.Exchange.Reset();
+		View.FollowUp.Reset();
+		if (D.Result == ERuling::Bypass)
+		{
+			View.WatchLine = System + TEXT(" picked up power on the bypass. That bought us time.");
+			View.Recommendation = TEXT("Next time we bridge a feed, send a team to the damaged line too. A jumper only carries half the load.");
+		}
+		else if (D.Result == ERuling::Trip || D.Result == ERuling::SupplyLost)
+		{
+			View.WatchLine = System + (D.Result == ERuling::Trip ? TEXT(" tripped. We need to check the other feed.") :
+				TEXT(" lost power during the burst. I'd check the supply first."));
+			View.Recommendation = D.bUnderFire ? TEXT("Before the next engagement, check both feeds. We need a way back if one trips.") :
+				TEXT("Before another burst, ask for an engineering casualty report. I'd want both feeds checked.");
+		}
+		else if (D.Result == ERuling::ThermalStop)
+		{
+			View.WatchLine = System + TEXT(" ran right up to the cutoff. That left us no margin.");
+			View.Recommendation = TEXT("Give someone the cutoff call before we start. At sixty percent heat I want to hear the order to stop.");
+		}
+		else if (D.Result == ERuling::Flushed)
+		{
+			View.WatchLine = System + TEXT(" came off overdrive. We spent a coolant charge.");
+			View.Recommendation = TEXT("Ask for cooling system status before another run. I'd save a charge for an emergency.");
+		}
+		else if (D.Heat >= .6f)
+		{
+			View.WatchLine = System + TEXT(" passed the heat warning before we backed off.");
+			View.Recommendation = TEXT("I'd end the next burst at the heat warning. Give the grid time to cool before we try again.");
+		}
+		else if (Opinion < -.006f)
+		{
+			View.WatchLine = System + TEXT(" came off overdrive safely. I'd try a transfer first next time.");
+			View.Recommendation = M.Stress > .6f ? TEXT("Give the watch a moment to settle. I want a second pair of eyes on the next run.") :
+				View.bEngineering ? TEXT("Let me check the spare capacity first. We may be able to transfer power and leave the limits in place.") :
+				TEXT("Tell us what we stand to gain before the next burst. I'd start by checking the power report.");
+		}
+		else if (Opinion > .006f)
+		{
+			View.WatchLine = System + TEXT(" got a short boost. We were clear of the heat warning.");
+			View.Recommendation = D.bRescue ? TEXT("On the next rescue, tell us how much time we need to make up. We can plan the burst around that.") :
+				TEXT("I'd use a short burst again if we need it. Have engineering call the heat while we work.");
+		}
+		else
+		{
+			View.WatchLine = System + TEXT(" stayed below the heat warning on that run.");
+			View.Recommendation = TEXT("I'd like a clear stopping point before the next burst. Let the watch know when to call it off.");
+		}
+	}
+
+	// One actual exchange per decision. Prefer an existing bond or another
+	// member of the same watch. Keep both voices as they were at the time.
+	void RecordExchange(FCrewMember& Lead, TArray<FCrewMember>& Crew)
+	{
+		FCrewMember* Peer = nullptr;
+		float Best = -1.f;
+		for (auto& Candidate : Crew)
+		{
+			if (&Candidate == &Lead || Candidate.Reaction.Sequence != Lead.Reaction.Sequence ||
+				Candidate.Activity != ECrewActivity::OnWatch) { continue; }
+			const auto* Link = Lead.Relationships.FindByPredicate([&](const FCrewRelationship& B) { return B.Other == Candidate.Id; });
+			const bool Disagree = Lead.Reaction.TrustChange * Candidate.Reaction.TrustChange < 0.f;
+			const float Score = (Link ? 1.f + FMath::Abs(Link->Affinity) : 0.f) + (Disagree ? 2.f : 0.f) +
+				(Candidate.Department == Lead.Department ? .5f : 0.f) + .005f * Candidate.Facet(ECrewFacet::Sociability);
+			if (Score > Best) { Peer = &Candidate; Best = Score; }
+		}
+		if (!Peer) { return; }
+		const auto& Other = Peer->Reaction;
+		const bool Disagree = Other.TrustChange * Lead.Reaction.TrustChange < 0.f;
+		const FString Response = Disagree ? (Other.TrustChange > 0.f ?
+			TEXT("I see the risk. From my station the extra power was worth it.") :
+			TEXT("I saw the extra power too. I still think we could have managed without it.")) :
+			Other.StressChange < 0.f ? TEXT("We felt it here too. It gave us room to work.") :
+			Other.TrustChange < -.005f ? TEXT("I'd like us to agree on a fallback before we do that again.") :
+			TEXT("Next time, call out the load and I'll watch it from here.");
+		Lead.Reaction.Exchange = FString::Printf(TEXT("%s  /  %s"), *Peer->Styled(), *Response);
+	}
 }
 
 int32 UCrewRosterSubsystem::LatestDecision() const
@@ -134,6 +217,8 @@ void UCrewRosterSubsystem::NoteDecision(const FCommandDecision& D)
 	const FString Order=OrderDescription(D);
 	const double Now=GetExactHours();
 	int32 Reached=0;
+	const FCrewMember* Speaker = nullptr;
+	float Best = -1.f;
 	for (FCrewMember& M : Roster)
 	{
 		if (!M.IsFit() || M.Rank==ECrewRank::Captain) { continue; }
@@ -150,6 +235,8 @@ void UCrewRosterSubsystem::NoteDecision(const FCommandDecision& D)
 		if (Cable) { View.LastBypass=Now; }
 		if (Credit && !Cable) { View.LastCredit=Now; }
 		const float Change=(Credit || J.Trust<0.f) ? J.Trust*Weight : 0.f;
+		DescribeDecision(View, M, D, J.Trust);
+		View.bCreditHeld = J.Trust > 0.f && !Credit;
 		M.Trust=FMath::Clamp(M.Trust+Change,-1.f,1.f);
 		M.Stress=FMath::Clamp(M.Stress+J.Stress*Weight,0.f,1.f);
 		View.Sequence=Sequence;
@@ -164,10 +251,23 @@ void UCrewRosterSubsystem::NoteDecision(const FCommandDecision& D)
 		}
 		if (Severe || FMath::Abs(Change)>=.025f) { Record(M,ECrewEventKind::Moment,Order+TEXT(". ")+View.Reason); }
 		UpdateMood(M);
+		if (Watch && Direct && (M.bHead || M.bSecond) && (Cable || Severe || D.Heat >= .3f))
+		{
+			const float Score = (M.bHead ? 1.f : 0.f) + (View.bEngineering ? .5f : 0.f) +
+				.004f * M.Facet(ECrewFacet::Sociability) + FMath::Abs(Change);
+			if (Score > Best) { Speaker = &M; Best = Score; }
+		}
 		++Reached;
 	}
 	if (Reached)
 	{
+		RemarkFrom = Speaker && RemarkCooldown <= 0.f ? Speaker->Id : INDEX_NONE;
+		RemarkSequence = Sequence;
+		RemarkAge = 0.f;
+		if (const auto* Lead = DebriefOfficer())
+		{
+			RecordExchange(*FindMutable(Lead->Id), Roster);
+		}
 		Dirty();
 		RequestSave();
 		UE_LOG(LogTemp,Log,TEXT("Crew decision %d. %s"),Sequence,*DecisionReport());
@@ -189,6 +289,58 @@ FString UCrewRosterSubsystem::DecisionReport() const
 	}
 	return Count ? FString::Printf(TEXT("%s. Of %d aboard who reacted, %d gained trust and %d lost trust."),*Order,Count,Up,Down) :
 		FString(TEXT("No recent engineering decisions to report."));
+}
+
+const FCrewMember* UCrewRosterSubsystem::DebriefOfficer() const
+{
+	const int32 Last = LatestDecision();
+	const FCrewMember* Best = nullptr;
+	for (const auto& M : Roster)
+	{
+		if (!Last || !M.IsFit() || !M.Reaction.bEngineering || M.Reaction.Sequence != Last) { continue; }
+		if (M.bHead) { return &M; }
+		if (!Best || (M.bSecond && !Best->bSecond)) { Best = &M; }
+	}
+	return Best;
+}
+
+const FCrewMember* UCrewRosterSubsystem::TakeBridgeRemark(float Seconds, bool bQuiet)
+{
+	RemarkCooldown = FMath::Max(0.f, RemarkCooldown - Seconds);
+	if (RemarkFrom == INDEX_NONE) { return nullptr; }
+	RemarkAge += Seconds;
+	if (RemarkAge > 16.f) { RemarkFrom = INDEX_NONE; return nullptr; }
+	if (RemarkAge < 4.f || !bQuiet) { return nullptr; }
+	const auto* M = Find(RemarkFrom);
+	RemarkFrom = INDEX_NONE;
+	if (!M || !M->IsFit() || M->Activity != ECrewActivity::OnWatch || M->Reaction.Sequence != RemarkSequence) { return nullptr; }
+	RemarkCooldown = 45.f;
+	return M;
+}
+
+bool UCrewRosterSubsystem::DiscussDecision(int32 Id, int32 Sequence, FString& Reply)
+{
+	auto* M = FindMutable(Id);
+	if (!M || !M->IsFit() || !Sequence || Sequence != LatestDecision() || M->Reaction.Sequence != Sequence)
+	{
+		Reply = TEXT("Check the latest crew reactions and choose someone available.");
+		return false;
+	}
+	auto& View = M->Reaction;
+	if (!View.FollowUp.IsEmpty()) { Reply = TEXT("You've already heard this account."); return false; }
+	// Relieve part of this incident's cost only. Preserve the original tally.
+	const float Relief = FMath::Min(M->Stress, .5f * FMath::Max(0.f, View.StressChange));
+	const float Recovery = FMath::Min(1.f - M->Trust, .25f * FMath::Max(0.f, -View.TrustChange));
+	M->Stress -= Relief;
+	M->Trust += Recovery;
+	View.FollowUp = FString::Printf(TEXT("Heard out   /   Trust %+.1f   /   Stress %+.1f"),
+		100.f * Recovery, Relief > 0.f ? -100.f * Relief : 0.f);
+	Reply = View.FollowUp;
+	Record(*M, ECrewEventKind::Moment, TEXT("The captain listened after the order. ") + View.Order + TEXT(". ") + View.FollowUp);
+	UpdateMood(*M);
+	Dirty();
+	RequestSave();
+	return true;
 }
 
 bool UShipSystemsComponent::OnRescueCourse(EShipSystem Load) const

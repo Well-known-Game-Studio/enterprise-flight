@@ -191,6 +191,13 @@ struct FCrewReaction
 	UPROPERTY() FString Reason;
 	UPROPERTY() float TrustChange = 0.f;
 	UPROPERTY() float StressChange = 0.f;
+	// Stored with the decision so a different watch or later repairs cannot rewrite it.
+	UPROPERTY() FString Recommendation;
+	UPROPERTY() FString WatchLine;
+	UPROPERTY() FString Exchange;
+	UPROPERTY() FString FollowUp;
+	UPROPERTY() bool bCreditHeld = false;
+	UPROPERTY() bool bEngineering = false;
 	UPROPERTY() double LastCredit = -1.0;
 	UPROPERTY() double LastBypass = -1.0;
 };
@@ -385,6 +392,9 @@ public:
 	/** Evaluate one completed engineering order with the people who witnessed it. */
 	void NoteDecision(const FCommandDecision& Decision);
 	int32 LatestDecision() const;
+	const FCrewMember* DebriefOfficer() const;
+	bool DiscussDecision(int32 Id, int32 Sequence, FString& Reply);
+	const FCrewMember* TakeBridgeRemark(float Seconds, bool bQuiet);
 	FString DecisionReport() const;
 	/** Something happened: everyone it reaches lives it in their own terms (see FCrewExperience). */
 	void Experience(const FCrewExperience& E);
@@ -569,6 +579,11 @@ private:
 	double StardateBase = 8305.0;
 	int32 Seed = 0;
 	int32 NextId = 0;
+	// Only live events can prompt bridge chatter. Never replay a remark after loading.
+	int32 RemarkFrom = INDEX_NONE;
+	int32 RemarkSequence = 0;
+	float RemarkAge = 0.f;
+	float RemarkCooldown = 0.f;
 	int32 Revision = 0;
 	FString ShipName;
 	FString LastHitCompartment;

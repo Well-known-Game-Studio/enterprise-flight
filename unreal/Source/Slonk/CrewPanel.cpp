@@ -28,6 +28,10 @@ void UCrewPanel::BuildContent()
 	const FLinearColor Colors[] = { Lcars::Gold, Lcars::Peach, Lcars::Tan, Lcars::Orange, Lcars::Periwinkle, Lcars::Sky, Lcars::Red, Lcars::Lilac, Lcars::Lavender };
 	for (int32 d = 0; d < (int32)ECrewDepartment::Count; ++d) { AddTab(UCrewRosterSubsystem::DepartmentName((ECrewDepartment)d), Colors[d % UE_ARRAY_COUNT(Colors)], [this, d]() { ShowPage(FirstDepartment + d); }); }
 	SetTab(Show);
+	AddSidebarButton(TEXT("Engineering debrief"), Lcars::Gold, [this]()
+	{
+		if (!OpenDebrief()) { Say(TEXT("No engineer is available to discuss the last decision."), false, 4.f); }
+	});
 	SortButton = AddSidebarButton(TEXT("Sort: Rank"), Lcars::Lilac, [this]() { Sort = (Sort + 1) % 3; Turned(); });
 	AddSidebarButton(TEXT("Sickbay"), Lcars::Sky, [this]() { if (USlonkUIRoot* UI = GetUIRoot()) { Close(); UI->PushMenu<UMedicalPanel>(); } });
 	AddSidebarButton(TEXT("Main Menu"), Lcars::Lavender, [this]() { if (USlonkUIRoot* UI = GetUIRoot()) { Close(); UI->PushMenu<UMainMenuPanel>(); } });
@@ -65,6 +69,28 @@ void UCrewPanel::Select(int32 Id)
 	ShowPage(M->bHead || M->bSecond ? (int32)Staff : FirstDepartment + (int32)M->Department);
 	SelectedId = Id;
 	SetOpen(true);
+}
+
+bool UCrewPanel::OpenDebrief()
+{
+	const auto* R = Roster();
+	const auto* Officer = R ? R->DebriefOfficer() : nullptr;
+	if (!Officer) { return false; }
+	ShowPage(Reactions);
+	SelectedId = Officer->Id;
+	SetOpen(true);
+	return IsOpen();
+}
+
+bool UCrewPanel::DiscussSelected(FString& Reply)
+{
+	auto* R = Roster();
+	if (!R || Show != Reactions || !IsOpen() || DisplayedMember != SelectedId)
+	{
+		Reply = TEXT("Open a crew reaction first.");
+		return false;
+	}
+	return R->DiscussDecision(SelectedId, DisplayedDecision, Reply);
 }
 
 void UCrewPanel::ShowPage(int32 Page)
@@ -155,6 +181,16 @@ FLcarsRow UCrewPanel::RowAt(int32 Index) const
 	return Row;
 }
 
+FString UCrewPanel::AsideKey() const
+{
+	if (Show == Reactions && IsOpen())
+	{
+		const auto* S = GetShip();
+		if (S && S->Systems) { return PageKey() + TEXT("|") + S->Systems->EngineeringAdvice(); }
+	}
+	return PageKey();
+}
+
 FString UCrewPanel::PageKey() const
 {
 	// (Everything in the file is lived through: their stress, their needs, where they are, the hours a wound has to go.)
@@ -199,10 +235,20 @@ void UCrewPanel::FillReading()
 	if (Show==Reactions)
 	{
 		const auto& View=M->Reaction;
+		DisplayedDecision = View.Sequence;
+		DisplayedMember = M->Id;
 		PutLead(View.Order);
 		PutPara(View.Reason,Lcars::Ink);
-		PutPoint(FString::Printf(TEXT("Change in trust %+.1f     /     Change in stress %+.1f"),
+		PutPoint(FString::Printf(TEXT("At the time   /   Trust %+.1f   /   Stress %+.1f"),
 			100.f*View.TrustChange,100.f*View.StressChange),Lcars::Peach);
+		if (View.bCreditHeld) { PutPara(TEXT("Recent credit already counted toward trust."), Lcars::Dim); }
+		if (!View.FollowUp.IsEmpty()) { PutPoint(View.FollowUp, Lcars::Green); }
+		if (!View.Exchange.IsEmpty())
+		{
+			PutHeading(TEXT("On the watch"));
+			PutPara(M->Styled() + TEXT("  /  ") + View.WatchLine, Lcars::Sky);
+			PutPara(View.Exchange);
+		}
 		PutMeasures({ {TEXT("Discipline"),M->Facet(ECrewFacet::Discipline)*.01f,FString::FromInt(FMath::RoundToInt(M->Facet(ECrewFacet::Discipline))),Lcars::Sky},
 			{TEXT("Courage"),M->Facet(ECrewFacet::Courage)*.01f,FString::FromInt(FMath::RoundToInt(M->Facet(ECrewFacet::Courage))),Lcars::Gold} });
 		PutPara(FString::Printf(TEXT("Service record    /    Engagements %d    /    Missions %d"),M->Service.Engagements,M->Service.Missions),Lcars::Dim);
@@ -316,6 +362,38 @@ void UCrewPanel::FillAside()
 	const UCrewRosterSubsystem* R = Roster(); const FCrewMember* M = R ? R->Find(SelectedId) : nullptr;
 	if (!M) { return; }
 	const int32 Id = SelectedId;
+	if (Show == Reactions)
+	{
+		const auto& View = M->Reaction;
+		PutHeading(TEXT("Private debrief"), AsideTop);
+		if (!M->IsFit()) { PutPara(TEXT("Unavailable for a conversation."), Lcars::Dim, Aside); return; }
+		if (!View.Recommendation.IsEmpty())
+		{
+			PutPara(TEXT("For next time"), Lcars::Peach, Aside);
+			PutPara(View.Recommendation, Lcars::Ink, Aside);
+		}
+		if (View.FollowUp.IsEmpty())
+		{
+			const int32 Sequence = View.Sequence;
+			Put(Aside, MakeChoice(TEXT("Hear them out"), TEXT("once"), Lcars::Gold, false, [this, Id, Sequence]()
+			{
+				FString Reply;
+				if (DisplayedMember == Id && DisplayedDecision == Sequence && !DiscussSelected(Reply)) { Say(Reply, false, 4.f); }
+			}), 0.f, 8.f);
+			PutPara(TEXT("Listen privately. This can ease strain and recover some lost trust."), Lcars::Dim, Aside, 15.f);
+		}
+		else
+		{
+			PutPara(TEXT("Conversation recorded"), Lcars::Green, Aside);
+			PutPara(TEXT("The original reaction stays on the record."), Lcars::Dim, Aside, 15.f);
+		}
+		if (const auto* S = GetShip(); S && S->Systems)
+		{
+			PutHeading(TEXT("Current engineering advice"), AsideFoot);
+			PutPara(S->Systems->EngineeringAdvice(), Lcars::Sky, AsideFoot, 15.f);
+		}
+		return;
+	}
 	Put(AsideTop, Lcars::MakeText(WidgetTree, TEXT("The captain's hand"), 15.f, Lcars::Peach, false, true), 4.f, 8.f);
 	PutAction(TEXT("Commend"), TEXT("on the record"), Lcars::Gold, [Id](UCrewRosterSubsystem& Of, FString& Reply) { return Of.Commend(Id, FString(), Reply); });
 	PutAction(TEXT("Promote"), TEXT("a rank"), Lcars::Peach, [Id](UCrewRosterSubsystem& Of, FString& Reply) { return Of.Promote(Id, Reply); });

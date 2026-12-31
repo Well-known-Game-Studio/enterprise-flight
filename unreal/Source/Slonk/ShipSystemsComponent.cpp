@@ -248,6 +248,12 @@ void UShipSystemsComponent::TickRoster(float DeltaTime, float RealDeltaTime)
 	}
 	if (R->GetRevision() != RosterRevisionSeen) { SyncOfficersFromRoster(); }
 	TickMissions(DeltaTime, NearbyNames, State.bAlongside, State.StationName, RealDeltaTime);
+	const bool Quiet = !bCrippled && Alert != EAlertState::Red && !State.bUnderFire &&
+		Pushed == EShipSystem::Count && (Log.IsEmpty() || GetWorld()->GetTimeSeconds() - Log.Last().Time >= 4.f);
+	if (const FCrewMember* Speaker = R->TakeBridgeRemark(RealDeltaTime, Quiet))
+	{
+		ReportAs(Speaker->Styled(), Speaker->Reaction.WatchLine);
+	}
 }
 
 void UShipSystemsComponent::TickMissions(float DeltaTime, const TArray<FString>& Nearby, bool bAlongside, const FString& StationName, float RealDeltaTime)
