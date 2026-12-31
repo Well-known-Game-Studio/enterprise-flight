@@ -112,6 +112,8 @@ public:
 	/** How far in from the right it stands, for the tabs. */
 	static constexpr float MapIn(bool bTabs) { return bTabs ? TabsW + TabsGap : 0.f; }
 	static constexpr float MapEdge = 28.f;
+	/** How far from the left what is said may reach, at the foot. */
+	static constexpr float SaidTo = 648.f;
 	static constexpr float MapHead = 31.f;
 
 	/** For the tests: the parts, and how many of the lines are left out for want of room. */

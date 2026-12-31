@@ -27,7 +27,7 @@
 
 ## Designs
 
-[Missions](missions-design.md) · [Crew](crew-design.md) · [Exploration](exploration-design.md) · [Fleet](fleet-design.md) · [Frontier](frontier-design.md) · [Interiors](interiors-design.md) · [Time](time-design.md) · [Panels](ui-design.md) · [Orders](orders-design.md)
+[Missions](missions-design.md) · [Crew](crew-design.md) · [Exploration](exploration-design.md) · [Fleet](fleet-design.md) · [Frontier](frontier-design.md) · [Interiors](interiors-design.md) · [Time](time-design.md) · [Panels](ui-design.md) · [Orders](orders-design.md) · [Orders by voice](voice-design.md)
 
 ## Research and measurements
 

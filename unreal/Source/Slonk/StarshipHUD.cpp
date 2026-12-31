@@ -15,6 +15,7 @@
 #include "SlonkLoadSubsystem.h"
 #include "SlonkUIRoot.h"
 #include "FlightDisplay.h"
+#include "VoiceStrip.h"
 #include "LcarsTheme.h"
 #include "StarshipPlayerController.h"
 
@@ -134,6 +135,7 @@ void AStarshipHUD::DrawHUD()
 	if (const UFlightDisplay* D = UI ? UI->GetFlight() : nullptr)
 	{
 		TArray<FSlateRect> Covers; D->Covers(Covers);
+		FSlateRect Foot; if (const UVoiceStrip* S = UI->GetStrip(); S && S->Covers(FVector2D(Canvas->SizeX, Canvas->SizeY) / UIScale, Foot)) { Covers.Add(Foot); }
 		for (const FSlateRect& R : Covers) { Taken.Add(FBox2D(FVector2D(R.Left, R.Top) * UIScale, FVector2D(R.Right, R.Bottom) * UIScale)); }
 	}
 	Reserved = Taken.Num(); Parts = Taken; Marks.Reset(); MarksAt = GFrameCounter;

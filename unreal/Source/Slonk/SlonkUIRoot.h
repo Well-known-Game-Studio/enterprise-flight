@@ -42,6 +42,7 @@ public:
 	UFlightDisplay* GetFlight() const { return Flight; }
 	UPointerLayer* GetPointer() const { return Pointer; }
 	UOrderList* GetOrders() const { return Orders; }
+	class UVoiceStrip* GetStrip() const { return Strip; }
 	UCornerDisplay* GetCorner() const { return Corner; }
 	/** Whether the mouse is a pointer over the view: its pane is there to take it, and the config is the one for it. */
 	void SetPointing(bool bPoint);
@@ -65,6 +66,7 @@ private:
 	UPROPERTY() TObjectPtr<UPointerLayer> Pointer;
 	UPROPERTY() TObjectPtr<UFlightDisplay> Flight;
 	UPROPERTY() TObjectPtr<UCornerDisplay> Corner;
+	UPROPERTY() TObjectPtr<UVoiceStrip> Strip;
 	UPROPERTY() TObjectPtr<UOrderList> Orders;
 	UPROPERTY() TObjectPtr<UCommonActivatableWidgetStack> MenuStack;
 	UPROPERTY() TObjectPtr<UCommonActivatableWidgetStack> PopupStack;

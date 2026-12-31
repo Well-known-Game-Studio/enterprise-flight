@@ -9,8 +9,8 @@ the officer it is for carries it out and answers.
 ## 1. Why
 
 - **The mouse should be enough,** without a key to remember for each thing.
-- **So should a voice, later.** Some of those who will play this cannot use a mouse or a keyboard. What can be said is
-  already the same list as what can be clicked; a microphone has only to turn speech into the sentence.
+- **So should a voice.** Some of those who will play this cannot use a mouse or a keyboard. What can be said is the same list
+  as what can be clicked, and [the ear](voice-design.md) is made from the same phrases as the reader.
 - **An order says why not.** "She's out of hail, Captain" is worth more than a button that does nothing.
 
 ## 2. What an order is

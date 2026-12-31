@@ -59,6 +59,7 @@
 #include "ContactWatch.h"
 #include "CloakContact.h"
 #include "Orders.h"
+#include "CaptainsVoice.h"
 #include "ShipConduct.h"
 #include "FleetCompany.h"
 #include "SnareComponent.h"
@@ -5196,6 +5197,17 @@ void AStarshipPawn::ProcessDebugCommand()
 		// say hail the Long Haul | say twenty degrees to port | say ahead one quarter: an order in the captain's own words.
 		SlonkOrders::Hear(*this, FString::Join(TArrayView<const FString>(Args).RightChop(1), TEXT(" ")));
 	}
+	else if (Op == TEXT("voice"))
+	{
+		// voice off | held | always: whether orders are taken by voice. voice play <file.wav>: a recording, as if it had just been said. voice yes | no.
+		AStarshipPlayerController* PC = Cast<AStarshipPlayerController>(GetController()); UCaptainsVoice* V = PC ? PC->GetVoice() : nullptr; USlonkSettingsSubsystem* Set = GetGameInstance() ? GetGameInstance()->GetSubsystem<USlonkSettingsSubsystem>() : nullptr;
+		const FString What = Args.IsValidIndex(1) ? Args[1].ToLower() : FString(); const int32 How = What == TEXT("off") ? 0 : What == TEXT("held") ? 1 : What == TEXT("always") ? 2 : -1;
+		if (!V || !Set) { ScreenMessage(TEXT("voice: there is nobody to speak"), FColor::Orange); }
+		else if (How >= 0) { Set->SetVoice((EVoiceOrders)How); }
+		else if (What == TEXT("yes") || What == TEXT("no")) { V->Answer(What == TEXT("yes")); }
+		else if (What == TEXT("play") && Args.Num() > 2) { if (!V->Play(FString::Join(TArrayView<const FString>(Args).RightChop(2), TEXT(" ")))) { ScreenMessage(TEXT("voice: cannot play that (a .wav of 16 bits)"), FColor::Orange); } }
+		else { ScreenMessage(TEXT("ship voice off | held | always | play <file.wav> | yes | no"), FColor::Orange); }
+	}
 	else if (Op == TEXT("help"))
 	{
 		// (A page of the controls panel, where there is room to read them; and the log, which the console shows.)
@@ -6610,6 +6622,7 @@ TConstArrayView<const TCHAR*> AStarshipPawn::ConsoleHelp()
 		TEXT("ship ui menu | chart | science | engineering | tactical | medical | crew | msd | controls | settings | close | click <button> | key <key>   (the LCARS panels)"),
 		TEXT("ship crew list [dept] | show <name> | trouble | promote|demote|commend|reprimand <name> [why] | watch <name> alpha|beta|gamma | post <name> <dept> | leave <name> [days] | talk <name> listen|encourage|order|promise | recruits | signon <n> | discharge <name> | memorial | check <skill> <difficulty> [group:<people>] [names] | experience <tag> [intensity] [group] [place:<name>] [choice] [names] | trust | time <hours> | stardate | reset [seed]"),
 		TEXT("ship say <an order in plain words>  (hail the Long Haul; twenty degrees to port; come to 213 mark 15; ahead one quarter; raise shields)"),
+		TEXT("ship voice off | held | always  (orders by voice: not at all, while Left Ctrl or the button is held, or all the time) | ship voice play <file.wav>  (a recording, as if it had just been said)"),
 		TEXT("ship pointer on|off | click <x> <y> [right|middle] | pick <name> | drag <x> <y> <dx> <dy> [right|middle]  (the mouse, at a place in the window from 0 to 1)"),
 		TEXT("ship order alert red|yellow|green | power <system>|balance | repair <system>|auto | shields fore|aft|port|starboard|even | triage critical|walking | resupply | report"),
 		TEXT("ship mission [list|log|inbox|read <n>|show <id>|accept <id>|act [<id>] <option>|party <id> <names>|abandon <id>|here <id>|reset]  (the missions, as their panel has them)"),
