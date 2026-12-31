@@ -31,6 +31,11 @@ FString UShipSystemsComponent::CheckTransfer(EShipSystem From, EShipSystem To) c
 	return {};
 }
 
+FString UShipSystemsComponent::CheckDivert(EShipSystem To) const
+{
+	return To<NoneAssigned && GetSystem(To).Integrity<=0.f ? FString(TEXT("Repair that system first, Captain.")) : FString();
+}
+
 bool UShipSystemsComponent::TransferPower(EShipSystem From, EShipSystem To)
 {
 	if (!CheckTransfer(From,To).IsEmpty()) { return false; }
@@ -176,9 +181,13 @@ void UShipSystemsComponent::SetSecondPriority(EShipSystem System)
 namespace
 {
 	const TCHAR* FeedSide(int32 Side) { return Side==0 ? TEXT("port") : TEXT("starboard"); }
+	/** How long the chief leaves a dead line to the captain before seeing to it unasked. */
+	constexpr float BreakerPatience = 4.f;
+	/** A line with less than this left in it is as good as cut. */
+	constexpr float DeadBelow = .1f;
 }
 
-void UShipSystemsComponent::RestoreConduits(TConstArrayView<float> Values, uint8 Starboard)
+void UShipSystemsComponent::RestoreConduits(TConstArrayView<float> Values, uint8 Starboard, uint8 ByChief)
 {
 	// Older saves have no line data. RestoreDamage already initialized normal routing.
 	if (Values.Num()!=2*Systems.Num()) { return; }
@@ -189,9 +198,11 @@ void UShipSystemsComponent::RestoreConduits(TConstArrayView<float> Values, uint8
 		{
 			const float Value=Values[2*I+Side];
 			Pair.Health[Side]=FMath::IsFinite(Value) ? FMath::Clamp(Value,0.f,1.f) : 0.f;
+			LineTold[I][Side]=DamageStep(Pair.Health[Side]);
 		}
 		Pair.Active=(Starboard>>I)&1;
 	}
+	Moved=ByChief;
 	AssignTeams();
 	UpdatePower(0.f);
 }
@@ -201,16 +212,20 @@ void UShipSystemsComponent::DamageConduit(EShipSystem System, int32 Side, float 
 	if (System>=NoneAssigned || Side<0 || Side>1 || !FMath::IsFinite(Loss) || Loss<=0.f) { return; }
 	auto& Pair=Lines[int32(System)];
 	float& Line=Pair.Health[Side];
-	const float Before=Line;
 	Line=FMath::Max(0.f,Line-Loss);
 	AssignTeams();
 	UpdatePower(0.f);
 	// Announce threshold crossings, not every pulse in a phaser volley.
-	if ((Before>.75f && Line<=.75f) || (Before>.25f && Line<=.25f) || (Before>0.f && Line==0.f))
+	int32& Told=LineTold[int32(System)][Side];
+	if (const int32 Step=DamageStep(Line); Step>Told)
 	{
-		const FString Advice=Pair.Health[Pair.BestSide()]<.5f ? EngineeringAdvice() :
+		Told=Step;
+		// (With both lines failing, what to do about this system: not about whichever the chief worries over most.)
+		const FString Remedy=Pair.Health[Pair.BestSide()]<.5f ? AdviceOn(System) : FString();
+		const FString Advice=!Remedy.IsEmpty() ? Remedy :
 			Pair.Active!=Side ? TEXT("Standby line.") :
-			Pair.BestSide()!=Side ? FString::Printf(TEXT("Switch to %s."),FeedSide(1-Side)) : TEXT("In service.");
+			Pair.BestSide()!=Side ? FString::Printf(TEXT("Switch to %s."),FeedSide(1-Side)) :
+			Line>0.f ? TEXT("In service.") : System==Jumper ? TEXT("Both lines severed. The bypass is carrying it.") : TEXT("Both lines severed.");
 		Report(EStation::Engineering,FString::Printf(TEXT("%s %s conduit at %.0f percent. %s"),
 			*SystemName(System),FeedSide(Side),Line*100.f,*Advice),FLinearColor(1.f,.57f,.3f));
 	}
@@ -228,6 +243,7 @@ float UShipSystemsComponent::RepairConduits(int32 Index, float Work)
 		const float Used=FMath::Min(Left,1.f-Line);
 		Line+=Used;
 		Left-=Used;
+		LineTold[Index][Side]=FMath::Min(LineTold[Index][Side],DamageStep(Line-.1f));
 		if (Line>=1.f)
 		{
 			Report(EStation::Engineering,FString::Printf(TEXT("%s %s conduit repaired."),*SystemName(EBus(Index)),FeedSide(Side)));
@@ -236,12 +252,48 @@ float UShipSystemsComponent::RepairConduits(int32 Index, float Work)
 	return Work-Left;
 }
 
+void UShipSystemsComponent::WatchBreakers(float Seconds)
+{
+	// The captain may choose a line at once, or a damaged one. A dead line
+	// left in service beside a sound one is the chief's to put right.
+	for (int32 I=0; I<Systems.Num(); ++I)
+	{
+		auto& Pair=Lines[I];
+		const int32 Other=1-Pair.Active;
+		const float Trunk=Other==0 ? Grid.Port : Grid.Starboard;
+		const uint8 Bit=uint8(1u<<I);
+		// What was moved goes home when its own line is mended. Left there, it
+		// would crowd the other trunk for good.
+		if ((Moved & Bit) && Pair.Health[Other]>=1.f && Trunk>=.75f)
+		{
+			Moved&=~Bit;
+			DeadLine[I]=0.f;
+			Pair.Active=Other;
+			UpdatePower(0.f);
+			Report(EStation::Engineering,FString::Printf(TEXT("%s back on its own line, %s."),*SystemName(EBus(I)),FeedSide(Other)));
+			continue;
+		}
+		// (The air holds on a little over a third of its power, so any line that gives that will do for it.)
+		const float Enough=EBus(I)==EBus::LifeSupport ? .36f : .5f;
+		const bool bDead=Pair.Health[Pair.Active]<DeadBelow && Pair.Health[Other]>=Enough && Trunk>=.25f;
+		DeadLine[I]=bDead ? DeadLine[I]+Seconds : 0.f;
+		if (DeadLine[I]<BreakerPatience) { continue; }
+		DeadLine[I]=0.f;
+		Moved^=Bit;
+		Pair.Active=Other;
+		UpdatePower(0.f);
+		Report(EStation::Engineering,FString::Printf(TEXT("No power on the %s line. I've put %s on %s, at %.0f percent."),
+			FeedSide(1-Other),*SystemName(EBus(I)).ToLower(),FeedSide(Other),Systems[I].Power*100.f));
+	}
+}
+
 FString UShipSystemsComponent::CheckConduit(EShipSystem System, int32 Side) const
 {
 	if (System>=NoneAssigned || Side<0 || Side>1) { return TEXT("Which conduit, Captain?"); }
 	const auto& Pair=Conduits(System);
 	if (Pair.Health[Side]<=0.f) { return TEXT("That line is severed, Captain."); }
 	if (Pair.Active==Side) { return TEXT("Already on that line, Captain."); }
+	if (Pair.Health[Side]<DeadBelow && Pair.Health[Pair.Active]>=.5f) { return TEXT("That line is all but severed, Captain."); }
 	return {};
 }
 
@@ -249,6 +301,7 @@ bool UShipSystemsComponent::SwitchConduit(EShipSystem System, int32 Side)
 {
 	if (!CheckConduit(System,Side).IsEmpty()) { return false; }
 	Lines[int32(System)].Active=Side;
+	Moved&=~uint8(1u<<int32(System));
 	UpdatePower(0.f);
 	Report(EStation::Engineering,FString::Printf(TEXT("%s on %s. Receiving %.0f percent."),
 		*SystemName(System),FeedSide(Side),GetSystem(System).Power*100.f));
@@ -267,6 +320,7 @@ void UShipSystemsComponent::BypassDamage()
 		if (Pair.Health[Side]<=0.f && EBus(I)!=Jumper) { ++Isolated; }
 		if (Pair.Active==Side) { continue; }
 		Pair.Active=Side;
+		Moved^=uint8(1u<<I);   // (off its own line for the damage's sake, or back on it)
 		Changed.Add(SystemName(EBus(I)).ToLower()+TEXT(" to ")+FeedSide(Side));
 	}
 	UpdatePower(0.f);

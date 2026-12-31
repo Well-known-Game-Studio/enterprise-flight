@@ -35,6 +35,8 @@ public:
 	UPROPERTY() uint8 MouseFlies = 0;
 	/** 1: the corner display stays on the tab that was picked, whatever there is to be seen on another. */
 	UPROPERTY() uint8 CornerStays = 0;
+	/** 1: the corner display in words alone. */
+	UPROPERTY() uint8 CornerWords = 0;
 	/** EVoiceOrders. */
 	UPROPERTY() uint8 Voice = 0;
 };
@@ -67,6 +69,9 @@ public:
 	/** Whether the corner display changes to another tab by itself, when that has something that will not wait. */
 	bool DoesCornerTurn() const { return bCornerTurns; }
 	void SetCornerTurns(bool bDoes);
+	/** Whether it is drawn, or in words alone. */
+	bool IsCornerDrawn() const { return bCornerDrawn; }
+	void SetCornerDrawn(bool bIs);
 	/** Whether orders are taken by voice, and when the microphone listens for them. */
 	EVoiceOrders GetVoice() const { return Voice; }
 	void SetVoice(EVoiceOrders InVoice);
@@ -78,7 +83,7 @@ private:
 	ELcarsTypeface Typeface = ELcarsTypeface::Lcars;
 	ELcarsMotion Motion = ELcarsMotion::Full;
 	int32 GroundDetail = DefaultGroundDetail;
-	bool bPointer = true, bCornerTurns = true;
+	bool bPointer = true, bCornerTurns = true, bCornerDrawn = true;
 	EVoiceOrders Voice = EVoiceOrders::Off;
 	static const TCHAR* SlotName;
 };

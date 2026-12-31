@@ -41,6 +41,9 @@ struct FShipConduits
 	int32 BestSide() const { return Health[1-Active] > Health[Active] ? 1-Active : Active; }
 };
 
+/** How much of a line, or of the reactor, is gone, in the steps it is spoken of in: whole enough, worn, failing, dead. */
+inline int32 DamageStep(float Is) { return Is<=0.f ? 3 : Is<=.25f ? 2 : Is<=.75f ? 1 : 0; }
+
 UENUM(BlueprintType)
 enum class EAlertState : uint8 { Green, Yellow, Red };
 
@@ -202,7 +205,8 @@ public:
 	bool SwitchConduit(EShipSystem System, int32 Side);
 	void BypassDamage();
 	FString ConduitReport() const;
-	void RestoreConduits(TConstArrayView<float> Values, uint8 Starboard);
+	void RestoreConduits(TConstArrayView<float> Values, uint8 Starboard, uint8 ByChief = 0);
+	uint8 MovedFeeds() const { return Moved; }
 	const FGridCondition& GridState() const { return Grid; }
 	void RestoreGrid(const FGridCondition& Saved);
 	float ReactorRating() const { return Grid.Reactor * float(EShipSystem::Count); }
@@ -223,6 +227,7 @@ public:
 	EShipSystem Recipient() const { return FeedTo; }
 	EShipSystem EmergencyLoad() const { return Auxiliary; }
 	FString CheckTransfer(EShipSystem From, EShipSystem To) const;
+	FString CheckDivert(EShipSystem To) const;
 	FString CheckReserve(EShipSystem To) const;
 	bool TransferPower(EShipSystem From, EShipSystem To);
 	bool UseReserve(EShipSystem To);
@@ -375,6 +380,16 @@ private:
 	EShipSystem Auxiliary = EShipSystem::Count;
 	float Battery = 1.f;
 	FShipConduits Lines[int32(EShipSystem::Count)];
+	/** How bad each line and the reactor were when last spoken of. A beam strikes every frame, and a team mends a hair
+	 *  of a cut line between two frames: only what is worse than was told is told. */
+	int32 LineTold[int32(EShipSystem::Count)][2] = {};
+	int32 ReactorTold = 0;
+	/** How long each system has sat on a dead line with a sound one beside it, in the ship's seconds. */
+	float DeadLine[int32(EShipSystem::Count)] = {};
+	/** Which systems were put on their other line by the chief, or by a breaker, and not by the captain: a bit each. */
+	uint8 Moved = 0;
+	void WatchBreakers(float Seconds);
+	float Urgency(int32 Index) const;
 	float RepairConduits(int32 Index, float Work);
 	struct FRepairParty
 	{
@@ -386,6 +401,8 @@ private:
 	};
 	FRepairParty Parties[2];
 	void DispatchTeams();
+	/** What the chief would do about one system short of power or worn out; nothing when there is nothing to be done. */
+	FString AdviceOn(EShipSystem Load) const;
 	float MoveTeam(int32 Slot, float Seconds);
 	EShipSystem Jumper = EShipSystem::Count;
 	FCommandDecision Burst;
@@ -450,7 +467,10 @@ private:
 	double BaseImpulse = 7.4948e9;
 	bool bBaseCached = false;
 	void CacheBase();
-	void ApplyEffects();
+	void ApplyEffects(float Seconds = 0.f);
+	float EffectAt(EShipSystem System, float Power) const;
+	/** What of her shields' reach the generators still hold: it follows their power up at once, and down slowly. */
+	float ShieldHeld = 0.f;
 	void AssignTeams();
 	void TickRepairs(float DeltaTime);
 	bool bCrippled = false;

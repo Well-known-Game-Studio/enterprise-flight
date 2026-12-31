@@ -510,7 +510,12 @@ namespace SlonkOrders
 				return No.IsEmpty() ? K.Us.Systems->CheckBypass(Sys(K)) : No;
 			},
 			[Sys](const FAsk& K,FString&) { return K.Us.Systems->FitBypass(Sys(K)); });
-		Add(TEXT("power.unhook"),Eng,TEXT("Disconnect bypass"),T(TEXT("Disconnect bypass")),Crewed,
+		Add(TEXT("power.unhook"),Eng,TEXT("Disconnect bypass"),T(TEXT("Disconnect bypass")),
+			[Crewed](const FAsk& K)
+			{
+				const FString No=Crewed(K);
+				return No.IsEmpty() && K.Us.Systems->BypassLoad()==EShipSystem::Count ? FString(TEXT("There's no bypass fitted, Captain.")) : No;
+			},
 			[](const FAsk& K,FString&) { K.Us.Systems->ReleaseBypass(); return true; });
 		Add(TEXT("power.coolant"),Eng,TEXT("Coolant report"),T(TEXT("Coolant report")),Crewed,
 			[](const FAsk& K,FString&)
@@ -536,7 +541,12 @@ namespace SlonkOrders
 				return No.IsEmpty() ? K.Us.Systems->CheckOverdrive(Sys(K)) : No;
 			},
 			[Sys](const FAsk& K,FString&) { return K.Us.Systems->BeginOverdrive(Sys(K),FMath::FRand()); });
-		Add(TEXT("power.safe"),Eng,TEXT("End overdrive"),T(TEXT("End overdrive")),Crewed,
+		Add(TEXT("power.safe"),Eng,TEXT("End overdrive"),T(TEXT("End overdrive")),
+			[Crewed](const FAsk& K)
+			{
+				const FString No=Crewed(K);
+				return No.IsEmpty() && K.Us.Systems->PushedSystem()==EShipSystem::Count ? FString(TEXT("We're within safe limits, Captain.")) : No;
+			},
 			[](const FAsk& K,FString&) { K.Us.Systems->StopOverdrive(); return true; });
 		Add(TEXT("power.grid"),Eng,TEXT("Reactor report"),T(TEXT("Reactor report")),Crewed,
 			[](const FAsk& K,FString&) { K.Us.Systems->Report(EStation::Engineering,K.Us.Systems->ReactorReport()); return true; });
@@ -582,7 +592,12 @@ namespace SlonkOrders
 				return No.IsEmpty() ? K.Us.Systems->CheckReserve(Sys(K)) : No;
 			},
 			[Sys](const FAsk& K,FString&) { return K.Us.Systems->UseReserve(Sys(K)); });
-		Add(TEXT("power.secure"), Eng, TEXT("Secure battery"), T(TEXT("Secure emergency power")), Crewed,
+		Add(TEXT("power.secure"), Eng, TEXT("Secure battery"), T(TEXT("Secure emergency power")),
+			[Crewed](const FAsk& K)
+			{
+				const FString No=Crewed(K);
+				return No.IsEmpty() && K.Us.Systems->EmergencyLoad()==EShipSystem::Count ? FString(TEXT("The battery isn't connected, Captain.")) : No;
+			},
 			[](const FAsk& K,FString&) { K.Us.Systems->SecureReserve(); return true; });
 		Add(TEXT("power.report"), Eng, TEXT("Power report"), T(TEXT("Power report")), Crewed,
 			[](const FAsk& K,FString&)
@@ -624,8 +639,7 @@ namespace SlonkOrders
 			[CheckSystem,Sys](const FAsk& K)
 			{
 				const FString No=CheckSystem(K);
-				if (!No.IsEmpty()) { return No; }
-				return K.Us.Systems->GetSystem(Sys(K)).Integrity>0.f ? FString() : FString(TEXT("Repair that system first, Captain."));
+				return No.IsEmpty() ? K.Us.Systems->CheckDivert(Sys(K)) : No;
 			}, [Sys](const FAsk& K, FString&) { K.Us.Systems->DivertPower(Sys(K)); return true; });
 		Add(TEXT("power.even"), Eng, TEXT("Balance the power"), T(TEXT("Balance the power")), Crewed, [](const FAsk& K, FString&) { K.Us.Systems->BalancePower(); return true; });
 		Add(TEXT("repair.first"), Eng, TEXT("Repair"), [Sys](const FAsk& K) { return FString::Printf(TEXT("Repair %s first"), *UShipSystemsComponent::SystemName(Sys(K)).ToLower()); }, CheckSystem, [Sys](const FAsk& K, FString&) { K.Us.Systems->SetRepairPriority(Sys(K)); return true; });

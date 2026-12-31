@@ -31,7 +31,7 @@ A cold grid gives you 15 seconds. Heat rises while you push and takes 40 seconds
 
 The displayed **trip risk** estimates the chance of failure between now and the automatic cutoff if the load stays the same. For a fully repaired ship on its normal routes, the chance of a shield trip is about 4% in the first five seconds, 14% by ten seconds and 33% over the whole burst. Stopping early leaves the remaining heat. A damaged feed, trunk or reactor raises the hazard.
 
-On a trip, the breaker isolates the failed line and selects the backup if it works. The trunk loses 45 percentage points of condition and the reactor loses 12. The grid reduces other loads as needed. Engineering repairs the reactor and then the trunks using spare parts. Full station service restores the grid. Heat and damage survive a save, while an active overdrive order ends on reload.
+On a trip, the breaker isolates the failed line and selects the backup if it works. The trunk loses 45 percentage points of condition and the reactor loses 12. The grid reduces other loads as needed. Engineering repairs the reactor and then the trunks using spare parts. Full station service restores the grid and puts every system back on its usual line. Heat and damage survive a save, while an active overdrive order ends on reload.
 
 ### Cooling the grid
 
@@ -64,13 +64,15 @@ A ship can have working shields and still lose the power that feeds them. Ask fo
 
 A penetrating hit damages the line on the side struck, serving the compartment hit or the closest machinery if the compartment has no assigned system. A hit fully absorbed by shields leaves the lines intact. A hit also reduces the capacity of the trunk on that side. A hit in engineering or the reactor compartment can reduce the output available to both trunks. After a bypass, check the load on the other side before switching more systems onto it.
 
+If a system's line is cut and you give no order, the chief switches it to the other side after about four seconds, provided that line can carry it. Once the cut line is mended the load goes back to it. A line that is only damaged is left for you to judge. Shields that lose their power let go of their charge over ten seconds, so a quick switch saves most of it.
+
 ## Dispatching repair teams
 
 Team one starts in main engineering. Team two starts in phaser control. A nearby team can finish a small job sooner even if it works more slowly. Ask for a **“Repair report”** or read the two team rows under the breakers. An ETA means the team is still travelling. Work begins when the team arrives.
 
 The chief sends crews to damaged compartments, including individual nacelles. The ship estimates travel from the compartment centers at three meters per second along corridors and six meters per second in the lift, with a two-second wait for deck changes. ETAs run in ship time. Repeating an order preserves progress. Redirecting a team starts from its estimated location. A free team waits at its last site until another job comes up.
 
-Each team can work on one system at a time. The next casualty waits for a free team. Reactor and trunk maintenance runs separately. **“Automatic repairs”** releases both priorities. Crews finish their current jobs and take the worst remaining damage next.
+Each team can work on one system at a time. The next casualty waits for a free team. Reactor and trunk maintenance runs separately. **“Automatic repairs”** releases both priorities. Crews finish their current jobs and take the worst remaining damage next. Only failing life support interrupts a job, and never one you ordered.
 
 ## Responding to a hit
 
@@ -117,4 +119,4 @@ Substitute shields, phasers, torpedoes, warp drive, impulse engines, sensors or 
 - One transfer can move up to 50 percentage points. A donor keeps at least 50%, or 75% for life support. A feed already below the floor contributes nothing. Losing the named donor interrupts the transfer. A new valid transfer replaces the old one.
 - The battery can feed one system independently. A full charge lasts 30 simulation seconds at maximum draw. A disconnected battery recharges in 120 simulation seconds when the ship has gone eight seconds without a hit. Battery charge, conduit conditions and selected sides survive a save and reload. Cross-feeds, the temporary cable, battery connections and team assignments are temporary. Crews dispatch from their starting locations after a reload.
 - Power affects output alongside hardware condition and crew readiness. Dead equipment needs repairs before it can accept power. Restoring the feed alone cannot mend a breach.
-- Team one repairs at the chief's base rate, team two at 67% of that rate. Available crew and spare parts affect both rates. An idle team helps with the worst remaining damage. Assigning one team to the other's priority swaps their priorities. Once the systems are sound the crews can patch the hull.
+- Team one repairs at the chief's base rate, team two at 67% of that rate. Available crew and spare parts affect both rates. An idle team helps with the worst remaining damage. Failing life support comes first, and a damaged standby line comes after anything in service that is below 50%. Assigning one team to the other's priority swaps their priorities. Once the systems are sound the crews can patch the hull.

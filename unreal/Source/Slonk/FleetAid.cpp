@@ -11,7 +11,7 @@ FAidReply Ask(const FAsked& Of)
 	// (Whoever cannot help herself is no help to us; and nobody is asked to leave her own people in trouble.)
 	if (Of.Trouble != EFleetTrouble::None) { R.Answer = EAnswer::Busy; return R; }
 	// (Nor one that would have to break off as soon as she was hit.)
-	if (Of.Condition < (Of.bNeed ? 0.45f : 0.5f)) { R.Answer = EAnswer::Hurt; return R; }
+	if (Of.Condition < (Of.bNeed ? 0.45f : 0.5f) || !Of.bArmed) { R.Answer = EAnswer::Hurt; return R; }
 	if (Of.bWrong) { R.Answer = EAnswer::Wrong; return R; }
 	const bool bAtWork = Of.Task == EFleetTask::OnStation || Of.Task == EFleetTask::UnderWay;
 	// Lives that hang on her being where she is.

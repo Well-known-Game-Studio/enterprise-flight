@@ -54,6 +54,8 @@ bool UScienceScannerComponent::ActiveSweep()
 	return true;
 }
 
+double UScienceScannerComponent::SweepReachCm() const { return SweepAge<0.f ? -1. : SweepRadius*FMath::Min(1.f,SweepAge/SweepSeconds); }
+
 void UScienceScannerComponent::TickSweep(float DeltaTime)
 {
 	SweepCooldown = FMath::Max(0.f,SweepCooldown-DeltaTime);

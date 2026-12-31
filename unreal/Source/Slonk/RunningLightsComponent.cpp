@@ -324,6 +324,7 @@ bool FSlonkCabinGlass::RunTest(const FString&)
 	SlonkGlass::Pane(Part,Centre,FVector(80.,16.,50.));
 	const auto& Mesh=Part->GetMeshRef();
 	TestEqual(TEXT("four reveals and glass"),Mesh.TriangleCount(),10);
+	TestTrue(TEXT("the glass faces the way it is set"),Mesh.GetTriNormal(9).Y<-.99);
 	TestTrue(TEXT("pane recessed behind outward lip"),Mesh.GetVertex(0).Y<Mesh.GetVertex(4).Y && Mesh.GetVertex(4).Y<Centre.Y);
 	SlonkGlass::Port(Part,Centre,Centre+FVector(0.,-18.,0.),9.,10);
 	const int32 End=Mesh.MaxTriangleID();
@@ -337,6 +338,37 @@ bool FSlonkCabinGlass::RunTest(const FString&)
 		{
 			const FVector2f Coord=UV->GetElement(Indices[J]);
 			TestEqual(TEXT("window type or steady equipment"),FMath::FloorToInt(Coord.X*.5f),T<10 ? 1 : T<End ? 2 : 0);
+		}
+	}
+	return true;
+}
+
+// Every flat window of every kind of ship is set in her side and looks out of it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWindowsFaceOut, "Slonk.Vessel.WindowsFaceOut",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FSlonkWindowsFaceOut::RunTest(const FString&)
+{
+	SlonkTest::FMeeting Scene(TEXT("WindowsFaceOut"));
+	for (int32 I = 1; I <= int32(EStarshipClass::TellariteTug); ++I)
+	{
+		const auto Type = EStarshipClass(I);
+		if (Type == EStarshipClass::Visitor) { continue; }   // (Slonk.Vessel.SpaceCulture sees to those.)
+		// (Those whose windows are in the paint of their hulls, or are all round ports.)
+		const bool bPainted = Type == EStarshipClass::Constitution || Type == EStarshipClass::Miranda || Type == EStarshipClass::Excelsior || Type == EStarshipClass::Freighter
+			|| Type == EStarshipClass::OrionInterceptor || Type == EStarshipClass::TellariteCruiser;
+		for (int32 Seed = 66; Seed < 69; ++Seed)
+		{
+			const FString Label = FString::Printf(TEXT("%s %d"), SlonkDesign::ClassName(Type), Seed);
+			auto* Ship = Scene.Add(Type, *Label, FVector(10. * I, 10. * Seed, 0.), Seed);
+			Ship->Hull->bUseAsyncCooking = false;
+			Ship->Rebuild();
+			const auto Fit = SlonkGlass::Fit(Ship->GlowWarm->GetDynamicMesh()->GetMeshRef(), Ship->Hull->GetDynamicMesh()->GetMeshRef(), Ship->SizeCm);
+			if (Fit.Turned || Fit.Loose) { AddInfo(FString::Printf(TEXT("%s: the first of them at %s of her length"), *Label, *Fit.First.ToString())); }
+			TestEqual(Label + TEXT(": windows that look inward"), Fit.Turned, 0);
+			TestEqual(Label + TEXT(": windows set in nothing"), Fit.Loose, 0);
+			TestTrue(Label + TEXT(": windows in the open"), bPainted || Fit.All > Fit.Covered);
+			Scene.Ships.Pop(); Ship->Destroy();
 		}
 	}
 	return true;

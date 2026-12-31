@@ -37,7 +37,10 @@ public:
 	bool IsRegenerating() const;
 	void ApplyYardRepair(float HullFraction);
 	bool IsUnderRepair() const { return RepairDisplay>0.f; }
+	/** What is left of her thrust. With both engines gone she still has her manoeuvring thrusters. */
 	float DriveOutput() const;
+	/** One of her engines, at least, still runs: without that there is no going to warp. */
+	bool HasDrive() const { return Sectors.Output(SlonkSectors::ESystem::Drive) > 0.f; }
 	float BeamOutput() const { return Sectors.Output(SlonkSectors::ESystem::Beam); }
 	float LauncherOutput() const { return Sectors.Output(SlonkSectors::ESystem::Launcher); }
 	ASpaceVessel();

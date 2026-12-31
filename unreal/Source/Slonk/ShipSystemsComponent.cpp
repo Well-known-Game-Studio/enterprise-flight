@@ -380,20 +380,28 @@ float UShipSystemsComponent::CrewFactor() const
 
 float UShipSystemsComponent::Effectiveness(EShipSystem System) const
 {
+	return EffectAt(System, Systems[(int32)System].Power);
+}
+
+float UShipSystemsComponent::EffectAt(EShipSystem System, float Power) const
+{
 	const FShipSystemState& St = Systems[(int32)System];
 	// Power helps a working system more than a broken one; nothing runs on no power. Short-handed crews run it worse.
-	float E = St.Integrity * FMath::Min(1.4f * St.Power, 0.4f + 0.6f * St.Power) * (0.7f + 0.3f * CrewFactor());
+	float E = St.Integrity * FMath::Min(1.4f * Power, 0.4f + 0.6f * Power) * (0.7f + 0.3f * CrewFactor());
 	if (System == EShipSystem::Shields && Alert == EAlertState::Red) { E *= 1.15f; }
 	return E;
 }
 
-void UShipSystemsComponent::ApplyEffects()
+void UShipSystemsComponent::ApplyEffects(float Seconds)
 {
 	AStarshipPawn* S = Ship();
 	if (!S) { return; }
 	CacheBase();
 	const float Sh = Effectiveness(EShipSystem::Shields);
-	S->MaxShieldStrength = BaseMaxShield * FMath::Max(Sh, 0.05f);
+	// Starved of power, the generators let go of their charge a tenth of the whole each second: time to find them
+	// another line. (What a hit breaks in them is gone at once, and so is what an overdrive added.)
+	ShieldHeld = FMath::Max(Sh, FMath::Min(ShieldHeld - 0.1f * Seconds, EffectAt(EShipSystem::Shields, 1.f)));
+	S->MaxShieldStrength = BaseMaxShield * FMath::Max(ShieldHeld, 0.05f);
 	// Reinforcing a facing gives it half again at the cost of the other three; the total stays the same.
 	for (int32 i = 0; i < 4; ++i) { S->ShieldFacingMax[i] = S->MaxShieldStrength * (ReinforcedFacing < 0 ? 1.f : i == ReinforcedFacing ? 1.5f : 5.f / 6.f); S->ShieldFacing[i] = FMath::Min(S->ShieldFacing[i], S->ShieldFacingMax[i]); }
 	S->ShieldStrength = FMath::Min(S->ShieldStrength, S->MaxShieldStrength);
@@ -429,9 +437,10 @@ void UShipSystemsComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	TickRepairs(Sim);
 	TickResupply(Sim);
 	TickGrid(DeltaTime,Sim);
+	WatchBreakers(Sim);
 	UpdatePower(Sim);
 	if (bCrewModel) { TickLifeSupport(Sim); TickCrew(Sim); TickRoster(Sim, DeltaTime); }
-	ApplyEffects();
+	ApplyEffects(DeltaTime);
 	for (float& C : ReportCooldown) { C = FMath::Max(0.f, C - DeltaTime); }
 	MedicalReportCooldown = FMath::Max(0.f, MedicalReportCooldown - DeltaTime);
 	LifeSupportReportCooldown = FMath::Max(0.f, LifeSupportReportCooldown - DeltaTime);
@@ -634,7 +643,11 @@ void UShipSystemsComponent::FinishResupply()
 	bWarnedHot=false;
 	Grid=FGridCondition{};
 	Pushed=EShipSystem::Count;
-	for (auto& Pair : Lines) { Pair.Health[0]=Pair.Health[1]=1.f; }
+	// (And every load on its own line again, whoever moved it.)
+	for (int32 I=0; I<Systems.Num(); ++I) { Lines[I]=FShipConduits{}; Lines[I].Active=I%2; }
+	Moved=0;
+	for (auto& Told : LineTold) { Told[0]=Told[1]=0; }
+	ReactorTold=0;
 	for (FShipSystemState& St : Systems) { St.Integrity = 1.f; St.bRepairing=false; }
 	AssignTeams();
 	for (FHurtTold& H : Hurts) { H = FHurtTold(); }
@@ -710,8 +723,11 @@ void UShipSystemsComponent::RestoreDamage(bool bDisabled, TConstArrayView<float>
 	Pushed=EShipSystem::Count;
 	Battery = FMath::IsFinite(Charge) ? FMath::Clamp(Charge,0.f,1.f) : 0.f;
 	FeedFrom = FeedTo = Auxiliary = EShipSystem::Count;
-	for (int32 I=0; I<Systems.Num(); ++I) { Lines[I]=FShipConduits{}; Lines[I].Active=I%2; }
+	for (int32 I=0; I<Systems.Num(); ++I) { Lines[I]=FShipConduits{}; Lines[I].Active=I%2; LineTold[I][0]=LineTold[I][1]=0; DeadLine[I]=0.f; }
+	ReactorTold=0;
+	Moved=0;
 	Working[0]=Working[1]=RepairPriority=TeamTwo=EShipSystem::Count;
+	ShieldHeld = EffectAt(EShipSystem::Shields, 1.f);   // (a ship loaded on a cut line has the same moment to switch)
 	AssignTeams();
 	UpdatePower(0.f);
 }
@@ -756,6 +772,16 @@ void UShipSystemsComponent::TakeGift(const ASpaceVessel& From, const FString& At
 	}
 }
 
+float UShipSystemsComponent::Urgency(int32 Index) const
+{
+	// By what the ship feels: a line on standby costs her nothing yet, and comes
+	// after anything in service that is below half. Failing air is before all.
+	const auto& Pair=Lines[Index];
+	// (Integrity against what can be mended out here: a crippled ship's shields are as whole as they will get.)
+	const float Live=FMath::Min(Systems[Index].Integrity/FMath::Max(MendsTo(EShipSystem(Index)),.01f),Pair.Health[Pair.Active]);
+	return FMath::Min(Live,.5f+.5f*Pair.Worst())-(Index==int32(EShipSystem::LifeSupport) && Live<.5f ? 1.f : 0.f);
+}
+
 void UShipSystemsComponent::AssignTeams()
 {
 	// Reserve both valid assignments first. An idle team helps the
@@ -773,6 +799,21 @@ void UShipSystemsComponent::AssignTeams()
 	{
 		if (Working[I]==EShipSystem::Count && NeedsWork(Prior[I]) && Working[1-I]!=Prior[I]) { Working[I]=Prior[I]; }
 	}
+	// Except for the air. When it is failing and nobody is on it, the chief takes the
+	// crew with the lesser job off it, though never off one the captain gave.
+	const EShipSystem Air=EShipSystem::LifeSupport;
+	if (NeedsWork(Air) && Urgency(int32(Air))<0.f && Working[0]!=Air && Working[1]!=Air)
+	{
+		int32 Spare=INDEX_NONE;
+		float Least=-1.f;
+		for (int32 I=0; I<2; ++I)
+		{
+			const bool bOrdered=Working[I]!=EShipSystem::Count && Working[I]==(I==0 ? RepairPriority : TeamTwo);
+			const float Need=Working[I]==EShipSystem::Count ? 2.f : Urgency(int32(Working[I]));
+			if (!bOrdered && Need>Least) { Least=Need; Spare=I; }
+		}
+		if (Spare!=INDEX_NONE) { Working[Spare]=Air; }
+	}
 	for (EShipSystem& Job : Working)
 	{
 		if (Job!=EShipSystem::Count) { continue; }
@@ -780,7 +821,7 @@ void UShipSystemsComponent::AssignTeams()
 		for (int32 i=0; i<Systems.Num(); ++i)
 		{
 			const auto Sys = EShipSystem(i);
-			const float Condition=FMath::Min(Systems[i].Integrity, Lines[i].Worst());
+			const float Condition=Urgency(i);
 			if (Sys!=Working[0] && Sys!=Working[1] && NeedsWork(Sys) && Condition<Worst)
 			{
 				Worst = Condition;
@@ -910,11 +951,18 @@ void UShipSystemsComponent::OnHitAt(float Applied, float ThroughShields, const F
 	// A penetrating hit also stresses the trunk on the struck side. Only the
 	// reactor and engineering spaces can take generating capacity off line.
 	float& Trunk=LocalPoint.Y>0.0 ? Grid.Starboard : Grid.Port;
-	Trunk=FMath::Max(0.f,Trunk-Loss*1.5f);
+	// (By what the hit is worth: at half as much again, a fight on the port side left the shields under a third.)
+	Trunk=FMath::Max(0.f,Trunk-Loss);
 	if (K.Station==EStation::Engineering || K.Name==TEXT("Reactor"))
 	{
-		Grid.Reactor=FMath::Max(0.f,Grid.Reactor-Loss*3.f);
-		Report(EStation::Engineering,FString::Printf(TEXT("Reactor damaged. Rated output %.0f percent."),100.f*Grid.Reactor));
+		// (By no more than her systems lose: at three times it, one enemy abeam put out every light in a ship
+		// with half her hull left.)
+		Grid.Reactor=FMath::Max(0.f,Grid.Reactor-Loss);
+		if (const int32 Step=DamageStep(Grid.Reactor); Step>ReactorTold)
+		{
+			ReactorTold=Step;
+			Report(EStation::Engineering,FString::Printf(TEXT("Reactor damaged. Rated output %.0f percent."),100.f*Grid.Reactor),FLinearColor(1.f,.57f,.3f));
+		}
 	}
 	DamageConduit(Load,LocalPoint.Y>0.0 ? 1 : 0,Loss*8.f);
 	if (K.System != EShipSystem::Count) { DamageSystem((int32)K.System, Loss * 0.7f, K.Name); DamageSystem(PickRandomSystem(), Loss * 0.3f, FString()); }
@@ -1065,6 +1113,7 @@ float UShipSystemsComponent::WitsOf(const FCrewMember* Head, const FCrewMember* 
 void UShipSystemsComponent::DivertPower(EShipSystem To)
 {
 	if (To>=EShipSystem::Count) { return; }
+	if (const FString No=CheckDivert(To); !No.IsEmpty()) { Report(EStation::Engineering,No); return; }
 	FeedFrom = EShipSystem::Count;
 	FeedTo = To;
 	UpdatePower(0.f);

@@ -27,7 +27,9 @@ do, because a game told in text stands or falls by how it reads.
 | `FlightDisplay` | what stands over the view in flight and on foot, what is said, the loading screen |
 | `StarshipHUD` | reads the figures for the display; draws what goes with things in the view: reticle, marks, map; knows what is under the pointer |
 | `PointerLayer` | the clear pane that takes the mouse in flight; the list of orders beside what was clicked |
-| `CornerDisplay`, `CornerRows` | the tabs at the bottom right, and what stands on each |
+| `CornerDisplay`, `CornerRows` | the tabs at the bottom right, and what stands on each in words |
+| `CornerPictures`, `CornerParts` | the same tabs drawn; what both of them read of the ship and of who is about |
+| `OkudaInk`, `ShipViews.inl` | the pen that such drawings are made with, and the ship's lines from above and from the side |
 | `SlonkUIRoot` | the layers: the display at the bottom, menus over it, dialogs over those; `Message` says a thing |
 
 ### Type
@@ -151,6 +153,35 @@ list with the others, until there is something new to say.
 It turns by itself for two things: somebody means us harm (tactical), somebody waits for an answer (comms). The newest
 comes up; when it is over the display waits six seconds and goes back to where it was. A tab that the captain picks is
 left alone, for half a minute in any case and for as long as that same thing lasts; the tab that wants to be seen pulses.
+
+### The corner display, drawn
+
+The tabs are drawn as the ship's own screens are: the ship from above in the middle of a scope on Tactical, from the side
+over a column for each system on Systems, a trace of the voice on Comms, the scanners' scope and a spectrum on Science,
+the legs of the mission as a line on Mission, the system on the Map. *Text only*, in the settings (The flight display,
+Corner display drawn), has the eight rows instead. Both are given the same readings (`CornerParts.h`) and have the same
+orders, and a test holds them to it.
+
+- **It is one drawing.** `UOkudaPicture` calls a function with a pen, `FOkudaInk`, at every frame, and all that it draws is one
+  lot of triangles and one of words. There is no texture in it, so it is sharp at any size of the window, every edge has half a
+  pixel of its own to fade in, and a figure that changes makes nothing anew.
+- **What can be clicked is laid down with it.** `Touch` marks a box or a part of a ring as the place of one of the
+  readout's things: a side of the shields is the arc that is drawn there. A press counts when it comes up on the thing
+  that it went down on; while it is down, nothing on the display changes. The foot of the drawing says what a click
+  would do, or why it can not be done now.
+- **Distances go by tens.** On both scopes each ring is ten times as far off as the one within it (a hundred, where the
+  nearest and the farthest are that far apart). The edge of Tactical is where the farthest of those about us fits in, and is written
+  beside it.
+- **Names give way.** A name is put at whichever of eight places round its mark is free, a figure before a name; one that has
+  no place is left out, unless it is that of the ship we have locked. A word that is too long is set a little
+  smaller, then cut with dots. Only names are ever cut: the tests look for any other word that is.
+- **The ship is her own model.** `tools/okudagram/trace_ship_views.py` takes her outline and her lines from the views that the
+  bridge's screens are made of, and writes `ShipViews.inl`. The shuttle has outlines of her own, made by hand (`OkudaInk.cpp`).
+- **It tells no more than is known.** A contact that has not been made out has no kind and no figures of her shields or
+  hull. The drawing asks again at every frame whether she can still be seen, so a ship that cloaks is gone from it though a
+  button be held down. A trace is an arc of thirty degrees, no button, and under whoever is one.
+- **What was read stays up.** For a quarter of a minute after a scan Science has what was found, with the next thing to
+  scan on the button beside it.
 
 ## 4. Trying it
 

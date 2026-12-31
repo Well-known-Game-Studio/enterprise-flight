@@ -443,6 +443,12 @@ bool FSlonkUIEngineeringTest::RunTest(const FString&)
 	TestTrue(TEXT("second team"),Panel->ClickButton(TEXT("Team two to Warp drive")) && Sys->SecondPriority()==EShipSystem::Warp);
 	TestTrue(TEXT("restore defaults"),Panel->ClickButton(TEXT("Balance Power")) && Panel->ClickButton(TEXT("Auto Repair")) &&
 		Sys->Recipient()==EShipSystem::Count && Sys->EmergencyLoad()==EShipSystem::Count && Sys->SecondPriority()==EShipSystem::Count);
+	// A source chosen, and the board shut on it: opened again it is not kept in hand.
+	Panel->ActivateWidget();
+	TestTrue(TEXT("a source"),Panel->ClickButton(TEXT("Power from Phasers")));
+	Panel->DeactivateWidget();
+	Panel->ActivateWidget();
+	TestTrue(TEXT("is let go with the board"),Panel->ClickButton(TEXT("Power to Shields")) && Sys->Recipient()==EShipSystem::Shields && Sys->Donor()==EShipSystem::Count);
 	ULcarsPanel::StandInShip=nullptr;
 	return true;
 }

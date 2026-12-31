@@ -71,6 +71,8 @@ namespace SlonkMind
 	struct FOwn
 	{
 		float Shields = 1.f, Hull = 1.f;
+		/** She has something left to shoot with; and no engine left at all. */
+		bool bArmed = true, bAdrift = false;
 		/** What her people, and she, think of the other: -1 a sworn enemy, 1 a friend. */
 		float Regard = 0.f;
 		/** In space her people call their own. */
@@ -80,7 +82,8 @@ namespace SlonkMind
 	class SLONK_API FMind
 	{
 	public:
-		void Begin(const FNature& InNature, int32 Seed);
+		// (InSpent: how long there has been nothing aboard to fire, which is so whoever she is up against.)
+		void Begin(const FNature& InNature, int32 Seed, float InSpent = 0.f);
 		/** She was hit by the other: Share is what it took of all she can take. */
 		void Struck(float Share);
 		void Think(float Dt, const FOther& Other, const FOwn& Own);
@@ -113,6 +116,9 @@ namespace SlonkMind
 
 		const FNature& GetNature() const { return Nature; }
 		EMood GetMood() const { return Mood; }
+		float SpentFor() const { return Spent; }
+		/** Nothing she carries has been fit to fire for longer than it takes to bring power round to it. */
+		bool IsSpent() const { return Spent >= 6.f; }
 		EMove GetMove() const { return Move; }
 		bool ShieldsUp() const { return bShields; }
 		/** Her weapons are up and she means to use them. */
@@ -150,6 +156,8 @@ namespace SlonkMind
 		bool bCaught = false, bOnlyWatched = false;
 		float Taken = 0.f, SinceFirst = 1000.f, SinceStruck = 1000.f, InMood = 0.f, Patience = 0.f, ArmLeft = 0.f;
 		float LockedFor = 0.f, Content = 0.f, Truce = 0.f, Deaf = 0.f, CloakLeft = 0.f;
+		/** Seconds for which nothing she carries has been fit to fire. */
+		float Spent = 0.f;
 		int32 Refusals = 0;
 		/** How often we have said that we are going, and are still here. */
 		int32 Promises = 0;
@@ -166,6 +174,8 @@ namespace SlonkMind
 		/** The other is nearer than she will have it. */
 		bool Unwelcome(const FOther& Other, const FOwn& Own, double Margin = 1.0) const;
 		bool WouldFire(const FOther& Other) const;
+		/** She has weapons, and they work: or are only waiting for power to be brought round from the other engine, which takes some seconds. */
+		bool Able() const { return Nature.IsArmed() && !IsSpent(); }
 		/** The same, of one that has been found out: most of them had counted on the surprise. */
 		bool Dares(const FOther& Other) const { return WouldFire(Other) && !bOnlyWatched && !(bCaught && Nature.Temper != ETemper::Proud && Other.Might > 0.9f); }
 	};

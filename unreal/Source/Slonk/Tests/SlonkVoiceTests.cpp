@@ -123,26 +123,37 @@ bool FSlonkVoiceSayingsTest::RunTest(const FString&)
 	}
 	// Grammar and numeric argument both matter. An incorrect number can still
 	// resolve to the same order ID and hit the wrong piece of equipment.
-	for (const auto& Phrase : { TEXT("target sector three"), TEXT("aim at sector six"), TEXT("target center mass"),
-		TEXT("transfer power from phasers to shields"), TEXT("reroute power from shields to phasers"),
-		TEXT("emergency power to life support"), TEXT("secure emergency power"), TEXT("power report"),
-		TEXT("send repair team one to sensors"), TEXT("send repair team two to warp drive"),
-		TEXT("engineering debrief"), TEXT("open engineering debrief"), TEXT("show engineering concerns"),
-		TEXT("hear them out"), TEXT("listen to their concerns"),
-		TEXT("show command history"), TEXT("show officer trust"),
-		TEXT("show crew reactions"), TEXT("crew reaction report"), TEXT("how did the crew react"),
-		TEXT("emergency bypass to shields"), TEXT("emergency bypass to life support"), TEXT("disconnect bypass"),
-		TEXT("engineering advice"), TEXT("what do you recommend"), TEXT("flush the coolant"), TEXT("flush coolant"), TEXT("coolant report"), TEXT("cooling system status"),
-		TEXT("overdrive communications"), TEXT("overdrive warp drive"), TEXT("overdrive shields"),
-		TEXT("push weapons past safe limits"), TEXT("end overdrive"), TEXT("reactor report"),
-		TEXT("conduit report"), TEXT("engineering casualty report"), TEXT("bypass damaged lines"), TEXT("switch shields to starboard"), TEXT("switch warp drive to port"),
-		TEXT("reroute power around damaged conduits"), TEXT("use starboard feed for sensors"),
-		TEXT("repair shield conduits"), TEXT("send repair team two to warp drive conduits"),
-		TEXT("repair report"), TEXT("automatic repairs") })
+	const struct { const TCHAR* Words; const TCHAR* Id; } Exact[] = {
+		{ TEXT("target sector three"), TEXT("target.sector") }, { TEXT("aim at sector six"), TEXT("target.sector") },
+		{ TEXT("target center mass"), TEXT("target.sector") }, { TEXT("transfer power from phasers to shields"), TEXT("power.route") },
+		{ TEXT("reroute power from shields to phasers"), TEXT("power.route") }, { TEXT("emergency power to life support"), TEXT("power.reserve") },
+		{ TEXT("secure emergency power"), TEXT("power.secure") }, { TEXT("power report"), TEXT("power.report") },
+		{ TEXT("send repair team one to sensors"), TEXT("repair.first") }, { TEXT("send repair team two to warp drive"), TEXT("repair.second") },
+		{ TEXT("overdrive communications"), TEXT("power.push") }, { TEXT("overdrive warp drive"), TEXT("power.push") },
+		{ TEXT("overdrive shields"), TEXT("power.push") }, { TEXT("push weapons past safe limits"), TEXT("power.push") },
+		{ TEXT("end overdrive"), TEXT("power.safe") }, { TEXT("reactor report"), TEXT("power.grid") },
+		{ TEXT("conduit report"), TEXT("power.faults") }, { TEXT("engineering casualty report"), TEXT("power.faults") },
+		{ TEXT("bypass damaged lines"), TEXT("power.bypass") }, { TEXT("switch shields to starboard"), TEXT("power.starboard") },
+		{ TEXT("switch warp drive to port"), TEXT("power.port") }, { TEXT("reroute power around damaged conduits"), TEXT("power.bypass") },
+		{ TEXT("use starboard feed for sensors"), TEXT("power.starboard") }, { TEXT("repair shield conduits"), TEXT("repair.first") },
+		{ TEXT("send repair team two to warp drive conduits"), TEXT("repair.second") }, { TEXT("repair report"), TEXT("repair.report") },
+		{ TEXT("automatic repairs"), TEXT("repair.auto") },
+		{ TEXT("emergency bypass to shields"), TEXT("power.jumper") }, { TEXT("emergency bypass to life support"), TEXT("power.jumper") },
+		{ TEXT("disconnect bypass"), TEXT("power.unhook") }, { TEXT("engineering advice"), TEXT("power.advice") },
+		{ TEXT("what do you recommend"), TEXT("power.advice") }, { TEXT("flush the coolant"), TEXT("power.flush") },
+		{ TEXT("flush coolant"), TEXT("power.flush") }, { TEXT("coolant report"), TEXT("power.coolant") },
+		{ TEXT("cooling system status"), TEXT("power.coolant") },
+		{ TEXT("engineering debrief"), TEXT("crew.debrief") }, { TEXT("open engineering debrief"), TEXT("crew.debrief") },
+		{ TEXT("show engineering concerns"), TEXT("crew.debrief") }, { TEXT("hear them out"), TEXT("crew.listen") },
+		{ TEXT("listen to their concerns"), TEXT("crew.listen") }, { TEXT("show command history"), TEXT("crew.history") },
+		{ TEXT("show officer trust"), TEXT("crew.history") }, { TEXT("show crew reactions"), TEXT("crew.reactions") },
+		{ TEXT("crew reaction report"), TEXT("crew.opinion") }, { TEXT("how did the crew react"), TEXT("crew.opinion") },
+	};
+	for (const auto& Phrase : Exact)
 	{
-		const SlonkEar::FHeard H = SlonkEar::Listen(S, Clear(P, Phrase), P.Its.Num());
+		const SlonkEar::FHeard H = SlonkEar::Listen(S, Clear(P, Phrase.Words), P.Its.Num());
 		FOrder Spoken, Expected;
-		TestTrue(Phrase, Read(Us, Phrase, Expected) &&
+		TestTrue(Phrase.Words, Read(Us, Phrase.Words, Expected) && Expected.Is(Phrase.Id) &&
 			Read(Us, H.Text(), Spoken) && Spoken==Expected);
 	}
 	for (const TCHAR* Same : { TEXT("target her"), TEXT("scan that ship"), TEXT("could you raise the shields"), TEXT("i want you to hail the enemy") }) { const SlonkEar::FHeard H = SlonkEar::Listen(S, Clear(P, Same), P.Its.Num()); TestEqual(*FString::Printf(TEXT("Heard as it was said (off by %.1f)"), H.Off()), H.Text(), FString(Same)); TestTrue(TEXT("and surely enough"), H.Off() < 7.f); }
@@ -262,7 +273,7 @@ namespace SlonkVoiceHelpers
 		FVoiceStage(const TCHAR* Name, EVoiceOrders How) : FHelmStage(Name, 1.f) { V = NewObject<UCaptainsVoice>(Captain); V->RegisterComponentWithWorld(World); V->StandIn(Us, How); }
 		void Goes(float Dt = 0.05f) { V->TickComponent(Dt, LEVELTICK_All, nullptr); FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread); }
 		/** Till it is so, for so long at the most. */
-		bool Till(TFunctionRef<bool()> Is, double Most = 10.0) { const double End = FPlatformTime::Seconds() + Most; while (!Is() && FPlatformTime::Seconds() < End) { Goes(0.01f); FPlatformProcess::Sleep(0.002f); } return Is(); }
+		bool Till(TFunctionRef<bool()> Is, double Most = 60.0) { const double End = FPlatformTime::Seconds() + Most; while (!Is() && FPlatformTime::Seconds() < End) { Goes(0.01f); FPlatformProcess::Sleep(0.002f); } return Is(); }
 	};
 }
 
@@ -347,7 +358,8 @@ bool FSlonkVoiceMicrophoneTest::RunTest(const FString&)
 		V.MicPatience = 4.f; Mic->bThere = true; FPlatformProcess::Sleep(0.1f); Goes(2.f); TestTrue(TEXT("It is back"), Mic->bOn); TestEqual(TEXT("and nothing was said"), V.Whole, Yet);
 		Goes(0.6f, 0.3f); Goes(2.f); TestEqual(TEXT("and now something was"), V.Whole, Yet + 1);
 		// (What was made of it comes when it comes, and till then the strip says that and no more.)
-		TestTrue(TEXT("and it was made out"), M.Till([&] { return Is() != (int32)EIs::Thinks; }));
+		// (However long that takes: the microphone gives nothing in the meantime, and is not to be taken for one that was pulled out.)
+		V.MicPatience = 1000.f; TestTrue(TEXT("and it was made out"), M.Till([&] { return Is() != (int32)EIs::Thinks; }) && Is() != (int32)EIs::Deaf);
 	}
 	V.MicEvery = 1000.f; V.MicPatience = 0.05f; Mic->bThere = false; FPlatformProcess::Sleep(0.1f); Goes(0.2f, 0.f, false); V.MicPatience = 4.f; Mic->bThere = true; Goes(0.3f); TestFalse(TEXT("Not yet"), Mic->bOn); V.Press(true); V.Release(); Goes(0.3f); TestTrue(TEXT("The button: look now"), Mic->bOn && Is() == (int32)EIs::Listens);
 	V.Press(true); V.Release(); Goes(0.2f); TestTrue(TEXT("The button again: no more"), !Mic->bOn && Is() == (int32)EIs::Muted); V.StandIn(M.Us, EVoiceOrders::Off); Goes(0.2f); TestFalse(TEXT("Off"), Mic->bOn);

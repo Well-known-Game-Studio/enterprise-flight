@@ -34,7 +34,7 @@ The grid rings are labelled in km, AU or light-years to suit. A tick marks what 
 
 ## Settings
 
-Settings, from the main computer, picks the typeface (Antonio for headings and figures with Roboto to read, or either throughout), how much the panels move (full, quick or not at all), how far out the ground is drawn in detail (near to the horizon), the warp view, the overlays, what the mouse does in flight and whether the corner display turns by itself. All but the warp view and the overlays are kept between sessions.
+Settings, from the main computer, picks the typeface (Antonio for headings and figures with Roboto to read, or either throughout), how much the panels move (full, quick or not at all), how far out the ground is drawn in detail (near to the horizon), the warp view, the overlays, what the mouse does in flight, and whether the corner display is drawn or in words and turns by itself. All but the warp view and the overlays are kept between sessions.
 
 ## The flight display
 
@@ -51,6 +51,8 @@ At the bottom right is the corner display: the map, and a tab for each station.
 | Science | the sweep, a probe, and what there is to scan |
 | Mission | what we are about and where (lay in a course), the board and the messages |
 
-"..." at the end of a row opens the list of everything that can be ordered of that ship or place, and "6 more" the board that has the rest. Tactical comes up by itself when somebody means us harm, and Comms when somebody waits for an answer; that, and whether the mouse is a pointer or flies the ship, is in the settings.
+It is drawn like the ship's own screens; the settings have it in words only. Point at a thing on it and the foot says what a click does, or why it can not be done now.
+
+"..." beside a thing opens the list of everything that can be ordered of that ship or place, and "6 more" the board that has the rest. Tactical comes up by itself when somebody means us harm, and Comms when somebody waits for an answer; that, and whether the mouse is a pointer or flies the ship, is in the settings.
 
 How all this was designed is in [ui-design.md](ui-design.md).
