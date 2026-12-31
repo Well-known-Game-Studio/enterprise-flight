@@ -176,7 +176,12 @@ orders, and a test holds them to it.
   no place is left out, unless it is that of the ship we have locked. A word that is too long is set a little
   smaller, then cut with dots. Only names are ever cut: the tests look for any other word that is.
 - **The ship is her own model.** `tools/okudagram/trace_ship_views.py` takes her outline and her lines from the views that the
-  bridge's screens are made of, and writes `ShipViews.inl`.
+  bridge's screens are made of, and writes `ShipViews.inl`. The shuttle has outlines of her own, made by hand (`OkudaInk.cpp`).
+- **It tells no more than is known.** A contact that has not been made out has no kind and no figures of her shields or
+  hull. The drawing asks again at every frame whether she can still be seen, so a ship that cloaks is gone from it though a
+  button be held down. A trace is an arc of thirty degrees, no button, and under whoever is one.
+- **What was read stays up.** For a quarter of a minute after a scan Science has what was found, with the next thing to
+  scan on the button beside it.
 
 ## 4. Trying it
 

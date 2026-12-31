@@ -158,7 +158,9 @@ namespace SlonkCorner
 			Pen.Ship(Hull, At, Len, true, Sky, Navy, 1.f);
 			// Who is about, where they are now: whoever is locked last, over the others.
 			Pen.Keep(FSlateRect(At.X - 34.f, At.Y - 58.f, At.X + 34.f, At.Y + 58.f)); struct FMark { const FBlip* B; V2 P; double Far; float Over, Way; }; TArray<FMark, TInlineAllocator<24>> Marks;
-			for (const FBlip& B : N->Blips) { const AActor* A = B.Of.Get(); if (!A || (!B.bTrace && !StillSeen(*S, *A))) { continue; } FMark M; M.B = &B; M.Far = UContactWatchComponent::RangeCm(S, A); float Way_ = BearingOf(*S, *A, &M.Over); if (B.bTrace) { Way_ = FMath::RoundToFloat(Way_ / 30.f) * 30.f; } M.Way = Way_; M.P = At + FOkudaInk::Way(Way_) * (B.bTrace ? R - 12.f : FarOut(M.Far, 1.0e5, N->Reach, Inner, R - 8.f)); Marks.Add(M); Pen.Keep(FSlateRect(M.P.X - 5.f, M.P.Y - 5.f, M.P.X + 5.f, M.P.Y + 5.f)); }
+			for (const FBlip& B : N->Blips) { const AActor* A = B.Of.Get(); if (!A || (B.bTrace ? SlonkCloak::Observe(A, S) == SlonkCloak::EContact::Lost : !StillSeen(*S, *A))) { continue; } FMark M; M.B = &B; M.Far = UContactWatchComponent::RangeCm(S, A); float Way_ = BearingOf(*S, *A, &M.Over); if (B.bTrace) { Way_ = FMath::RoundToFloat(Way_ / 30.f) * 30.f; } M.Way = Way_; M.P = At + FOkudaInk::Way(Way_) * (B.bTrace ? R - 12.f : FarOut(M.Far, 1.0e5, N->Reach, Inner, R - 8.f)); Marks.Add(M); Pen.Keep(FSlateRect(M.P.X - 5.f, M.P.Y - 5.f, M.P.X + 5.f, M.P.Y + 5.f)); }
+			// (A trace is no button: it is under whoever can be clicked.)
+			for (const FMark& M : Marks) { if (M.B->bTrace) { Pen.Touch(M.B->Which, M.P, 0.f, 9.f); } }
 			for (int32 i = Marks.Num() - 1; i >= 0; --i)
 			{
 				const FMark& M = Marks[i]; const FBlip& B = *M.B; const bool bOver = Pen.Under == B.Which; const FLinearColor C = bOver ? Brighter(B.Color, 0.3f) : B.Color;
@@ -167,7 +169,7 @@ namespace SlonkCorner
 				if (B.bTrace) { Pen.Arc(At, R - 12.f, M.Way - 15.f, M.Way + 15.f, Clear(C, 0.8f), 2.5f); } else { Pen.Head(M.P, HeadingOf(*S, *B.Of), C, B.bOn || B.bFoe ? 5.5f : 4.5f); }
 				// Well over us or under: a stroke that way.
 				if (FMath::Abs(M.Over) > 20.f && !B.bTrace) { const float Y = M.Over > 0.f ? -1.f : 1.f; Pen.Line(M.P + V2(-3.f, Y * 8.f), M.P + V2(3.f, Y * 8.f), Clear(C, 0.8f), 1.f); }
-				if (B.bOn) { Pen.Corners(M.P, 9.f, Orange); } Pen.Touch(B.Which, M.P, 0.f, 9.f);
+				if (B.bOn) { Pen.Corners(M.P, 9.f, Orange); } if (!B.bTrace) { Pen.Touch(B.Which, M.P, 0.f, 9.f); }
 			}
 			Pen.KeepIn(At, R - 1.f); for (const FMark& M : Marks) { const FBlip& B = *M.B; const bool bMust = B.bOn || Pen.Under == B.Which; Pen.Name(B.Name, M.P, B.bOn ? 12.f : 8.f, Small, B.Color, FSlateRect(2.f, 2.f, 214.f, 222.f), bMust, bMust || B.bFoe ? (B.bTrace ? FString(TEXT("bearing only")) : SlonkWatch::SayRange(M.Far)) : FString(), Dim); }
 			// The column: the banks, the tubes, and whom they are for.
@@ -354,8 +356,9 @@ namespace SlonkCorner
 		if (Of || N->bBusy)
 		{
 			const APlanetBody* P = Cast<APlanetBody>(Of); const ASpaceVessel* V = Cast<ASpaceVessel>(Of); N->Name = Brief(First(T ? T->Name : V ? UContactWatchComponent::Label(&Us, Of) : Scan->GetTargetLabel())); N->Color = T && T->Rank == 1 && !N->bBusy ? Dim : Gold;
-			const FScanRecord* R = Log && Of ? Log->Find(UScienceScannerComponent::KeyFor(Of, V ? V->GetDisplayName() : T ? T->Name : Scan->GetTargetLabel())) : nullptr; N->bDone = T && T->Rank == 2 && R; if (R && N->bDone) { N->Facts = R->Facts; }
-			N->About = N->bHeld ? Scan->GetStatusText() : N->bBusy ? FString(TEXT("being scanned")) : N->bDone && N->Facts.Num() ? N->Facts[0] : T && T->Rank == 0 ? FString(TEXT("not in the log yet")) : T ? H_->FormatDistance(T->Far) + TEXT(" off") : FString();
+			// (Landed, it is about the ground, which has an entry of its own. What was read last may be out of reach by now, and is in the log all the same.)
+			const bool bGround = bDown && P; const FScanRecord* R = Log && Of ? Log->Find(UScienceScannerComponent::KeyFor(Of, bGround ? P->GetDisplayName() + TEXT(" surface") : V ? V->GetDisplayName() : T ? T->Name : Scan->GetTargetLabel())) : nullptr; N->bDone = R && (bGround || (T ? T->Rank == 2 : !V || UContactWatchComponent::KnownOf(&Us, V) == EContactKnown::Name)); if (R && N->bDone) { N->Facts = R->Facts; }
+			N->About = N->bHeld ? Scan->GetStatusText() : N->bBusy ? FString(TEXT("being scanned")) : N->bDone && N->Facts.Num() ? N->Facts[0] : bGround ? FString(TEXT("not surveyed yet")) : T && T->Rank == 0 ? FString(TEXT("not in the log yet")) : T ? H_->FormatDistance(T->Far) + TEXT(" off") : FString();
 			if (P) { N->bLight = true; BandsOf(*P, N->Bands); } else if (const AStarBody* Star = Cast<AStarBody>(Of)) { const AStarSystem* S = AStarSystem::Nearest(Us.GetWorld(), Star->GetActorLocation()); static const float K[] = { 3200.f, 4600.f, 5780.f, 6800.f, 9000.f, 14000.f, 5780.f }; N->bLight = true; N->Kelvin = K[FMath::Clamp(S ? (int32)S->StarClass : 2, 0, 6)]; }
 			if (N->bBusy) { Out.Put(FCornerCell(TEXT("Stop"), FString(), Orange).Does(FOrder(TEXT("scan.stop"))), X, 134.f, (Wide - 3.f) * 0.5f, 25.f); }
 			// (With what was found of the one still up, the button is for the next.)
