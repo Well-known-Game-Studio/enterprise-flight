@@ -13,6 +13,7 @@
 #include "Engine/World.h"
 #include "Misc/App.h"
 #include "StarshipPlayerController.h"
+#include "VoiceStrip.h"
 
 USlonkUIRoot::USlonkUIRoot()
 {
@@ -40,8 +41,9 @@ void USlonkUIRoot::MakeStacks()
 	Pointer = CreateWidget<UPointerLayer>(this, UPointerLayer::StaticClass());
 	Flight = CreateWidget<UFlightDisplay>(this, UFlightDisplay::StaticClass());
 	Corner = CreateWidget<UCornerDisplay>(this, UCornerDisplay::StaticClass());
+	Strip = CreateWidget<UVoiceStrip>(this, UVoiceStrip::StaticClass());
 	Orders = CreateWidget<UOrderList>(this, UOrderList::StaticClass());
-	for (UWidget* W : { (UWidget*)Pointer, (UWidget*)Flight, (UWidget*)Corner, (UWidget*)Orders })
+	for (UWidget* W : { (UWidget*)Pointer, (UWidget*)Flight, (UWidget*)Corner, (UWidget*)Strip, (UWidget*)Orders })
 	{
 		if (UOverlaySlot* S = W ? Root->AddChildToOverlay(W) : nullptr) { S->SetHorizontalAlignment(HAlign_Fill); S->SetVerticalAlignment(VAlign_Fill); }
 	}

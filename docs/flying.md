@@ -75,7 +75,15 @@ Whoever would rather fly with the mouse all the time can have that in the settin
 
 The nav target is the pulsing ring with four ticks (white to blue), the weapons lock the orange corner box.
 
-The helm takes orders in words as well, from the console for now: `ship say twenty degrees to port`, `ship say come to 213 mark 15`, `ship say ahead one quarter`, `ship say put our nose on the station`, `ship say belay that`.
+## By voice
+
+Say it as you would on the bridge: "twenty degrees to port", "come to 213 mark 15", "ahead one quarter", "put our nose on the station", "hail the Long Haul", "red alert, raise shields", "belay that". Choose it first in the settings (The flight display, Orders by voice): *while held* listens while Left Ctrl or the Voice button at the foot of the view is held, or to the next thing said after either is touched; *all the time* needs no hands at all.
+
+What was heard stands beside the button. If the bridge is not sure it asks "Did you say...?", which is answered with "yes" or "no", said or pressed. It never fires or lowers the shields on a guess. All of it is made out on your own computer, and nothing is kept or sent anywhere. [How it works](voice-design.md).
+
+The same words can be typed in the console: `ship say come to 213 mark 15`.
+
+## The console
 
 Everything else is a console command: press the backtick key (`` ` ``) to open the console and type `ship` followed by the command. `ship help` lists them; the ones used most are `ship nav target <name>`, `ship nav filter <kind>`, `ship autopilot warp|impulse|off`, `ship warpvis classic|real`, `ship camera <view>`, `ship systems`, `ship hover <m> [canyon]`, `ship terrain goto <feature> <altitude m>`, `ship cscale <0..1>` and `ship shipwarp` (sends the nearest patrol ship to warp).
 

@@ -1,5 +1,6 @@
 #include "StarshipPlayerController.h"
 
+#include "CaptainsVoice.h"
 #include "EnhancedInputComponent.h"
 #include "GameClock.h"
 #include "EnhancedInputSubsystems.h"
@@ -40,7 +41,11 @@ AStarshipPlayerController::AStarshipPlayerController()
 {
 	bShowMouseCursor = false;
 	PrimaryActorTick.bCanEverTick = true;
+	Voice = CreateDefaultSubobject<UCaptainsVoice>(TEXT("Voice"));
 }
+
+void AStarshipPlayerController::OnVoiceStarted() { Voice->Press(); }
+void AStarshipPlayerController::OnVoiceCompleted() { Voice->Release(); }
 
 AStarshipPawn* AStarshipPlayerController::GetStarship() const
 {
@@ -141,6 +146,7 @@ void AStarshipPlayerController::CreateDefaultInputAssets()
 	Ensure(IA_Vertical, TEXT("IA_Vertical"), EInputActionValueType::Axis1D);
 	Ensure(IA_OrbitHold, TEXT("IA_OrbitHold"), EInputActionValueType::Boolean);
 	Ensure(IA_TractorBeam, TEXT("IA_TractorBeam"), EInputActionValueType::Boolean);
+	Ensure(IA_Voice, TEXT("IA_Voice"), EInputActionValueType::Boolean);
 	Ensure(IA_ThrusterFore, TEXT("IA_ThrusterFore"), EInputActionValueType::Axis1D);
 	Ensure(IA_ThrusterSide, TEXT("IA_ThrusterSide"), EInputActionValueType::Axis1D);
 	Ensure(IA_CycleNavFilter, TEXT("IA_CycleNavFilter"), EInputActionValueType::Boolean);
@@ -271,6 +277,7 @@ void AStarshipPlayerController::CreateDefaultInputAssets()
 	MapNegated(Ctx, IA_Vertical, EKeys::PageDown);
 	Map(Ctx, IA_OrbitHold, EKeys::O);
 	Map(Ctx, IA_TractorBeam, EKeys::B);
+	Map(Ctx, IA_Voice, EKeys::LeftControl);
 	// Reaction control thrusters: arrow keys translate the hull (hold), fore/aft and port/starboard.
 	Map(Ctx, IA_ThrusterFore, EKeys::Up);
 	MapNegated(Ctx, IA_ThrusterFore, EKeys::Down);
@@ -370,6 +377,8 @@ void AStarshipPlayerController::SetupInputComponent()
 	EIC->BindAction(IA_ThrusterSide, ETriggerEvent::Completed, this, &AStarshipPlayerController::OnThrusterSideReleased);
 	EIC->BindAction(IA_OrbitHold, ETriggerEvent::Started, this, &AStarshipPlayerController::OnOrbitHold);
 	EIC->BindAction(IA_TractorBeam, ETriggerEvent::Started, this, &AStarshipPlayerController::OnTractorBeam);
+	EIC->BindAction(IA_Voice, ETriggerEvent::Started, this, &AStarshipPlayerController::OnVoiceStarted);
+	EIC->BindAction(IA_Voice, ETriggerEvent::Completed, this, &AStarshipPlayerController::OnVoiceCompleted);
 	EIC->BindAction(IA_ToggleWarpVisuals, ETriggerEvent::Started, this, &AStarshipPlayerController::OnToggleWarpVisuals);
 	EIC->BindAction(IA_CycleNavFilter, ETriggerEvent::Started, this, &AStarshipPlayerController::OnCycleNavFilter);
 	EIC->BindAction(IA_Autopilot, ETriggerEvent::Started, this, &AStarshipPlayerController::OnAutopilot);

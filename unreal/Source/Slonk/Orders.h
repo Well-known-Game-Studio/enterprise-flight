@@ -30,6 +30,10 @@ namespace SlonkOrders
 		bool Is(const TCHAR* What) const { return Id == What; }
 	};
 
+	/** One that cannot be taken back: a shot, the shields down, words to somebody on the channel. */
+	SLONK_API bool IsGrave(const FOrder& Order);
+	/** Several, as one sentence: "Raise shields, and come to 213 mark 15". */
+	SLONK_API FString SayAll(AStarshipPawn& Us, const TArray<FOrder>& Orders);
 	/** What there is to be said against it just now; nothing, when it can be given. */
 	SLONK_API FString Why(AStarshipPawn& Us, const FOrder& Order);
 	/** Give it. Who carries it out says so (bAloud), or why not; false when it is not done. */

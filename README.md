@@ -41,7 +41,7 @@ This is a flyable piece of the Star Trek galaxy in Unreal Engine 5.8, at its rea
 
 ## Playing it
 
-Unpack a [release](https://github.com/Well-known-Game-Studio/enterprise-flight/releases) and run `Slonk.exe`. Click a ship or a world for what can be ordered of it, and the empty sky to turn there; hold the right mouse button to steer. W and S are the throttle, J is warp, P is the autopilot, and H shows every other key. [Flying](docs/flying.md) is the place to start. It needs Windows 10 or 11 and a graphics card with DirectX 12 and shader model 6, and was made on a fast one. The first visit to a world takes longest, while its land is worked out.
+Unpack a [release](https://github.com/Well-known-Game-Studio/enterprise-flight/releases) and run `Slonk.exe`. Click a ship or a world for what can be ordered of it, and the empty sky to turn there; hold the right mouse button to steer. Or say it: orders can be [given by voice](docs/flying.md#by-voice). W and S are the throttle, J is warp, P is the autopilot, and H shows every other key. [Flying](docs/flying.md) is the place to start. It needs Windows 10 or 11 and a graphics card with DirectX 12 and shader model 6, and was made on a fast one. The first visit to a world takes longest, while its land is worked out.
 
 To build it from source you need Unreal Engine 5.8: see [building it](docs/building.md).
 
@@ -60,5 +60,7 @@ To build it from source you need Unreal Engine 5.8: see [building it](docs/build
 The Enterprise hull flown in the space test is the one paid asset in the project: "U.S.S. Enterprise NCC-1701-A" (https://skfb.ly/6RsXJ) by Major Stress is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/). The way people walk, run and jump is from the clips of Epic Games' Game Animation Sample. Everything else is made for this project, nearly all of it by its own scripts and code.
 
 The Star Trek VI bridge set in `blender/bridge-st6` was modelled from scratch using Donny Versiga's renders of the 2293 Enterprise-A bridge as reference, view for view (https://www.artstation.com/artwork/YeNkG3). None of his files are used; his work set the layout, proportions and look that the set is measured against. Thank you, Donny.
+
+Orders by voice are heard with `stt_en_conformer_ctc_small` by NVIDIA, under Creative Commons Attribution 4.0 (https://creativecommons.org/licenses/by/4.0/), converted to ONNX and quantized to 8 bits by the sherpa-onnx project ([more](docs/voice-design.md#5-the-net)).
 
 The LCARS panels' condensed typeface is Antonio by Vernon Adams and the Antonio Project Authors, under the SIL Open Font License 1.1 (`unreal/Content/UI/Fonts/OFL.txt`).

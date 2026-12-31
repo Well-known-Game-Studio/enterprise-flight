@@ -111,6 +111,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input|Actions") TObjectPtr<UInputAction> IA_Vertical;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input|Actions") TObjectPtr<UInputAction> IA_OrbitHold;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input|Actions") TObjectPtr<UInputAction> IA_TractorBeam;
+	/** Held to give an order by voice, or only touched before one. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input|Actions") TObjectPtr<UInputAction> IA_Voice;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input|Actions") TObjectPtr<UInputAction> IA_ThrusterFore;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input|Actions") TObjectPtr<UInputAction> IA_ThrusterSide;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input|Actions") TObjectPtr<UInputAction> IA_CycleNavFilter;
@@ -171,6 +173,8 @@ public:
 	/** "pointer click 0.5 0.4 [right]", "pointer move 0.2 0.3", "pointer drag 0.5 0.5 200 0 right", "pointer pick Vulcan": the mouse's own
 	 *  events, at a place in the window (from 0 to 1), as if it had been moved and pressed. What there is to say against it. */
 	FString PointerCommand(const TArray<FString>& Args);
+	/** Orders by voice: what listens for them. */
+	class UCaptainsVoice* GetVoice() const { return Voice; }
 	/** So far that a press is a drag and no click (pixels). */
 	static constexpr double ClickSlack = 8.0;
 	UPROPERTY() TObjectPtr<class USlonkUIRoot> UIRoot;
@@ -245,6 +249,9 @@ protected:
 	void OnThrusterSideReleased(const FInputActionValue& Value);
 	void OnOrbitHold();
 	void OnTractorBeam();
+	void OnVoiceStarted();
+	void OnVoiceCompleted();
+	UPROPERTY() TObjectPtr<UCaptainsVoice> Voice;
 	void OnCycleNavFilter();
 	void OnAutopilot();
 	void OnShuttle();

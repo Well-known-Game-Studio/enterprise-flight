@@ -9,6 +9,10 @@
 #include "LcarsTheme.h"
 #include "SlonkSettings.generated.h"
 
+/** Orders by voice (CaptainsVoice.h): none, while a key or the button is held, or whatever is said. */
+UENUM()
+enum class EVoiceOrders : uint8 { Off, Held, Always };
+
 UCLASS()
 class SLONK_API USlonkSettingsSaveGame : public USaveGame
 {
@@ -31,6 +35,8 @@ public:
 	UPROPERTY() uint8 MouseFlies = 0;
 	/** 1: the corner display stays on the tab that was picked, whatever there is to be seen on another. */
 	UPROPERTY() uint8 CornerStays = 0;
+	/** EVoiceOrders. */
+	UPROPERTY() uint8 Voice = 0;
 };
 
 /** Loads the settings at start-up, applies them, and saves on every change. */
@@ -61,6 +67,9 @@ public:
 	/** Whether the corner display changes to another tab by itself, when that has something that will not wait. */
 	bool DoesCornerTurn() const { return bCornerTurns; }
 	void SetCornerTurns(bool bDoes);
+	/** Whether orders are taken by voice, and when the microphone listens for them. */
+	EVoiceOrders GetVoice() const { return Voice; }
+	void SetVoice(EVoiceOrders InVoice);
 	/** What a player who has not chosen gets. */
 	static constexpr int32 DefaultGroundDetail = 3;
 
@@ -70,5 +79,6 @@ private:
 	ELcarsMotion Motion = ELcarsMotion::Full;
 	int32 GroundDetail = DefaultGroundDetail;
 	bool bPointer = true, bCornerTurns = true;
+	EVoiceOrders Voice = EVoiceOrders::Off;
 	static const TCHAR* SlotName;
 };

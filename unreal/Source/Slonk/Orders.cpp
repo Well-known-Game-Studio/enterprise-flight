@@ -458,6 +458,14 @@ namespace SlonkOrders
 	EStation Whose(const FOrder& O) { const FKind* K = Find(O.Id); return K ? K->To : EStation::Operations; }
 	FString Say(AStarshipPawn& Us, const FOrder& O) { const FKind* K = Find(O.Id); return K ? K->Say(Asked(Us, O)) : FString(); }
 
+	bool IsGrave(const FOrder& O) { for (const TCHAR* X : { TEXT("weapons.phasers"), TEXT("weapons.torpedo"), TEXT("shields.down"), TEXT("alert.green"), TEXT("hail.say"), TEXT("company.order"), TEXT("dark.accuse") }) { if (O.Is(X)) { return true; } } return false; }
+
+	FString SayAll(AStarshipPawn& Us, const TArray<FOrder>& All)
+	{
+		FString Out; for (int32 i = 0; i < All.Num(); ++i) { FString One = Say(Us, All[i]); if (i > 0 && !One.IsEmpty()) { One[0] = FChar::ToLower(One[0]); Out += i == All.Num() - 1 ? TEXT(", and ") : TEXT(", "); } Out += One; }
+		return Out;
+	}
+
 	FString Short(AStarshipPawn& Us, const FOrder& O)
 	{
 		const FKind* K = Find(O.Id); if (!K) { return FString(); }

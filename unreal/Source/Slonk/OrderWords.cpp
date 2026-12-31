@@ -917,7 +917,7 @@ namespace SlonkOrders
 		}
 		void Any(int32 F, int32 T, const TCHAR* Of) { for (const FString& W : Split(Of)) { Words(F, T, W); } }
 		/** What is only manners may stand here, as often as anybody likes. */
-		void Manners(int32 At) { bool bHad = false; Mannered.Add(At, &bHad); if (!bHad) { Any(At, At, TEXT("the|a|our|us")); const int32 M = S.State(); S.Pass(At, M, 1.5f); Any(M, At, TEXT("please|now|just|and|then")); } }
+		void Manners(int32 At) { bool bHad = false; Mannered.Add(At, &bHad); if (!bHad) { const int32 M = S.State(); S.Pass(At, M, 1.5f); Any(M, At, TEXT("please|now|just|and|then")); } }
 
 		void Digit(int32 F, int32 T) { Any(F, T, TEXT("zero|one|two|three|four|five|six|seven|eight|nine|niner|oh")); }
 		void Over(int32 F, int32 T) { Any(F, T, TEXT("ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen")); const int32 M = S.State(); Any(F, M, TEXT("twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety")); S.Pass(M, T); Any(M, T, TEXT("one|two|three|four|five|six|seven|eight|nine")); }
@@ -967,8 +967,12 @@ namespace SlonkOrders
 			{
 				const FNode& N = P[i]; const int32 Next = i == P.Num() - 1 ? T : S.State(); Manners(At);
 				if (N.Maybe.Num() > 0) { const int32 In = S.State(); S.Pass(At, In); Phrase(N.Maybe, In, Next); S.Pass(At, Next); }
-				else if (!N.Slot.IsEmpty()) { Slot(N.Slot, At, Next); }
-				else { for (const TArray<FString>& X : N.Any) { Words(At, Next, FString::Join(X, TEXT(" "))); } }
+				else
+				{
+					// ("The" is before something, or it was not "the".)
+					const int32 It = S.State(); S.Pass(At, It); Any(At, It, TEXT("the|a|our|us"));
+					if (!N.Slot.IsEmpty()) { Slot(N.Slot, It, Next); } else { for (const TArray<FString>& X : N.Any) { Words(It, Next, FString::Join(X, TEXT(" "))); } }
+				}
 				At = Next;
 			}
 		}
@@ -1002,7 +1006,7 @@ namespace SlonkOrders
 			for (const Heard::FRule& R : Heard::Rules()) { All(R.Ways, Order, Done); }
 			Turns(Order, Done);
 			// Somebody is told something, or is to do something.
-			const int32 Told = S.State(), Whom = S.State(), What = S.State(); Any(Order, Told, TEXT("tell|ask|order|signal|inform|warn|advise|instruct")); Manners(Told); Things(Told, Whom); Any(Told, Whom, TEXT("klingons|romulans|orions|their captain|her captain")); S.Pass(Whom, What); Any(Whom, What, TEXT("to|that"));
+			const int32 Told = S.State(), Whom = S.State(), What = S.State(); Any(Order, Told, TEXT("tell|ask|order|signal|inform|warn|advise|instruct")); Manners(Told); { const int32 It = S.State(); S.Pass(Told, It); Any(Told, It, TEXT("the|our")); Things(It, Whom); } Any(Told, Whom, TEXT("klingons|romulans|orions|their captain|her captain")); S.Pass(Whom, What); Any(Whom, What, TEXT("to|that"));
 			const int32 Us = S.State(); Calls(Told, Us); S.Say(Us, Order, TEXT("to"), TEXT("to~"));
 			for (const Heard::FWordsTo& X : Heard::ToStrangers()) { All(X.Ways, What, Done); } for (const Heard::FWordsTo& X : Heard::ToFriends()) { All(X.Ways, What, Done); }
 			for (const bool b : { true, false }) { All(Heard::ToTraps(b), What, Done); } static const TArray<FPhrase> Join = Heard::Phrases(TEXT("join [forces] [with]; come with|along; fly with; follow; escort")); All(Join, What, Done);

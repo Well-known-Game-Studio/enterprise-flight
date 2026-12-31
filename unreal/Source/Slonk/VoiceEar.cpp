@@ -228,11 +228,13 @@ namespace SlonkEar
 			while ((At = Due.FindFrom(true, At)) != INDEX_NONE)
 			{
 				const int32 s = At; Due[s] = false; ++At;
+				// (Where something new begins is noted on the way, for the word that comes next may be some way on.)
+				int32 StillN = StillNote[s], NA = Out[s].NoteA, NB = Out[s].NoteB; if (G.bOpenAt[s]) { auto Opened = [this](int32& N) { N = Notes.Add({ N, -1, 0, false, true }); }; if (Still[s] > Cut) { Opened(StillN); } if (Out[s].A > Cut) { Opened(NA); } if (Out[s].B > Cut) { Opened(NB); } }
 				for (int32 a = G.Silent[s]; a < G.Begin[s + 1]; ++a)
 				{
 					const int32 d = G.To[a]; const float C = G.Cost[a]; bool bBetter = false; const FOut X = Out[s];
-					if (Still[s] - C > Still[d] && Still[s] - C > Cut) { Still[d] = Still[s] - C; StillNote[d] = StillNote[s]; bBetter = true; }
-					if (X.A - C > Cut) { bBetter |= Out[d].Put(X.A - C, X.PieceA, X.NoteA); } if (X.B - C > Cut) { bBetter |= Out[d].Put(X.B - C, X.PieceB, X.NoteB); }
+					if (Still[s] - C > Still[d] && Still[s] - C > Cut) { Still[d] = Still[s] - C; StillNote[d] = StillN; bBetter = true; }
+					if (X.A - C > Cut) { bBetter |= Out[d].Put(X.A - C, X.PieceA, NA); } if (X.B - C > Cut) { bBetter |= Out[d].Put(X.B - C, X.PieceB, NB); }
 					if (bBetter) { Come(d); }
 				}
 				if (At >= G.States()) { break; }
@@ -272,6 +274,7 @@ namespace SlonkEar
 				const FNote& N = Notes[n];
 				if (N.Word >= 0) { FHeard::FWord& W = H.Words.AddDefaulted_GetRef(); W.Its = G.Words[N.Word]; W.Upto = W.From = N.At; }
 				if (N.bBegins && H.Words.Num() > 0) { H.Words.Last().From = N.At; H.Words.Last().bOpens |= N.bOpens; }
+				else if (N.Word < 0 && N.bOpens && H.Words.Num() > 0) { H.Words.Last().bOpens = true; }
 			}
 			Algo::Reverse(H.Words); return H;
 		}
