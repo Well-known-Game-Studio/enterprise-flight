@@ -339,11 +339,12 @@ namespace SlonkCorner
 			TArray<FBand> Bands; TArray<FString> Facts; float Kelvin = 0.f; FString System; int32 Done = 0, All = 0;
 		};
 		const TSharedRef<FNow> N = MakeShared<FNow>(); N->Us = &Us; N->Cone = Scan->ConeDeg; const TArray<FThing> Things = ThingsAbout(Us); N->bBusy = Scan->IsBusy(); N->bHeld = Scan->GetState() == EScanState::Held; const bool bDown = Us.Movement && Us.Movement->bLanded;
-		// What the column is about: what is being scanned; what was last, for as long as it takes to read what was found; and then the likeliest.
+		// What the column is about: what is being scanned; what was last, for as long as it takes to read what was found; and then the ground that
+		// we stand on, or the likeliest of what is about.
 		// (The scanners forget what they were on as soon as they are done with it.)
 		AActor* Of = N->bBusy ? Scan->GetTarget() : nullptr; const double Time = Us.GetWorld()->GetTimeSeconds(); if (N->bBusy) { H_->LastRead = Of; H_->LastReadAt = Time; } else if (AActor* Last = H_->LastRead.Get(); Last && Time - H_->LastReadAt < 15.0 && StillSeen(Us, *Last)) { Of = Last; }
 		TArray<FCornerPlaces::FWho> All; for (const FThing& X : Things) { All.Add({ X.A, X.Rank, X.Far }); } const TArray<AActor*> Next = Settle(Us, ECornerTab::Science, All, 1);
-		if (!Of && !N->bBusy && Next.Num()) { Of = Next[0]; }
+		const bool bJust = Of != nullptr; AActor* const Ground = bDown ? Us.Movement->GroundBody.Get() : nullptr; if (!Of && !N->bBusy) { Of = Ground ? Ground : Next.Num() ? Next[0] : nullptr; }
 		double Near = 1.0e13, Far = 1.0e8; for (const FThing& T : Things) { Near = FMath::Min(Near, T.Far); Far = FMath::Max(Far, T.Far); } N->From = FMath::Max(Near * 0.5, 1.0e5); N->To = FMath::Max(Far * 1.3, N->From * 10.0);
 		for (int32 i = 0; i < FMath::Min(Things.Num(), 24); ++i)
 		{
@@ -355,9 +356,10 @@ namespace SlonkCorner
 		constexpr float X = 214.f, Wide = W - X - 3.f; const FThing* T = Things.FindByPredicate([Of](const FThing& Q) { return Q.A == Of; }); const UScienceLogSubsystem* Log = H_->ScienceLog();
 		if (Of || N->bBusy)
 		{
-			const APlanetBody* P = Cast<APlanetBody>(Of); const ASpaceVessel* V = Cast<ASpaceVessel>(Of); N->Name = Brief(First(T ? T->Name : V ? UContactWatchComponent::Label(&Us, Of) : Scan->GetTargetLabel())); N->Color = T && T->Rank == 1 && !N->bBusy ? Dim : Gold;
-			// (Landed, it is about the ground, which has an entry of its own. What was read last may be out of reach by now, and is in the log all the same.)
-			const bool bGround = bDown && P; const FScanRecord* R = Log && Of ? Log->Find(UScienceScannerComponent::KeyFor(Of, bGround ? P->GetDisplayName() + TEXT(" surface") : V ? V->GetDisplayName() : T ? T->Name : Scan->GetTargetLabel())) : nullptr; N->bDone = R && (bGround || (T ? T->Rank == 2 : !V || UContactWatchComponent::KnownOf(&Us, V) == EContactKnown::Name)); if (R && N->bDone) { N->Facts = R->Facts; }
+			const APlanetBody* P = Cast<APlanetBody>(Of); const ASpaceVessel* V = Cast<ASpaceVessel>(Of); N->Name = Brief(First(T ? T->Name : V ? UContactWatchComponent::Label(&Us, Of) : P ? P->GetDisplayName() : Scan->GetTargetLabel())); N->Color = T && T->Rank == 1 && !N->bBusy && Of != Ground ? Dim : Gold;
+			// (The ground has an entry of its own, beside that of its world as it was scanned from afar. What was read last may be out of reach by
+			// now, and is in the log all the same.)
+			const bool bGround = P && Of == Ground && (!bJust || Scan->GetTargetLabel().EndsWith(TEXT(" surface"))); const FScanRecord* R = Log && Of ? Log->Find(UScienceScannerComponent::KeyFor(Of, bGround ? P->GetDisplayName() + TEXT(" surface") : V ? V->GetDisplayName() : T ? T->Name : P ? P->GetDisplayName() : Scan->GetTargetLabel())) : nullptr; N->bDone = R && (bGround || (T ? T->Rank == 2 : !V || UContactWatchComponent::KnownOf(&Us, V) == EContactKnown::Name)); if (R && N->bDone) { N->Facts = R->Facts; }
 			N->About = N->bHeld ? Scan->GetStatusText() : N->bBusy ? FString(TEXT("being scanned")) : N->bDone && N->Facts.Num() ? N->Facts[0] : bGround ? FString(TEXT("not surveyed yet")) : T && T->Rank == 0 ? FString(TEXT("not in the log yet")) : T ? H_->FormatDistance(T->Far) + TEXT(" off") : FString();
 			if (P) { N->bLight = true; BandsOf(*P, N->Bands); } else if (const AStarBody* Star = Cast<AStarBody>(Of)) { const AStarSystem* S = AStarSystem::Nearest(Us.GetWorld(), Star->GetActorLocation()); static const float K[] = { 3200.f, 4600.f, 5780.f, 6800.f, 9000.f, 14000.f, 5780.f }; N->bLight = true; N->Kelvin = K[FMath::Clamp(S ? (int32)S->StarClass : 2, 0, 6)]; }
 			if (N->bBusy) { Out.Put(FCornerCell(TEXT("Stop"), FString(), Orange).Does(FOrder(TEXT("scan.stop"))), X, 134.f, (Wide - 3.f) * 0.5f, 25.f); }

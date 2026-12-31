@@ -4,6 +4,7 @@
 #include "Kismet/GameplayStatics.h"
 
 const TCHAR* UScienceLogSubsystem::SlotName = TEXT("ScienceLog");
+TWeakObjectPtr<UScienceLogSubsystem> UScienceLogSubsystem::StandIn;
 const TCHAR* UScienceLogSubsystem::SurveyLabel = TEXT("System survey");
 
 namespace
@@ -191,6 +192,7 @@ void UScienceLogSubsystem::Load()
 
 void UScienceLogSubsystem::Save() const
 {
+	if (bNoDisk) { return; }
 	USlonkScienceSaveGame* Save = Cast<USlonkScienceSaveGame>(UGameplayStatics::CreateSaveGameObject(USlonkScienceSaveGame::StaticClass()));
 	if (!Save) { return; }
 	Save->Records = Records;

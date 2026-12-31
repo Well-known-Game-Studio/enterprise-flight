@@ -1564,7 +1564,7 @@ bool AStarshipHUD::GetNavTargetInfo(FNavObject& Out)
 UScienceLogSubsystem* AStarshipHUD::ScienceLog() const
 {
 	const UWorld* World = GetWorld();
-	return World && World->GetGameInstance() ? World->GetGameInstance()->GetSubsystem<UScienceLogSubsystem>() : nullptr;
+	return World && World->GetGameInstance() ? World->GetGameInstance()->GetSubsystem<UScienceLogSubsystem>() : UScienceLogSubsystem::StandIn.Get();
 }
 
 bool AStarshipHUD::IsScanned(const FNavObject& O) const

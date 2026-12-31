@@ -10,6 +10,7 @@
 #include "../LcarsWidgets.h"
 #include "../PlanetBody.h"
 #include "../ShuttlecraftPawn.h"
+#include "../ScienceLog.h"
 #include "../ScienceScannerComponent.h"
 #include "../PointerLayer.h"
 #include "../SnareComponent.h"
@@ -561,7 +562,14 @@ bool FSlonkPointerDrawnTest::RunTest(const FString& Parameters)
 		auto OnScope = [&](const FCornerReadout& R) { const FOkudaInk Pen = Drawing(*K.Us, R); return Pen.Spots.ContainsByPredicate([&](const FOkudaInk::FSpot& P) { const FCornerCell& C = R.Things[P.Which]; return C.Look == ECornerLook::Part && (C.Order.Of == Far || C.Thing == Far); }); };
 		K.Hud->PickTab(ECornerTab::Science); FCornerReadout Reads; K.Hud->ReadCorner(Reads); TestTrue(TEXT("She is on both scopes"), OnScope(Near) && OnScope(Reads)); Far->bDark = true; TestFalse(TEXT("Dark, she is gone from a drawing that was read before"), OnScope(Near)); TestFalse(TEXT("and from the scanners' too"), OnScope(Reads)); Far->bDark = false;
 		// (Dark within five kilometres she is a trace; farther off she is nothing, and a trace that was read is gone as well.)
-		Far->SetActorLocation(FVector(4.0e5, 0.0, 0.0)); Far->bDark = true; const FCornerReadout Trace = Read(); auto Traced = [&]() { return Drawing(*K.Us, Trace).Words.ContainsByPredicate([](const FOkudaInk::FWord& W) { return W.Full == TEXT("DISTORTION") && W.At.X < 200.f; }); }; TestTrue(TEXT("A trace is on the scope"), Traced()); Far->SetActorLocation(FVector(4.0e6, 0.0, 0.0)); TestFalse(TEXT("and is not when there is none"), Traced()); Far->bDark = false;
+		Far->SetActorLocation(FVector(4.0e5, 0.0, 0.0)); Far->bDark = true; const FCornerReadout Trace = Read(); auto Traced = [&]() { return Drawing(*K.Us, Trace).Words.ContainsByPredicate([](const FOkudaInk::FWord& W) { return W.Full == TEXT("DISTORTION") && W.At.X < 200.f; }); }; TestTrue(TEXT("A trace is on the scope"), Traced());
+		// (And whoever can be clicked is over it: the farthest is drawn at the edge, where the traces are.)
+		{
+			AProceduralStarship* Barge = K.Add(EStarshipClass::Freighter, TEXT("Slow Barge"), FVector(600.0, 0.0, 0.0)); K.Hud->GetNavObjects(true); for (int32 i = 0; i < 40; ++i) { K.Us->Watch->TickComponent(0.05f, LEVELTICK_All, nullptr); } const FCornerReadout Both = Read(); const FOkudaInk Pen = Drawing(*K.Us, Both); const FOkudaInk::FSpot* Hers = Pen.Spots.FindByPredicate([&](const FOkudaInk::FSpot& P) { const FCornerCell& C = Both.Things[P.Which]; return P.bRing && C.Look == ECornerLook::Part && (C.Order.Of == Barge || C.Thing == Barge); });
+			if (TestNotNull(TEXT("The barge is on the scope"), Hers)) { int32 Over = 0; for (const FOkudaInk::FSpot& P : Pen.Spots) { Over += P.bRing && &P != Hers && P.To < 10.f && FVector2f::Distance(P.At, Hers->At) < 9.f ? 1 : 0; } TestTrue(TEXT("with the trace about her"), Over > 0); TestTrue(TEXT("and it is she who is clicked"), Pen.SpotAt(Hers->At) == Hers); }
+			Barge->Destroy(); K.Ships.Remove(Barge);
+		}
+		 Far->SetActorLocation(FVector(4.0e6, 0.0, 0.0)); TestFalse(TEXT("and is not when there is none"), Traced()); Far->bDark = false;
 	}
 	// What has just been scanned stays up for as long as it takes to read it; then the likeliest is there.
 	{
@@ -571,6 +579,22 @@ bool FSlonkPointerDrawnTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("It is about her"), About() == Kesh); for (int32 i = 0; i < 4000 && Us.Scanner->IsBusy(); ++i) { Us.Scanner->TickComponent(0.05f, LEVELTICK_All, nullptr); } TestTrue(TEXT("Done, and the scanners have let go of her"), !Us.Scanner->IsBusy() && !Us.Scanner->GetTarget()); TestTrue(TEXT("What was found is still up"), About() == Kesh);
 			const double Was = M.World->TimeSeconds; M.World->TimeSeconds += 14.0; TestTrue(TEXT("A while later as well"), About() == Kesh); M.World->TimeSeconds += 2.0; TestTrue(TEXT("and then the next"), About() && About() != Kesh); M.World->TimeSeconds = Was; H.LastRead = nullptr;
 		}
+	}
+	// Landed, it is about the ground under us, which has an entry of its own in the log; and what was just read is told from the log though it be out of reach by now.
+	{
+		UScienceLogSubsystem* Log = NewObject<UScienceLogSubsystem>(NewObject<UGameInstance>()); Log->AddToRoot(); Log->InitForTest(); UScienceLogSubsystem::StandIn = Log; ON_SCOPE_EXIT { UScienceLogSubsystem::StandIn = nullptr; Log->RemoveFromRoot(); };
+		APlanetBody* Moon = M.World->SpawnActor<APlanetBody>(FVector(-9.0e9, 2.0e9, 0.0), FRotator::ZeroRotator); Moon->RadiusKm = 1500.f; Moon->PlanetName = TEXT("Selene"); H.PickTab(ECornerTab::Science); H.GetNavObjects(true); H.LastRead = nullptr;
+		auto Note = [&](const APlanetBody& Of, const TCHAR* More, const TCHAR* Fact) { FScanRecord Is; Is.Label = Of.GetDisplayName() + More; Is.Key = UScienceScannerComponent::KeyFor(&Of, Is.Label); Is.Facts = { Fact }; Log->Add(Is); }; auto Tells = [&](const TCHAR* What) { return Says(Drawing(Us, Now()), What); };
+		auto About = [&]() { const FCornerReadout R = Now(); const FCornerCell* C = R.Its([](const FCornerCell& X) { return X.Look == ECornerLook::Edge && X.Thing.IsValid(); }); return C ? C->Thing.Get() : nullptr; };
+		Note(*World, TEXT(""), TEXT("Round from afar")); Us.Movement->bLanded = true; Us.Movement->GroundBody = World;
+		TestTrue(TEXT("Landed, it is about the world that we stand on"), About() == World); TestTrue(TEXT("and its ground is not surveyed"), Tells(TEXT("ot surveyed yet")) && !Tells(TEXT("Round from afar")));
+		FString Why; if (TestTrue(TEXT("The survey is begun"), Us.Scanner->BeginSurfaceSurvey(World, Why)))
+		{
+			TestTrue(TEXT("It is being done"), About() == World && Tells(TEXT("eing scanned"))); for (int32 i = 0; i < 4000 && Us.Scanner->IsBusy(); ++i) { Us.Scanner->TickComponent(0.05f, LEVELTICK_All, nullptr); } Note(*World, TEXT(" surface"), TEXT("Basalt underfoot")); TestTrue(TEXT("and it is done"), !Us.Scanner->IsBusy() && About() == World && Tells(TEXT("asalt underfoot"))); H.LastRead = nullptr; TestTrue(TEXT("and so it stays"), About() == World && Tells(TEXT("asalt underfoot")));
+		}
+		Note(*Moon, TEXT(""), TEXT("Craters on craters")); H.LastRead = Moon; H.LastReadAt = M.World->GetTimeSeconds(); TestTrue(TEXT("A moon, read from the ground"), About() == Moon && Tells(TEXT("raters on craters")) && !Tells(TEXT("ot surveyed yet")));
+		Us.Movement->bLanded = false; Us.Movement->GroundBody = nullptr; Moon->SetActorLocation(FVector(-9.0e14, 0.0, 0.0)); H.GetNavObjects(true); TestFalse(TEXT("Far behind us it is not about"), SlonkCorner::ThingsAbout(Us).ContainsByPredicate([&](const SlonkCorner::FThing& X) { return X.A == Moon; })); TestTrue(TEXT("and what was read of it is still up"), About() == Moon && Tells(TEXT("raters on craters")) && Tells(TEXT("SELENE")));
+		H.LastRead = nullptr; Moon->Destroy(); H.GetNavObjects(true);
 	}
 	// In the shuttle it is the shuttle.
 	{
