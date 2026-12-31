@@ -4,6 +4,7 @@
 #include "SlonkHelmStage.h"
 #include "../ContactWatch.h"
 #include "../CornerDisplay.h"
+#include "../FleetCompany.h"
 #include "../Orders.h"
 #include "../PhaserBeam.h"
 #include "../ScienceScannerComponent.h"
@@ -107,6 +108,13 @@ bool FSlonkSectionWordsTest::RunTest(const FString&)
 	for (const auto& X : Bare) { TestTrue(X.Said, Reads(X.Said) && Two.Last().Is(TEXT("weapons.phasers")) && Two.Last().Of == X.At && Two.Last().A == X.Part); }
 	TestTrue(TEXT("and it stays so"), Hear(Us, TEXT("Lock phasers")) && Us.Weapons->LockedTarget == Foe); TestTrue(TEXT("\"Lock phasers. Fire.\""), Reads(TEXT("Lock phasers. Fire.")) && Two.Num() == 2 && (!Two[1].Of.IsValid() || Two[1].Of == Foe));
 	Us.Weapons->ClearTarget(); TestTrue(TEXT("Of nobody it is the nearest"), Reads(TEXT("Lock phasers. Fire.")) && Two[1].Of == Near && Hear(Us, TEXT("Lock phasers")) && Us.Weapons->LockedTarget == Near); Us.Weapons->SetLockedTarget(Foe); TestTrue(TEXT("and said outright it is always"), Reads(TEXT("Lock on the nearest ship and fire")) && Two.Last().Of == Near);
+	// A ship that comes to fly with us while we are locked on to her is nobody to fire at. Then it is the nearest that is not ours.
+	{
+		AProceduralStarship* With = M.Add(EStarshipClass::Excelsior, TEXT("USS Yorktown"), FVector(6.0, -6.0, 0.0)); Us.Weapons->SetLockedTarget(With);
+		TestTrue(TEXT("Hers till she comes with us"), Reads(TEXT("Lock phasers. Fire.")) && (!Two[1].Of.IsValid() || Two[1].Of == With) && Hear(Us, TEXT("Lock phasers")) && Us.Weapons->LockedTarget == With);
+		if (TestTrue(TEXT("She comes with us"), Us.Company->Ask(*With) && UFleetCompanyComponent::SideOf(&Us).Contains(With))) { TestTrue(TEXT("and is not fired at"), Reads(TEXT("Lock phasers. Fire.")) && Two[1].Of == Near && Hear(Us, TEXT("Lock phasers")) && Us.Weapons->LockedTarget == Near); }
+		With->Destroy(); Us.Weapons->SetLockedTarget(Foe);
+	}
 	TestTrue(TEXT("Her torpedoes, the other way round"), Reads(TEXT("Target the torpedoes of the Hood")) && Two[0].Of == Hood && Two[0].A == 3.0); TestTrue(TEXT("A Klingon ship"), Reads(TEXT("Fire on Klingon ship")) && Two[0].Of == Foe);
 	// (Said without "her" it may be meant for our own; and nobody shoots at a ship's part for a question.)
 	for (const TCHAR* Not : { TEXT("take out the engines"), TEXT("disable shields"), TEXT("destroy the phasers"), TEXT("Are her engines out?"), TEXT("her port nacelle"), TEXT("target her port"), TEXT("target the Nimrod's engines"), TEXT("do not target her engines") }) { Two.Reset(); TestFalse(*FString::Printf(TEXT("\"%s\" is no order"), Not), ReadAll(Us, Not, Two)); }

@@ -285,7 +285,7 @@ namespace SlonkOrders
 				const FString No = bOn ? FString() : WhyNoTarget(K); return No.IsEmpty() ? WhyNoPart(K) : No;
 			},
 			[](const FAsk& K, FString& Reply) { if (K.Of) { K.Us.Weapons->SetLockedTarget(K.Of); } return TakeAim(K, Reply); });
-		Add(TEXT("target.next"), Tac, TEXT("Next target"), T(TEXT("Next target")), Armed, 
+		Add(TEXT("target.next"), Tac, TEXT("Next target"), T(TEXT("Next target")), Armed,
 			// (With more to follow it has been settled already who that is: see the reader.)
 			[Locked](const FAsk& K, FString& Reply) { if (K.Of && WhyNoTarget(K).IsEmpty()) { K.Us.Weapons->SetLockedTarget(K.Of); } else { K.Us.Weapons->CycleTarget(); } return Locked(K, Reply); });
 		Add(TEXT("target.nearest"), Tac, TEXT("Lock on the nearest"), [](const FAsk& K) { return FString(K.Order.A > 0.0 ? TEXT("Lock weapons") : TEXT("Lock on the nearest")); }, Armed,

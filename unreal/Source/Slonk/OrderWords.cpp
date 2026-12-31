@@ -950,7 +950,7 @@ namespace SlonkOrders
 					FOrder O; if (!One(i, End, O) || (bHeld && Fires(O)) || (bTill && Lowers(O)) || ForThem(O, i, End, Out)) { continue; }
 					Out.Add(O); if (O.Of.IsValid()) { Lately = O.Of.Get(); bLost = false; }
 					// ("Next target. Fire on her": on that one.)
-					else if (O.Is(TEXT("target.next")) || (O.Is(TEXT("target.nearest")) && !IsBareLock(O))) 
+					else if (O.Is(TEXT("target.next")) || (O.Is(TEXT("target.nearest")) && !IsBareLock(O)))
 					{
 						Lately = Aimed(Out).On; bLost = Lately == nullptr;
 						// With more to come it is that one, whatever becomes of the orders before it.
