@@ -17,6 +17,7 @@
 #include "StarshipPawn.h"
 #include "StarshipWeaponsComponent.h"
 #include "WarpDriveComponent.h"
+#include "VoiceEar.h"
 #include "Engine/GameInstance.h"
 
 namespace SlonkOrders
@@ -277,6 +278,12 @@ namespace SlonkOrders
 			return All;
 		}
 
+		// What some of the slots are filled in with.
+		static const struct { const TCHAR* Words; double Is; } Shares[] = { { TEXT("one quarter"), 0.25 }, { TEXT("1 quarter"), 0.25 }, { TEXT("quarter"), 0.25 }, { TEXT("one half"), 0.5 }, { TEXT("half"), 0.5 }, { TEXT("three quarters"), 0.75 }, { TEXT("three quarter"), 0.75 }, { TEXT("3 quarters"), 0.75 }, { TEXT("3 quarter"), 0.75 },
+			{ TEXT("two thirds"), 2.0 / 3.0 }, { TEXT("2 thirds"), 2.0 / 3.0 }, { TEXT("one third"), 1.0 / 3.0 }, { TEXT("full"), 1.0 }, { TEXT("flank"), 1.0 }, { TEXT("maximum"), 1.0 }, { TEXT("top"), 1.0 }, { TEXT("dead slow"), 0.1 }, { TEXT("slow"), 0.1 } };
+		static const TCHAR* const Sides[] = { TEXT("forward|fore|front|bow"), TEXT("aft|rear|stern"), TEXT("port|left"), TEXT("starboard|right") };
+		static const TCHAR* const Systems[(int32)EShipSystem::Count] = { TEXT("shields|shield|shield generators|deflectors"), TEXT("phasers|phaser|phaser banks|weapons"), TEXT("torpedoes|torpedo launchers|torpedo launcher|torpedo tubes|tubes|launchers|torpedo"), TEXT("warp drive|warp|warp engines|warp core"), TEXT("impulse engines|impulse|impulse drive|engines|impulse power"), TEXT("sensors|sensor|sensor array|scanners"), TEXT("life support") };
+
 		// -----------------------------------------------------------------------------------------------------------------
 		// The reader
 		// -----------------------------------------------------------------------------------------------------------------
@@ -450,9 +457,7 @@ namespace SlonkOrders
 
 			bool Share(int32& i, int32 End, double& Out) const
 			{
-				static const struct { const TCHAR* Words; double Is; } All[] = { { TEXT("one quarter"), 0.25 }, { TEXT("1 quarter"), 0.25 }, { TEXT("quarter"), 0.25 }, { TEXT("one half"), 0.5 }, { TEXT("half"), 0.5 }, { TEXT("three quarters"), 0.75 }, { TEXT("three quarter"), 0.75 }, { TEXT("3 quarters"), 0.75 }, { TEXT("3 quarter"), 0.75 },
-					{ TEXT("two thirds"), 2.0 / 3.0 }, { TEXT("2 thirds"), 2.0 / 3.0 }, { TEXT("one third"), 1.0 / 3.0 }, { TEXT("full"), 1.0 }, { TEXT("flank"), 1.0 }, { TEXT("maximum"), 1.0 }, { TEXT("top"), 1.0 }, { TEXT("dead slow"), 0.1 }, { TEXT("slow"), 0.1 } };
-				for (const auto& S : All) { const int32 n = FString(S.Words).Contains(TEXT(" ")) ? 2 : 1; if (i + n <= End && Text(i, i + n) == S.Words) { i += n; Out = S.Is; return true; } }
+				for (const auto& S : Shares) { const int32 n = FString(S.Words).Contains(TEXT(" ")) ? 2 : 1; if (i + n <= End && Text(i, i + n) == S.Words) { i += n; Out = S.Is; return true; } }
 				int32 To = i; double N; if (ReadNumber(W, To, N) && To < End && (W[To] == TEXT("percent") || (W[To] == TEXT("per") && To + 1 < End && W[To + 1] == TEXT("cent")))) { i = To + (W[To] == TEXT("per") ? 2 : 1); Out = FMath::Clamp(N / 100.0, 0.0, 1.0); return true; }
 				return false;
 			}
@@ -504,12 +509,11 @@ namespace SlonkOrders
 				}
 				// Something out of a list: as many words of it as there are.
 				auto Listed = [&](int32 Num, TFunctionRef<bool(int32, const FString&)> Is) { for (int32 To = FMath::Min(End, i + 3); To > i; --To) { const FString S = Text(i, To); for (int32 k = 0; k < Num; ++k) { if (Is(k, S)) { G.A = k; G.bA = true; if (Then(To, G)) { return true; } } } } return false; };
-				if (Slot == TEXT("side")) { static const TCHAR* const Sides[] = { TEXT("forward|fore|front|bow"), TEXT("aft|rear|stern"), TEXT("port|left"), TEXT("starboard|right") }; return Listed(4, [](int32 k, const FString& S) { return Among(S, Sides[k]); }); }
+				if (Slot == TEXT("side")) { return Listed(4, [](int32 k, const FString& S) { return Among(S, Sides[k]); }); }
 				if (Slot == TEXT("tab")) { return Listed((int32)ECornerTab::Count, [](int32 k, const FString& S) { return Among(S, SlonkCorner::TabWords((ECornerTab)k)); }); }
 				if (Slot == TEXT("board")) { return Listed(NumBoards(), [](int32 k, const FString& S) { return Among(S, BoardWords(k)); }); }
 				if (Slot == TEXT("sys") || Slot == TEXT("from"))
 				{
-					static const TCHAR* const Systems[(int32)EShipSystem::Count] = { TEXT("shields|shield|shield generators|deflectors"), TEXT("phasers|phaser|phaser banks|weapons"), TEXT("torpedoes|torpedo launchers|torpedo launcher|torpedo tubes|tubes|launchers|torpedo"), TEXT("warp drive|warp|warp engines|warp core"), TEXT("impulse engines|impulse|impulse drive|engines|impulse power"), TEXT("sensors|sensor|sensor array|scanners"), TEXT("life support") };
 					return Listed((int32)EShipSystem::Count, [](int32 k, const FString& S) { return Among(S, Systems[k]); });
 				}
 				checkf(false, TEXT("No such thing to fill in: <%s>"), *Slot); return false;
@@ -865,6 +869,173 @@ namespace SlonkOrders
 			}
 		};
 	}
+
+	// ---------------------------------------------------------------------------------------------------------------------
+	// For the ear: everything that may be said
+	// ---------------------------------------------------------------------------------------------------------------------
+
+	/** A name as it is said: "Contact 2" is "contact two", "D7" is "d seven", "HD 4628" is "h d four six two eight". */
+	static FString Aloud(const FString& Name)
+	{
+		static const TCHAR* const Digits[] = { TEXT("zero"), TEXT("one"), TEXT("two"), TEXT("three"), TEXT("four"), TEXT("five"), TEXT("six"), TEXT("seven"), TEXT("eight"), TEXT("nine") };
+		static const TCHAR* const Teens[] = { TEXT("ten"), TEXT("eleven"), TEXT("twelve"), TEXT("thirteen"), TEXT("fourteen"), TEXT("fifteen"), TEXT("sixteen"), TEXT("seventeen"), TEXT("eighteen"), TEXT("nineteen") };
+		static const TCHAR* const Tens[] = { TEXT("twenty"), TEXT("thirty"), TEXT("forty"), TEXT("fifty"), TEXT("sixty"), TEXT("seventy"), TEXT("eighty"), TEXT("ninety") };
+		FString S; auto Add = [&S](const FString& X) { S += (S.IsEmpty() ? TEXT("") : TEXT(" ")) + X; };
+		for (int32 i = 0; i < Name.Len();)
+		{
+			int32 To = i;
+			if (FChar::IsDigit(Name[i]))
+			{
+				while (To < Name.Len() && FChar::IsDigit(Name[To])) { ++To; } const int32 N = FCString::Atoi(*Name.Mid(i, To - i));
+				if (To - i == 2 && N >= 10) { if (N < 20) { Add(Teens[N - 10]); } else { Add(Tens[N / 10 - 2]); if (N % 10) { Add(Digits[N % 10]); } } } else { for (int32 k = i; k < To; ++k) { Add(Digits[Name[k] - TEXT('0')]); } }
+			}
+			else if (FChar::IsAlpha(Name[i]))
+			{
+				while (To < Name.Len() && (FChar::IsAlpha(Name[To]) || Name[To] == TEXT('\'') || Name[To] == TCHAR(0x2019))) { ++To; }
+				const FString X = Name.Mid(i, To - i).Replace(TEXT("\x2019"), TEXT("'"));
+				// (Capitals, and few of them, are said one by one.)
+				if (X.Len() > 1 && X.Len() <= 4 && X.Equals(X.ToUpper(), ESearchCase::CaseSensitive)) { for (TCHAR C : X) { if (FChar::IsAlpha(C)) { Add(FString::Chr(FChar::ToLower(C))); } } } else { Add(X.ToLower()); }
+			}
+			else { ++To; }
+			i = To;
+		}
+		return S;
+	}
+
+	/** Puts together what may be said, from the same phrases that are read. */
+	struct FSpeaker
+	{
+		using FPhrase = Heard::FPhrase; using FNode = Heard::FNode;
+		SlonkEar::FSayings& S; const FAround& Around; TSet<int32> Mannered;
+
+		static TArray<FString> Split(const TCHAR* Of) { TArray<FString> Out; FString(Of).ParseIntoArray(Out, TEXT("|")); return Out; }
+		/** One or several words of ours, which leave out what stands above the line. */
+		void Words(int32 F, int32 T, const FString& W)
+		{
+			static const TMap<FString, FString> Said = { { TEXT("dont"), TEXT("don't") }, { TEXT("lets"), TEXT("let's") }, { TEXT("shes"), TEXT("she's") }, { TEXT("were"), TEXT("we're") }, { TEXT("well"), TEXT("we'll") }, { TEXT("weve"), TEXT("we've") }, { TEXT("youre"), TEXT("you're") }, { TEXT("its"), TEXT("it's") }, { TEXT("1"), TEXT("one") }, { TEXT("2"), TEXT("two") }, { TEXT("3"), TEXT("three") } };
+			TArray<FString> All; W.ParseIntoArrayWS(All); for (int32 i = 0, At = F; i < All.Num(); ++i) { const int32 Next = i == All.Num() - 1 ? T : S.State(); if (const FString* As = Said.Find(All[i])) { S.Say(At, Next, *As, All[i]); } else { S.Say(At, Next, All[i]); } At = Next; }
+		}
+		void Any(int32 F, int32 T, const TCHAR* Of) { for (const FString& W : Split(Of)) { Words(F, T, W); } }
+		/** What is only manners may stand here, as often as anybody likes. */
+		void Manners(int32 At) { bool bHad = false; Mannered.Add(At, &bHad); if (!bHad) { Any(At, At, TEXT("the|a|our|us")); const int32 M = S.State(); S.Pass(At, M, 1.5f); Any(M, At, TEXT("please|now|just|and|then")); } }
+
+		void Digit(int32 F, int32 T) { Any(F, T, TEXT("zero|one|two|three|four|five|six|seven|eight|nine|niner|oh")); }
+		void Over(int32 F, int32 T) { Any(F, T, TEXT("ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen")); const int32 M = S.State(); Any(F, M, TEXT("twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety")); S.Pass(M, T); Any(M, T, TEXT("one|two|three|four|five|six|seven|eight|nine")); }
+		void Number(int32 F, int32 T)
+		{
+			// "Six", "six point five", "twenty five"; "two one three"; "two seventy"; "two hundred and ten".
+			const int32 M = S.State(), P = S.State(), Q = S.State(), D = S.State(), E = S.State(), H = S.State();
+			Digit(F, D); Over(F, M); S.Pass(D, M); S.Pass(M, T); S.Say(M, P, TEXT("point")); Digit(P, Q); S.Pass(Q, T); Digit(Q, T);
+			Digit(D, E); S.Pass(E, T); Digit(E, T); Over(D, T);
+			S.Say(D, H, TEXT("hundred")); S.Pass(H, T); S.Say(H, H, TEXT("and")); Digit(H, T); Over(H, T);
+		}
+		void Heading(int32 F, int32 T, bool bMark)
+		{
+			const int32 M = S.State(), D = S.State(), K = S.State(), N = S.State(); Number(F, M); S.Pass(M, D); S.Say(M, D, TEXT("degrees")); if (!bMark) { S.Pass(D, T); }
+			S.Say(D, K, TEXT("mark")); S.Pass(K, N); S.Say(K, N, TEXT("minus")); Number(N, T);
+		}
+		void Things(int32 F, int32 T)
+		{
+			for (const FString& N : Around.Things)
+			{
+				const FString As = Aloud(N); S.Say(F, T, As, N); if (As.Contains(TEXT("'"))) { S.Say(F, T, As.Replace(TEXT("'"), TEXT("")), N); }
+				// ("USS Hood" is the Hood as well.)
+				for (const TCHAR* Of : { TEXT("USS "), TEXT("SS "), TEXT("ISS "), TEXT("IKS ") }) { if (N.StartsWith(Of, ESearchCase::CaseSensitive)) { S.Say(F, T, Aloud(N.Mid(FCString::Strlen(Of))), N); } }
+			}
+			// (Somebody by name before somebody by any other word, when it may have been either.)
+			const int32 P = S.State(); S.Pass(F, P, 4.f); Any(P, T, TEXT("her|them|him|it|that|target|ship|that ship|this ship|that vessel|contact|enemy|enemy ship|hostile|station|starbase|spacedock|planet|moon|star|sun|nebula|nearest station|nearest starbase|nearest planet|nearest moon|nearest star|nearest ship"));
+		}
+		void Slot(const FString& Of, int32 F, int32 T)
+		{
+			auto Is = [&Of](const TCHAR* X) { return Of == X; };
+			if (Is(TEXT("thing")) || Is(TEXT("foe")) || Is(TEXT("whom"))) { Things(F, T); }
+			else if (Is(TEXT("n"))) { Number(F, T); }
+			else if (Is(TEXT("heading")) || Is(TEXT("mark"))) { Heading(F, T, Is(TEXT("mark"))); }
+			else if (Is(TEXT("share"))) { for (const auto& X : Heard::Shares) { Words(F, T, X.Words); } const int32 P = S.State(); Number(F, P); S.Say(P, T, TEXT("percent")); }
+			else if (Is(TEXT("side"))) { for (const TCHAR* X : Heard::Sides) { Any(F, T, X); } }
+			else if (Is(TEXT("sys")) || Is(TEXT("from"))) { for (const TCHAR* X : Heard::Systems) { Any(F, T, X); } }
+			else if (Is(TEXT("tab"))) { for (int32 k = 0; k < (int32)ECornerTab::Count; ++k) { Any(F, T, SlonkCorner::TabWords((ECornerTab)k)); } }
+			else if (Is(TEXT("board"))) { for (int32 k = 0; k < NumBoards(); ++k) { Any(F, T, BoardWords(k)); } }
+			// (Till when, or what else will happen. It may be anything, and these are what the ear knows of it.)
+			else if (Is(TEXT("all"))) { Any(F, T, TEXT("i say so|i say otherwise|i give the word|i give the order|further orders|further notice|my mark|my order|my signal|my command|they fire|she fires|they fire first|she fires first|they shoot|we are clear|we know more|we will fire|we open fire|we will destroy you|be destroyed|else")); }
+			else { checkf(false, TEXT("No such thing to say: <%s>"), *Of); }
+		}
+		void Phrase(const FPhrase& P, int32 F, int32 T)
+		{
+			if (P.Num() == 0) { S.Pass(F, T); return; }
+			for (int32 i = 0, At = F; i < P.Num(); ++i)
+			{
+				const FNode& N = P[i]; const int32 Next = i == P.Num() - 1 ? T : S.State(); Manners(At);
+				if (N.Maybe.Num() > 0) { const int32 In = S.State(); S.Pass(At, In); Phrase(N.Maybe, In, Next); S.Pass(At, Next); }
+				else if (!N.Slot.IsEmpty()) { Slot(N.Slot, At, Next); }
+				else { for (const TArray<FString>& X : N.Any) { Words(At, Next, FString::Join(X, TEXT(" "))); } }
+				At = Next;
+			}
+		}
+		void All(const TArray<FPhrase>& Ways, int32 F, int32 T) { for (const FPhrase& P : Ways) { Phrase(P, F, T); } }
+		/** One of ours is called: by post, by name or by rank and name. */
+		void Calls(int32 F, int32 T)
+		{
+			Any(F, T, Heard::Departments); Any(F, T, TEXT("sir|everyone|everybody|lieutenant|commander|ensign|doctor|chief|mister|captain"));
+			const int32 By = S.State(); Any(F, By, TEXT("mister|miss|lieutenant|commander|ensign|doctor|chief|yeoman|crewman"));
+			for (const FString& N : Around.Crew) { const FString As = Aloud(N); for (const int32 At : { F, By }) { S.Say(At, T, As, N); if (As.Contains(TEXT("'"))) { S.Say(At, T, As.Replace(TEXT("'"), TEXT("")), N); } } }
+			Any(By, T, TEXT("kirk|spock|mccoy|scott|sulu|uhura|chekov|riker|data|worf|troi|crusher|laforge"));
+		}
+		void Turns(int32 F, int32 T)
+		{
+			// "Come to port", "twenty degrees to port", "port ten degrees", "hard to port", "a little up".
+			const int32 V = S.State(), M = S.State(), D = S.State(), W = S.State(), N = S.State(), E = S.State(); const TCHAR* const Way = TEXT("port|to port|starboard|to starboard|left|to the left|right|to the right|up|down");
+			Any(F, V, TEXT("come|turn|go|bring|swing|veer|bank|steer|pitch|ease")); Manners(V); Any(V, V, TEXT("her|the ship|round|around|the bow|the nose")); S.Pass(F, D); S.Pass(V, D);
+			Number(D, M); S.Pass(M, W); S.Say(M, W, TEXT("degrees")); Any(D, W, TEXT("hard|hard over|little|bit|touch|a little|a bit|a touch")); Any(W, W, TEXT("more|further")); Any(W, T, Way);
+			Any(D, N, Way); S.Pass(N, E); S.Say(N, E, TEXT("by")); const int32 Q = S.State(); Number(E, Q); S.Pass(Q, T); S.Say(Q, T, TEXT("degrees")); Any(N, T, TEXT("a little|a bit|hard|slightly"));
+			S.Pass(S.State(), T); Any(V, T, Way); Any(F, T, TEXT("port|starboard|to port|to starboard"));
+		}
+
+		void Go()
+		{
+			enum : int32 { First = SlonkEar::FSayings::First, Last = SlonkEar::FSayings::Last };
+			const int32 Top = S.State(), Order = S.State(), Done = S.State(); S.Pass(First, Top); S.Pass(Top, Order); S.Opens(Top); S.Opens(Order); S.Opens(Done);
+			// (With another order straight behind it, unless the two are as likely to have been one.)
+			S.Pass(Done, Top, 3.f); S.Pass(Done, Last); Manners(Order);
+			Calls(Top, Top); Calls(Done, Done); Any(Top, Top, TEXT("right|all right|very well|good|yes|aye|okay|very good|excellent|understood|thank you|good work|well done")); Any(Done, Done, TEXT("please|now|immediately|at once|right away|quickly|thank you"));
+			for (const TCHAR* Asks : { TEXT("could you"), TEXT("can you"), TEXT("would you"), TEXT("will you"), TEXT("i want you to") }) { S.Say(Top, Order, Asks, FString(Asks) + TEXT("~")); }
+			for (const Heard::FRule& R : Heard::Rules()) { All(R.Ways, Order, Done); }
+			Turns(Order, Done);
+			// Somebody is told something, or is to do something.
+			const int32 Told = S.State(), Whom = S.State(), What = S.State(); Any(Order, Told, TEXT("tell|ask|order|signal|inform|warn|advise|instruct")); Manners(Told); Things(Told, Whom); Any(Told, Whom, TEXT("klingons|romulans|orions|their captain|her captain")); S.Pass(Whom, What); Any(Whom, What, TEXT("to|that"));
+			const int32 Us = S.State(); Calls(Told, Us); S.Say(Us, Order, TEXT("to"), TEXT("to~"));
+			for (const Heard::FWordsTo& X : Heard::ToStrangers()) { All(X.Ways, What, Done); } for (const Heard::FWordsTo& X : Heard::ToFriends()) { All(X.Ways, What, Done); }
+			for (const bool b : { true, false }) { All(Heard::ToTraps(b), What, Done); } static const TArray<FPhrase> Join = Heard::Phrases(TEXT("join [forces] [with]; come with|along; fly with; follow; escort")); All(Join, What, Done);
+			if (Around.bChannel)
+			{
+				const int32 Her = S.State(); S.Pass(Order, Her); Any(Order, Her, TEXT("you|you will|you must|you should")); for (const Heard::FWordsTo& X : Heard::ToStrangers()) { All(X.Ways, Her, Done); }
+				for (const FString& L : Around.Lines) { S.Say(Order, Done, Aloud(L)); }
+			}
+			// Nothing at all; and what is said on any bridge and is no order, so that it is not taken for the nearest thing to it that is one.
+			S.Pass(First, Last);
+			for (const TCHAR* X : { TEXT("good morning"), TEXT("good evening"), TEXT("good night"), TEXT("good afternoon"), TEXT("hello"), TEXT("hi there"), TEXT("how are you"), TEXT("what is it"), TEXT("what is that"), TEXT("what was that"), TEXT("where are we"), TEXT("who is that"), TEXT("i see"), TEXT("i know"), TEXT("i don't know"), TEXT("let me see"), TEXT("wait a moment"), TEXT("one moment"), TEXT("you're welcome"), TEXT("excuse me"), TEXT("i'm sorry") }) { const int32 C = S.State(); S.Say(First, C, X, TEXT("~")); S.Pass(C, Last); Calls(C, Last); }
+			if (Around.bAsked) { for (const TCHAR* X : { TEXT("yes"), TEXT("aye"), TEXT("affirmative"), TEXT("do it"), TEXT("confirmed"), TEXT("that is correct"), TEXT("correct") }) { S.Say(First, Last, X, TEXT("yes")); } for (const TCHAR* X : { TEXT("no"), TEXT("negative"), TEXT("belay that"), TEXT("never mind"), TEXT("cancel that") }) { S.Say(First, Last, X, TEXT("no")); } }
+		}
+	};
+
+	FAround FAround::Of(AStarshipPawn& Us)
+	{
+		FAround A; TSet<FString> Had; auto Add = [&Had](TArray<FString>& To, const FString& X) { bool bHad = false; if (X.Len() > 1) { Had.Add(X, &bHad); if (!bHad) { To.Add(X); } } };
+		if (AStarshipHUD* Hud = Us.PlayerHUD())
+		{
+			// (Who is near before who is far, and no more than anybody could have in mind.)
+			TArray<FNavObject> All = Hud->GetNavObjects(true); const FVector Here = Us.GetActorLocation(); All.Sort([&Here](const FNavObject& X, const FNavObject& Y) { return FVector::DistSquared(X.Location, Here) < FVector::DistSquared(Y.Location, Here); });
+			for (const FNavObject& O : All) { if (O.Actor && A.Things.Num() < 120) { Add(A.Things, O.Label); } }
+			A.Things.Sort();
+		}
+		Had.Reset();
+		if (Us.Systems) { for (const FOfficer& O : Us.Systems->GetOfficers()) { TArray<FString> Its; O.Name.ParseIntoArrayWS(Its); if (Its.Num() > 0) { Add(A.Crew, Its.Last()); } } }
+		const UGameInstance* GI = Us.GetGameInstance(); if (const UCrewRosterSubsystem* Crew = GI ? GI->GetSubsystem<UCrewRosterSubsystem>() : nullptr) { for (const FCrewMember& M : Crew->GetRoster()) { if (A.Crew.Num() < 60) { Add(A.Crew, M.LastName); } } }
+		if (UShipConductComponent* Line = SlonkCorner::Channel(Us)) { A.bChannel = true; for (int32 h = 0; h < (int32)SlonkMind::EHail::Count; ++h) { A.Lines.Add(SlonkMind::HailText((SlonkMind::EHail)h, Line->GetMind().GetMood())); } }
+		return A;
+	}
+
+	void Speakable(const FAround& Around, SlonkEar::FSayings& Out) { FSpeaker{ Out, Around }.Go(); Out.Finish(); }
 
 	AActor* Whom(AStarshipPawn& Us, const FString& Words) { Heard::FReader R(Us, Words); return R.W.Num() > 0 ? R.Thing(0, R.W.Num()) : nullptr; }
 
