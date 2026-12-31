@@ -792,10 +792,14 @@ public:
 		FVector Was = FVector::ZeroVector;
 		/** The captain has said how far off; and has had a hand on the throttle since: then it is not the helm's to give. */
 		bool bNamed = false, bHand = false;
+		/** How fast we go round her is the helm's own, for the captain had no way on us and has not said. */
+		bool bOwn = false;
 		/** She goes too fast to be gone round, as it was when the order was given. (That we run with her, bRuns, is found when the helm has her: till then a speed that is ordered in the same breath does not end it.) */
 		bool bGoes = false;
-		/** She has been told that we are there; something is in the way; we run with her; and we go round her as fast as we can. */
+		/** She has been told that we are there; something is in the way; we run with her; and we go round her as fast as we can, which is less than the captain has asked for. */
 		bool bThere = false, bWaits = false, bRuns = false, bMost = false;
+		/** It has been said that something is in the way; and for so long (seconds of the captain's) it is not said again, however often it comes and goes. */
+		bool bSaid = false; float Quiet = 0.f;
 	};
 	const FHelmPlace& GetPlace() const { return HelmPlace; }
 	/** Keep it (RangeCm 0: as far off as we are, or near enough to see her by). And what there is against it. */
