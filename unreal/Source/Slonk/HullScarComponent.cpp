@@ -458,7 +458,7 @@ void UHullScarComponent::Restore(AActor* Ship, const FHullDamage& Data)
 	{
 		Hull = Vessel->Hull;
 		Vessel->Health = Vessel->MaxHealth * Data.Integrity;
-		if (Data.Integrity<1.f) { Vessel->Sectors.Restore(Data.SectorIntegrity); }
+		if (Data.Integrity<1.f) { Vessel->Sectors.Restore(Data.SectorIntegrity); Vessel->RefreshSectorPower(); }
 	}
 	else if (auto* Player = Cast<AStarshipPawn>(Ship))
 	{

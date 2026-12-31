@@ -118,7 +118,7 @@ namespace SlonkCorner
 					{
 						const auto& Site=Sites[J];
 						const FString Label=FString::Printf(TEXT("%d  %s"),J+1,*Site.Id.ToString());
-						Row.Add(FCornerCell(Label,Site.Integrity>0.f ? Percent(FMath::Max(.01f,Site.Integrity)) : FString(TEXT("Offline")),Health(Site.Integrity))
+						Row.Add(FCornerCell(Label,Site.Power()>0.f ? Percent(FMath::Max(.01f,Site.Integrity)) : FString(TEXT("Offline")),Health(Site.Integrity))
 							.Gauge(Site.Integrity).Does(FOrder(TEXT("target.sector"),Target,J+1)).Lit(Number==J+1));
 					}
 				}

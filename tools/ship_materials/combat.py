@@ -502,6 +502,34 @@ return fire*stride*29.*envelope*(.57+slow);
 """
 
 
+SECTOR_MATERIALS = ("M_Hull", "Plating/M_Hull_Plated", "M_CabinGlass", "M_Glow",
+                    "Starfleet/M_NacelleGrille", "M_BorgStructure")
+
+
+def wire_sectors(mat, fx, path):
+    from pathlib import Path
+    code = Path(__file__).with_name("sector_power.hlsl").read_text()
+    code = code.replace("BorgSurface", "true" if path == "M_BorgStructure" else "false")
+    fx.set_editor_property("code", CIRCUITS.replace("return Radiance*outputK;", code))
+    pins = list(fx.get_editor_property("inputs"))
+    if any(str(pin.get_editor_property("input_name")) == "LossA" for pin in pins):
+        return
+    sources = {}
+    for i, key in enumerate(["LossA", "LossB", "ReachA", "ReachB"] + [f"Hub{n}" for n in range(6)] + ["Clock"]):
+        cls = ue.MaterialExpressionTime if key == "Clock" else ue.MaterialExpressionVectorParameter
+        node = graph.create_material_expression(mat, cls, -680, 3200 + i*154)
+        if key != "Clock":
+            node.set_editor_property("parameter_name", "Sector"+key)
+            node.set_editor_property("default_value", ue.LinearColor(0., 0., 0., 0.))
+        pin = ue.CustomInput()
+        pin.set_editor_property("input_name", key)
+        pins.append(pin)
+        sources[key] = node
+    fx.set_editor_property("inputs", pins)
+    for key, node in sources.items():
+        assert graph.connect_material_expressions(node, "", fx, key), key
+
+
 def circuit_mask(path):
     mat = assets.load_asset(ROOT+"/"+path)
     assert mat, path
@@ -509,7 +537,8 @@ def circuit_mask(path):
     previous = graph.get_material_property_input_node(mat, output)
     assert previous, path
     if isinstance(previous,ue.MaterialExpressionCustom) and previous.get_editor_property("description")=="Local power loss":
-        previous.set_editor_property("code",CIRCUITS)
+        fx = previous
+        fx.set_editor_property("code",CIRCUITS)
     else:
         channel = graph.get_material_property_input_node_output_name(mat,output)
         fx=graph.create_material_expression(mat,ue.MaterialExpressionCustom,-250,1000)
@@ -538,6 +567,8 @@ def circuit_mask(path):
         for name,src in nodes.items():
             assert graph.connect_material_expressions(src,channel if name=="Radiance" else "",fx,name),name
         assert graph.connect_material_property(fx,"",output)
+    if path in SECTOR_MATERIALS:
+        wire_sectors(mat, fx, path)
     graph.recompile_material(mat)
     assert assets.save_loaded_asset(mat,False)
     print("Wired circuits",path)

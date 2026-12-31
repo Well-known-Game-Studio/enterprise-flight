@@ -1,4 +1,5 @@
 #include "StarshipHUD.h"
+#include "SectorSchematic.h"
 #include "SlonkSettings.h"
 #include "CloakContact.h"
 #include "ContactWatch.h"
@@ -134,6 +135,12 @@ void AStarshipHUD::DrawHUD()
 	if (const UFlightDisplay* D = UI ? UI->GetFlight() : nullptr)
 	{
 		TArray<FSlateRect> Covers; D->Covers(Covers);
+		if (bShowMinimap && Ship && Corner.Now()==ECornerTab::Tactical && Ship->Weapons && Ship->Weapons->CanSelectSector())
+		{
+			const float Right=Canvas->SizeX/UIScale-UFlightDisplay::MapEdge;
+			const float Bottom=Canvas->SizeY/UIScale-USectorSchematic::Bottom;
+			Covers.Add(FSlateRect(Right-USectorSchematic::Width,Bottom-USectorSchematic::Height,Right,Bottom));
+		}
 		for (const FSlateRect& R : Covers) { Taken.Add(FBox2D(FVector2D(R.Left, R.Top) * UIScale, FVector2D(R.Right, R.Bottom) * UIScale)); }
 	}
 	Reserved = Taken.Num(); Parts = Taken; Marks.Reset(); MarksAt = GFrameCounter;

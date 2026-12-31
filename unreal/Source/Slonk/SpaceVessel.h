@@ -33,6 +33,8 @@ class SLONK_API ASpaceVessel : public AActor, public IFarBody
 public:
 	FSlonkHullHit LastPenetration;
 	SlonkSectors::FLayout Sectors;
+	void RefreshSectorPower(bool bRebuilt = false);
+	bool IsRegenerating() const;
 	float DriveOutput() const;
 	float WeaponOutput() const { return Sectors.Output(SlonkSectors::ESystem::Weapons); }
 	ASpaceVessel();
@@ -260,6 +262,7 @@ protected:
 	void TickDying(float DeltaTime);
 	/** She was hit by By (whoever fired it), for so much. */
 	virtual void OnStruck(float Applied, AActor* By) {}
+	uint64 LastSectorPower = 0;
 	float SinceStruck = 1000.f;
 	float HorizonTimer = 0.f;
 

@@ -1,4 +1,5 @@
 #include "ShipSectors.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "BorgCube.h"
 #include "VesselDesign.h"
 #include "UDynamicMesh.h"
@@ -8,7 +9,7 @@ namespace SlonkSectors
 {
 	FString FSector::Readout() const
 	{
-		return Integrity <= 0.f ? Id.ToString()+TEXT(" offline") :
+		return Power() <= 0.f ? Id.ToString()+TEXT(" offline") :
 			FString::Printf(TEXT("%s %d%%"),*Id.ToString(),FMath::Max(1,FMath::RoundToInt(Integrity*100.f)));
 	}
 
@@ -45,12 +46,11 @@ namespace SlonkSectors
 			if (!Mesh.VertexCount()) { return; }
 			const auto Box=Mesh.GetBounds();
 			const FVector Span=Box.Max-Box.Min;
-			// Prefer authored axes. For families without engine metadata, sample
-			// the actual skin near the drive pods, bow and dorsal hull. This
-			// avoids locking empty space inside a warbird or a ring drive.
-			auto Place=[&](FName Id,ESystem System,const FVector& Hint,double Radius)
+			// Local generator coordinates use fractions of working length. Snap
+			// to the seeded collision hull, including on ships with moving trim.
+			auto BoundsPoint=[&](double X,double Y,double Z) { return Box.Min+Span*FVector(X,Y,Z); };
+			auto Place=[&](FName Id,ESystem System,const FVector& Goal,double Radius)
 			{
-				const FVector Goal=Box.Min+Span*Hint;
 				double Best=TNumericLimits<double>::Max();
 				FVector Aim=Goal;
 				for (int32 V : Mesh.VertexIndicesItr())
@@ -74,16 +74,70 @@ namespace SlonkSectors
 				Sites.Add({Id,ESystem::Drive,Mid,FMath::Max(Zone.Radius,L*.06)});
 			}
 			const auto Type=Craft->GetBuiltClass();
+			const bool Ring=SlonkDesign::IsVulcan(Type);
+			FVector Engine=BoundsPoint(.17,.98,.5);
+			FVector Battery=BoundsPoint(.98,.5,.58);
+			FVector Grid=BoundsPoint(.57,.5,.99);
+			const double Side=(Ship.Seed&1) ? -1. : 1.;
+			if (SlonkDesign::IsKlingon(Type))
+			{
+				Battery=FVector(.484,0,-.032)*L; // concentric muzzle below the command pod
+				Grid=FVector(-.266,0,.15)*L;
+			}
+			else if (SlonkDesign::IsFleetClass(Type))
+			{
+				Battery=BoundsPoint(.92,.5,.68);
+				Grid=BoundsPoint(.68,.5,.98);
+			}
+			else if (SlonkDesign::IsRomulan(Type))
+			{
+				const bool Warbird=SlonkDesign::IsWarbird(Type);
+				const bool Classic=Type==EStarshipClass::RomulanBirdOfPrey;
+				Engine=BoundsPoint(Warbird ? .42 : Classic ? .63 : .24,.98,Classic ? .87 : .5);
+				Grid=BoundsPoint(Warbird ? .43 : .56,.5,.99);
+				if (Type==EStarshipClass::RomulanEscort) { Battery=FVector(.39,Side*.196,-.031)*L; }
+			}
+			else if (SlonkDesign::IsOrion(Type))
+			{
+				const bool Pirate=Type==EStarshipClass::OrionPirate;
+				const double Beam=Type==EStarshipClass::OrionInterceptor ? .125 :
+					(Pirate ? .227+.042*(uint32(Ship.Seed)%3) : .126+.009*(uint32(Ship.Seed)%3));
+				Engine=FVector(-.357,Beam,0.)*L;
+				// The raider's forward claws are salvage tools. Aim at a swivel instead.
+				if (Pirate) { Battery=FVector(.104,Beam*Side,.09)*L; }
+				Grid=FVector(Pirate ? -.02 : .21,0.,.16)*L;
+			}
+			else if (SlonkDesign::IsAndorian(Type))
+			{
+				const double Root=Type==EStarshipClass::AndorianEscort ? -.145 :
+					Type==EStarshipClass::AndorianPatrol ? -.287 : -.234;
+				constexpr double Offsets[]={-.067,.028,.125};
+				Engine=FVector((Root+Offsets[uint32(Ship.Seed)%3])*L,Box.Max.Y,0.);
+				Battery=BoundsPoint(.91,.5,.4);
+				Grid=FVector(-.29,0,.095)*L;
+			}
+			else if (Ring)
+			{
+				const double Axis=Type==EStarshipClass::VulcanLaunch ? -.245 :
+					Type==EStarshipClass::VulcanSurvey ? -.089 : SlonkDesign::VulcanPivotX;
+				Engine=FVector(Axis,.24,0.)*L;
+				Battery=FVector(.43,0,-.02)*L;
+				Grid=FVector(.16,0,.13)*L;
+			}
+			else if (SlonkDesign::IsTellarite(Type))
+			{
+				Engine=FVector(-.373*L,Box.Max.Y,0.);
+				Battery=BoundsPoint(.94,.5,.36);
+				Grid=FVector(-.13,0,.22)*L;
+			}
 			if (Craft->DriveZones.IsEmpty())
 			{
-				const bool Ring=SlonkDesign::IsVulcan(Type);
-				const double X=SlonkDesign::IsWarbird(Type) ? .42 : Ring ? .37 : .17;
-				Place(Ring ? TEXT("Port coil") : TEXT("Port drive"),ESystem::Drive,{X,.02,.5},.112);
-				Place(Ring ? TEXT("Stbd coil") : TEXT("Stbd drive"),ESystem::Drive,{X,.98,.5},.112);
+				Place(Ring ? TEXT("Port coil") : TEXT("Port drive"),ESystem::Drive,{Engine.X,-Engine.Y,Engine.Z},.112);
+				Place(Ring ? TEXT("Stbd coil") : TEXT("Stbd drive"),ESystem::Drive,Engine,.112);
 			}
 			Place(SlonkDesign::IsKlingon(Type) || SlonkDesign::IsRomulan(Type) ? TEXT("Disruptors") : TEXT("Weapons"),
-				ESystem::Weapons,{.98,.5,.58},.114);
-			Place(TEXT("Shield grid"),ESystem::Shields,{SlonkDesign::IsKlingon(Type) ? .24 : .57,.5,.99},.118);
+				ESystem::Weapons,Battery,.114);
+			Place(TEXT("Shield grid"),ESystem::Shields,Grid,.118);
 		}
 		Restore(Previous);
 	}
@@ -114,7 +168,7 @@ namespace SlonkSectors
 		int32 Count=0;
 		for (const auto& Site : Sites)
 		{
-			if (Site.System==System) { Sum+=Site.Integrity; ++Count; }
+			if (Site.System==System) { Sum+=Site.Power(); ++Count; }
 		}
 		return Count ? Sum/Count : 1.f;
 	}
@@ -144,6 +198,57 @@ namespace SlonkSectors
 		{
 			const float* Value=Saved.Find(Site.Id);
 			Site.Integrity=Value && FMath::IsFinite(*Value) ? FMath::Clamp(*Value,0.f,1.f) : 1.f;
+		}
+	}
+}
+
+
+bool ASpaceVessel::IsRegenerating() const
+{
+	return SinceStruck>8.f && IsA<ABorgCube>() && !IsDying() &&
+		Sectors.Sites.ContainsByPredicate([](const auto& Site){ return Site.Integrity<1.f; });
+}
+
+void ASpaceVessel::RefreshSectorPower(bool bRebuilt)
+{
+	// Match sector_power.hlsl. Update only on a breaker change or a visible
+	// step in repair. A rebuilt mesh may have acquired a new set of MIDs.
+	const int32 Count=FMath::Min(6,Sectors.Sites.Num());
+	uint64 Signature=0;
+	for (int32 I=0; I<Count; ++I)
+	{
+		Signature |= uint64(FMath::CeilToInt(100.f*(1.f-Sectors.Sites[I].Power()))) << (8*I);
+	}
+	const bool Healing=Signature && IsRegenerating();
+	if (Healing) { Signature |= uint64(1)<<48; }
+	if (Signature==LastSectorPower && (!bRebuilt || !Signature)) { return; }
+	LastSectorPower=Signature;
+	const auto* Cube=Cast<ABorgCube>(this);
+	static const FName Hub[]={TEXT("SectorHub0"),TEXT("SectorHub1"),TEXT("SectorHub2"),
+		TEXT("SectorHub3"),TEXT("SectorHub4"),TEXT("SectorHub5")};
+	FLinearColor Loss[2]={FLinearColor::Black,FLinearColor::Black};
+	FLinearColor Reach[2]={FLinearColor::Black,FLinearColor::Black};
+	FLinearColor Center[6];
+	for (int32 I=0; I<Count; ++I)
+	{
+		const auto& Site=Sectors.Sites[I];
+		const FVector P=Cube && Cube->GetChambers().IsValidIndex(I) ? Cube->GetChambers()[I].FeedCm : Site.Aim;
+		Center[I]=FLinearColor(float(P.X),float(P.Y),float(P.Z));
+		Loss[I/3].Component(I%3)=(Healing ? -1.f : 1.f)*(1.f-Site.Power());
+		Reach[I/3].Component(I%3)=float(1./FMath::Max(Site.Radius*1.85,SizeCm*.175));
+	}
+	for (auto* Part : {Hull.Get(),Glow.Get(),GlowWarm.Get()})
+	{
+		if (!Part) { continue; }
+		for (int32 Slot=0; Slot<Part->GetNumMaterials(); ++Slot)
+		{
+			auto* Mat=Cast<UMaterialInstanceDynamic>(Part->GetMaterial(Slot));
+			if (!Mat) { continue; }
+			for (int32 I=0; I<Count; ++I) { Mat->SetVectorParameterValue(Hub[I],Center[I]); }
+			Mat->SetVectorParameterValue(TEXT("SectorLossA"),Loss[0]);
+			Mat->SetVectorParameterValue(TEXT("SectorLossB"),Loss[1]);
+			Mat->SetVectorParameterValue(TEXT("SectorReachA"),Reach[0]);
+			Mat->SetVectorParameterValue(TEXT("SectorReachB"),Reach[1]);
 		}
 	}
 }

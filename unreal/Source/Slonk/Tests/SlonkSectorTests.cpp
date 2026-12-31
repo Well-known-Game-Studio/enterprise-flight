@@ -6,6 +6,8 @@
 #include "../CornerDisplay.h"
 #include "../HullScarComponent.h"
 #include "../Orders.h"
+#include "../SectorSchematic.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "../ScienceScannerComponent.h"
 #include "../StarshipWeaponsComponent.h"
 #include "Components/DynamicMeshComponent.h"
@@ -25,6 +27,7 @@ bool FSlonkSectorTest::RunTest(const FString&)
 		Words.Id==TEXT("target.sector") && Words.A==3.);
 	TestTrue(TEXT("center mass order"),Read(*M.Us,TEXT("target center mass"),Words) &&
 		Words.Id==TEXT("target.sector") && Words.A==0.);
+	auto* Diagram=NewObject<USectorSchematic>(M.World);
 	int32 Count=0;
 	for (auto Type : {EStarshipClass::Constitution,EStarshipClass::Ktinga,EStarshipClass::Dderidex,
 		EStarshipClass::OrionPirate,EStarshipClass::AndorianCruiser,EStarshipClass::VulcanCruiser,
@@ -53,8 +56,29 @@ bool FSlonkSectorTest::RunTest(const FString&)
 		TestTrue(TEXT("start scan"),Scanner->BeginScan(Target,TEXT("Test ship"),Reason));
 		Scanner->TickComponent(.05f,LEVELTICK_All,nullptr);
 		TestFalse(TEXT("partial scan"),Guns->CanSelectSector());
+		Diagram->Observe(M.Us);
+		TestTrue(TEXT("no overlay before scan"),Diagram->GetVisibility()==ESlateVisibility::Collapsed);
 		Scanner->TickComponent(120.f,LEVELTICK_All,nullptr);
 		TestTrue(TEXT("scan unlocks"),Guns->CanSelectSector());
+		Diagram->Observe(M.Us);
+		const auto Pins=Diagram->Markers();
+		if (!TestEqual(TEXT("each site has a marker"),Pins.Num(),Sites.Num())) { continue; }
+		TestFalse(TEXT("map background is inert"),Diagram->SelectAt(FVector2D::ZeroVector));
+		for (int32 I=0; I<Pins.Num(); ++I)
+		{
+			TestTrue(TEXT("marker on map"),Pins[I].X>=18. && Pins[I].X<=USectorSchematic::Width-18. &&
+				Pins[I].Y>=44. && Pins[I].Y<=USectorSchematic::Height-44.);
+			TestTrue(TEXT("marker selects equipment"),Diagram->SelectAt(Pins[I]) && Guns->SectorNumber()==I+1);
+		}
+		if (Type==EStarshipClass::OrionPirate)
+		{
+			TestTrue(TEXT("swivel instead of claw"),FMath::Abs(Sites[2].Aim.Y)>.18*Target->SizeCm &&
+				Sites[2].Aim.X<.16*Target->SizeCm);
+		}
+		if (Type==EStarshipClass::Ktinga)
+		{
+			TestTrue(TEXT("muzzle under command pod"),Sites[2].Aim.Z<0 && Sites[2].Aim.X>.44*Target->SizeCm);
+		}
 		FCornerReadout Panel;
 		SlonkCorner::Read(*M.Us,ECornerTab::Tactical,Panel);
 		TestTrue(TEXT("fits tactical tab"),Panel.Height()<=SlonkCorner::Rows);
@@ -102,7 +126,32 @@ bool FSlonkSectorTest::RunTest(const FString&)
 		FHullDamage Saved;
 		UHullScarComponent::Capture(Target,Saved);
 		TestTrue(TEXT("saved by equipment name"),Saved.SectorIntegrity.Contains(Sites[Battery].Id));
-		Layout.Regenerate(45.f);
+		if (Cube)
+		{
+			Target->ASpaceVessel::Tick(8.f);
+			TestFalse(TEXT("eighth second still quiet"),Target->IsRegenerating());
+			TestEqual(TEXT("no early power"),Sites[Battery].Integrity,0.f);
+			Target->ASpaceVessel::Tick(9.f);
+			TestTrue(TEXT("regeneration started"),Target->IsRegenerating());
+			TestEqual(TEXT("breaker stays open at ten percent"),Sites[Battery].Power(),0.f);
+			Target->bShieldsUp=true;
+			Target->Shields=Amount;
+			Target->TakeHit(Amount,Shot,nullptr);
+			Target->ASpaceVessel::Tick(8.f);
+			TestFalse(TEXT("a new strike interrupts regeneration"),Target->IsRegenerating());
+			TestTrue(TEXT("shielded hit preserves repair progress"),FMath::IsNearlyEqual(Sites[Battery].Integrity,.1f));
+			Target->bShieldsUp=false;
+			Target->ASpaceVessel::Tick(36.f);
+			TestTrue(TEXT("repair restores partial power"),FMath::IsNearlyEqual(Sites[Battery].Power(),.5f));
+			auto* Material=Cast<UMaterialInstanceDynamic>(Target->Hull->GetMaterial(0));
+			if (TestNotNull(TEXT("cube hull MID"),Material))
+			{
+				FLinearColor Loss;
+				TestTrue(TEXT("negative loss drives green recovery"),Material->GetVectorParameterValue(
+					FMaterialParameterInfo(TEXT("SectorLossA")),Loss) && FMath::IsNearlyEqual(Loss.B,-.5f));
+			}
+		}
+		else { Layout.Regenerate(45.f); }
 		TestEqual(TEXT("only Borg regenerate"),Sites[Battery].Integrity,Cube ? .5f : 0.f);
 		Saved.RepairInYard((1.f-Saved.Integrity)*.5f);
 		Layout.Restore(Saved.SectorIntegrity);
@@ -110,6 +159,14 @@ bool FSlonkSectorTest::RunTest(const FString&)
 		Saved.RepairInYard(1.f);
 		TestTrue(TEXT("yard clears faults"),Saved.SectorIntegrity.IsEmpty());
 		Layout.Repair(1.f);
+		Target->RefreshSectorPower();
+		TestFalse(TEXT("repair ends regeneration"),Target->IsRegenerating());
+		if (const auto* Mat=Cast<UMaterialInstanceDynamic>(Target->Hull->GetMaterial(0)))
+		{
+			FLinearColor Loss;
+			TestTrue(TEXT("repair resets emergency lights"),Mat->GetVectorParameterValue(
+				FMaterialParameterInfo(TEXT("SectorLossA")),Loss) && Loss.R==0.f && Loss.G==0.f && Loss.B==0.f);
+		}
 		const int32 Shield=Sites.IndexOfByPredicate([](const auto& Site){ return Site.System==ESystem::Shields; });
 		if (Shield!=INDEX_NONE)
 		{
@@ -130,7 +187,7 @@ bool FSlonkSectorTest::RunTest(const FString&)
 			TestTrue(TEXT("lost contact releases sector"),!Guns->LockedTarget && Guns->SectorNumber()==0);
 		}
 		Guns->ClearTarget();
-
+		TestFalse(TEXT("stale click rejected"),Diagram->SelectAt(Pins[0]));
 	}
 	return true;
 }

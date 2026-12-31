@@ -15,6 +15,8 @@ namespace SlonkSectors
 		FVector Aim;
 		double Radius;
 		float Integrity = 1.f;
+		// Local breaker trips below minimum operating power.
+		float Power() const { return Integrity < .15f ? 0.f : Integrity; }
 		FString Readout() const;
 	};
 

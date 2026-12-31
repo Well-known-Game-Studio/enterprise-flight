@@ -437,6 +437,7 @@ void ASpaceVessel::Rebuild()
 	}
 	OnMeshesBuilt();
 	Sectors.Build(*this);
+	RefreshSectorPower(true);
 	if (Shield)
 	{
 		const double Radius = GetBoundingRadiusCm() * 1.15;
@@ -490,6 +491,7 @@ void ASpaceVessel::Tick(float DeltaTime)
 	const float Quiet = SinceStruck;
 	SinceStruck += DeltaTime;
 	Sectors.Regenerate(FMath::Max(0.f,SinceStruck-FMath::Max(Quiet,8.f)));
+	RefreshSectorPower();
 	if (Shields < MaxShields && SinceStruck > 8.f) { Shields = FMath::Min(MaxShields, Shields + Sectors.Output(SlonkSectors::ESystem::Shields) * MaxShields * DeltaTime / 150.f); }
 }
 
@@ -546,6 +548,7 @@ void ASpaceVessel::TakeHit(float Applied, const FDamageEvent& DamageEvent, AActo
 		const int32 DriveIndex = LastPenetration.Drive;
 		const FVector& Contact = Sectors.Sites.IsValidIndex(DriveIndex) ? Sectors.Sites[DriveIndex].Aim : LastHullHit;
 		Sectors.Strike(Contact, Applied - Stopped, MaxHealth);
+		RefreshSectorPower();
 		bHasHullHit = true;
 		// A direct, lethal path through the engineering compartment can
 		// rupture containment. Proximity blasts and unlocated kills cannot.
