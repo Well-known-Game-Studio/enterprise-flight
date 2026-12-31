@@ -422,7 +422,7 @@ bool FSlonkDisabledShipTest::RunTest(const FString&)
 		SlonkTest::FMeeting M(TEXT("CompanyDrill"));
 		GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(M.World);
 		auto* Company=M.Us->Company.Get();
-		auto* Hood=Ready(M.Add(EStarshipClass::Miranda,TEXT("USS Hood"),FVector(0.,4.,0.)));
+		auto* Hood=Ready(M.Add(EStarshipClass::Miranda,TEXT("USS Hood"),FVector(0.,150.,0.)));
 		auto Run=[&](float Seconds) { M.Run(Seconds,[&]() { Company->TickComponent(.05f,LEVELTICK_All,nullptr); }); };
 		auto Disarm=[&]() { Break(Hood,ESystem::Beam); Break(Hood,ESystem::Launcher); };
 		Disarm();
@@ -432,7 +432,7 @@ bool FSlonkDisabledShipTest::RunTest(const FString&)
 		Run(14.f);
 		TestTrue(TEXT("and is with us"),Company->Find(Hood) && Company->Find(Hood)->bHere);
 		// Somebody who has nothing against us fires on her, and she has got no further than telling them so when her weapons are gone.
-		auto* First=M.Add(EStarshipClass::D7,TEXT("First"),FVector(0.,12.,0.),8);
+		auto* First=M.Add(EStarshipClass::D7,TEXT("First"),FVector(0.,160.,0.),8);
 		M.Hit(Hood,5.f,First);
 		Run(1.f);
 		TestTrue(TEXT("Fired on, she protests"),M.Mood(Hood)==EMood::Warning);
@@ -440,7 +440,8 @@ bool FSlonkDisabledShipTest::RunTest(const FString&)
 		Run(3.f);
 		TestTrue(TEXT("A few seconds without power she stays"),Company->Find(Hood)!=nullptr);
 		Run(6.f);
-		TestTrue(TEXT("Longer than that, and she goes to be mended"),!Company->Find(Hood) && M.Said(TEXT("USS Hood"))>0);
+		TestTrue(TEXT("Longer than that, and she says so and is with us no more"),!Company->Find(Hood) && M.Said(TEXT("USS Hood"))>0);
+		TestTrue(TEXT("but on her way to be mended"),Hood->IsInWarp() || Hood->IsAway());
 		GEngine->DestroyWorldContext(M.World);
 	}
 	{
