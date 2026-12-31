@@ -17,9 +17,11 @@ class SLONK_API UCrewPanel : public ULcarsBrowser
 public:
 	/** Open on a person (from another board). */
 	void Select(int32 Id);
-	/** The pages: the senior staff, those in trouble, everyone, and then the departments in their order. */
-	enum EShow : int32 { Staff = 0, Trouble, Everyone, FirstDepartment };
+	/** The pages: the senior staff, those in trouble, everyone, reactions, and then the departments in their order. */
+	enum EShow : int32 { Staff = 0, Trouble, Everyone, Reactions, Relationships, FirstDepartment };
 	void ShowPage(int32 Page);
+	bool OpenDebrief();
+	bool DiscussSelected(FString& Reply);
 	int32 GetSelected() const { return SelectedId; }
 
 protected:
@@ -34,9 +36,10 @@ protected:
 	virtual int32 ChosenRow() const override { return Rows.IndexOfByKey(SelectedId); }
 	virtual void Choose(int32 Index) override { if (Rows.IsValidIndex(Index)) { SelectedId = Rows[Index]; ChoseAt = Index; } }
 	virtual FString ListTitle() const override;
-	virtual FString EmptyText() const override { return Show == Trouble ? TEXT("Nobody is in trouble.") : TEXT("Nobody."); }
+	virtual FString EmptyText() const override { return Show == Reactions ? TEXT("No engineering decisions yet.") : Show == Trouble ? TEXT("Nobody is in trouble.") : TEXT("Nobody."); }
 	virtual FString ListKey() const override;
 	virtual FString Subject() const override { return FString::FromInt(SelectedId); }
+	virtual FString AsideKey() const override;
 	virtual FString PageKey() const override;
 	virtual void FillReading() override;
 	virtual void FillAside() override;
@@ -53,6 +56,8 @@ private:
 
 	TArray<int32> Rows;
 	int32 Show = Staff, Sort = 0, SelectedId = -1;
+	int32 DisplayedDecision = 0;
+	int32 DisplayedMember = INDEX_NONE;
 	int32 CountRevision = -1;
 	/** Where in the list the chosen one is, or was. */
 	int32 ChoseAt = 0;

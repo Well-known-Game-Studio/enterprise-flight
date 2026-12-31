@@ -248,6 +248,12 @@ void UShipSystemsComponent::TickRoster(float DeltaTime, float RealDeltaTime)
 	}
 	if (R->GetRevision() != RosterRevisionSeen) { SyncOfficersFromRoster(); }
 	TickMissions(DeltaTime, NearbyNames, State.bAlongside, State.StationName, RealDeltaTime);
+	const bool Quiet = !bCrippled && Alert != EAlertState::Red && !State.bUnderFire &&
+		Pushed == EShipSystem::Count && (Log.IsEmpty() || GetWorld()->GetTimeSeconds() - Log.Last().Time >= 4.f);
+	if (const FCrewMember* Speaker = R->TakeBridgeRemark(RealDeltaTime, Quiet))
+	{
+		ReportAs(Speaker->Styled(), Speaker->Reaction.WatchLine);
+	}
 }
 
 void UShipSystemsComponent::TickMissions(float DeltaTime, const TArray<FString>& Nearby, bool bAlongside, const FString& StationName, float RealDeltaTime)
@@ -658,6 +664,7 @@ void UShipSystemsComponent::FinishResupply()
 	{
 		const ASpaceVessel* V = Cast<ASpaceVessel>(ResupplyStation.Get());
 		TArray<FString> ServiceReports;
+		for (int32 I=0; I<Systems.Num(); ++I) { R->NoteMended(EShipSystem(I)); }
 		R->NoteResupplyDone(V ? V->GetDisplayName() : TEXT("the station"), ServiceReports);
 		for (const FString& L : ServiceReports) { Report(EStation::Operations, L, FLinearColor(0.6f, 1.f, 0.6f)); }
 	}
@@ -776,14 +783,16 @@ float UShipSystemsComponent::Urgency(int32 Index) const
 	return FMath::Min(Live,.5f+.5f*Pair.Worst())-(Index==int32(EShipSystem::LifeSupport) && Live<.5f ? 1.f : 0.f);
 }
 
+bool UShipSystemsComponent::NeedsRepair(EShipSystem Sys) const
+{
+	return Sys<EShipSystem::Count && (Systems[int32(Sys)].Integrity<MendsTo(Sys) || Conduits(Sys).Worst()<1.f);
+}
+
 void UShipSystemsComponent::AssignTeams()
 {
 	// Reserve both valid assignments first. An idle team helps the
 	// worst remaining casualty, without displacing the other team.
-	auto NeedsWork = [this](EShipSystem Sys)
-	{
-		return Sys<EShipSystem::Count && (Systems[int32(Sys)].Integrity<MendsTo(Sys) || Conduits(Sys).Worst()<1.f);
-	};
+	auto NeedsWork = [this](EShipSystem Sys) { return NeedsRepair(Sys); };
 	const EShipSystem Prior[2]={Working[0],Working[1]};
 	Working[0] = NeedsWork(RepairPriority) ? RepairPriority : EShipSystem::Count;
 	Working[1] = NeedsWork(TeamTwo) ? TeamTwo : EShipSystem::Count;
@@ -872,7 +881,11 @@ void UShipSystemsComponent::TickRepairs(float DeltaTime)
 			St.Integrity += FMath::Min(Need,Work-Used);
 			Stores.SpareParts = FMath::Max(0.f, Stores.SpareParts - (Used+St.Integrity-Before) * 0.12f);
 			if (Stores.SpareParts <= 0.f && !bPartsOutReported) { bPartsOutReported = true; Report(EStation::Engineering, TEXT("We're out of spare parts. I'm stripping what I can from the shuttles and the lounge."), FLinearColor(1.f, 0.6f, 0.4f)); }
-			if (St.Integrity>=Best && Lines[i].Worst()>=1.f && Team) { St.bRepairing=false; Working[Team-1]=EShipSystem::Count; }
+			if (St.Integrity>=Best && Lines[i].Worst()>=1.f && Team)
+			{
+				St.bRepairing=false; Working[Team-1]=EShipSystem::Count;
+				if (bCrewModel && Roster.IsValid()) { Roster->NoteMended(EShipSystem(i)); }
+			}
 			if (Lines[i].Worst()>=1.f && Hurts[i].Mended(St.Integrity))
 			{
 				Report(EStation::Engineering, FString::Printf(TEXT("%s back to full."), *SystemName((EShipSystem)i)), FLinearColor(0.6f, 1.f, 0.6f));
@@ -1108,16 +1121,18 @@ void UShipSystemsComponent::DivertPower(EShipSystem To)
 {
 	if (To>=EShipSystem::Count) { return; }
 	if (const FString No=CheckDivert(To); !No.IsEmpty()) { Report(EStation::Engineering,No); return; }
+	const float Before=GetSystem(To).Power;
 	FeedFrom = EShipSystem::Count;
 	FeedTo = To;
 	UpdatePower(0.f);
+	CreditTransfer(To,Before);
 	Report(EStation::Engineering, FString::Printf(TEXT("Diverting power to %s."), *SystemName(To).ToLower()));
 }
 
 void UShipSystemsComponent::BalancePower()
 {
 	Jumper=EShipSystem::Count;
-	Pushed=EShipSystem::Count;
+	FinishBurst(EShipOrderResult::Secured);
 	FeedFrom = FeedTo = Auxiliary = EShipSystem::Count;
 	UpdatePower(0.f);
 	Report(EStation::Engineering, TEXT("Power balanced across all systems."));
@@ -1130,6 +1145,10 @@ void UShipSystemsComponent::SetRepairPriority(EShipSystem System)
 	else if (System==TeamTwo) { TeamTwo=RepairPriority; }
 	RepairPriority = System;
 	AssignTeams();
+	if (bCrewModel && Roster.IsValid() && System != EShipSystem::Count && Working[0]==System)
+	{
+		Roster->NoteAdviceAction(ECrewAdvice::Repair, System);
+	}
 	if (System == EShipSystem::Count) { Report(EStation::Engineering, TEXT("Damage control on the worst of it, as I see fit.")); }
 	else if (Working[0]==System) { Report(EStation::Engineering, TEXT("Team one. ")+TeamStatus(1)); }
 	else { Report(EStation::Engineering, SystemName(System)+TEXT(" ready. Team one will prioritize any new damage there.")); }

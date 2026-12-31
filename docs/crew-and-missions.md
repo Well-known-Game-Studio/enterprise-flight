@@ -26,6 +26,106 @@ The crew panel (`=`) lists the roster by department with a personnel file for ea
 sidebar: commend, reprimand, promote, leave, a word. `ship crew ...` does the same from the console, with
 `check <skill> <difficulty>` for the mission checks. The design is in [crew-design.md](crew-design.md).
 
+### How the watch judges an engineering order
+
+After an [overdrive run or emergency bypass](engineering.md), ask **“How did the crew react?”** for a count
+of the people who gained or lost trust. **“Show crew reactions”** opens the same page as **Crew → Reactions**.
+Choose two people and compare their accounts of the last decision. The signed figures show the change
+in trust and stress in points. The report counts trust changes greater than half a point in either direction.
+Smaller shifts show in blue on the list and count as neutral. The personnel file shows the current condition.
+
+![The watch reacts to phaser overdrive in the crew panel](media/crew_reactions.jpg)
+
+- Fit department heads hear about the decision. On watch, command, engineering and the department using
+  the affected system weigh in. A lost feed or tripped breaker reaches the entire active watch. The captain
+  does not judge their own orders.
+- An officer who likes taking risks may welcome a short burst. A seasoned engineer may stay calmer yet
+  object more strongly if heat keeps climbing. Recent hits and active rescue work give the risk a purpose.
+  En route, a rescue counts for propulsion when the autopilot is heading to that mission's destination.
+  At the destination it can justify nonweapon systems. Raising alert alone gives no credit.
+- An uneventful burst under two seconds is ignored. A flush is judged at the heat reached before cooling.
+  A bypass has to restore more than five points of power. Each person can gain trust from a burst and
+  benefit from a bypass once each per 15 minutes. Bursts that you stop at or below the heat
+  warning can cost trust and nerves as well, and several within 15 minutes cost no more than the worst
+  of them. Trips, cutoffs, lost feeds and every run past the warning count in full each time. These are
+  your own minutes, like the heat and the cooling. They do not run faster with the ship's clock.
+- A strong impression goes into memory. Memories fade and color later judgments about overdrive.
+  Significant changes and faults also enter the service history. The crew save keeps those records, the
+  latest account and the time limits. Stress and trust already affect skill checks.
+
+### Hearing the watch out
+
+Try **“Open engineering debrief”** after a burst. It opens the engineering head's account of the most recent
+decision. An available engineering witness can stand in if the chief is away. You can also press `=`,
+choose **Reactions** and open any witness's file.
+
+![An engineering debrief in the crew panel](media/crew_debrief.jpg)
+
+1. **At the time** shows what the order did to that person's trust and stress. The signed changes stay
+   fixed. A short exchange below the account gives another witness's view when one is available.
+   Crew with a personal connection or a different judgment are more likely to weigh in.
+2. **For next time** records that person's recommendation. It stays with the order as the ship cools or
+   the teams finish repairs. **Current engineering advice** uses the live grid, like the voice order
+   **“Engineering advice”**. An engineer can remember a close call even after the ship is safe again.
+3. Say **“Hear them out”** or choose the matching button in the open file. The conversation can ease
+   up to half the stress added by this decision and recover one quarter of the trust it cost.
+   **Heard out** shows the actual adjustment. The original reaction and the trust tally stay as they were.
+   Each witness gets one conversation per decision, even after reloading. The ordinary personnel file
+   still has **Talk: Listen** for personal concerns unrelated to this order.
+
+In the example above, Dahl wanted a power transfer and Uribe thought the burst was worth it. Dahl lost
+1.1 trust points and gained 3.6 stress points. Listening restored 0.3 trust points and relieved 1.8 stress
+points, rounded for display. The personnel file and later skill checks use the updated values. The
+reaction report still counts Dahl among the people who lost trust in the original order.
+
+A senior officer on duty may speak up in the bridge log after a bypass, a lost feed, a trip or a burst that
+reaches 30% heat. The bridge waits for four quiet seconds. Red alert, incoming fire, an active burst and
+other reports take priority. An unspoken line expires after 16 seconds, and the watch leaves at least
+45 seconds between spontaneous comments. Private recommendations and the result of listening stay in
+the crew file. Loading a save restores the account without replaying the announcement.
+
+### Trust across missions
+
+Say **“Show command history”** or open **Crew → Command history**. The list includes senior staff and
+crew who have brought you advice. The file shows the current trust score, what the person is waiting
+to see, their last assessment and up to four recent mission snapshots.
+
+![Command history and the last recommendation](media/command_history.jpg)
+
+In the capture, Dahl ended mission #1 at +7.9 trust. The transfer earned +1.6. By the end of mission #2
+trust had reached +10.7. The +2.8 covers everything that happened between those two checkpoints, including
+the transfer. Trust changes for individual actions appear separately so the captain can see what mattered.
+
+Try this with an engineer who recommended a transfer. Choose **Hear them out**, then check the request
+in the file. If they asked for more phaser power, **“Transfer power from sensors to phasers”** can satisfy it.
+Check the donor first. A rejected command, an unchanged power level or a transfer to shields leaves the
+request open. A second phaser burst before the transfer can count against the captain.
+
+| What the person asked for | What counts |
+| --- | --- |
+| Power transfer | A transfer or a diversion that raises power on the named system, or one already in place, before the next burst. |
+| Short burst | A manual stop or coolant flush at or below 60% heat on that system. An early failure is inconclusive. |
+| Preflight check | A power, coolant or engineering casualty report as requested, before the next burst. Reading a panel does not issue the order. |
+| Repair crew | A team actually assigned to the named system by a dispatch order. Nothing is asked for with a team on it already, and the request closes when the repair is done. |
+
+A person tracks one request at a time. Reading an account creates no obligation. Hearing another
+recommendation replaces the open one without a penalty. Unresolved requests expire after two active
+mission closures. Under fire or on rescue duty, overriding advice has no extra trust cost. The immediate
+effects of a failure still apply. A fit officer still checks a request after going off watch. Finish a
+burst before discussing a new recommendation for that system.
+
+Every followed request appears in the tally. For 15 minutes after earning credit, further
+follow-through gives no extra trust or influence on the next mission checkpoint. Advice passed over again
+within 15 minutes costs no more trust, but it does weigh on the next checkpoint. Casual listening
+has its own 15-minute limit per person. It cannot resolve an outstanding engineering request.
+
+The first active mission to close establishes a baseline. Later entries show the change since the previous
+snapshot, including personal events, losses, commendations and other decisions. Offered jobs and later
+reclassifications of closed missions do not count. The title marks when trust was measured. A success or
+failure alone grants no engineering trust. Recent follow-through has more influence than older history
+on how an officer interprets a borderline risk. A later change in the captain's behavior can reverse that
+expectation. Personal counters, pending requests and history survive a save.
+
 ## Missions
 
 Missions come three ways. Starfleet's orders arrive over subspace as messages in the inbox, the first a few ship's

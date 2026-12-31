@@ -99,8 +99,17 @@ FString UShipSystemsComponent::CheckBypass(EShipSystem System) const
 bool UShipSystemsComponent::FitBypass(EShipSystem System)
 {
 	if (!CheckBypass(System).IsEmpty()) { return false; }
+	const float Before=GetSystem(System).Power;
 	Jumper=System;
 	UpdatePower(0.f);
+	if (GetSystem(System).Power>Before+.05f)
+	{
+		FCommandDecision Restored;
+		Restored.Load=System;
+		Restored.Result=EShipOrderResult::Bypass;
+		Restored.bUnderFire=IsUnderFire();
+		RecordDecision(Restored);
+	}
 	Report(EStation::Engineering,FString::Printf(TEXT("%s bypass connected. Receiving %.0f percent. Keep the repair team on it."),
 		*SystemName(System),GetSystem(System).Power*100.f));
 	return true;
@@ -129,7 +138,7 @@ bool UShipSystemsComponent::FlushCoolant()
 {
 	if (!CheckFlush().IsEmpty()) { return false; }
 	// A flush closes the override before opening the cooling loop.
-	Pushed=ELoad::Count;
+	FinishBurst(EShipOrderResult::Flushed);
 	Grid.Heat=FMath::Max(0.f,Grid.Heat-FlushDrop);
 	--Grid.Coolant;
 	UpdatePower(0.f);

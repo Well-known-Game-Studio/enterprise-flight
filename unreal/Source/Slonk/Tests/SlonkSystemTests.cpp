@@ -3,6 +3,7 @@
 // Each test makes its subsystems with InitForTest, which skips the save slots and never writes them.
 
 #include "Misc/AutomationTest.h"
+#include "Kismet/GameplayStatics.h"
 #include "../CrewRoster.h"
 #include "../Missions.h"
 #include "../Fleet.h"
@@ -117,6 +118,338 @@ bool FSlonkCrewComplementTest::RunTest(const FString& Parameters)
 	// The same seed gives the same people.
 	FSystems T(3);
 	TestEqual(TEXT("deterministic names"), T.Roster->GetRoster()[10].FullName(), S.Roster->GetRoster()[10].FullName());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCommandReactionsTest,"Slonk.Crew.CommandReactions",SLONK_TEST_FLAGS)
+bool FSlonkCommandReactionsTest::RunTest(const FString&)
+{
+	FSystems Stage;
+	auto& R=*Stage.Roster;
+	// Change one feature at a time across a single watch facing the same decision.
+	auto Member=[&](int32 Row) -> FCrewMember&
+	{
+		auto& M=*R.FindMutable(R.GetRoster()[Row].Id);
+		M.Rank=ECrewRank::Lieutenant;
+		M.Department=ECrewDepartment::Tactical;
+		M.Condition=ECrewCondition::Fit;
+		M.Activity=ECrewActivity::OnWatch;
+		M.bHead=M.bSecond=false;
+		M.Stress=.2f; M.Trust=.2f;
+		M.Facets.Init(50.f,int32(ECrewFacet::Count));
+		M.Skills.Init(40.f,int32(ECrewSkill::Count));
+		M.Service=FCrewService{};
+		M.Memories.Reset(); M.Traits.Reset();
+		return M;
+	};
+	auto& Typical=Member(1);
+	auto& Daring=Member(2);
+	Daring.Facets[int32(ECrewFacet::Courage)]=95.f;
+	Daring.Facets[int32(ECrewFacet::Discipline)]=15.f;
+	auto& Cautious=Member(3);
+	Cautious.Facets[int32(ECrewFacet::Courage)]=15.f;
+	Cautious.Facets[int32(ECrewFacet::Discipline)]=95.f;
+	auto& Seasoned=Member(4);
+	Seasoned.Service.Engagements=12;
+	auto& Tense=Member(5);
+	Tense.Stress=.72f;
+	auto& Trusting=Member(6);
+	Trusting.Trust=.85f;
+	auto& Scarred=Member(7);
+	auto& Memory=Scarred.Memories.AddDefaulted_GetRef();
+	Memory.Command=TEXT("Overdrive"); Memory.Weight=-.1f;
+	auto& Absent=Member(8);
+	Absent.Condition=ECrewCondition::Away;
+	auto& Sleeping=Member(9);
+	Sleeping.Activity=ECrewActivity::Sleeping;
+	auto& Other=Member(10);
+	auto& Unrelated=Other.Memories.AddDefaulted_GetRef();
+	Unrelated.Command=TEXT("Bypass"); Unrelated.Weight=-.1f;
+	auto& Captain=Member(11);
+	Captain.Rank=ECrewRank::Captain;
+	FCommandDecision Order;
+	Order.Load=EShipSystem::Phasers; Order.Heat=.3f; Order.Seconds=.1f;
+	R.NoteDecision(Order);
+	TestEqual(TEXT("button tapping leaves no review"),R.LatestDecision(),0);
+	Order.Seconds=4.5f;
+	const float Before=UCrewRosterSubsystem::Able(Cautious,ECrewSkill::Tactical);
+	R.NoteDecision(Order);
+	TestTrue(TEXT("opposing judgments"),Daring.Trust>.2f && Cautious.Trust<.2f && Daring.Reaction.Reason!=Cautious.Reaction.Reason);
+	TestTrue(TEXT("experience moderates stress"),Seasoned.Stress<Typical.Stress);
+	TestTrue(TEXT("strain makes distrust worse"),Tense.Trust<Typical.Trust);
+	TestTrue(TEXT("established trust buffers stress"),Trusting.Stress<Typical.Stress);
+	TestTrue(TEXT("recall is specific"),Scarred.Trust<Typical.Trust && Other.Trust==Typical.Trust);
+	TestTrue(TEXT("only witnesses"),!Absent.Reaction.Sequence && !Sleeping.Reaction.Sequence && !Captain.Reaction.Sequence);
+	TestTrue(TEXT("existing skill checks respond"),UCrewRosterSubsystem::Able(Cautious,ECrewSkill::Tactical)<Before);
+	const float Credited=Daring.Trust;
+	R.NoteDecision(Order);
+	TestEqual(TEXT("no repeated credit"),Daring.Trust,Credited);
+	const float BeforeFault=Daring.Trust;
+	Order.Result=EShipOrderResult::Trip;
+	R.NoteDecision(Order);
+	TestTrue(TEXT("even a bold officer remembers failure"),Daring.Trust<BeforeFault && !Daring.Memories.IsEmpty() &&
+		Daring.Memories.Last().Command==TEXT("Overdrive") && Daring.Reaction.Order.Contains(TEXT("tripped")));
+	auto* Save=NewObject<USlonkCrewSaveGame>();
+	Save->Roster=R.GetRoster();
+	TArray<uint8> Bytes;
+	if (!TestTrue(TEXT("write crew save"),UGameplayStatics::SaveGameToMemory(Save,Bytes))) { return false; }
+	auto* Loaded=Cast<USlonkCrewSaveGame>(UGameplayStatics::LoadGameFromMemory(Bytes));
+	if (!TestTrue(TEXT("load crew save"),Loaded && Loaded->Roster.Num()==Save->Roster.Num())) { return false; }
+	const auto& Again=Loaded->Roster[2];
+	TestTrue(TEXT("opinion and reason persist"),Again.Reaction.Sequence==R.LatestDecision() &&
+		Again.Trust==Daring.Trust && Again.Reaction.Reason==Daring.Reaction.Reason &&
+		Again.Reaction.LastCredit==Daring.Reaction.LastCredit && !Again.Memories.IsEmpty() && Again.Memories.Last().Command==TEXT("Overdrive"));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCommandContextTest,"Slonk.Crew.CommandContext",SLONK_TEST_FLAGS)
+bool FSlonkCommandContextTest::RunTest(const FString&)
+{
+	FSystems Stage;
+	auto& R=*Stage.Roster;
+	const auto* Chief=R.Head(ECrewDepartment::Engineering);
+	if (!TestNotNull(TEXT("chief"),Chief)) { return false; }
+	auto& M=*R.FindMutable(Chief->Id);
+	M.Condition=ECrewCondition::Fit; M.Stress=.3f; M.Trust=.1f;
+	const auto Initial=M;
+	auto JudgeSameOrder=[&](bool Fire,bool Rescue,EShipOrderResult Result)
+	{
+		M=Initial;
+		FCommandDecision D;
+		D.Load=EShipSystem::Warp; D.Heat=.6f; D.Seconds=9.f;
+		D.bUnderFire=Fire; D.bRescue=Rescue; D.Result=Result;
+		R.NoteDecision(D);
+		return M.Reaction.TrustChange;
+	};
+	const float Plain=JudgeSameOrder(false,false,EShipOrderResult::Secured);
+	TestTrue(TEXT("under fire"),JudgeSameOrder(true,false,EShipOrderResult::Secured)>Plain);
+	TestTrue(TEXT("on a rescue"),JudgeSameOrder(false,true,EShipOrderResult::Secured)>Plain);
+	TestTrue(TEXT("automatic cutoff costs trust"),JudgeSameOrder(false,false,EShipOrderResult::ThermalStop)<Plain);
+	const float Effect=JudgeSameOrder(false,false,EShipOrderResult::Bypass);
+	const float Relief=M.Stress;
+	FCommandDecision Cable;
+	Cable.Result=EShipOrderResult::Bypass; Cable.Load=EShipSystem::Warp;
+	R.NoteDecision(Cable);
+	TestTrue(TEXT("bypass relieves strain only once"),Effect>0.f && Relief<Initial.Stress && M.Stress==Relief);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCrewDebriefTest, "Slonk.Crew.Debrief", SLONK_TEST_FLAGS)
+bool FSlonkCrewDebriefTest::RunTest(const FString&)
+{
+	FSystems Stage;
+	auto& R = *Stage.Roster;
+	const auto* Head = R.Head(ECrewDepartment::Engineering);
+	if (!TestNotNull(TEXT("chief"),Head)) { return false; }
+	auto& Chief = *R.FindMutable(Head->Id);
+	Chief.Activity = ECrewActivity::OnWatch;
+	Chief.Trust = .3f;
+	Chief.Stress = .2f;
+	FCommandDecision D;
+	D.Load = EShipSystem::Phasers;
+	D.Result = EShipOrderResult::Trip;
+	D.Seconds = 12.f;
+	D.Heat = .8f;
+	R.NoteDecision(D);
+	TestTrue(TEXT("chief and a real watch member discuss the fault"), R.DebriefOfficer() == &Chief &&
+		!Chief.Reaction.Exchange.IsEmpty() && Chief.Reaction.Recommendation.Contains(TEXT("casualty")));
+	const auto Before = Chief;
+	const FString Tally = R.DecisionReport();
+	FString Answer;
+	TestFalse(TEXT("stale decision rejected"), R.DiscussDecision(Chief.Id,0,Answer));
+	TestTrue(TEXT("captain listens"), R.DiscussDecision(Chief.Id,1,Answer));
+	TestTrue(TEXT("partial recovery"), Chief.Trust > Before.Trust && Chief.Trust < .3f &&
+		Chief.Stress < Before.Stress && Chief.Stress > .2f);
+	const float After = Chief.Trust;
+	TestTrue(TEXT("original reaction retained"), R.DecisionReport() == Tally &&
+		Chief.Reaction.Reason == Before.Reaction.Reason && Chief.Reaction.TrustChange == Before.Reaction.TrustChange);
+	TestFalse(TEXT("read once"), R.DiscussDecision(Chief.Id,1,Answer));
+	TestEqual(TEXT("no trust farming"), Chief.Trust, After);
+	auto* Save = NewObject<USlonkCrewSaveGame>();
+	Save->Roster.Add(Chief);
+	TArray<uint8> Bytes;
+	if (!TestTrue(TEXT("write discussion"),UGameplayStatics::SaveGameToMemory(Save,Bytes))) { return false; }
+	auto* Loaded = Cast<USlonkCrewSaveGame>(UGameplayStatics::LoadGameFromMemory(Bytes));
+	if (!TestTrue(TEXT("read discussion"), Loaded && Loaded->Roster.Num()==1)) { return false; }
+	const auto& Saved = Loaded->Roster[0].Reaction;
+	TestTrue(TEXT("conversation and outcome survive"), !Saved.FollowUp.IsEmpty() && Saved.FollowUp==Chief.Reaction.FollowUp &&
+		Saved.Exchange == Chief.Reaction.Exchange && Saved.Recommendation == Chief.Reaction.Recommendation);
+	D.Result = EShipOrderResult::Bypass;
+	R.NoteDecision(D);
+	TestTrue(TEXT("fresh discussion only"), Chief.Reaction.FollowUp.IsEmpty() &&
+		Chief.Reaction.Recommendation.Contains(TEXT("jumper")) && !R.DiscussDecision(Chief.Id,1,Answer));
+	const float Relief = Chief.Stress;
+	const float Goodwill = Chief.Trust;
+	TestTrue(TEXT("listening to good news cannot double the benefit"), R.DiscussDecision(Chief.Id,2,Answer) &&
+		Chief.Stress == Relief && Chief.Trust == Goodwill);
+	Chief.Condition = ECrewCondition::Away;
+	TestTrue(TEXT("unavailable chief gives way"),R.DebriefOfficer()!=&Chief);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCaptainBondTest, "Slonk.Crew.CaptainBond", SLONK_TEST_FLAGS)
+bool FSlonkCaptainBondTest::RunTest(const FString&)
+{
+	FSystems Stage;
+	auto& R = *Stage.Roster;
+	const auto* Head = R.Head(ECrewDepartment::Engineering);
+	if (!TestNotNull(TEXT("chief"), Head)) { return false; }
+	auto& Chief = *R.FindMutable(Head->Id);
+	Chief.Facets[int32(ECrewFacet::Discipline)] = 95.f;
+	Chief.Facets[int32(ECrewFacet::Courage)] = 10.f;
+	Chief.Traits.Reset();
+	auto& Bond = Chief.Captain;
+	FCommandDecision D;
+	D.Load = EShipSystem::Phasers; D.Seconds = 5.f; D.Heat = .4f;
+	R.NoteDecision(D);
+	FString Reply;
+	TestTrue(TEXT("only heard advice opens a request"), Bond.Pending == ECrewAdvice::None &&
+		R.DiscussDecision(Chief.Id, R.LatestDecision(), Reply) && Bond.Pending == ECrewAdvice::Transfer);
+	auto Resolve = [&]()
+	{
+		const int32 Id = Stage.Missions->DevSpawn(EMissionKind::Anomaly, EMissionSource::Event);
+		FMissionOutcome Out;
+		return Stage.Missions->Act(Id, 1, Out, Reply) && Out.bMissionOver;
+	};
+	TestTrue(TEXT("mission ended without inventing a verdict"), Resolve() && Bond.Checkpoints == 1 &&
+		Bond.Pending == ECrewAdvice::Transfer && Bond.Pattern == 0.f);
+	const float Before = Chief.Trust;
+	R.NoteAdviceAction(ECrewAdvice::Transfer, EShipSystem::Shields);
+	R.NoteAdviceAction(ECrewAdvice::CheckCoolant);
+	TestTrue(TEXT("unrelated orders do not count"), Bond.Pending == ECrewAdvice::Transfer && Chief.Trust == Before);
+	const auto Original = Chief.Reaction;
+	R.NoteAdviceAction(ECrewAdvice::Transfer, D.Load);
+	TestTrue(TEXT("matched next mission"), Bond.Followed == 1 && Chief.Trust > Before && Bond.Pending == ECrewAdvice::None);
+	const float After = Chief.Trust;
+	R.NoteAdviceAction(ECrewAdvice::Transfer, D.Load);
+	TestTrue(TEXT("once without retconning"), After == Chief.Trust && Original.TrustChange == Chief.Reaction.TrustChange);
+	TestTrue(TEXT("next close incorporates evidence"), Resolve() && Bond.Checkpoints == 2 &&
+		Bond.Milestones.Num() == 2 && Bond.Pattern > 0.f);
+	TestTrue(TEXT("repeated mission titles are distinguishable"), Bond.Milestones.Num()==2 && Bond.Milestones[0].StartsWith(TEXT("#")) &&
+		Bond.Milestones[0].Left(2) != Bond.Milestones[1].Left(2));
+	R.NoteDecision(D);
+	TestTrue(TEXT("second debrief"), R.DiscussDecision(Chief.Id,R.LatestDecision(),Reply));
+	R.NoteDecision(D);
+	TestTrue(TEXT("skipping a transfer counts"), Bond.PassedOver == 1 && Bond.Pending == ECrewAdvice::None);
+	TestTrue(TEXT("third debrief"), R.DiscussDecision(Chief.Id,R.LatestDecision(),Reply));
+	D.bUnderFire = true;
+	R.NoteDecision(D);
+	TestTrue(TEXT("emergencies excuse overriding advice"), Bond.PassedOver==1 && Bond.LastResult.Contains(TEXT("Emergency")));
+	R.RecordMissionTrust(TEXT("Third"), TEXT("Complete"));
+	TestTrue(TEXT("recent behavior can reverse the pattern"),Bond.Pattern < 0.f);
+	auto* Save = NewObject<USlonkCrewSaveGame>();
+	Save->Roster.Add(Chief);
+	TArray<uint8> Bytes;
+	if (!TestTrue(TEXT("save trust"),UGameplayStatics::SaveGameToMemory(Save,Bytes))) { return false; }
+	auto* Loaded = Cast<USlonkCrewSaveGame>(UGameplayStatics::LoadGameFromMemory(Bytes));
+	if (!TestTrue(TEXT("load trust"), Loaded && Loaded->Roster.Num()==1)) { return false; }
+	const auto& Again = Loaded->Roster[0].Captain;
+	TestTrue(TEXT("persistent history"), Again.Milestones==Bond.Milestones && Again.LastResult==Bond.LastResult &&
+		Again.Followed == 1 && Again.PassedOver == 1 && Again.Pattern == Bond.Pattern);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCaptainLimitsTest, "Slonk.Crew.AdviceLimits", SLONK_TEST_FLAGS)
+bool FSlonkCaptainLimitsTest::RunTest(const FString&)
+{
+	FSystems Stage;
+	auto& R = *Stage.Roster;
+	const auto* Head = R.Head(ECrewDepartment::Engineering);
+	if (!TestNotNull(TEXT("chief"),Head)) { return false; }
+	auto& Chief = *R.FindMutable(Head->Id);
+	auto& Bond = Chief.Captain;
+	FCommandDecision D;
+	D.Load = EShipSystem::Impulse; D.Seconds = 10.f; D.Heat = .8f;
+	R.NoteDecision(D);
+	FString Reply;
+	TestTrue(TEXT("requested a limit"), R.DiscussDecision(Chief.Id,R.LatestDecision(),Reply) && Bond.Pending==ECrewAdvice::Heat);
+	D.Heat = .45f; D.Result = EShipOrderResult::Trip;
+	R.NoteDecision(D);
+	TestTrue(TEXT("early trip inconclusive"), Bond.Pending==ECrewAdvice::Heat && !Bond.PassedOver);
+	D.Result = EShipOrderResult::Secured;
+	R.NoteDecision(D);
+	TestEqual(TEXT("manual stop counts"),Bond.Followed,1);
+	D.Result = EShipOrderResult::Flushed;
+	R.NoteDecision(D);
+	R.DiscussDecision(Chief.Id,R.LatestDecision(),Reply);
+	const float Before = Chief.Trust;
+	R.NoteAdviceAction(ECrewAdvice::CheckCoolant, D.Load);
+	TestTrue(TEXT("mid-burst check is too late"), Bond.Pending == ECrewAdvice::CheckCoolant);
+	R.NoteAdviceAction(ECrewAdvice::CheckCoolant);
+	TestTrue(TEXT("no repeated goodwill"),Bond.Pending==ECrewAdvice::None && Bond.Followed==2 && Bond.PeriodEvidence==1 && Chief.Trust==Before);
+	D.Result = EShipOrderResult::SupplyLost;
+	R.NoteDecision(D);
+	R.DiscussDecision(Chief.Id,R.LatestDecision(),Reply);
+	TestTrue(TEXT("inspect feeds"),Bond.Pending==ECrewAdvice::CheckFeeds);
+	for (int32 i=0;i<5;++i) { R.RecordMissionTrust(TEXT("Test"),TEXT("Complete")); }
+	Chief.Trust = .0786f;
+	R.RecordMissionTrust(TEXT("First"),TEXT("Complete"));
+	Chief.Trust = .1064f;
+	R.RecordMissionTrust(TEXT("Next"),TEXT("Complete"));
+	TestTrue(TEXT("change balances displayed points"),Bond.Milestones[0].EndsWith(TEXT("+10.6 (+2.7)")));
+	TestTrue(TEXT("old advice expires without blame, four recent entries"),Bond.Pending==ECrewAdvice::None &&
+		Bond.PassedOver==0 && Bond.Milestones.Num()==4);
+	R.Talk(Chief.Id, TEXT("listen"), Reply);
+	const float Listened = Chief.Trust;
+	R.Talk(Chief.Id, TEXT("listen"), Reply);
+	TestTrue(TEXT("repeating a conversation earns no extra trust"), Listened > .1064f && Chief.Trust == Listened);
+	Chief.bHead = false;
+	Chief.Activity = ECrewActivity::Mess;
+	Bond.Pending = ECrewAdvice::Transfer;
+	Bond.Load = D.Load;
+	D.Result = EShipOrderResult::Secured;
+	R.NoteDecision(D);
+	TestTrue(TEXT("watch change cannot erase a request"), Bond.PassedOver == 1 && Bond.Pending == ECrewAdvice::None);
+	for (int32 i=0; i<40; ++i)
+	{
+		Bond.Pending = ECrewAdvice::Transfer;
+		R.NoteDecision(D);
+		R.RecordMissionTrust(TEXT("Patrol"), TEXT("Complete"));
+	}
+	TestTrue(TEXT("bounded adverse history"), Bond.Pattern >= -1.f && Bond.Pattern < -.95f && Chief.Trust >= -1.f);
+	for (int32 i=0; i<12; ++i)
+	{
+		Bond.LastCredit = -1.;
+		Bond.Pending = ECrewAdvice::Transfer;
+		R.NoteAdviceAction(ECrewAdvice::Transfer, D.Load);
+		R.RecordMissionTrust(TEXT("Patrol"), TEXT("Complete"));
+	}
+	TestTrue(TEXT("sustained follow-through recovers outlook"), Bond.Pattern > .95f && Bond.Pattern <= 1.f &&
+		Chief.Trust > -1.f && Bond.Milestones.Num() == 4);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkBridgeRemarkTest, "Slonk.Crew.BridgeRemark", SLONK_TEST_FLAGS)
+bool FSlonkBridgeRemarkTest::RunTest(const FString&)
+{
+	FSystems Stage;
+	auto& R = *Stage.Roster;
+	const auto* Head = R.Head(ECrewDepartment::Engineering);
+	if (!TestNotNull(TEXT("chief"),Head)) { return false; }
+	R.FindMutable(Head->Id)->Activity = ECrewActivity::OnWatch;
+	FCommandDecision D;
+	D.Load = EShipSystem::Warp;
+	D.Seconds = 6.f;
+	D.Heat = .4f;
+	R.NoteDecision(D);
+	TestNull(TEXT("no immediate interruption"),R.TakeBridgeRemark(3.f,true));
+	TestNull(TEXT("emergency takes priority"),R.TakeBridgeRemark(3.f,false));
+	D.Load = EShipSystem::Shields;
+	R.NoteDecision(D);
+	const auto* Who = R.TakeBridgeRemark(5.f,true);
+	TestTrue(TEXT("only the newest decision"),Who && Who->Reaction.WatchLine.Contains(TEXT("Shields")) &&
+		Who->Reaction.WatchLine != Who->Reaction.Recommendation);
+	R.NoteDecision(D);
+	TestNull(TEXT("quiet period"),R.TakeBridgeRemark(5.f,true));
+	R.TakeBridgeRemark(45.f,true);
+	R.NoteDecision(D);
+	TestNull(TEXT("drop outdated report"), R.TakeBridgeRemark(17.f,true));
+	R.NoteDecision(D);
+	for (const auto& M : R.GetRoster())
+	{
+		if (M.bHead || M.bSecond) { R.FindMutable(M.Id)->Activity = ECrewActivity::Sleeping; }
+	}
+	TestNull(TEXT("no off-duty speakers"), R.TakeBridgeRemark(5.f,true));
 	return true;
 }
 
@@ -4967,7 +5300,14 @@ bool FSlonkMissionImpactTest::RunTest(const FString& Parameters)
 	// (No court judges it while the rock is out there; and a world that is spared has not paid, whoever let it go by.)
 	{
 		TArray<FMission> Rec; for (int32 i = 0; i < 2; ++i) { Rec.Add(AssizeWas(9010 + 4 * i, EMissionKind::Anomaly, EMissionSource::Event, EMissionState::Completed, TEXT("c"))); Rec.Add(AssizeWas(9011 + 4 * i, EMissionKind::Medical, EMissionSource::Starfleet, EMissionState::Failed, TEXT("f"))); Rec.Add(AssizeWas(9012 + 4 * i, EMissionKind::Medical, EMissionSource::Starfleet, EMissionState::Failed)); }
-		const auto Called = [&](int32 Id) { TArray<FMission> All = Rec; All.Add(*S.Missions->Find(Id)); const TArray<FAssizeDeed> D = SlonkAssize::Call(All); TestTrue(TEXT("a court for the rest"), D.Num() > 0); return D.ContainsByPredicate([Id](const FAssizeDeed& X) { return X.Mission == Id; }); };
+		const auto Called = [&](int32 CaseId)
+		{
+			TArray<FMission> All = Rec;
+			All.Add(*S.Missions->Find(CaseId));
+			const auto Deeds = SlonkAssize::Call(All);
+			TestTrue(TEXT("a court for the rest"), !Deeds.IsEmpty());
+			return Deeds.ContainsByPredicate([CaseId](const FAssizeDeed& X) { return X.Mission == CaseId; });
+		};
 		TestEqual(TEXT("the one that landed: nothing to be said for it"), SlonkAssize::FactsOf(*S.Missions->Find(Id3)), 0);
 		TestFalse(TEXT("not called with the rock on its way"), Called(Id4));
 		S.Missions->ImpactOutcome(S.Missions->Find(Id4)->Site, World3, EImpactOutcome::Averted);

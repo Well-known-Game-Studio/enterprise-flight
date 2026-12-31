@@ -142,6 +142,11 @@ namespace SlonkOrders
 				Add(TEXT("shields.up"), TEXT("raise|activate|hoist [all] shields; shields up|on; [bring|put|get] shields [back] up|on; bring|put|get up shields"));
 				Add(TEXT("shields.down"), TEXT("lower|drop|deactivate [all] shields; shields down|off; bring|put|take shields down; bring|put|take down shields"));
 				Add(TEXT("power.even"), TEXT("balance|even|equalize|equalise [out|up] [all] power; [put|set|return|back] power [back] to normal; normal power"));
+				Add(TEXT("crew.debrief"), TEXT("[open|show] engineering debrief; show engineering concerns"));
+				Add(TEXT("crew.listen"), TEXT("hear them out; listen to their concerns"));
+				Add(TEXT("crew.history"), TEXT("open|show [me] command history; show officer trust"));
+				Add(TEXT("crew.reactions"), TEXT("show|open [me] crew reactions; show crew opinions"));
+				Add(TEXT("crew.opinion"), TEXT("crew reaction report; report [on] crew reactions; how did crew react"));
 				Add(TEXT("power.jumper"), TEXT("[fit|install|connect] emergency bypass to|for <sys>; bypass [both] <sys> conduits"));
 				Add(TEXT("power.unhook"), TEXT("remove|disconnect|secure [emergency] bypass"));
 				Add(TEXT("power.coolant"), TEXT("coolant report|status; report [on] coolant [reserves]; cooling system report|status; check coolant reserves"));
@@ -298,7 +303,9 @@ namespace SlonkOrders
 				for (const FRule& R : Rules()) { for (const FPhrase& P : R.Ways) { Take(P); } }
 				for (const auto* To : { &ToStrangers(), &ToFriends() }) { for (const FWordsTo& T : *To) { for (const FPhrase& P : T.Ways) { Take(P); } } }
 				// (And what nobody aboard knows how to do yet, or is only part of the ship.)
-				TArray<FString> More; FString(TEXT("retreat|evade|evasive|ram|evacuate|abandon|eject|jettison|beam|energize|energise|intercept|pursue|chase|flee|escape|sensors|sensor|engines|nacelles|deflectors|deflector|launchers|tubes|scanners")).ParseIntoArray(More, TEXT("|")); Out.Append(More); return Out;
+				TArray<FString> More; FString(TEXT("retreat|evade|evasive|ram|evacuate|abandon|eject|jettison|beam|energize|energise|intercept|pursue|chase|flee|escape|sensors|sensor|engines|nacelles|deflectors|deflector|launchers|tubes|scanners")).ParseIntoArray(More, TEXT("|")); Out.Append(More);
+				// ("Officer, raise the shields" is said to somebody, for all that there is an officer in "show officer trust".)
+				Out.Remove(TEXT("officer")); return Out;
 			}();
 			return All;
 		}

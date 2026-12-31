@@ -516,6 +516,55 @@ namespace SlonkOrders
 			auto Valid = [](double N) { return N>=0 && N<int32(EShipSystem::Count) && N==FMath::FloorToDouble(N); };
 			return Valid(K.Order.A) && (!K.Order.Is(TEXT("power.route")) || Valid(K.Order.B)) ? FString() : FString(TEXT("Which system, Captain?"));
 		};
+		Add(TEXT("crew.debrief"),Ops,TEXT("Engineering debrief"),T(TEXT("Open engineering debrief")),
+			[](const FAsk& K) -> FString
+			{
+				if (!Interface(K.Us)) { return TEXT("There's no crew display here."); }
+				const auto* R = K.Us.Systems ? K.Us.Systems->GetRoster() : nullptr;
+				return R && R->DebriefOfficer() ? FString() : FString(TEXT("No engineer is available to discuss the last decision."));
+			},
+			[](const FAsk& K,FString&)
+			{
+				auto* UI=Interface(K.Us);
+				auto* Panel=Cast<UCrewPanel>(UI->TopMenu());
+				if (!Panel) { UI->CloseAll(); Panel=UI->PushMenu<UCrewPanel>(); }
+				return Panel && Panel->OpenDebrief();
+			});
+		Add(TEXT("crew.listen"),Ops,TEXT("Hear them out"),T(TEXT("Hear them out")),Free,
+			[](const FAsk& K,FString&)
+			{
+				// Even a refusal or a repeated command stays off the public bridge log.
+				auto* UI = Interface(K.Us);
+				auto* Panel = UI ? Cast<UCrewPanel>(UI->TopMenu()) : nullptr;
+				FString Feedback = TEXT("Open a crew reaction first.");
+				if (Panel && Panel->DiscussSelected(Feedback)) { return true; }
+				K.Us.ScreenMessage(Feedback, FColor::Orange, 4.f);
+				return false;
+			});
+		for (const bool History : {false, true})
+		{
+			Add(History ? TEXT("crew.history") : TEXT("crew.reactions"),Ops,
+				History ? TEXT("Command history") : TEXT("Crew reactions"),
+				T(History ? TEXT("Show command history") : TEXT("Show crew reactions")),
+				[](const FAsk& K) -> FString { return Interface(K.Us) ? FString() : FString(TEXT("There's no crew display here.")); },
+				[History](const FAsk& K,FString&)
+				{
+					auto* UI=Interface(K.Us);
+					auto* Panel=Cast<UCrewPanel>(UI->TopMenu());
+					if (!Panel) { UI->CloseAll(); Panel=UI->PushMenu<UCrewPanel>(); }
+					if (!Panel) { return false; }
+					Panel->ShowPage(History ? UCrewPanel::Relationships : UCrewPanel::Reactions);
+					return true;
+				});
+		}
+		Add(TEXT("crew.opinion"),Ops,TEXT("Crew reaction report"),T(TEXT("Crew reaction report")),Crewed,
+			[](const FAsk& K,FString&)
+			{
+				auto* Systems=K.Us.Systems.Get();
+				const auto* R=Systems->GetRoster();
+				Systems->Report(EStation::Operations,R ? R->DecisionReport() : FString(TEXT("No crew roster aboard.")));
+				return true;
+			});
 		Add(TEXT("power.jumper"),Eng,TEXT("Emergency bypass"),
 			[Sys](const FAsk& K) { return TEXT("Emergency bypass to ")+UShipSystemsComponent::SystemName(Sys(K)).ToLower(); },
 			[CheckSystem,Sys](const FAsk& K)
@@ -532,7 +581,13 @@ namespace SlonkOrders
 			},
 			[](const FAsk& K,FString&) { K.Us.Systems->ReleaseBypass(); return true; });
 		Add(TEXT("power.coolant"),Eng,TEXT("Coolant report"),T(TEXT("Coolant report")),Crewed,
-			[](const FAsk& K,FString&) { K.Us.Systems->Report(EStation::Engineering,K.Us.Systems->CoolantReport()); return true; });
+			[](const FAsk& K,FString&)
+			{
+				auto* Systems = K.Us.Systems.Get();
+				Systems->Report(EStation::Engineering, Systems->CoolantReport());
+				if (auto* R = Systems->GetRoster()) { R->NoteAdviceAction(ECrewAdvice::CheckCoolant, Systems->PushedSystem()); }
+				return true;
+			});
 		Add(TEXT("power.flush"),Eng,TEXT("Flush coolant"),T(TEXT("Flush coolant")),
 			[Crewed](const FAsk& K)
 			{
@@ -577,7 +632,13 @@ namespace SlonkOrders
 		Add(TEXT("power.bypass"), Eng, TEXT("Bypass"), T(TEXT("Bypass damaged conduits")), Crewed,
 			[](const FAsk& K,FString&) { K.Us.Systems->BypassDamage(); return true; });
 		Add(TEXT("power.faults"), Eng, TEXT("Conduit report"), T(TEXT("Engineering casualty report")), Crewed,
-			[](const FAsk& K,FString&) { K.Us.Systems->Report(EStation::Engineering,K.Us.Systems->ConduitReport()); return true; });
+			[](const FAsk& K,FString&)
+			{
+				auto* Systems = K.Us.Systems.Get();
+				Systems->Report(EStation::Engineering, Systems->ConduitReport());
+				if (auto* R = Systems->GetRoster()) { R->NoteAdviceAction(ECrewAdvice::CheckFeeds, Systems->PushedSystem()); }
+				return true;
+			});
 		Add(TEXT("power.route"), Eng, TEXT("Transfer"),
 			[Sys,Source](const FAsk& K) { return FString::Printf(TEXT("Transfer power from %s to %s"), *UShipSystemsComponent::SystemName(Source(K)).ToLower(), *UShipSystemsComponent::SystemName(Sys(K)).ToLower()); },
 			[CheckSystem,Sys,Source](const FAsk& K)
@@ -602,7 +663,13 @@ namespace SlonkOrders
 			},
 			[](const FAsk& K,FString&) { K.Us.Systems->SecureReserve(); return true; });
 		Add(TEXT("power.report"), Eng, TEXT("Power report"), T(TEXT("Power report")), Crewed,
-			[](const FAsk& K,FString&) { K.Us.Systems->Report(EStation::Engineering,K.Us.Systems->PowerReport()); return true; });
+			[](const FAsk& K,FString&)
+			{
+				auto* Systems = K.Us.Systems.Get();
+				Systems->Report(EStation::Engineering, Systems->PowerReport());
+				if (auto* R = Systems->GetRoster()) { R->NoteAdviceAction(ECrewAdvice::CheckPower, Systems->PushedSystem()); }
+				return true;
+			});
 		Add(TEXT("repair.second"), Eng, TEXT("Team two"),
 			[Sys](const FAsk& K) { return TEXT("Send repair team two to ")+UShipSystemsComponent::SystemName(Sys(K)).ToLower(); },
 			CheckSystem,[Sys](const FAsk& K,FString&) { K.Us.Systems->SetSecondPriority(Sys(K)); return true; });

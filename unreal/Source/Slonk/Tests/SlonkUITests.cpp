@@ -331,6 +331,87 @@ bool FSlonkUIOddsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkUICrewReactionsTest, "Slonk.UI.CrewReactions", UITestFlags)
+bool FSlonkUICrewReactionsTest::RunTest(const FString&)
+{
+	if (!FSlateApplication::IsInitialized()) { return true; }
+	FUIStage S;
+	auto* P=S.Open<UCrewPanel>();
+	P->ShowPage(UCrewPanel::Reactions);
+	S.Frames(.5f);
+	TestEqual(TEXT("no earlier selection leaks in"),P->GetSelected(),INDEX_NONE);
+	FCommandDecision D;
+	D.Load=EShipSystem::Impulse;
+	D.Seconds=6.f;
+	D.Heat=.4f;
+	S.Roster->NoteDecision(D);
+	S.Frames(.5f);
+	auto* First=S.Roster->FindMutable(P->GetSelected());
+	if (!TestNotNull(TEXT("first observer selected"),First)) { return false; }
+	TestTrue(TEXT("file has an explanation"),First->Reaction.Sequence==1 && !First->Reaction.Reason.IsEmpty());
+	First->Condition=ECrewCondition::Away;
+	D.Load=EShipSystem::Shields;
+	D.Result=EShipOrderResult::Trip;
+	S.Roster->NoteDecision(D);
+	S.Frames(.5f);
+	const auto* Second=S.Roster->Find(P->GetSelected());
+	TestTrue(TEXT("new decision replaces the absent observer"),Second && Second!=First &&
+		Second->Reaction.Sequence==2 && Second->Reaction.Order.Contains(TEXT("tripped")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkUIDebriefTest, "Slonk.UI.Debrief", UITestFlags)
+bool FSlonkUIDebriefTest::RunTest(const FString&)
+{
+	if (!FSlateApplication::IsInitialized()) { return true; }
+	FUIStage S;
+	auto* P = S.Open<UCrewPanel>();
+	FString Answer;
+	TestFalse(TEXT("nothing to discuss yet"), P->OpenDebrief());
+	FCommandDecision D;
+	D.Load = EShipSystem::Phasers;
+	D.Seconds = 7.f;
+	D.Heat = .45f;
+	S.Roster->NoteDecision(D);
+	TestFalse(TEXT("voice must have a visible account"), P->DiscussSelected(Answer));
+	TestTrue(TEXT("open engineering debrief"),P->OpenDebrief());
+	S.Frames(1.f);
+	const auto* Engineer = S.Roster->DebriefOfficer();
+	TestTrue(TEXT("the selected engineer witnessed the decision"),Engineer && Engineer->Id == P->GetSelected());
+	TestTrue(TEXT("listen with the button"),P->ClickButton(TEXT("Hear them out")));
+	S.Frames(.5f);
+	TestTrue(TEXT("voice cannot double a click"),Engineer && !Engineer->Reaction.FollowUp.IsEmpty() && !P->DiscussSelected(Answer));
+	S.Roster->NoteDecision(D);
+	TestFalse(TEXT("no acting on an unseen update"), P->DiscussSelected(Answer));
+	S.Frames(.5f);
+	TestTrue(TEXT("new decision now visible"), P->DiscussSelected(Answer));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkUICommandHistoryTest, "Slonk.UI.CommandHistory", UITestFlags)
+bool FSlonkUICommandHistoryTest::RunTest(const FString&)
+{
+	if (!FSlateApplication::IsInitialized()) { return true; }
+	FUIStage S;
+	auto* P = S.Open<UCrewPanel>();
+	FCommandDecision D;
+	D.Load = EShipSystem::Sensors; D.Result = EShipOrderResult::Flushed; D.Heat = .45f; D.Seconds = 7.f;
+	S.Roster->NoteDecision(D);
+	TestTrue(TEXT("engineer available"), P->OpenDebrief());
+	S.Frames(.5f);
+	FString Reply;
+	const int32 Id = P->GetSelected();
+	TestTrue(TEXT("discussion"), P->DiscussSelected(Reply));
+	S.Frames(.5f);
+	TestTrue(TEXT("history from private file"), P->ClickButton(TEXT("Command history")));
+	S.Frames(.5f);
+	S.Roster->NoteAdviceAction(ECrewAdvice::CheckCoolant);
+	S.Roster->RecordMissionTrust(TEXT("Survey"), TEXT("Completed"));
+	S.Frames(.5f);
+	TestTrue(TEXT("same witness remains visible"), P->GetSelected()==Id && S.Roster->Find(Id)->Captain.Followed==1);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkUIEngineeringTest, "Slonk.UI.Engineering", UITestFlags)
 bool FSlonkUIEngineeringTest::RunTest(const FString&)
 {

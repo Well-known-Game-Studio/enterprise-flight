@@ -39,6 +39,19 @@ Ask for **“Cooling system status”** before committing to a second burst. A f
 
 Natural cooling is free. Coolant use survives a save and only full station service refills the supply. The chief warns once per burst at 60% heat. Ask for **“Engineering advice”** at any time to hear what the chief recommends given the heat, available feeds, capacity and damage.
 
+### Ask the watch
+
+Say **“Crew reaction report”** after a burst or an effective bypass, then **“Show crew reactions”**
+to see how individual officers judged the order. [Crew reactions](crew-and-missions.md#how-the-watch-judges-an-engineering-order)
+explains who responds and how the outcome affects later decisions.
+
+Ask for an [engineering debrief](crew-and-missions.md#hearing-the-watch-out) to compare a witness's
+recommendation with what the chief would do under current conditions. **“Hear them out”** acknowledges
+the selected account. It does not switch feeds, expend coolant or dispatch a team.
+
+Say **“Show command history”** to check [which advice is still open](crew-and-missions.md#trust-across-missions).
+The crew compares later actions with that request, including the system that received power.
+
 ## Bypass a damaged conduit
 
 A ship can have working shields and still lose the power that feeds them. Ask for an **“Engineering casualty report”** to find out which side was hit. The upper row on the engineering board is port and the lower row is starboard. Each number is the condition of that line. A bright connector shows the selected side, even when the line is cut. The power gauges show what reaches the equipment after any transfers and battery support.

@@ -20,6 +20,20 @@ enum class EShipSystem : uint8
 	Count UMETA(Hidden)
 };
 
+// A completed command is evaluated once, when its result is known.
+enum class EShipOrderResult : uint8 { Secured, Flushed, ThermalStop, Trip, SupplyLost, Bypass };
+struct FCommandDecision
+{
+	EShipSystem Load = EShipSystem::Count;
+	EShipOrderResult Result = EShipOrderResult::Secured;
+	float Seconds = 0.f;
+	float Heat = 0.f;
+	bool bUnderFire = false;
+	bool bRescue = false;
+	// A transfer was already feeding the load when the burst began.
+	bool bFed = false;
+};
+
 // A break on one side does not change the other line or repair the load.
 struct FShipConduits
 {
@@ -235,6 +249,10 @@ public:
 	bool FlushCoolant();
 	FString EngineeringAdvice() const;
 	int32 WorkingTeam(EShipSystem System) const;
+	/** The equipment or one of its lines can still be mended out here. */
+	bool NeedsRepair(EShipSystem System) const;
+	/** A team is on it, or there is nothing left to do. */
+	bool RepairInHand(EShipSystem System) const { return WorkingTeam(System) || !NeedsRepair(System); }
 	/** Count releases both assignments to the chief engineer. */
 	UFUNCTION(BlueprintCallable, Category = "Ship|Orders") void SetRepairPriority(EShipSystem System);
 	/** Sickbay works the critical first (default) or returns the walking wounded to duty first. */
@@ -326,6 +344,7 @@ public:
 	void ReportAs(const FString& Speaker, const FString& Text, const FLinearColor& Color = FLinearColor(0.75f, 0.9f, 1.f));
 	/** The crew roster behind the counts and the officers' names (null on craft without the crew model). */
 	UCrewRosterSubsystem* GetRoster() const { return Roster.Get(); }
+	void UseRosterForTest(UCrewRosterSubsystem* R) { Roster = R; bCrewModel = R != nullptr; }
 	/** The ship was hit within the last few seconds. */
 	bool IsUnderFire() const;
 	/** Names and ranks of the officer list from the roster's heads and seconds. */
@@ -393,6 +412,11 @@ private:
 	FString AdviceOn(EShipSystem Load) const;
 	float MoveTeam(int32 Slot, float Seconds);
 	EShipSystem Jumper = EShipSystem::Count;
+	FCommandDecision Burst;
+	bool OnRescueCourse(EShipSystem Load) const;
+	void FinishBurst(EShipOrderResult Result);
+	void RecordDecision(const FCommandDecision& Decision);
+	void CreditTransfer(EShipSystem To, float Before);
 	bool bWarnedHot = false;
 	FGridCondition Grid;
 	EShipSystem Pushed = EShipSystem::Count;

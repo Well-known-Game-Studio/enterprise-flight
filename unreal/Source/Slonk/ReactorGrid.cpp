@@ -97,6 +97,11 @@ FString UShipSystemsComponent::CheckOverdrive(EShipSystem System) const
 bool UShipSystemsComponent::BeginOverdrive(EShipSystem System,float Roll)
 {
 	if (!CheckOverdrive(System).IsEmpty() || !FMath::IsFinite(Roll)) { return false; }
+	Burst=FCommandDecision{};
+	Burst.Load=System;
+	Burst.bUnderFire=IsUnderFire();
+	Burst.bRescue=OnRescueCourse(System);
+	Burst.bFed=FeedTo==System;
 	Pushed=System;
 	bWarnedHot=false;
 	// One exponential hazard threshold per run. A zero/one roll also lets
@@ -109,7 +114,7 @@ bool UShipSystemsComponent::BeginOverdrive(EShipSystem System,float Roll)
 
 void UShipSystemsComponent::StopOverdrive()
 {
-	Pushed=EShipSystem::Count;
+	FinishBurst(EShipOrderResult::Secured);
 	UpdatePower(0.f);
 	Report(EStation::Engineering,TEXT("Overdrive off. Safety limits restored."));
 }
@@ -123,7 +128,7 @@ void UShipSystemsComponent::DrawExtra()
 	if (bCrippled || AddedPower<.1f)
 	{
 		AddedPower=0.f;
-		Pushed=EShipSystem::Count;
+		FinishBurst(EShipOrderResult::SupplyLost);
 		Report(EStation::Engineering,TEXT("Feed compromised. Overdrive cut out."));
 		return;
 	}
@@ -177,6 +182,8 @@ void UShipSystemsComponent::TickGrid(float DeltaTime,float Sim)
 	}
 	if (DeltaTime<=0.f) { return; }
 	const float Step=FMath::Min(DeltaTime,(1.f-Grid.Heat)*BurstSeconds);
+	Burst.Seconds+=Step;
+	Burst.bUnderFire |= IsUnderFire();
 	ExposureLeft-=Exposure(Step);
 	Grid.Heat=FMath::Min(1.f,Grid.Heat+Step/BurstSeconds);
 	if (ExposureLeft<=0.f)
@@ -184,7 +191,7 @@ void UShipSystemsComponent::TickGrid(float DeltaTime,float Sim)
 		const EShipSystem Failed=Pushed;
 		auto& Pair=Lines[int32(Failed)];
 		const int32 Side=Pair.Active;
-		Pushed=EShipSystem::Count;
+		FinishBurst(EShipOrderResult::Trip);
 		Grid.Heat=1.f;
 		// Isolate the failed branch. Damage propagates upstream once,
 		// leaving other loads to share the derated trunk and reactor.
@@ -201,7 +208,7 @@ void UShipSystemsComponent::TickGrid(float DeltaTime,float Sim)
 	}
 	else if (Grid.Heat>=1.f-1.e-5f)
 	{
-		Pushed=EShipSystem::Count;
+		FinishBurst(EShipOrderResult::ThermalStop);
 		Grid.Heat=1.f;
 		Report(EStation::Engineering,TEXT("Thermal limit. Overdrive ended safely."));
 	}
