@@ -164,7 +164,7 @@ void UCaptainsVoice::Listen(float Dt)
 		}
 	}
 	Turns.Add(At16);
-	FSaid One; float Ago = 0.f; while (Turns.Take(One.Sound, One.bCalled, &Ago)) { One.Began = FPlatformTime::Seconds() - Ago; Waiting.Add(MoveTemp(One)); One = FSaid(); if (Waiting.Num() > 4) { Waiting.RemoveAt(0); } }
+	FSaid One; float Ago = 0.f; while (Turns.Take(One.Sound, One.bCalled, &Ago)) { One.Began = WholeFrom = FPlatformTime::Seconds() - Ago; ++Whole; Waiting.Add(MoveTemp(One)); One = FSaid(); if (Waiting.Num() > 4) { Waiting.RemoveAt(0); } }
 }
 
 /** Who and what there is to be spoken of, looked at again now and then; when it has changed the ear is told, aside. */
@@ -234,7 +234,7 @@ FVoiceReadout UCaptainsVoice::Read() const
 {
 	FVoiceReadout R; const EVoiceOrders As = How(); if (As == EVoiceOrders::Off || !Ship()) { return R; }
 	R.Level = Turns.Level();
-	if (bNoNet) { R.Is = EIs::Deaf; R.Words = TEXT("Voice does not run on this computer"); return R; }
+	if (bNoNet) { R.Is = EIs::Deaf; R.Words = TEXT("No voice. It does not run here"); return R; }
 	if (!Net || !Net->IsReady()) { R.Is = EIs::Early; return R; }
 	const bool bFresh = FPlatformTime::Seconds() < ShownTill;
 	if (bFresh && Shown == EIs::Asks && Asked.Num() > 0) { R.Is = EIs::Asks; R.Words = ShownWords; return R; }

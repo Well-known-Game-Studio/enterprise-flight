@@ -65,6 +65,9 @@ public:
 	TSharedPtr<FStandInMicrophone> StandInMicrophone;
 	/** For how long a question stands; how long a microphone may give nothing at all; and after how long another is looked for. */
 	float AskFor = 10.f, MicPatience = 4.f, MicEvery = 5.f;
+	/** Tests: how many things were said, from beginning to end, and when the last of them was begun. */
+	int32 Whole = 0;
+	double WholeFrom = 0.0;
 
 private:
 	struct FGraph;
