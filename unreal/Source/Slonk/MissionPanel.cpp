@@ -554,7 +554,7 @@ void UMissionPanel::FillCourt(const FMission& M, const FMissionStage& St)
 		if (UHorizontalBoxSlot* Sl = Face->AddChildToHorizontalBox(Sized(MakeBlock(WidgetTree, bOn ? Sky : bHeard ? Rule : Lilac, Lcars::NoRadii), 8.f))) { Sl->SetVerticalAlignment(VAlign_Fill); }
 		UBorder* Body = MakeBlock(WidgetTree, Well, Lcars::NoRadii);
 		UHorizontalBox* Line = Across();
-		UTextBlock* Name = MakeText(WidgetTree, Sub->AssizeDeedText(M, k), 14.5f, bHeard ? Dim : Ink, false, false); Name->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
+		UTextBlock* Name = MakeText(WidgetTree, Sub->AssizeDeedText(M, k), 14.5f, bHeard ? Dim : Ink, false, false); Cut(Name);
 		if (UHorizontalBoxSlot* Sl = Line->AddChildToHorizontalBox(Name)) { Sl->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); Sl->SetVerticalAlignment(VAlign_Center); }
 		for (int32 m = 0; m < SlonkAssize::Measures; ++m) { const bool bYes = ((D.Facts >> m) & 1) != 0; Cell(Line, Sized(MakeBlock(WidgetTree, bYes ? Gold : Hex(0x3D3A4F), AllRound(bYes ? 7.f : 1.f)), bYes ? 31.f : 12.f, bYes ? 14.f : 3.f), CellW); }
 		TArray<int32> Lit; if (bHeard) { for (int32 i = 0; i < SlonkAssize::SeatCount; ++i) { Lit.Add((D.Lamps >> i) & 1); } }

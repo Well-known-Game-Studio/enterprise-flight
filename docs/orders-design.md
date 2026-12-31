@@ -1,0 +1,102 @@
+# Orders
+
+[Back to the README](../README.md) · [All the docs](README.md)
+
+Everything a captain can have done from the bridge is one named order: "Raise shields", "Hail the Long Haul", "Come to
+213 mark 15". A click on a thing in the view, a line of the corner display and a sentence all give the same order, and
+the officer it is for carries it out and answers.
+
+## 1. Why
+
+- **The mouse should be enough,** without a key to remember for each thing.
+- **So should a voice, later.** Some of those who will play this cannot use a mouse or a keyboard. What can be said is
+  already the same list as what can be clicked; a microphone has only to turn speech into the sentence.
+- **An order says why not.** "She's out of hail, Captain" is worth more than a button that does nothing.
+
+## 2. What an order is
+
+`SlonkOrders::FOrder` (Orders.h): which (`helm.to`), about whom, and how much. Each kind has, in one table in Orders.cpp:
+
+| | |
+|---|---|
+| whose it is | helm, tactical, operations, science, engineering: who answers |
+| its words | in a list under the thing's name ("Hail"), and whole ("Hail the Long Haul") |
+| why not | what there is against it now, in the officer's words; nothing when it can be given |
+| the doing of it | the same functions that the keys call |
+
+`Why` is asked for every button that shows an order, so that what can be clicked can be done. `About(ship, thing)` is the
+list for a thing, likeliest first, with nothing in it that has an objection. Firing is in it only for a ship that we have
+already locked on, and in its own colour.
+
+## 3. In words
+
+`Read` (OrderWords.cpp) makes orders of a sentence. The rule is that **a sentence is an order only when a phrase that we
+know fits it from its first word to its last.** "Fire", "open fire" and "fire at the Hood" are phrases; "don't raise the
+shields", "her shields are down" and "why did we fire" have words left over, and nothing is ever done for the sake of one word in the
+middle of something else. What cannot be made out is asked for again, and never guessed at. A name that we do not know is
+said back: "Fire on the Potemkin" is answered with "I know of no Potemkin", and never with shots at somebody else.
+
+- **Numbers** as they are said: "two one three", "twenty five", "three fifteen", "six point five".
+- **Names** with or without "the" or "USS", and "the station", "the planet", "the enemy".
+- **"Her"** is whoever was spoken of last, who is locked on, who is on the channel or who the course is for; or else the one
+  ship that is near. Of two that are about as near it is asked which.
+- **Several at once.** "Red alert, raise shields", "Set a course for the Hood, warp six. Engage." Each part has to be
+  understood, or none of it is done. Then each is judged by itself, and what one of them hangs on is settled before any is
+  carried out: "Target the Hood and fire" with the Hood too far off fires at nobody.
+- **To hold fire does not wait.** "Cease fire", "don't fire", wherever in it that is said, whoever is named with it and
+  whether we know them or not. If the rest is not understood fire is held all the same, and only the rest is asked for
+  again. A stop in the middle changes nothing: "Stop! Fire!" is somebody short of breath.
+- **Nobody fires in the breath that held it.** "Hold your fire until they shoot. Then fire at will" holds fire and asks
+  for the rest again: what is to be done *then* is not done now.
+- **"Belay that"** takes back all that was said before it in the same breath, whatever it was. Said by itself it is for the
+  helm.
+- **Manners** are passed over: "please", "Mister Sulu", "now", "would you". Any other question is no order. A name that we
+  do not know is somebody of ours if commas set it off ("Worf, raise the shields"); a word that something is ordered with
+  never is, so "lower shields and surrender" is asked for again.
+- **Our own side** is never fired on, whatever is said. "Fire" with nothing locked is answered with "At what?"
+
+What another ship is to be told is said to her: "Tell her to stand down", "Ask the Hood to join us", "Tell them we mean no
+harm". "Her" is then whoever is on the channel. So is what is said to her face: "Hood, stand down", "stand down, Klingon",
+"will you stand down?", "I want you to stand down". "Stand down" by itself is for our own crew, and what we can make
+nothing of in a message to somebody else is never carried out by us instead. That goes for a ship that is nowhere about,
+too: "Defiant, lower shields" is answered with "I know of no Defiant". When somebody else is called in the middle of
+several sentences, nothing of it is done, for nobody can say which of them was for whom.
+
+"Klingons! Red alert!" only cries out about them, and is an order to us.
+
+**No shot is fired and no guard is let down on a sentence that may have been meant for somebody else.** The guard is the
+shields and the alert. That is one rule for all of these, and any other order in them is carried out:
+
+- somebody is called whom we do not know ("Kang, lower the shields"), or a people is ("Klingons! Stand down!"; but "Klingons!
+  Shields up! Fire!" is ours, for nobody tells them that). Our own are
+  the crew by their names, the stations ("Tactical, ..."), "Captain", "Commander", and the best known of Starfleet's
+  officers;
+- a ship is on the channel, and "you", "Captain" or "Commander" is said, which may be she;
+- it comes after a word to another ship: "Tell the Hood to stand down and lower shields". With "our" in it it is ours:
+  "Hail the Hood and lower our shields";
+- it is asked: nobody is fired on for "can you fire?".
+
+`ship say <words>` in the console gives one.
+
+## 4. The helm
+
+Orders for the helm are the kind given on a bridge, never movements of a stick.
+
+- **Turn:** "twenty degrees to port", "come up ten degrees", "bring us about", "come to 213 mark 15", "put our nose on the
+  station". So many degrees are counted from where her head is when the order is given.
+- **Correct:** "a little more", "a little less" (from where she is being brought to), "steady as she goes", "belay that".
+- **Speed:** "ahead one quarter", "all stop", "back her off", "faster", "warp six", "drop out of warp".
+- **A course:** "take us to the station", "lay in a course for the Hood, warp six", "engage", "hold orbit", "take off".
+
+The helm holds what it was told until something else is said or somebody touches the stick. How quickly and how cleanly
+she comes round is the officer's: their skill, and how well they are.
+
+Still to come: holding a place ("follow her", "keep her to starboard", "down to 300 metres and follow the ground"), and
+manoeuvres in a fight ("evasive", "put that moon between us").
+
+## 5. Trying it
+
+`Slonk.Orders.*` are tests of the words, of the lists, and of turns flown by the real movement; `Slonk.Pointer.*` of what
+is under the pointer, against the picture that the engine makes in windows of five shapes; of every way that two buttons
+can go down and come up, sent through the engine's own routing with a mouse of the test's own; of the list; and of every
+tab of the corner display at three window sizes and in three typefaces.

@@ -41,6 +41,8 @@ public:
 	/** True until the first drain of the queue after the level's first moments: the loading screen shows while this is true. */
 	UFUNCTION(BlueprintPure, Category = "Slonk|Loading")
 	bool IsInitialLoadDone() const { return bInitialLoadDone; }
+	/** Play has begun in its world: before that there is nothing to load for. */
+	bool HasBegun() const { return StartSeconds > 0.0; }
 
 	/** Fraction of queued weight completed so far (never goes backwards while loading). */
 	UFUNCTION(BlueprintPure, Category = "Slonk|Loading")

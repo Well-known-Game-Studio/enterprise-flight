@@ -81,6 +81,8 @@ namespace Lcars
 		return T;
 	}
 
+	UTextBlock* Cut(UTextBlock* T) { T->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis); T->SetClipping(EWidgetClipping::ClipToBounds); return T; }
+
 	UBorder* MakeBlock(UWidgetTree* Tree, const FLinearColor& Color, const FVector4& Radii)
 	{
 		// (White, and tinted by the border's own colour, so that what fades it has the one colour to set.)

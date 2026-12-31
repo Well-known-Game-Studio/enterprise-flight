@@ -142,7 +142,49 @@ public:
 
 	/** The CommonUI layer: LCARS menus and popups. */
 	class USlonkUIRoot* GetUIRoot() const { return UIRoot; }
+
+	// ---- The mouse as a pointer (PointerLayer.h sends what it does here; places are in the view's pixels)
+
+	/** The setting, for whoever flies a ship: on foot the mouse looks round, as ever. */
+	bool WantsPointer() const;
+	/** The left button picks: a thing, and what can be ordered of it opens beside it; empty space, and the helm turns there. Held,
+	 *  the right button steers (the left one then fires the phasers) and the middle one looks round (the wheel then zooms).
+	 *  Again: it is the second of two in one place, quick after each other. */
+	void PointerPress(const FKey& Button, const FVector2D& At, bool bAgain = false);
+	void PointerMove(const FVector2D& At, const FVector2D& By);
+	void PointerRelease(const FKey& Button, const FVector2D& At);
+	void PointerWheel(float Notches);
+	/** It has left the view; and it has been taken from us with a button held. */
+	void PointerGone() { Pointed = nullptr; bPointerIn = false; }
+	void PointerLetGo();
+	/** Held to steer or to look: it is not shown. */
+	bool IsPointerHeld() const { return bSteerHeld || bLookHeld; }
+	/** How far the mouse has gone since the last frame: to steer by, and to look round by. */
+	FVector2D GoneToSteer() const { return MouseDeltaThisFrame; }
+	FVector2D GoneToLook() const { return LookDeltaThisFrame; }
+	/** What is under it. */
+	AActor* GetPointed() const { return Pointed.Get(); }
+	/** What a click does (for the console and the tests as well): on a thing, or on the empty view. */
+	void PickAt(const FVector2D& At);
+	/** What can be ordered of it, opened at a place in the view; with none given, beside the corner display. */
+	void OpenListOf(AActor* Thing, const FVector2D* At = nullptr);
+	/** "pointer click 0.5 0.4 [right]", "pointer move 0.2 0.3", "pointer drag 0.5 0.5 200 0 right", "pointer pick Vulcan": the mouse's own
+	 *  events, at a place in the window (from 0 to 1), as if it had been moved and pressed. What there is to say against it. */
+	FString PointerCommand(const TArray<FString>& Args);
+	/** So far that a press is a drag and no click (pixels). */
+	static constexpr double ClickSlack = 8.0;
 	UPROPERTY() TObjectPtr<class USlonkUIRoot> UIRoot;
+	void TickPointer();
+	TWeakObjectPtr<AActor> Pointed;
+	FVector2D PointerAt = FVector2D::ZeroVector, PressedAt = FVector2D::ZeroVector;
+	bool bPointerIn = false, bPressed = false, bSteerHeld = false, bLookHeld = false, bMenuWas = false;
+	/** The phasers are firing by its left button: it stops those, and not what somebody else has begun. */
+	bool bTrigger = false;
+	void LetGoTrigger() { if (bTrigger) { bTrigger = false; OnFirePhasersCompleted(); } }
+	/** Whose phasers were started, by the mouse or by a key: whoever gets up from the chair with the trigger held still lets go of those. */
+	TWeakObjectPtr<class UStarshipWeaponsComponent> Firing;
+	/** When the window was last come back to: the click that did it is no order. */
+	double CameBackAt = -1.0;
 
 	UFUNCTION(BlueprintPure, Category = "Starship|Input")
 	FVector2D GetVirtualStick() const { return MouseStick; }
@@ -175,6 +217,9 @@ protected:
 	void OnWarpDown();
 	void OnTimeUp();
 	void OnTimeDown();
+	void OnFireKeyStarted();
+	void OnFireKeyCompleted();
+	bool bFireKey = false;
 	void OnFirePhasersStarted();
 	void OnFirePhasersCompleted();
 	void OnFireTorpedo();
@@ -224,6 +269,8 @@ protected:
 
 private:
 	FVector2D MouseDeltaThisFrame = FVector2D::ZeroVector;
+	/** (Kept by itself, so that what is left of a look when the button comes up does not turn the ship.) */
+	FVector2D LookDeltaThisFrame = FVector2D::ZeroVector;
 	FVector2D MouseStick = FVector2D::ZeroVector;
 	FVector2D StickInput = FVector2D::ZeroVector;
 	FVector2D LookStickInput = FVector2D::ZeroVector;

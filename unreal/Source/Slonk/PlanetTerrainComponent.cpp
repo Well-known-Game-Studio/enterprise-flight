@@ -512,6 +512,7 @@ void UPlanetTerrainComponent::ApplyScatterToMaterial()
 FScatterSettings UPlanetTerrainComponent::BuildScatterSettings() const
 {
 	FScatterSettings Sc = Scatter;
+	Sc.bPatchyCover = true;
 	// A chunk of edge E splits with the view SplitFactor x E beyond its near side, so the finer chunks that carry a
 	// plant arrive with it at least about 2 x SplitFactor x E away: it is faded out a little before that.
 	Sc.FadeEdges = FMath::Max(2.0 * SplitFactor - 0.2, 1.0);
@@ -3233,10 +3234,10 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 					Sharp[n] = SlonkTerrain::IsSharpSample(Nodes[n], P.Lineae <= 0.f) ? 1 : 0;
 				}
 			}
-			auto Weights = [](double T, double Out[4])
+			auto Weights = [](double T, double Coefficients[4])
 			{
 				const double T2 = T * T, T3 = T2 * T;
-				Out[0] = -0.5 * T3 + T2 - 0.5 * T; Out[1] = 1.5 * T3 - 2.5 * T2 + 1.0; Out[2] = -1.5 * T3 + 2.0 * T2 + 0.5 * T; Out[3] = 0.5 * T3 - 0.5 * T2;
+				Coefficients[0] = -0.5 * T3 + T2 - 0.5 * T; Coefficients[1] = 1.5 * T3 - 2.5 * T2 + 1.0; Coefficients[2] = -1.5 * T3 + 2.0 * T2 + 0.5 * T; Coefficients[3] = 0.5 * T3 - 0.5 * T2;
 			};
 			int32 Exact = 0;
 			for (int32 j = -Margin; j <= Steps + Margin; ++j)

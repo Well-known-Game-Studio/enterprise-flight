@@ -60,6 +60,8 @@ public:
 	bool IsElsewhere(const class AStarshipPawn& Us) const;
 	/** A mission keeps the ship busy with something that nobody else is to break in upon. */
 	static bool HasHandsFull(const class AStarshipPawn& Us);
+	/** A ship of Starfleet's goes by it ("Hood"), whether she is anywhere about or not. */
+	static bool IsShipName(const FString& Name);
 	/** Seconds since anybody last lay in wait for us, by a ship that calls or not. */
 	float SinceAmbush() const { return SinceSnare; }
 

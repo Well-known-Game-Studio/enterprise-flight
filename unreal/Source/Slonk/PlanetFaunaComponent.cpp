@@ -148,6 +148,7 @@ SlonkFauna::FFaunaWorld UPlanetFaunaComponent::MakeFaunaWorld() const
 {
 	SlonkFauna::FFaunaWorld W;
 	W.P = Params;
+	W.bMixedWildlife = true;
 	W.Profile = Profile;
 	W.Palette = Palette;
 	W.Life = Life;
@@ -509,7 +510,7 @@ void UPlanetFaunaComponent::SpawnSet(const SlonkFauna::FFaunaField::FGroupRef& G
 	// Its species' mesh (made once a process for each plan, so a world makes one for each of its species), held by its
 	// world again if it was suspended.
 	HoldOwnPlans();
-	UStaticMesh* Mesh = SlonkFaunaMeshes::GetMesh(G->Plan, G->Kind);
+	UStaticMesh* Mesh = SlonkFaunaMeshes::GetMesh(G->Plan, G->Kind, G->Id, G->Role);
 	if (!Mesh) { return; }
 	EnsureMaterial();
 	const bool bHerd = G->Kind == EFaunaKind::Herd;
@@ -534,7 +535,7 @@ void UPlanetFaunaComponent::SpawnSet(const SlonkFauna::FFaunaField::FGroupRef& G
 		Herd = MakeShared<SlonkFauna::FHerdState>();
 		SlonkFauna::StartHerd(*Herd, *G, Now);
 		const SlonkFauna::FPanic Panic = Panics.FindRef(G->Id);
-		const FVector Ahead = SlonkFauna::HerdFrightOffset(*G, D, Panic, Params.RadiusCm, Now + 1.0);
+		const FVector Ahead = SlonkFauna::HerdFrightAhead(*G, D, Panic, Params.RadiusCm, Now);
 		SlonkFauna::StepHerd(*Herd, *G, Params.RadiusCm, Now, 0.0, SlonkFauna::HerdFrightOffset(*G, D, Panic, Params.RadiusCm, Now), Panic.IsLive(Now), false, true,
 			[this](const FVector& Dir) { return GroundHeightAt(Dir); }, TimeOffset, nullptr, &Ahead);
 		C->SetRelativeLocationAndRotation(Herd->FramePos, Herd->FrameRot);
@@ -592,6 +593,7 @@ void UPlanetFaunaComponent::ReleaseSet(uint64 Id)
 
 void UPlanetFaunaComponent::ReleaseAllSets()
 {
+	PendingHerds.Reset();
 	TArray<uint64> Ids;
 	Sets.GetKeys(Ids);
 	for (const uint64 Id : Ids) { ReleaseSet(Id); }
@@ -734,7 +736,22 @@ void UPlanetFaunaComponent::UpdateView(const APlayerController* PC, const FVecto
 	TArray<uint64> LetGo;
 	Field.Select(CamLocal, Spawned, LetGo);
 	for (const uint64 Id : LetGo) { ReleaseSet(Id); }
-	for (const SlonkFauna::FFaunaField::FGroupRef& G : Spawned) { SpawnSet(G); }
+	// Build at most one new four-level walker mesh per frame. Cached herds can all appear immediately.
+	if (!LetGo.IsEmpty()) { PendingHerds.RemoveAll([&LetGo](const auto& G) { return LetGo.Contains(G->Id); }); }
+	for (const SlonkFauna::FFaunaField::FGroupRef& G : Spawned)
+	{
+		if (G->Kind == EFaunaKind::Herd) { PendingHerds.Add(G); }
+		else { SpawnSet(G); }
+	}
+	bool bBuiltWalker = false;
+	PendingHerds.RemoveAll([this, &bBuiltWalker](const auto& G)
+	{
+		const bool bCold = !SlonkFaunaMeshes::HasHerdMesh(G->Plan, G->Id, G->Role);
+		if (bCold && bBuiltWalker) { return false; }
+		SpawnSet(G);
+		bBuiltWalker |= bCold;
+		return true;
+	});
 
 	// The frights that have run their course are forgotten, the group about or not.
 	const double Now = ClockSeconds();
@@ -919,7 +936,7 @@ void UPlanetFaunaComponent::UpdateHerd(uint64 Id, FGroupSet& S, const TArray<Slo
 	// crew or back to its path, which its walkers turn to before it goes).
 	const bool bNear = FVector::Dist(H.FramePos, CamLocal) < 4.0e4;
 	const bool bRefresh = bNear || bShaken || bMoving || ((S.Frames + (uint32)(Id % 6)) % 6) == 0;
-	const FVector Ahead = SlonkFauna::HerdFrightOffset(G, D, Panic, Params.RadiusCm, Now + 1.0) + H.Avoid + (bMoving ? H.AvoidWay : FVector::ZeroVector);
+	const FVector Ahead = SlonkFauna::HerdFrightAhead(G, D, Panic, Params.RadiusCm, Now) + H.Avoid + (bMoving ? H.AvoidWay : FVector::ZeroVector);
 	float Gd[SlonkFauna::HerdData::Num] = {};
 	SlonkFauna::StepHerd(H, G, Params.RadiusCm, Now, StepDt, SlonkFauna::HerdFrightOffset(G, D, Panic, Params.RadiusCm, Now) + H.Avoid, bShaken, bMoving, bRefresh,
 		[this](const FVector& Dir) { return GroundHeightAt(Dir); }, TimeOffset, Gd, &Ahead);
@@ -1564,8 +1581,9 @@ void UPlanetFaunaComponent::DescribeCells(TArray<FString>& OutLines) const
 			const FGroupSet* S = Sets.Find(G->Id);
 			const double Speed = SlonkFauna::HerdSpeedCmS(*G, Now) / 100.0;
 			const TCHAR* Doing = Panics.Contains(G->Id) && Panics[G->Id].IsLive(Now) ? TEXT("fleeing") : (Speed > 1.8 ? TEXT("trotting") : (Speed > 0.05 ? TEXT("walking") : TEXT("grazing")));
-			OutLines.Add(FString::Printf(TEXT("%016llx herd (species #%d): %d walkers of %.1f m within %.0f m, %.1f km off, loop %.1f km a lap an hour, every %.0f s walking %.0f s at %.1f m/s (trotting %.0f s of it at %.1f m/s); now %s%s%s"),
-				G->Id, G->Species, G->Members, G->SpanM, G->HerdRadiusCm / 100.0, Dist / 1e5, G->LengthCm / 1e5, G->CycleSec, G->WalkB - G->WalkA, G->WalkCmS / 100.0, G->TrotB - G->TrotA,
+			OutLines.Add(FString::Printf(TEXT("%016llx herd (species #%d, %s): %d walkers of %.1f m within %.0f m, %.1f km off, loop %.1f km a lap an hour, every %.0f s walking %.0f s at %.1f m/s (trotting %.0f s of it at %.1f m/s); now %s%s%s"),
+				G->Id, G->Species, G->Role == SlonkFauna::Walker::ERole::Stalker ? TEXT("stalker") : G->Role == SlonkFauna::Walker::ERole::LongEar ? TEXT("long-ear") : TEXT("grazer"),
+				G->Members, G->SpanM, G->HerdRadiusCm / 100.0, Dist / 1e5, G->LengthCm / 1e5, G->CycleSec, G->WalkB - G->WalkA, G->WalkCmS / 100.0, G->TrotB - G->TrotA,
 				G->TrotCmS / 100.0, Doing, S ? TEXT(", about") : TEXT(""),
 				S && S->Herd.IsValid() ? *FString::Printf(TEXT(" (%.1f m/s, %.0f m off its path for the crew)"), S->Herd->SpeedMS, S->Herd->Avoid.Size() / 100.0) : TEXT("")));
 			continue;

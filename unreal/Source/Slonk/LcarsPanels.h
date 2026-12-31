@@ -47,8 +47,12 @@ public:
 
 protected:
 	virtual void BuildContent() override;
+	virtual void NativeOnActivated() override;
 	virtual void NativeOnDeactivated() override;
 	void BuildKeys();
+	/** What the mouse does in flight, and what the keys were last written out for. */
+	bool IsPointer() const;
+	bool bOfPointer = true;
 	void BuildCommands();
 	UPROPERTY() TObjectPtr<UVerticalBox> PageBox;
 	virtual FString PanelTitle() const override { return TEXT("Helm and Systems Controls"); }
@@ -192,6 +196,10 @@ protected:
 	virtual void Refresh() override;
 	virtual FString PanelTitle() const override { return TEXT("Tactical"); }
 	virtual FLinearColor FrameColor() const override { return Lcars::Red; }
+
+public:
+	/** Whom the bridge has within reach, and how far off each is, the nearest first. */
+	static void FindContacts(const AStarshipPawn& Us, TArray<TPair<AActor*, double>>& Out);
 
 private:
 	struct FContact { TWeakObjectPtr<AActor> Actor; double Distance = 0.0; };

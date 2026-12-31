@@ -118,8 +118,15 @@ public:
 	/** Distance to the nav target this frame, km (-1 without one). */
 	UPROPERTY(BlueprintReadOnly, Category = "Autopilot") float NavDistanceKm = -1.f;
 	void SetAutopilot(int32 Mode, double StandoffKm, float Seconds);
+	/** So fast a warp leg is to go from here on, however long it takes: the rest of it is planned anew. */
+	void SetAutopilotCruise(float Factor) { AutopilotCruiseFactor = Factor; AutopilotScale0 = 0.f; }
 	/** A frame of the clock's holds and of the autopilot, for tests that fly her themselves. */
-	void HelmForTest(float DeltaTime) { TickClock(DeltaTime); TickAutopilot(DeltaTime); }
+	void HelmForTest(float DeltaTime) { TickClock(DeltaTime); TickAutopilot(DeltaTime); TickComeAbout(DeltaTime); }
+	/** The player's HUD: through our controller, or the player's while they are on foot or in the shuttle from here. */
+	class AStarshipHUD* PlayerHUD() const;
+	/** No way on her: the throttle shut, the warp drive off, and the autopilot's leg ended with them (left on, it would go to warp again
+	 *  once the drive was idle). */
+	void AllStop();
 	/** P: autopilot to the nav target, a warp leg or an impulse approach by range; pressed again it disengages. */
 	void ToggleAutopilot();
 	/** 8 and 9: the game clock's scale one preset down or up, with a word on screen about what holds it. */
@@ -760,7 +767,19 @@ public:
 	 *  is touched. */
 	void ComeAbout(const FVector& Dir);
 	bool IsComingAbout() const { return ComeAboutTime > 0.f; }
-	void BelayComeAbout() { ComeAboutTime = 0.f; }
+	void BelayComeAbout() { ComeAboutTime = 0.f; NoseOn = nullptr; bNoseKept = false; }
+	/** The helm brings her head round to lie along Dir with whatever way she has on her, at warp as well, and says so when it does
+	 *  (Goal is what it is called; with none, nothing is said). With something to keep it on, it is kept there, wherever that goes,
+	 *  till another order or a hand on the stick. How smartly it is done is a matter of who has the helm. */
+	void SteerTo(const FVector& Dir, const FString& Goal = FString(), AActor* On = nullptr);
+	/** Where her head is being brought to, or where it is. */
+	FVector HeadingFor() const { return IsComingAbout() ? ComeAboutTo : GetActorForwardVector(); }
+	/** So far up and to starboard (degrees) of a heading, by the ship's own axes. */
+	FVector HeadingOff(const FVector& From, const FVector2D& UpAndOver) const;
+	/** What her head is kept on, if anything. */
+	AActor* GetNoseOn() const { return bNoseKept && IsComingAbout() ? NoseOn.Get() : nullptr; }
+	/** The last correction that the helm was given (up, and to starboard; degrees): what "a little more" is more of. */
+	FVector2D LastTurn = FVector2D::ZeroVector;
 
 	UFUNCTION(BlueprintPure, Category = "Starship")
 	bool IsDebugVertical() const { return DebugVerticalTime > 0.f; }
@@ -891,8 +910,6 @@ private:
 	/** The same for any place by index: a generated room's doorway spot, the car's. */
 	const FShipRoom* PlaceSpots(int32 Place, EShipRoom Room, FTransform& Lift, FTransform& Use, FString& Label, const FVector* Near = nullptr) const;
 	/** The ship's frame as the person keeps it: rotation and location, no scale. */
-	/** The player's HUD: through our controller, or the player's while they are on foot or in the shuttle from here. */
-	class AStarshipHUD* PlayerHUD() const;
 	/** Black out, do the thing, fade back: the lift ride, the transporter. */
 	void FadeThen(TFunction<void()> Then);
 	/**
@@ -922,6 +939,13 @@ private:
 	float ComeAboutTime = 0.f;
 	FVector2D ComeAboutWas = FVector2D::ZeroVector;
 	FVector2D ComeAboutError() const;
+	/** The same with her way on her: what it is to be kept on, what it is called, and how long the helm takes to put it over. */
+	TWeakObjectPtr<AActor> NoseOn;
+	FString NoseGoal;
+	bool bNoseKept = false, bKeepsWay = false;
+	float NoseDelay = 0.f;
+	/** How good the officer at the helm is, 0 to 1. */
+	float HelmWits() const;
 	void TickComeAbout(float DeltaTime);
 	double AutopilotStandoffCm = 0.0;
 	float AutopilotSeconds = 5.f;

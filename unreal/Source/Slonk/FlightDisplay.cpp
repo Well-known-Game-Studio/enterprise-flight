@@ -143,10 +143,10 @@ bool UFlightDisplay::Initialize()
 	{
 		UHorizontalBox* Head = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
 		Across(Head, Corner(Piece(Tan, FVector4(18.f, 0.f, 0.f, 0.f)), 40.f, MapHead - Seam, 18.f, false), 0.f, false, VAlign_Fill);
-		Across(Head, Words(TEXT("SYSTEM MAP"), 13.f, Peach, true, true), 9.f, false, VAlign_Center);
+		MapTitle = Words(TEXT("SYSTEM MAP"), 13.f, Peach, true, true); Across(Head, MapTitle, 9.f, false, VAlign_Center);
 		Across(Head, Sized(Piece(Lavender, FVector4(0.f, 0.f, 0.f, 0.f)), 0.f, 12.f), 9.f, true, VAlign_Center);
 		MapText = Words(FString(), 12.5f, Dim, false, true); Across(Head, MapText, 9.f, false, VAlign_Center);
-		Across(Head, Corner(Piece(Periwinkle, FVector4(0.f, 18.f, 0.f, 0.f)), 40.f, MapHead - Seam, 18.f, false), 9.f, false, VAlign_Fill);
+		MapCap = Corner(Piece(Periwinkle, FVector4(0.f, 18.f, 0.f, 0.f)), 40.f, MapHead - Seam, 18.f, false); Across(Head, MapCap, 9.f, false, VAlign_Fill);
 		MapPart = Sized(Backed(Head, 40.f + Seam), MapW, MapHead - Seam);
 		Place(Face, MapPart, FVector2D(1.0, 1.0), FVector2D(-MapEdge, -(MapEdge + MapH + Seam)), FVector2D(1.0, 1.0));
 	}
@@ -196,7 +196,7 @@ bool UFlightDisplay::Initialize()
 		Across(Gauge, Sized(LoadingShare, 96.f, 0.f), 0.f, false, VAlign_Center);
 		Down(Gauge, 30.f);
 		UHorizontalBox* Now = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
-		LoadingNow = MakeText(WidgetTree, FString(), 17.f, Sky, false, true); LoadingNow->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis); LoadingCount = MakeText(WidgetTree, FString(), 14.f, Dim, false, true);
+		LoadingNow = MakeText(WidgetTree, FString(), 17.f, Sky, false, true); Cut(LoadingNow); LoadingCount = MakeText(WidgetTree, FString(), 14.f, Dim, false, true);
 		Across(Now, LoadingNow, 0.f, true, VAlign_Center); Across(Now, LoadingCount, 12.f, false, VAlign_Center);
 		Down(Now, 22.f);
 		for (int32 i = 0; i < RecentLines; ++i)
@@ -343,7 +343,9 @@ void UFlightDisplay::Show(const FFlightReadout& Now)
 	CourseText->SetWrapTextAt(FMath::Max((float)Size.X - 2.f * (EdgeX + FMath::Max(RailW + Seam + BodyW, RailR + Seam + BodyR) + 12.f) - 40.f, 200.f));
 	Say(CourseText, Now.Course); SetInk(CourseText, Now.CourseColor); Seen(CoursePart, !Now.Course.IsEmpty());
 	Seen(ChargePart, Now.Charge >= 0.f); if (Now.Charge >= 0.f) { ChargeFill->SetWidthOverride(FMath::Max(260.f * FMath::Clamp(Now.Charge, 0.f, 1.f), 0.01f)); }
-	Seen(MapPart, Now.bMap); Say(MapText, Now.MapNote);
+	Seen(MapPart, Now.bMap); Say(MapTitle, Now.MapName.ToUpper()); Say(MapText, Now.MapNote);
+	// (With tabs beside it the head goes on over them, and its end is as broad as they are.)
+	bMapTabs = Now.bTabs; MapPart->SetWidthOverride(MapW + MapIn(bMapTabs)); MapCap->SetWidthOverride(bMapTabs ? TabsW : 40.f);
 	Fit();
 }
 
@@ -542,6 +544,8 @@ void UFlightDisplay::NativeTick(const FGeometry& Geometry, float Dt)
 	Measure(Geometry.Scale);
 }
 
+const UWidget* UFlightDisplay::MapWidget() const { return MapPart; }
+
 void UFlightDisplay::Measure(float Scale)
 {
 	// (The tick comes from the paint, after the frame has been measured: what has come, gone or changed its size since is
@@ -560,5 +564,5 @@ void UFlightDisplay::Covers(TArray<FSlateRect>& Out) const
 	if (R.Y > 0.f) { Out.Add(FSlateRect(W - EdgeX - R.X, EdgeY, W - EdgeX, EdgeY + R.Y)); }
 	if (M.Y > 1.f) { Out.Add(FSlateRect(EdgeX, H - EdgeX - M.Y, EdgeX + M.X, H - EdgeX)); }
 	if (C.Y > 0.f) { Out.Add(FSlateRect(W * 0.5f - C.X * 0.5f, EdgeY, W * 0.5f + C.X * 0.5f, EdgeY + C.Y)); }
-	if (MapPart && MapPart->GetVisibility() != ESlateVisibility::Collapsed) { Out.Add(FSlateRect(W - MapEdge - MapW, H - MapEdge - MapH - MapHead, W - MapEdge, H - MapEdge)); }
+	if (MapPart && MapPart->GetVisibility() != ESlateVisibility::Collapsed) { Out.Add(FSlateRect(W - MapEdge - MapW - MapIn(bMapTabs), H - MapEdge - MapH - MapHead, W - MapEdge, H - MapEdge)); }
 }

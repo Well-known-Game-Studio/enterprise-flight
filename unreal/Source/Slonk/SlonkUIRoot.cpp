@@ -5,6 +5,7 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
+#include "Input/CommonUIActionRouterBase.h"
 #include "Input/UIActionBindingHandle.h"
 #include "CommonInputModeTypes.h"
 #include "Engine/Engine.h"
@@ -35,9 +36,16 @@ bool USlonkUIRoot::Initialize()
 void USlonkUIRoot::MakeStacks()
 {
 	Root->ClearChildren();
-	// The flight display first, so that the panels come over it.
+	// The pane that takes the pointer under everything, then the flight display, so that the panels come over it.
+	Pointer = CreateWidget<UPointerLayer>(this, UPointerLayer::StaticClass());
 	Flight = CreateWidget<UFlightDisplay>(this, UFlightDisplay::StaticClass());
-	if (Flight) { if (UOverlaySlot* S = Root->AddChildToOverlay(Flight)) { S->SetHorizontalAlignment(HAlign_Fill); S->SetVerticalAlignment(VAlign_Fill); } }
+	Corner = CreateWidget<UCornerDisplay>(this, UCornerDisplay::StaticClass());
+	Orders = CreateWidget<UOrderList>(this, UOrderList::StaticClass());
+	for (UWidget* W : { (UWidget*)Pointer, (UWidget*)Flight, (UWidget*)Corner, (UWidget*)Orders })
+	{
+		if (UOverlaySlot* S = W ? Root->AddChildToOverlay(W) : nullptr) { S->SetHorizontalAlignment(HAlign_Fill); S->SetVerticalAlignment(VAlign_Fill); }
+	}
+	if (Pointer) { Pointer->SetTaking(bPointing); }
 	MenuStack = WidgetTree->ConstructWidget<UCommonActivatableWidgetStack>(UCommonActivatableWidgetStack::StaticClass());
 	PopupStack = WidgetTree->ConstructWidget<UCommonActivatableWidgetStack>(UCommonActivatableWidgetStack::StaticClass());
 	// (A panel opens by its own motion, not by the stack's fade, which left it part clear while it ran.)
@@ -56,7 +64,18 @@ void USlonkUIRoot::Current()
 
 TOptional<FUIInputConfig> USlonkUIRoot::GetDesiredInputConfig() const
 {
-	return FUIInputConfig(ECommonInputMode::Game, EMouseCaptureMode::CapturePermanently_IncludingInitialMouseDown, true);
+	return bPointing ? FUIInputConfig(ECommonInputMode::Game, EMouseCaptureMode::NoCapture, false) : FUIInputConfig(ECommonInputMode::Game, EMouseCaptureMode::CapturePermanently_IncludingInitialMouseDown, true);
+}
+
+void USlonkUIRoot::SetPointing(bool bPoint)
+{
+	if (bPointing == bPoint) { return; }
+	bPointing = bPoint;
+	if (Pointer) { Pointer->SetTaking(bPoint); }
+	if (Orders && !bPoint) { Orders->Shut(); }
+	// (With a panel up the config is the panel's, and this one is asked for when it closes.)
+	if (IsMenuOpen()) { return; }
+	if (UCommonUIActionRouterBase* Router = UCommonUIActionRouterBase::Get(*this)) { if (const TOptional<FUIInputConfig> Its = GetDesiredInputConfig()) { Router->SetActiveUIInputConfig(*Its, this); } }
 }
 
 ULcarsPanel* USlonkUIRoot::PushMenuClass(TSubclassOf<ULcarsPanel> Class)

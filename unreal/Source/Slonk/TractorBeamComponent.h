@@ -50,6 +50,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Tractor")
 	bool IsBeamActive() const { return Target != nullptr; }
 
+	/** Something that the beam can take hold of, however far off it is. */
+	bool CanHold(const AActor* A) const;
+
 	UFUNCTION(BlueprintCallable, Category = "Tractor")
 	bool Engage(AActor* NewTarget);
 

@@ -41,6 +41,10 @@ namespace SlonkPowers
 	SLONK_API FString PowerName(EPower Power);
 	/** A name for a ship of the class, out of its own people's names: the same for the same number. */
 	SLONK_API FString ShipName(EStarshipClass Class, int32 Seed);
+	/** Some ship or other goes by it, whether she is anywhere about or not. (Starfleet's: ASpaceTraffic::IsShipName.) */
+	SLONK_API bool IsShipName(const FString& Name);
+	/** The same name, whatever stands between its letters: "Qorvath" is the Qor'vath. */
+	SLONK_API bool IsSameName(const FString& A, const FString& B);
 
 	/** What a deed is worth to her people, and to the ship herself. */
 	struct FWorth { float People = 0.f, Ship = 0.f; const TCHAR* Told = TEXT(""); };

@@ -27,6 +27,10 @@ public:
 	 *  one: 0, the default, never differs from a saved value, so every save keeps it and a later change of the settings'
 	 *  default cannot move a player's choice. 0 in a save from before it. */
 	UPROPERTY() uint8 GroundReach = 0;
+	/** 1: the mouse flies the ship, and is no pointer. */
+	UPROPERTY() uint8 MouseFlies = 0;
+	/** 1: the corner display stays on the tab that was picked, whatever there is to be seen on another. */
+	UPROPERTY() uint8 CornerStays = 0;
 };
 
 /** Loads the settings at start-up, applies them, and saves on every change. */
@@ -51,6 +55,12 @@ public:
 	 *  couple of kilometres are a handful of triangles apiece (SlonkPlants' far crown). */
 	int32 GetGroundDetail() const { return GroundDetail; }
 	void SetGroundDetail(int32 Levels);
+	/** Whether the mouse is a pointer on the flight display (held on the right button it steers), or steers all the time. */
+	bool IsPointer() const { return bPointer; }
+	void SetPointer(bool bIs);
+	/** Whether the corner display changes to another tab by itself, when that has something that will not wait. */
+	bool DoesCornerTurn() const { return bCornerTurns; }
+	void SetCornerTurns(bool bDoes);
 	/** What a player who has not chosen gets. */
 	static constexpr int32 DefaultGroundDetail = 3;
 
@@ -59,5 +69,6 @@ private:
 	ELcarsTypeface Typeface = ELcarsTypeface::Lcars;
 	ELcarsMotion Motion = ELcarsMotion::Full;
 	int32 GroundDetail = DefaultGroundDetail;
+	bool bPointer = true, bCornerTurns = true;
 	static const TCHAR* SlotName;
 };

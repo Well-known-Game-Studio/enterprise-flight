@@ -57,6 +57,8 @@
 #include "LcarsPanels.h"
 #include "CrewPanel.h"
 #include "ContactWatch.h"
+#include "CloakContact.h"
+#include "Orders.h"
 #include "ShipConduct.h"
 #include "FleetCompany.h"
 #include "SnareComponent.h"
@@ -5182,6 +5184,16 @@ void AStarshipPawn::ProcessDebugCommand()
 		FString Reply;
 		if (!Systems || !Systems->HandleOrder(OrderArgs, Reply)) { ScreenMessage(Reply.IsEmpty() ? TEXT("order: no ship systems") : Reply, FColor::Orange); }
 	}
+	else if (Op == TEXT("pointer"))
+	{
+		AStarshipPlayerController* PC = GetWorld() ? Cast<AStarshipPlayerController>(GetWorld()->GetFirstPlayerController()) : nullptr;
+		if (const FString No = PC ? PC->PointerCommand(Args) : FString(TEXT("pointer: there is nobody to hold it")); !No.IsEmpty()) { ScreenMessage(No, FColor::Orange); }
+	}
+	else if (Op == TEXT("say"))
+	{
+		// say hail the Long Haul | say twenty degrees to port | say ahead one quarter: an order in the captain's own words.
+		SlonkOrders::Hear(*this, FString::Join(TArrayView<const FString>(Args).RightChop(1), TEXT(" ")));
+	}
 	else if (Op == TEXT("help"))
 	{
 		// (A page of the controls panel, where there is room to read them; and the log, which the console shows.)
@@ -6595,6 +6607,8 @@ TConstArrayView<const TCHAR*> AStarshipPawn::ConsoleHelp()
 		TEXT("ship snare [shadow|lurk|call|off] [true|false]  (somebody lies in wait, or calls for help, at once; true and false: whether harm is meant) | ship snare <callout|ask|accuse>  (what we say to it) | ship probe  (one sent to look)"),
 		TEXT("ship ui menu | chart | science | engineering | tactical | medical | crew | msd | controls | settings | close | click <button> | key <key>   (the LCARS panels)"),
 		TEXT("ship crew list [dept] | show <name> | trouble | promote|demote|commend|reprimand <name> [why] | watch <name> alpha|beta|gamma | post <name> <dept> | leave <name> [days] | talk <name> listen|encourage|order|promise | recruits | signon <n> | discharge <name> | memorial | check <skill> <difficulty> [group:<people>] [names] | experience <tag> [intensity] [group] [place:<name>] [choice] [names] | trust | time <hours> | stardate | reset [seed]"),
+		TEXT("ship say <an order in plain words>  (hail the Long Haul; twenty degrees to port; come to 213 mark 15; ahead one quarter; raise shields)"),
+		TEXT("ship pointer on|off | click <x> <y> [right|middle] | pick <name> | drag <x> <y> <dx> <dy> [right|middle]  (the mouse, at a place in the window from 0 to 1)"),
 		TEXT("ship order alert red|yellow|green | power <system>|balance | repair <system>|auto | shields fore|aft|port|starboard|even | triage critical|walking | resupply | report"),
 		TEXT("ship mission [list|log|inbox|read <n>|show <id>|accept <id>|act [<id>] <option>|party <id> <names>|abandon <id>|here <id>|reset]  (the missions, as their panel has them)"),
 		TEXT("ship fleet [list|show <ship>|transfer <name> <ship>|request <ship> <name>|reset] | fleet trouble <ship> [<kind>] | fleet work|mission|summon <ship>  (Starfleet's other ships; the last four for testing)"),
@@ -6801,6 +6815,13 @@ void AStarshipPawn::Ship(const FString& Command)
 	ProcessDebugCommand();
 }
 
+void AStarshipPawn::AllStop()
+{
+	if (AutopilotState != 0) { SetAutopilot(0, 0.0, 0.f); }
+	if (Movement) { Movement->EndScriptedFlight(); Movement->SetThrottle(0.0); }
+	if (WarpDrive && WarpDrive->IsWarpEngaged()) { WarpDrive->DisengageWarp(); }
+}
+
 void AStarshipPawn::ToggleAutopilot()
 {
 	if (AutopilotState != 0)
@@ -6948,6 +6969,7 @@ void AStarshipPawn::StepTimeScale(int32 Direction)
 
 void AStarshipPawn::ComeAbout(const FVector& Dir)
 {
+	BelayComeAbout(); bKeepsWay = false; NoseGoal.Reset(); NoseDelay = 0.f;
 	ComeAboutTo = Dir.GetSafeNormal();
 	ComeAboutTime = ComeAboutTo.IsNearlyZero() ? 0.f : 40.f;
 	ComeAboutWas = ComeAboutError();
@@ -6960,6 +6982,27 @@ void AStarshipPawn::ComeAbout(const FVector& Dir)
 	}
 }
 
+float AStarshipPawn::HelmWits() const { return Systems ? Systems->WitsAt(EStation::Helm) : 0.5f; }
+
+void AStarshipPawn::SteerTo(const FVector& Dir, const FString& Goal, AActor* On)
+{
+	const FVector To = Dir.GetSafeNormal();
+	if (To.IsNearlyZero()) { return; }
+	if (AutopilotState != 0) { SetAutopilot(0, 0.0, 0.f); }
+	SetOrbitHold(false);
+	BelayComeAbout(); bKeepsWay = true;
+	ComeAboutTo = To; ComeAboutWas = ComeAboutError(); NoseOn = On; bNoseKept = On != nullptr; NoseGoal = Goal;
+	// (At warp she answers the helm at a third of the rate: right round may take her a minute.)
+	ComeAboutTime = 120.f; NoseDelay = FMath::Lerp(0.9f, 0.15f, HelmWits());
+}
+
+FVector AStarshipPawn::HeadingOff(const FVector& From, const FVector2D& UpAndOver) const
+{
+	// (Pitched up out of the plane of the turn, so that ninety to starboard and ten up is just that.)
+	const FQuat Frame = FRotationMatrix::MakeFromXZ(From, GetActorUpVector()).ToQuat();
+	return Frame.RotateVector(FRotator(UpAndOver.X, UpAndOver.Y, 0.0).Vector());
+}
+
 FVector2D AStarshipPawn::ComeAboutError() const
 {
 	return FVector2D(FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(FVector::DotProduct(ComeAboutTo, GetActorUpVector()), -1.0, 1.0))),
@@ -6970,16 +7013,35 @@ void AStarshipPawn::TickComeAbout(float DeltaTime)
 {
 	if (ComeAboutTime <= 0.f || !Movement) { return; }
 	ComeAboutTime -= DeltaTime;
-	// Steered as the autopilot steers, at half the rudder. Given up at warp, on the ground, or to the autopilot.
+	if (bNoseKept)
+	{
+		// Kept on something: on it as it goes, for as long as it is to be seen.
+		if (!NoseOn.IsValid() || !SlonkCloak::CanTrack(NoseOn.Get()))
+		{
+			BelayComeAbout(); Movement->SetSteeringInput(0.f, 0.f, 0.f);
+			if (Systems) { Systems->Report(EStation::Helm, TEXT("We've lost it, Captain. Steady as she goes.")); }
+			return;
+		}
+		ComeAboutTo = (NoseOn->GetActorLocation() - GetActorLocation()).GetSafeNormal(); ComeAboutTime = 120.f;
+	}
+	if (NoseDelay > 0.f) { NoseDelay -= DeltaTime; ComeAboutWas = ComeAboutError(); Movement->SetSteeringInput(0.f, 0.f, 0.f); return; }
+	// Steered as the autopilot steers, at half the rudder (by order of the captain's, as smartly as the helmsman can). Given up on the
+	// ground, to the autopilot, and at warp when she was to have stopped for it.
+	const double Rudder = bKeepsWay ? FMath::Lerp(0.4, 0.75, (double)HelmWits()) : 0.5;
 	const FVector2D Err = ComeAboutError();
 	const FVector2D Rate = DeltaTime > 1e-4f ? FVector2D(Err.X - ComeAboutWas.X, FMath::FindDeltaAngleDegrees(ComeAboutWas.Y, Err.Y)) / DeltaTime : FVector2D::ZeroVector;
 	ComeAboutWas = Err;
 	const bool bThere = Err.GetAbsMax() < 0.7 && Rate.GetAbsMax() < 1.0;
-	if (bThere || AutopilotState != 0 || Movement->bLanded || (WarpDrive && WarpDrive->IsWarpEngaged())) { ComeAboutTime = 0.f; }
-	if (ComeAboutTime <= 0.f) { ComeAboutTime = 0.f; Movement->SetSteeringInput(0.f, 0.f, 0.f); return; }
+	if (!NoseGoal.IsEmpty() && (bThere || ComeAboutTime <= 0.f))
+	{
+		const FString Goal = MoveTemp(NoseGoal); NoseGoal.Reset();
+		if (Systems) { Systems->Report(EStation::Helm, bThere ? FString::Printf(TEXT("Steady on %s."), *Goal) : FString(TEXT("She isn't coming round, Captain."))); }
+	}
+	if ((bThere && !bNoseKept) || AutopilotState != 0 || Movement->bLanded || (!bKeepsWay && WarpDrive && WarpDrive->IsWarpEngaged())) { ComeAboutTime = 0.f; }
+	if (ComeAboutTime <= 0.f) { BelayComeAbout(); Movement->SetSteeringInput(0.f, 0.f, 0.f); return; }
 	// (Pitch only as far as it is before her: with it abaft the beam, to pitch toward it is to roll her over on the way round.)
 	const double Before = FMath::Max(FMath::Cos(FMath::DegreesToRadians(Err.Y)), 0.0);
-	Movement->SetSteeringInput((float)(Before * FMath::Clamp(Err.X * 0.1 + Rate.X * 0.02, -0.5, 0.5)), (float)FMath::Clamp(Err.Y * 0.1 + Rate.Y * 0.02, -0.5, 0.5), 0.f);
+	Movement->SetSteeringInput((float)(Before * FMath::Clamp(Err.X * 0.1 + Rate.X * 0.02, -Rudder, Rudder)), (float)FMath::Clamp(Err.Y * 0.1 + Rate.Y * 0.02, -Rudder, Rudder), 0.f);
 }
 
 void AStarshipPawn::SetAutopilot(int32 Mode, double StandoffKm, float Seconds)

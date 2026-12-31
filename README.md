@@ -15,7 +15,7 @@ This is a flyable piece of the Star Trek galaxy in Unreal Engine 5.8, at its rea
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="docs/worlds.md#peoples"><img width="100%" alt="Down to a city by day, and low over another at night with lightning striking beyond it" src="docs/media/clips/city.webp" /></a><br /><b><a href="docs/worlds.md#peoples">Peoples and their cities</a></b><br />From huts round a fire to towers, each people building its own way.</td>
-<td width="50%" valign="top"><a href="docs/worlds.md#life"><img width="100%" alt="A herd bolting from the ship in a cloud of dust" src="docs/media/clips/life.webp" /></a><br /><b><a href="docs/worlds.md#life">Life</a></b><br />Herds, flocks, forests, and on strange worlds stranger things.</td>
+<td width="50%" valign="top"><a href="docs/worlds.md#life"><img width="100%" alt="Grazers crossing a meadow, a stalker pack running under trees and long-ears running through the grass" src="docs/media/clips/life.webp" /></a><br /><b><a href="docs/worlds.md#life">Life</a></b><br />Watch a herd break into a run, then follow a pack of stalkers and a colony of long-ears.</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="docs/warp-and-relativity.md"><img width="100%" alt="The jump to warp in the relativistic view" src="docs/media/clips/warp.webp" /></a><br /><b><a href="docs/warp-and-relativity.md">Warp, as physics would have it</a></b><br />Press U at warp, and the sky crowds to the bow and turns blue.</td>
@@ -41,7 +41,7 @@ This is a flyable piece of the Star Trek galaxy in Unreal Engine 5.8, at its rea
 
 ## Playing it
 
-Unpack a [release](https://github.com/Well-known-Game-Studio/enterprise-flight/releases) and run `Slonk.exe`. The mouse steers, W and S are the throttle, J is warp, P is the autopilot, and H shows every other key. [Flying](docs/flying.md) is the place to start. It needs Windows 10 or 11 and a graphics card with DirectX 12 and shader model 6, and was made on a fast one. The first visit to a world takes longest, while its land is worked out.
+Unpack a [release](https://github.com/Well-known-Game-Studio/enterprise-flight/releases) and run `Slonk.exe`. Click a ship or a world for what can be ordered of it, and the empty sky to turn there; hold the right mouse button to steer. W and S are the throttle, J is warp, P is the autopilot, and H shows every other key. [Flying](docs/flying.md) is the place to start. It needs Windows 10 or 11 and a graphics card with DirectX 12 and shader model 6, and was made on a fast one. The first visit to a world takes longest, while its land is worked out.
 
 To build it from source you need Unreal Engine 5.8: see [building it](docs/building.md).
 

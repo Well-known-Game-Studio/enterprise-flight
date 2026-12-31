@@ -6,6 +6,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "SlonkMeeting.h"
+#include "SlonkHelmStage.h"
 #include "../BorgCube.h"
 #include "../FleetCompany.h"
 #include "../GameClock.h"
@@ -322,40 +323,11 @@ bool FSlonkAutopilotNearByTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-namespace SlonkAutopilotTestHelpers
-{
-	/** The Enterprise with somebody at her helm, a display with a mark on it, and the clock: her own autopilot, her own movement. */
-	struct FHelmStage : SlonkTest::FMeeting
-	{
-		AStarshipHUD* Hud = nullptr; UGameClockSubsystem* Clock = nullptr; float Least = 1.0e9f, Seconds = 0.f;
-		FHelmStage(const TCHAR* Name, float Asked = 60.f) : FMeeting(Name)
-		{
-			APlayerController* PC = World->SpawnActor<APlayerController>(); PC->PlayerState = World->SpawnActor<APlayerState>();
-			Hud = World->SpawnActor<AStarshipHUD>(); Hud->PlayerOwner = PC; PC->MyHUD = Hud; PC->Possess(Us);
-			Clock = UGameClockSubsystem::Get(Us); Clock->SetRequested(Asked);
-		}
-		/** Every ship goes on by the way that she has on her. */
-		void Frame(float Dt = 1.f / 24.f)
-		{
-			World->DeltaTimeSeconds = Dt; ++GFrameCounter; const float Sim = UGameClockSubsystem::Sim(Us, Dt);
-			for (AProceduralStarship* S : Ships) { S->SetActorLocation(S->GetActorLocation() + S->Velocity * Sim); }
-			Us->HelmForTest(Dt); Us->Movement->TickComponent(Dt, LEVELTICK_All, nullptr); Seconds += Dt; Least = FMath::Min(Least, Clock->GetScale());
-		}
-		/** To the mark on impulse. How many seconds it took her, or -1. */
-		float Leg(AActor* Mark, double StandoffKm, float Most = 200.f)
-		{
-			Hud->NavTarget = Mark; Us->SetAutopilot(2, StandoffKm, 0.5f); Seconds = 0.f;
-			while (Us->AutopilotState == 2 && Seconds < Most) { Frame(); }
-			return Us->AutopilotState == 0 ? Seconds : -1.f;
-		}
-	};
-}
-
 // The same with the ship herself and not a copy of what she does: her autopilot, her movement, the clock and the mark on the display.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkAutopilotImpulseLegTest, "Slonk.Autopilot.ImpulseLeg", SLONK_TEST_FLAGS)
 bool FSlonkAutopilotImpulseLegTest::RunTest(const FString& Parameters)
 {
-	using namespace SlonkAutopilotTestHelpers;
+	using namespace SlonkTest;
 	// A ship lying 9,000 km off, wherever she lies.
 	for (const FVector& Way : { FVector(1.0, 0.0, 0.0), FVector(0.8, -0.4, 0.4), FVector(0.0, 1.0, 0.0), FVector(-1.0, 0.1, 0.0) })
 	{

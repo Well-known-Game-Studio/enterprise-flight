@@ -192,10 +192,18 @@ void UControlsPanel::NativeOnDeactivated()
 	ShowPage(Keys);   // (the panel is kept, and it is opened for the keys but by those who ask for the console)
 }
 
+void UControlsPanel::NativeOnActivated()
+{
+	Super::NativeOnActivated();
+	ShowPage(GetTab());   // (what the mouse does may have been changed since)
+}
+
+bool UControlsPanel::IsPointer() const { const UGameInstance* GI = GetGameInstance(); const USlonkSettingsSubsystem* Set = GI ? GI->GetSubsystem<USlonkSettingsSubsystem>() : nullptr; return !Set || Set->IsPointer(); }
+
 void UControlsPanel::ShowPage(int32 Page)
 {
-	if (GetTab() == Page) { return; }
-	SetTab(Page); Arrive(true);
+	const bool bNow = IsPointer(); if (GetTab() == Page && (Page != Keys || bNow == bOfPointer)) { return; }
+	bOfPointer = bNow; SetTab(Page); Arrive(true);
 	Content->ClearChildren();
 	PageBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
 	if (UVerticalBoxSlot* S = Content->AddChildToVerticalBox(PageBox)) { S->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); }
@@ -231,8 +239,21 @@ void UControlsPanel::BuildCommands()
 void UControlsPanel::BuildKeys()
 {
 	struct FRow { const TCHAR* Key; const TCHAR* What; };
+	// (The mouse is one of two things, by the setting.)
+	static const FRow Pointer[] = {
+		{ TEXT("Click"), TEXT("a ship, a world, a station, its name or its dot on the map: what can be ordered of it") },
+		{ TEXT("Click the empty view"), TEXT("turn there") },
+		{ TEXT("Right button held"), TEXT("steer; with the left button, phasers") },
+		{ TEXT("Middle button held"), TEXT("look round; with the wheel, zoom") },
+		{ TEXT("Corner display"), TEXT("a tab for each station; what stands on it can be clicked") },
+	};
+	static const FRow Mouse[] = {
+		{ TEXT("Mouse"), TEXT("steer") },
+		{ TEXT("Left button"), TEXT("phasers (hold)") },
+		{ TEXT("Right button held"), TEXT("look round; with the wheel, zoom") },
+	};
 	static const FRow Flight[] = {
-		{ TEXT("Mouse / left stick"), TEXT("steer") },
+		{ TEXT("Left stick"), TEXT("steer") },
 		{ TEXT("A  D / bumpers"), TEXT("roll") },
 		{ TEXT("Q  E"), TEXT("yaw") },
 		{ TEXT("W  S / wheel"), TEXT("throttle") },
@@ -263,7 +284,7 @@ void UControlsPanel::BuildKeys()
 		{ TEXT("V"), TEXT("third person / helmet view") },
 	};
 	static const FRow Systems[] = {
-		{ TEXT("LMB / RT"), TEXT("phasers (hold)") },
+		{ TEXT("RT"), TEXT("phasers (hold)") },
 		{ TEXT("Space / G / A button"), TEXT("photon torpedo") },
 		{ TEXT("T"), TEXT("cycle weapons target") },
 		{ TEXT("Y"), TEXT("clear weapons target") },
@@ -282,7 +303,7 @@ void UControlsPanel::BuildKeys()
 		{ TEXT("H"), TEXT("this list") },
 		{ TEXT("Escape"), TEXT("main menu") },
 		{ TEXT("V"), TEXT("camera") },
-		{ TEXT("RMB hold"), TEXT("free look; with the wheel, zoom") },
+		{ TEXT("LT hold"), TEXT("look round") },
 		{ TEXT("R"), TEXT("reset camera and zoom") },
 		{ TEXT("Tab"), TEXT("HUD on/off") },
 		{ TEXT("U"), TEXT("warp visuals: classic / relativistic") },
@@ -316,7 +337,9 @@ void UControlsPanel::BuildKeys()
 			Put(Col, Row, 0.f, 4.f);
 		}
 	};
-	Group(AddColumn(Columns, 0.f), TEXT("Helm"), Flight, UE_ARRAY_COUNT(Flight), 0.f);
+	UVerticalBox* First = AddColumn(Columns, 0.f);
+	if (bOfPointer) { Group(First, TEXT("The mouse, a pointer"), Pointer, UE_ARRAY_COUNT(Pointer), 0.f); } else { Group(First, TEXT("The mouse, flying"), Mouse, UE_ARRAY_COUNT(Mouse), 0.f); }
+	Group(First, TEXT("Helm"), Flight, UE_ARRAY_COUNT(Flight), 18.f);
 	Arrive(true);
 	UVerticalBox* Middle = AddColumn(Columns, 0.f);
 	Group(Middle, TEXT("On foot"), OnFoot, UE_ARRAY_COUNT(OnFoot), 0.f);
@@ -385,9 +408,11 @@ void USettingsPanel::BuildContent()
 	AddChoiceRow(All, TEXT("Warp view"), TEXT("For this flight. U changes it too."), { TEXT("Classic"), TEXT("Relativistic") }, Ship && Ship->GetWarpVisualMode() == EWarpVisualMode::Relativistic ? 1 : 0, [this](int32 Pick) { if (AStarshipPawn* S = GetShip()) { S->SetWarpVisualMode(Pick == 1 ? EWarpVisualMode::Relativistic : EWarpVisualMode::Classic); } return Pick; });
 
 	AddHeading(All, TEXT("The flight display"));
+	AddChoiceRow(All, TEXT("The mouse"), TEXT("*A pointer*: click a ship, a world or a station for what can be ordered of it, and the empty view to turn there; hold the right button to steer, the middle one to look round. *Flies*: every movement of it steers."), { TEXT("A pointer"), TEXT("Flies") }, !Settings || Settings->IsPointer() ? 0 : 1, [Settings](int32 Pick) { if (Settings) { Settings->SetPointer(Pick == 0); } return Pick; });
+	AddChoiceRow(All, TEXT("Corner display's tabs"), TEXT("Whether it turns by itself to the station that has something that will not wait, a fight or a hail, and back after."), { TEXT("Turns by itself"), TEXT("Stays") }, !Settings || Settings->DoesCornerTurn() ? 0 : 1, [Settings](int32 Pick) { if (Settings) { Settings->SetCornerTurns(Pick == 0); } return Pick; });
 	AStarshipHUD* H = GetHUD();
 	AddChoiceRow(All, TEXT("Nav markers"), TEXT("For this flight. N changes it too."), { TEXT("Nav markers on"), TEXT("Off") }, H && H->bShowNavMarkers ? 0 : 1, [this](int32 Pick) { if (AStarshipHUD* Hud = GetHUD()) { Hud->bShowNavMarkers = Pick == 0; } return Pick; });
-	AddChoiceRow(All, TEXT("Minimap"), TEXT("For this flight."), { TEXT("Minimap on"), TEXT("Off") }, H && H->bShowMinimap ? 0 : 1, [this](int32 Pick) { if (AStarshipHUD* Hud = GetHUD()) { Hud->bShowMinimap = Pick == 0; } return Pick; });
+	AddChoiceRow(All, TEXT("Corner display shown"), TEXT("For this flight."), { TEXT("Shown"), TEXT("Off") }, H && H->bShowMinimap ? 0 : 1, [this](int32 Pick) { if (AStarshipHUD* Hud = GetHUD()) { Hud->bShowMinimap = Pick == 0; } return Pick; });
 	AddChoiceRow(All, TEXT("Key hints"), TEXT("For this flight."), { TEXT("Hints on"), TEXT("Off") }, H && H->bShowHelp ? 0 : 1, [this](int32 Pick) { if (AStarshipHUD* Hud = GetHUD()) { Hud->bShowHelp = Pick == 0; } return Pick; });
 }
 
@@ -721,7 +746,16 @@ void UTacticalPanel::GatherContacts()
 	const int32 HeldRow = HeldRowIn(List); const TWeakObjectPtr<AActor> On = Contacts.IsValidIndex(HeldRow) ? Contacts[HeldRow].Actor : nullptr;
 	const bool bFollow = Contacts.IsValidIndex(HeldRow);
 	Contacts.Reset();
-	AStarshipPawn* S = GetShip(); if (!S) { return; }
+	const AStarshipPawn* S = GetShip(); if (!S) { return; }
+	TArray<TPair<AActor*, double>> Found; FindContacts(*S, Found);
+	for (const TPair<AActor*, double>& F : Found) { Contacts.Add({ F.Key, F.Value }); }
+	if (bFollow) { const int32 To = Contacts.IndexOfByPredicate([&](const FContact& C) { return C.Actor == On; }); if (To == INDEX_NONE) { LetGo(); } else if (To != HeldRow) { HoldRow(List, To); } }
+	if (List) { List->Renew(); }
+}
+
+void UTacticalPanel::FindContacts(const AStarshipPawn& Us, TArray<TPair<AActor*, double>>& Out)
+{
+	const AStarshipPawn* S = &Us;
 	TArray<AActor*> Found; UGameplayStatics::GetAllActorsWithTag(S->GetWorld(), ASpaceTarget::TargetableTag, Found);
 	const double Reach = S->Weapons ? S->Weapons->TargetScanRange * 20.0 : 3e9;		// 3,000 km
 	for (AActor* A : Found)
@@ -733,11 +767,9 @@ void UTacticalPanel::GatherContacts()
 		const ASpaceVessel* V = Cast<ASpaceVessel>(A); const bool bKeeps = V && !V->Declares();
 		if (bKeeps && Contact==SlonkCloak::EContact::Track && !UContactWatchComponent::Has(S,A)) { continue; }
 		const double D = UContactWatchComponent::RangeCm(S,A);
-		if (D<=Reach || bKeeps) { Contacts.Add({ A, Contact==SlonkCloak::EContact::Trace ? Reach : D }); }
+		if (D<=Reach || bKeeps) { Out.Add({ A, Contact==SlonkCloak::EContact::Trace ? Reach : D }); }
 	}
-	Contacts.Sort([](const FContact& A, const FContact& B) { return A.Distance < B.Distance; });
-	if (bFollow) { const int32 To = Contacts.IndexOfByPredicate([&](const FContact& C) { return C.Actor == On; }); if (To == INDEX_NONE) { LetGo(); } else if (To != HeldRow) { HoldRow(List, To); } }
-	if (List) { List->Renew(); }
+	Out.Sort([](const TPair<AActor*, double>& A, const TPair<AActor*, double>& B) { return A.Value < B.Value; });
 }
 
 FLcarsRow UTacticalPanel::ContactRow(int32 Index) const
