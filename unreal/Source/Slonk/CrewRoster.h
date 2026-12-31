@@ -152,6 +152,7 @@ struct FCrewMemory
 	UPROPERTY(BlueprintReadOnly) FString Text;
 	UPROPERTY(BlueprintReadOnly) float Weight = 0.f;
 	UPROPERTY(BlueprintReadOnly) double Stardate = 0.0;
+	UPROPERTY() FName Command;
 	UPROPERTY(BlueprintReadOnly) bool bPermanent = false;
 };
 
@@ -178,6 +179,60 @@ struct FCrewService
 	UPROPERTY(BlueprintReadOnly) int32 Wounds = 0;
 	UPROPERTY(BlueprintReadOnly) int32 Promotions = 0;
 	UPROPERTY(BlueprintReadOnly) int32 Engagements = 0;
+};
+
+UENUM()
+enum class ECrewAdvice : uint8 { None, Transfer, Heat, CheckFeeds, CheckCoolant, Repair, CheckPower };
+
+/** The captain's history with one person. Only explicitly heard advice is tracked. */
+USTRUCT()
+struct FCaptainBond
+{
+	GENERATED_BODY()
+	UPROPERTY() ECrewAdvice Pending = ECrewAdvice::None;
+	UPROPERTY() EShipSystem Load = EShipSystem::Count;
+	UPROPERTY() int32 PendingAt = 0;
+	UPROPERTY() int32 Followed = 0;
+	UPROPERTY() int32 PassedOver = 0;
+	UPROPERTY() double LastCredit = -1.0;
+	UPROPERTY() double LastListen = -1.0;
+	UPROPERTY() double LastBlame = -1.0;
+	UPROPERTY() float Pattern = 0.f;
+	UPROPERTY() int32 PeriodEvidence = 0;
+	UPROPERTY() float LastTrust = 0.f;
+	UPROPERTY() int32 Checkpoints = 0;
+	UPROPERTY() FString LastResult;
+	UPROPERTY() TArray<FString> Milestones;
+
+	FString Request() const;
+	FString Outlook() const;
+};
+
+/** Last first-hand reaction. The longer account lives in the service log. */
+USTRUCT()
+struct FCrewReaction
+{
+	GENERATED_BODY()
+	UPROPERTY() int32 Sequence = 0;
+	UPROPERTY() FString Order;
+	UPROPERTY() FString Reason;
+	UPROPERTY() float TrustChange = 0.f;
+	UPROPERTY() float StressChange = 0.f;
+	// Stored with the decision so a different watch or later repairs cannot rewrite it.
+	UPROPERTY() ECrewAdvice Advice = ECrewAdvice::None;
+	UPROPERTY() EShipSystem Subject = EShipSystem::Count;
+	UPROPERTY() FString Recommendation;
+	UPROPERTY() FString WatchLine;
+	UPROPERTY() FString Exchange;
+	UPROPERTY() FString FollowUp;
+	UPROPERTY() bool bCreditHeld = false;
+	UPROPERTY() bool bEngineering = false;
+	UPROPERTY() double LastCredit = -1.0;
+	UPROPERTY() double LastBypass = -1.0;
+	// What the bursts that went as they should have cost since LastEasy, up to now.
+	UPROPERTY() double LastEasy = -1.0;
+	UPROPERTY() float EasyTrust = 0.f;
+	UPROPERTY() float EasyStress = 0.f;
 };
 
 /** One person aboard. */
@@ -228,6 +283,8 @@ struct FCrewMember
 	UPROPERTY(BlueprintReadOnly) float ConditionHours = 0.f;
 	/** The station they were left at on leave; they come back aboard only alongside it. */
 	UPROPERTY(BlueprintReadOnly) FString LeaveStation;
+	UPROPERTY() FCaptainBond Captain;
+	UPROPERTY() FCrewReaction Reaction;
 	UPROPERTY(BlueprintReadOnly) TArray<FCrewMemory> Memories;
 	UPROPERTY(BlueprintReadOnly) TArray<FCrewEvent> History;
 	UPROPERTY(BlueprintReadOnly) FCrewService Service;
@@ -302,6 +359,7 @@ public:
 	UPROPERTY() FString ShipName;
 	UPROPERTY() int32 MourningDays = 0;
 	UPROPERTY() double HourAccumulator = 0.0;
+	UPROPERTY() double CaptainHours = 0.0;
 	UPROPERTY() TMap<int32, int32> PeerHours;
 	UPROPERTY() TArray<int32> Targets;
 	UPROPERTY() TArray<FCrewIncident> Incidents;
@@ -332,6 +390,9 @@ public:
 	double GetHours() const { return Hours; }
 	/** The same with the part of the hour that has passed (GetHours counts whole ones). */
 	double GetExactHours() const { return Hours + FMath::Clamp(HourAccumulator, 0.0, 1.0); }
+	/** Hours as the captain lives them, however fast the ship's clock is running. What may count only once in a while is
+	 *  timed by these: heat and cooling are, and at x60 a quarter of an hour aboard is over before the grid is cool. */
+	double GetCaptainHours() const { return CaptainHours; }
 
 	// ---- driven by the ship ----
 	/** Real seconds pass: the clock advances, and every full ship's hour the crew live an hour. */
@@ -366,6 +427,18 @@ public:
 	/** The galaxy's own names for the ties generated as placeholders: worlds, stations and ships. */
 	void BindPlaces(const TArray<FString>& Worlds, const TArray<FString>& Stations, const TArray<FString>& Ships);
 	bool HasUnboundTies() const;
+	/** Evaluate one completed engineering order with the people who witnessed it. */
+	void NoteAdviceAction(ECrewAdvice Action, EShipSystem System = EShipSystem::Count);
+	void RecordMissionTrust(const FString& Title, const FString& Outcome);
+	void NoteDecision(const FCommandDecision& Decision);
+	int32 LatestDecision() const;
+	const FCrewMember* DebriefOfficer() const;
+	/** With the repair that they ask for in hand already (a team is on it, or it is mended), it is no request that is left open. */
+	bool DiscussDecision(int32 Id, int32 Sequence, FString& Reply, bool bRepairInHand = false);
+	/** Nothing is left to repair there: whoever still asks for a team has no more to ask for. */
+	void NoteMended(EShipSystem System);
+	const FCrewMember* TakeBridgeRemark(float Seconds, bool bQuiet);
+	FString DecisionReport() const;
 	/** Something happened: everyone it reaches lives it in their own terms (see FCrewExperience). */
 	void Experience(const FCrewExperience& E);
 	/** A disposition moved by experience: toward a group, by this much, for this reason. */
@@ -507,7 +580,9 @@ private:
 	void LearnFromPeers();
 	TMap<int32, int32> PeerHours;
 	TSet<FString> UsedNames;
-	void Remember(FCrewMember& M, const FString& Text, float Weight, bool bPermanent = false);
+	void AssessAdvice(FCrewMember& M, bool bFollowed, const FString& Reason);
+	void ReviewBurst(FCrewMember& M, const FCommandDecision& D);
+	void Remember(FCrewMember& M, const FString& Text, float Weight, bool bPermanent = false, FName Command = NAME_None);
 	void Record(FCrewMember& M, ECrewEventKind Kind, const FString& Text, bool bMilestone = false, const TArray<int32>& Others = {});
 	void Bond(FCrewMember& A, FCrewMember& B, float Delta, ECrewRelation KindIfNew);
 	void Grieve(const FCrewMember& Dead);
@@ -546,9 +621,15 @@ private:
 	int32 RecruitDay = -1;
 	double Hours = 0.0;
 	double HourAccumulator = 0.0;
+	double CaptainHours = 0.0;
 	double StardateBase = 8305.0;
 	int32 Seed = 0;
 	int32 NextId = 0;
+	// Only live events can prompt bridge chatter. Never replay a remark after loading.
+	int32 RemarkFrom = INDEX_NONE;
+	int32 RemarkSequence = 0;
+	float RemarkAge = 0.f;
+	float RemarkCooldown = 0.f;
 	int32 Revision = 0;
 	FString ShipName;
 	FString LastHitCompartment;
