@@ -167,6 +167,13 @@ bool FSlonkOrdersWordsTest::RunTest(const FString& Parameters)
 			FMany{ TEXT("Hail the Long Haul. Belay that. Fire on her!"), TEXT(""), nullptr },
 			FMany{ TEXT("Hail the Long Haul. Belay that. Scan her."), TEXT(""), nullptr },
 			FMany{ TEXT("Hail the Long Haul. Belay that. Scan the Hood and hail her."), TEXT("scan.this hail.open"), nullptr },
+			FMany{ TEXT("Hail the Long Haul. Belay that. Belay that! Fire on her!"), TEXT(""), nullptr },
+			FMany{ TEXT("Hail the Long Haul. Belay that. Raise the shields. Belay that. Fire on her!"), TEXT(""), nullptr },
+			FMany{ TEXT("Stop, Number One! Fire!"), TEXT("weapons.cease"), nullptr },
+			FMany{ TEXT("Helm, stop. Tactical, fire!"), TEXT("helm.stop weapons.phasers"), nullptr },
+			FMany{ TEXT("Helm, stop. Number One, fire!"), TEXT("helm.stop weapons.phasers"), nullptr },
+			FMany{ TEXT("Warn everyone, fire!"), TEXT(""), nullptr },
+			FMany{ TEXT("Warn the crew, fire!"), TEXT(""), nullptr },
 			FMany{ TEXT("Fire! Belay that!"), TEXT(""), nullptr },
 			FMany{ TEXT("Lower the shields. Belay that order."), TEXT(""), nullptr },
 			FMany{ TEXT("Fire. Belay that. Raise the shields."), TEXT("shields.up"), nullptr },
@@ -238,6 +245,9 @@ bool FSlonkOrdersWordsTest::RunTest(const FString& Parameters)
 			FMany{ TEXT("Raise the shields immediately"), TEXT("shields.up"), nullptr },
 			FMany{ TEXT("Raise the shields at once"), TEXT("shields.up"), nullptr },
 			FMany{ TEXT("Hold your fire at once"), TEXT("weapons.cease"), nullptr },
+			FMany{ TEXT("Tell everyone not to fire"), TEXT("weapons.cease"), nullptr },
+			FMany{ TEXT("Tell everyone to hold their fire"), TEXT("weapons.cease"), nullptr },
+			FMany{ TEXT("Tell tactical to hold fire"), TEXT("weapons.cease"), nullptr },
 			FMany{ TEXT("Is the cease fire holding"), TEXT(""), nullptr },
 			FMany{ TEXT("They will not cease fire"), TEXT(""), nullptr },
 			FMany{ TEXT("Klingon, tell your ships to cease fire"), TEXT(""), nullptr },
@@ -305,7 +315,7 @@ bool FSlonkOrdersWordsTest::RunTest(const FString& Parameters)
 		// What was taken back is not what is fired at.
 		{ TArray<FOrder> All; ReadAll(Us, TEXT("Target the Long Haul. Belay that. Fire"), All); TestTrue(TEXT("Nobody by name"), All.Num() == 1 && All[0].Is(TEXT("weapons.phasers")) && All[0].Of != Haul); }
 		// One of ours with an apostrophe in the name.
-		if (Us.Systems && Us.Systems->GetOfficers().Num() > 0) { for (const FOfficer& P : Us.Systems->GetOfficers()) { if (P.Name.Contains(TEXT("'"))) { TArray<FString> Its; P.Name.ParseIntoArrayWS(Its); TArray<FOrder> All; TestTrue(*P.Name, ReadAll(Us, Its.Last() + TEXT(", lower the shields"), All) && All.Num() == 1); } } }
+		if (Us.Systems && Us.Systems->GetOfficers().Num() > 0) { for (const FOfficer& P : Us.Systems->GetOfficers()) { if (P.Name.Contains(TEXT("'"))) { TArray<FString> Its; P.Name.ParseIntoArrayWS(Its); TArray<FOrder> All; TestTrue(*P.Name, ReadAll(Us, Its.Last() + TEXT(", lower the shields"), All) && All.Num() == 1); All.Reset(); TestFalse(TEXT("A ship of that name"), ReadAll(Us, TEXT("Tell the ") + Its.Last() + TEXT(" to lower the shields"), All)); All.Reset(); TestTrue(TEXT("and not the officer"), ReadAll(Us, TEXT("Tell ") + Its.Last() + TEXT(" to lower the shields"), All) && All.Num() == 1); } } }
 		// (However long it is, it is done with at once.)
 		FString Long; for (int32 i = 0; i < 24; ++i) { Long += TEXT("stand down, surrender, "); } const double At = FPlatformTime::Seconds(); Answered(*(TEXT("You ") + Long)); Answered(*(TEXT("Will you ") + Long + TEXT("tea"))); FString Ramble; for (int32 i = 0; i < 40; ++i) { Ramble += TEXT("we go on and on "); } Answered(*Ramble); TestTrue(TEXT("At once"), FPlatformTime::Seconds() - At < 0.5);
 	}

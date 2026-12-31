@@ -147,7 +147,7 @@ namespace SlonkOrders
 				Add(TEXT("resupply"), TEXT("resupply; [begin|start] resupply; take on stores|supplies|provisions; take stores|supplies on"));
 
 				// Weapons. (To hold fire is the one thing that is understood whatever is said after it.)
-				Add(TEXT("weapons.cease"), TEXT("cease|stop|hold|check [your|all] [phaser|torpedo] fire|firing|shooting [phasers|torpedoes] [at|on <whom>]; ceasefire; dont|do_not|never [open] fire|shoot [phasers|torpedoes] [yet|again|anymore] [at|on <whom>]; hold phasers|torpedoes|weapons; stop|cease phasers|torpedoes"));
+				Add(TEXT("weapons.cease"), TEXT("cease|stop|hold|check [your|all] [phaser|torpedo] fire|firing|shooting [phasers|torpedoes] [at|on <whom>]; ceasefire; dont|do_not|never [open] fire|shoot [phasers|torpedoes] [yet|again|anymore] [at|on <whom>]; hold phasers|torpedoes|weapons; stop|cease phasers|torpedoes; hold their fire; not to [open] fire|shoot [phasers|torpedoes] [at|on <whom>]"));
 				// (Till something has come about; the 1 says so to the reader, and goes no further.)
 				Add(TEXT("weapons.cease"), TEXT("cease|stop|hold [your|all] fire|firing [at|on <whom>] until|till|unless|if|when|while|for <all>; dont|do_not|never fire|shoot [at|on <whom>] until|till|unless|if|when|while <all>"), 1.0);
 				Add(TEXT("weapons.torpedo"), TEXT("fire|launch|loose [one|1|another|more] [photon] torpedo|torpedoes|photons [at|on <foe>]; [photon] torpedo|torpedoes away; torpedoes fire; [open] fire at|on <foe> with torpedoes|photons; fire torpedoes when ready"));
@@ -344,19 +344,22 @@ namespace SlonkOrders
 				// ("Fire at once": what is said behind it is no part of it.)
 				for (int32 i = 1; i < W.Num(); ++i) { if (Among(W[i], TEXT("immediately|quickly")) || (i + 1 < W.Num() && Among(W[i] + TEXT(" ") + W[i + 1], TEXT("at once|right away|right now")))) { Stop[i - 1] = true; } }
 				// ("Hold! Fire!" is somebody short of breath, and no order to shoot, whoever is called in between: "Stop, Lieutenant! Fire!"
-				// But "All stop! Fire!" is two orders.)
+				// But "All stop! Fire!" is two orders, and so is "Helm, stop. Tactical, fire!")
 				for (int32 k = 1; k < W.Num(); ++k)
 				{
 					if (!Among(W[k], TEXT("fire|firing|shooting")) || !Breath[k - 1]) { continue; }
 					int32 j = k - 1; while (j > 0 && !Among(W[j], Halts) && Idle(j)) { --j; }
 					if (!Among(W[j], Halts) || (j > 0 && Among(W[j - 1], TEXT("all|full|dead|complete|emergency|a|the")))) { continue; }
-					if (j < k - 1) { W[j] = TEXT("now"); }
+					int32 m = k; while (m > j + 1 && !Ends[m - 1]) { --m; } if (m < k && Ends[m - 1] && IsOneOfUs(m)) { continue; }
+					for (; j < k - 1; ++j) { W[j] = TEXT("now"); }
 					W[k - 1] = TEXT("cease"); for (TBitArray<>* B : { &Stop, &Breath, &Ends, &Asks }) { (*B)[k - 1] = false; }
 				}
 			}
 
 			/** Nothing is ordered with it, and nothing is left out if it is passed over: a name, or manners. */
-			bool Idle(int32 k) const { return Among(W[k], Filler) || Among(W[k], Interjections) || Among(W[k], Titles) || Among(W[k], TEXT("i|said|say|already|no|wait|but|hands|captain|at|once|this|instant|damn|dammit")) || IsCalled(W[k]) || (k > 0 && Among(W[k - 1], Titles)); }
+			bool Idle(int32 k) const { return IsOneOfUs(k) || Among(W[k], Filler) || Among(W[k], Interjections) || Among(W[k], Titles) || Among(W[k], TEXT("i|said|say|already|no|wait|but|hands|captain|at|once|this|instant|damn|dammit")) || (k > 0 && (Among(W[k - 1], Titles) || (W[k] == TEXT("one") && W[k - 1] == TEXT("number")))); }
+			/** Somebody aboard is called there, by name, by title or by post. */
+			bool IsOneOfUs(int32 k) const { return IsCalled(W[k]) || Among(W[k], Titles) || (W[k] == TEXT("number") && k + 1 < W.Num() && W[k + 1] == TEXT("one")); }
 			int32 Skip(int32 i, int32 End) const { while (i < End && Among(W[i], Filler)) { ++i; } return i; }
 			/** The words from here to there with what is only manners left out. */
 			FString Text(int32 i, int32 End) const { FString S; for (; i < End; ++i) { if (!Among(W[i], Filler)) { S += (S.IsEmpty() ? TEXT("") : TEXT(" ")) + W[i]; } } return S; }
@@ -596,14 +599,16 @@ namespace SlonkOrders
 				{
 					// Whom, and then what.
 					FString Who = Text(i + 1, k); int32 At = k; if (W[At] == TEXT("to") || W[At] == TEXT("that")) { ++At; } if (At >= End || Who.IsEmpty()) { continue; }
-					if (Among(Who, Departments)) { if (One(At, End, Out)) { return true; } continue; }
+					// ("Warn everyone, fire!": there it burns.)
+					const bool bWarns = W[i] == TEXT("warn");
+					if (Among(Who, Departments)) { if (!bWarns && One(At, End, Out)) { return true; } continue; }
 					for (const TCHAR* Of : { TEXT("crew of "), TEXT("captain of ") }) { Who.RemoveFromStart(Of); }
 					UShipConductComponent* C = nullptr;
 					if (IsPronoun(Who) || Among(Who, Peoples)) { C = Lately ? Mind(Lately) : nullptr; if (!C) { C = Line; } if (!C && IsPronoun(Who)) { C = Mind(Her(true)); } }
 					else { const FReader As(Us, Who); Gather(); C = Mind(Named(Key(As.W))); }
 					if (C && Message(*C, At, End, Out)) { return true; }
-					// ("Tell everyone to cease fire", "tell Mr. Sulu to come about")
-					if (int32 k0 = Skip(i + 1, k); !C && k0 < k) { if (k0 < k - 1 && Among(W[k0], Titles)) { ++k0; } if (k0 == k - 1 && IsCalled(W[k0]) && One(At, End, Out)) { return true; } }
+					// ("Tell everyone to cease fire", "tell Mr. Sulu to come about". But "the Ulysses" is a ship, whoever has that name aboard.)
+					if (int32 k0 = Skip(i + 1, k); !C && !bWarns && k0 < k && !(W[k0 - 1] == TEXT("the") && !Among(W[k0], Departments) && !Among(W[k0], Titles))) { if (k0 < k - 1 && Among(W[k0], Titles)) { ++k0; } if (k0 == k - 1 && IsCalled(W[k0]) && One(At, End, Out)) { return true; } }
 				}
 				// (An order that is only called one: "order all stop".)
 				if (W[i] == TEXT("order") && One(i + 1, End, Out)) { return true; }
@@ -817,7 +822,7 @@ namespace SlonkOrders
 				{
 					if (End < W.Num() && !Stop[End - 1]) { continue; }
 					FOrder O; if (!One(i, End, O) || (bHeld && Fires(O)) || (bTill && Lowers(O)) || ForThem(O, i, End, Out)) { continue; }
-					Out.Add(O); if (O.Of.IsValid()) { Lately = O.Of.Get(); bLost = false; } else if (TakesBack(O) && Out.Num() > 1) { bLost = Lately != nullptr; Lately = nullptr; }
+					Out.Add(O); if (O.Of.IsValid()) { Lately = O.Of.Get(); bLost = false; } else if (TakesBack(O) && Out.Num() > 1) { bLost |= Lately != nullptr; Lately = nullptr; }
 					if (Go(End, Out)) { bRest |= IsTill(O) && Trails(i, End); return true; }
 					Out.Pop(); Lately = Was; bLost = bWasLost;
 				}
