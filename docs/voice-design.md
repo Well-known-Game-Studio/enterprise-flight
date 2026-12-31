@@ -32,7 +32,7 @@ Ask for “Engineering advice” or a “Repair report” to hear the current re
    Conformer, run on the processor by the engine's own runner: about 25 ms for an order.
 4. **The ear** (`VoiceEar`) knows *everything that may be said just now*: every phrase that the orders are read by, every
    number and heading, the names of the ships and worlds around us, of our own officers and crew, and what stands to be said
-   to whoever is on the channel. All of that is one graph of about 30,000 states, made again in the background (20 ms) when
+   to whoever is on the channel. All of that is one graph of about 50,000 states, made again in the background (35 ms) when
    who is about has changed. The ear finds the way through it that fits the sound best: under 10 ms.
 5. **The reader** (`OrderWords`) makes orders of the words, as it does of words that are typed.
 
@@ -46,6 +46,10 @@ The three that we tried wrote down 18 to 47 of 67 orders right, from clear recor
 also has a measure of doubt, for free: how much better the sound would fit if any words at all were allowed. The
 orders in our recordings were off by 14 at the most and seldom by more than 7; people talking about something else, by 30
 and more.
+
+**Words that the net was never taught** it writes as others that sound the same: "fasers", "a head" for "ahead", and "in a cell"
+for a nacelle. The ear knows these second spellings (`Alike` in VoiceEar.cpp), and takes them for the word that was meant. If a
+new phrase is heard badly, see first what the net makes of it when it may write whatever it likes.
 
 ## 2. What is done with it
 
@@ -80,6 +84,10 @@ done with them, of 132 orders (each at the limits above):
 
 Of 240 lines of talk none was done, and one was asked about. (What was done wrong: "two seventeen" for "two seventy", "stop" for
 "stop the scan", and across the room a turn of one degree and one of ten.)
+
+Another 32 orders are about parts of a ship ("target her port nacelle", "fire phasers and torpedoes at her engines"), each in both
+voices at two speeds. Of those 128, 118 would be done right, 3 asked about rightly and 7 wrongly, and none done wrong. The 7 lost
+the word "port" or a ship's name, nearly all in the faster voice. None of 28 lines of talk about somebody's engines was taken for an order.
 
 **These are voices made by a computer.** Nobody's own voice has been tried yet, nor an accent, nor a voice that illness has
 changed, and those are the ones that matter. What was made of them can be had in the log, with `log LogSlonkVoice verbose` in

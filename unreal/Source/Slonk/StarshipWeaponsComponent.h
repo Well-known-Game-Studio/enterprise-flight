@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "SectorNames.h"
 #include "StarshipWeaponsComponent.generated.h"
 
 class APhaserBeam;
@@ -162,11 +163,25 @@ public:
 	int32 SectorNumber() const;
 	FString SectorReadout() const;
 	bool CanSelectSector() const;
+	/** Aim at a part of the target by what it is called ("port engine"). False when there is none, or nothing is known of her yet. */
+	bool AimAt(SlonkSectors::EPart Part, SlonkSectors::EWhere Where);
+	/** The same, as soon as the scan of her that is running is done. */
+	void AimWhenScanned(SlonkSectors::EPart Part, SlonkSectors::EWhere Where);
+	bool IsToAim() const { return bToAim; }
+	/** "Port drive 84%", "port engine, once scanned"; nothing when it is the whole of her. */
+	FString AimText() const;
 
 private:
 	TWeakObjectPtr<AActor> SectorTarget;
 	int32 Selected = 0;
 	uint32 SectorRevision = 0;
+	/** What the captain asked for, when it was by its name: with one engine out, "her engines" are the other. */
+	SlonkSectors::EPart AskedPart = SlonkSectors::EPart::Count;
+	SlonkSectors::EWhere AskedWhere = SlonkSectors::EWhere::Anywhere;
+	bool bToAim = false;
+	/** What is aimed at was working when last looked at. */
+	bool bAimWorks = false;
+	void KeepAim();
 	void UpdatePhasers(float DeltaTime);
 	void DestroyBeams();
 	bool GetViewRay(FVector& OutOrigin, FVector& OutDirection) const;

@@ -84,13 +84,63 @@ bool UStarshipWeaponsComponent::CanSelectSector() const
 
 bool UStarshipWeaponsComponent::SelectSector(int32 Number)
 {
+	AskedPart=SlonkSectors::EPart::Count; bToAim=false; bAimWorks=false;
 	if (!Number) { SectorTarget.Reset(); Selected=0; return true; }
 	auto* Vessel = Cast<ASpaceVessel>(LockedTarget.Get());
 	if (!CanSelectSector() || Number<1 || !Vessel->Sectors.Sites.IsValidIndex(Number-1)) { return false; }
 	SectorTarget=Vessel;
 	SectorRevision=Vessel->Sectors.Revision;
 	Selected=Number;
+	bAimWorks=Vessel->Sectors.Sites[Number-1].LocalPower()>0.f;
 	return true;
+}
+
+/** Where we are, as she has it. */
+static FVector SeenFrom(const AActor* Us, const AActor& Her) { return Her.GetActorTransform().InverseTransformPosition(Us ? Us->GetActorLocation() : FVector::ZeroVector); }
+
+bool UStarshipWeaponsComponent::AimAt(SlonkSectors::EPart Part, SlonkSectors::EWhere Where)
+{
+	if (!CanSelectSector()) { return false; }
+	const ASpaceVessel* Vessel = CastChecked<ASpaceVessel>(LockedTarget.Get());
+	const int32 Number = SlonkSectors::FindPart(Vessel->Sectors, Part, Where, SeenFrom(GetOwner(), *Vessel));
+	if (!Number || !SelectSector(Number)) { return false; }
+	AskedPart = Part; AskedWhere = Where;
+	return true;
+}
+
+void UStarshipWeaponsComponent::AimWhenScanned(SlonkSectors::EPart Part, SlonkSectors::EWhere Where)
+{
+	SelectSector(0); AskedPart = Part; AskedWhere = Where; bToAim = LockedTarget != nullptr;
+}
+
+FString UStarshipWeaponsComponent::AimText() const
+{
+	return bToAim ? SlonkSectors::SayPart(AskedPart, AskedWhere) + TEXT(", once scanned") : SectorNumber() ? SectorReadout() : FString();
+}
+
+/** What was asked for before she had been scanned is aimed at when she has been; and the captain hears when what we aim at is out. */
+void UStarshipWeaponsComponent::KeepAim()
+{
+	using namespace SlonkSectors;
+	const AStarshipPawn* Us = Cast<AStarshipPawn>(GetOwner()); const ASpaceVessel* Her = Cast<ASpaceVessel>(LockedTarget.Get());
+	if (!Us || !Her) { return; }
+	auto Say = [Us](const FString& Text) { if (Us->Systems && !Us->IsShuttle()) { Us->Systems->Report(EStation::Tactical, Text); } else { Us->ScreenMessage(Text, FColor::Cyan); } };
+	const EPart Part = AskedPart; const EWhere Where = AskedWhere; const FVector From = SeenFrom(Us, *Her);
+	if (bToAim)
+	{
+		if (CanSelectSector())
+		{
+			FString No; FindPart(Her->Sectors, Part, Where, From, &No);
+			if (AimAt(Part, Where)) { Say(FString::Printf(TEXT("Scan complete. Aiming at her %s, Captain."), *SaySector(Her->Sectors.Sites[SectorNumber() - 1]))); } else { SelectSector(0); Say(No); }
+		}
+		else if (!Us->Scanner || !Us->Scanner->IsBusy() || Us->Scanner->GetTarget() != Her) { SelectSector(0); Say(FString::Printf(TEXT("We've lost the scan, Captain. I have no fix on her %s."), *SayPart(Part, Where))); }
+		return;
+	}
+	const int32 Number = SectorNumber(); if (!Number || !bAimWorks || Her->Sectors.Sites[Number - 1].LocalPower() > 0.f) { return; }
+	bAimWorks = false; const FString Out = SaySector(Her->Sectors.Sites[Number - 1]);
+	// ("Her engines" are all of them, one after another.)
+	if (Part != EPart::Count && Where == EWhere::Anywhere && AimAt(Part, Where)) { Say(FString::Printf(TEXT("Her %s is out. Shifting to the %s."), *Out, *SaySector(Her->Sectors.Sites[SectorNumber() - 1]))); }
+	else { Say(FString::Printf(TEXT("Her %s is out, Captain."), *Out)); }
 }
 
 int32 UStarshipWeaponsComponent::SectorNumber() const
@@ -502,6 +552,7 @@ void UStarshipWeaponsComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 		if (Us && Us->Systems) { Us->Systems->Report(EStation::Tactical, FString::Printf(TEXT("%s has gone to warp. We've lost the lock."), *UContactWatchComponent::Label(Us, Craft))); }
 		ClearTarget();
 	}
+	KeepAim();
 	if (TubeTimers.Num() != TorpedoTubeOffsets.Num())
 	{
 		TubeTimers.Init(0.f, TorpedoTubeOffsets.Num());

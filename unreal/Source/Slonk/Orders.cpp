@@ -13,6 +13,7 @@
 #include "MsdPanel.h"
 #include "PlanetBody.h"
 #include "ScienceScannerComponent.h"
+#include "SectorNames.h"
 #include "ShipConduct.h"
 #include "SlonkUIRoot.h"
 #include "SnareComponent.h"
@@ -137,6 +138,51 @@ namespace SlonkOrders
 		const AActor* At = K.Us.Weapons->LockedTarget.Get(); if (!At) { return TEXT("Fire at what, Captain? Nothing is locked."); }
 		return UFleetCompanyComponent::SideOf(&K.Us).Contains(At) ? FString(TEXT("She's one of ours, Captain!")) : FString();
 	}
+
+	// ---- A part of a ship: "her port nacelle".
+
+	/** What is asked for, and on which side of her; false when it is the whole of her. */
+	static bool PartOf(const FOrder& O, SlonkSectors::EPart& Part, SlonkSectors::EWhere& Where)
+	{
+		const int32 a = (int32)O.A - 1, b = (int32)O.B; if (a < 0 || a >= (int32)SlonkSectors::EPart::Count) { return false; }
+		Part = (SlonkSectors::EPart)a; Where = b > 0 && b < (int32)SlonkSectors::EWhere::Count ? (SlonkSectors::EWhere)b : SlonkSectors::EWhere::Anywhere; return true;
+	}
+	/** "The Hood's port engine", "her engines"; or whom it is, when it is the whole of her. */
+	static FString ThePart(const FAsk& K)
+	{
+		SlonkSectors::EPart Part; SlonkSectors::EWhere Where; if (!PartOf(K.Order, Part, Where)) { return K.The(); }
+		return (K.Of ? K.The() + TEXT("'s ") : FString(TEXT("her "))) + SlonkSectors::SayPart(Part, Where);
+	}
+	/** Why no part of her can be aimed at. (One that has not been scanned is, first.) */
+	static FString WhyNoPart(const FAsk& K)
+	{
+		SlonkSectors::EPart Part; SlonkSectors::EWhere Where; if (!PartOf(K.Order, Part, Where)) { return FString(); }
+		AActor* At = K.Of ? K.Of : K.Us.Weapons->LockedTarget.Get(); const ASpaceVessel* Her = Cast<ASpaceVessel>(At); const UScienceScannerComponent* Eyes = K.Us.Scanner;
+		if (!Her || Her->Sectors.Sites.IsEmpty()) { return TEXT("There's no part of that to pick out, Captain."); }
+		if (Eyes && Eyes->HasSectorScan(Her)) { FString No; SlonkSectors::FindPart(Her->Sectors, Part, Where, Her->GetActorTransform().InverseTransformPosition(K.Us.GetActorLocation()), &No); return No; }
+		return Eyes && Eyes->IsBusy() && Eyes->GetTarget() == At ? FString() : Why(K.Us, FOrder(TEXT("scan.this"), At));
+	}
+	static FString RecordName(const FAsk& K);
+	/** Aim at it: now, if she has been scanned, or as soon as she has been. False when nothing comes of it. */
+	static bool TakeAim(const FAsk& K, FString& Reply)
+	{
+		SlonkSectors::EPart Part; SlonkSectors::EWhere Where; if (!PartOf(K.Order, Part, Where)) { return false; }
+		UStarshipWeaponsComponent& Arms = *K.Us.Weapons; UScienceScannerComponent* Eyes = K.Us.Scanner; AActor* At = Arms.LockedTarget;
+		if (Arms.AimAt(Part, Where)) { Reply = FString::Printf(TEXT("Aiming at her %s."), *SlonkSectors::SaySector(CastChecked<ASpaceVessel>(At)->Sectors.Sites[Arms.SectorNumber() - 1])); return true; }
+		if (!Eyes || Eyes->HasSectorScan(At)) { Reply = TEXT("I can't get a fix on that, Captain."); return false; }
+		FString No; if (!(Eyes->IsBusy() && Eyes->GetTarget() == At) && !Eyes->BeginScan(At, RecordName(FAsk{ K.Us, K.Order, At, K.Hud }), No)) { Reply = No.Left(1).ToUpper() + No.Mid(1) + TEXT("."); return false; }
+		Arms.AimWhenScanned(Part, Where);
+		Reply = Eyes->Faces(At) ? FString::Printf(TEXT("Scanning her first, Captain. Then I'll have her %s."), *SlonkSectors::SayPart(Part, Where)) : FString(TEXT("I need a scan of her for that, Captain. Bring her ahead of us."));
+		return true;
+	}
+	/** Fire at it, if that is what was ordered. (No shot goes off by itself later on, nor at the whole of her instead: when she has been
+	 *  scanned the captain is told, and says so again.) */
+	static bool ReadyToFire(const FAsk& K, FString& Reply)
+	{
+		SlonkSectors::EPart Part; SlonkSectors::EWhere Where; if (K.Of) { K.Us.Weapons->SetLockedTarget(K.Of); } if (!PartOf(K.Order, Part, Where)) { return true; }
+		const bool bAims = TakeAim(K, Reply); if (bAims && !K.Us.Weapons->IsToAim()) { return true; }
+		if (bAims) { Reply += TEXT(" Holding fire till then."); } return false;
+	}
 	static FString WhyNoHelm(const FAsk& K)
 	{
 		const UStarshipMovementComponent* M = K.Us.Movement;
@@ -228,32 +274,40 @@ namespace SlonkOrders
 			[](const FAsk& K, FString& Reply)
 			{
 				if (!K.Us.Weapons->SelectSector(int32(K.Order.A))) { return false; }
-				Reply=TEXT("Aiming at ")+K.Us.Weapons->SectorReadout()+TEXT(".");
+				const int32 On=K.Us.Weapons->SectorNumber();
+				Reply=On ? FString::Printf(TEXT("Aiming at her %s."),*SlonkSectors::SaySector(CastChecked<ASpaceVessel>(K.Us.Weapons->LockedTarget)->Sectors.Sites[On-1])) : FString(TEXT("Aiming at the middle of her."));
 				return true;
 			});
+		Add(TEXT("target.part"), Tac, TEXT("Aim at a part of her"), [](const FAsk& K) { return FString::Printf(TEXT("Aim at %s"), *ThePart(K)); },
+			[](const FAsk& K)
+			{
+				const bool bOn = K.Us.Weapons && K.Us.Weapons->LockedTarget && (!K.Of || K.Of == K.Us.Weapons->LockedTarget); if (!K.Of && !bOn) { return FString(TEXT("Aim at whose, Captain? Nothing is locked.")); }
+				const FString No = bOn ? FString() : WhyNoTarget(K); return No.IsEmpty() ? WhyNoPart(K) : No;
+			},
+			[](const FAsk& K, FString& Reply) { if (K.Of) { K.Us.Weapons->SetLockedTarget(K.Of); } return TakeAim(K, Reply); });
 		Add(TEXT("target.next"), Tac, TEXT("Next target"), T(TEXT("Next target")), Armed, [Locked](const FAsk& K, FString& Reply) { K.Us.Weapons->CycleTarget(); return Locked(K, Reply); });
 		Add(TEXT("target.nearest"), Tac, TEXT("Lock on the nearest"), T(TEXT("Lock on the nearest")), Armed, [Locked](const FAsk& K, FString& Reply) { K.Us.Weapons->LockNearest(); return Locked(K, Reply); });
 		Add(TEXT("target.clear"), Tac, TEXT("Release the lock"), T(TEXT("Release the lock")), [](const FAsk& K) { return K.Us.Weapons && K.Us.Weapons->LockedTarget ? FString() : FString(TEXT("Nothing is locked, Captain.")); },
 			[](const FAsk& K, FString& Reply) { K.Us.Weapons->ClearTarget(); Reply = TEXT("Weapons released."); return true; });
-		Add(TEXT("weapons.phasers"), Tac, TEXT("Fire phasers"), [](const FAsk& K) { return K.Of ? FString::Printf(TEXT("Fire phasers at %s"), *K.The()) : FString(TEXT("Fire phasers")); },
+		Add(TEXT("weapons.phasers"), Tac, TEXT("Fire phasers"), [](const FAsk& K) { return K.Of || K.Order.A > 0.0 ? FString::Printf(TEXT("Fire phasers at %s"), *ThePart(K)) : FString(TEXT("Fire phasers")); },
 			[](const FAsk& K)
 			{
 				const FString No = WhyNoFire(K); if (!No.IsEmpty()) { return No; }
 				const AActor* At = K.Of ? K.Of : K.Us.Weapons->LockedTarget.Get();
 				const double Off = UContactWatchComponent::RangeCm(&K.Us, At);
 				return Off > K.Us.Weapons->PhaserRange ? FString::Printf(TEXT("Out of phaser range, Captain: %s, and they reach %.0f km."), *SlonkWatch::SayRange(Off), K.Us.Weapons->PhaserRange / 1.0e5)
-					: K.Us.Weapons->GetPhaserEnergy() <= 0.02f ? FString(TEXT("The banks are empty, Captain.")) : FString();
+					: K.Us.Weapons->GetPhaserEnergy() <= 0.02f ? FString(TEXT("The banks are empty, Captain.")) : WhyNoPart(K);
 			},
-			[](const FAsk& K, FString& Reply) { if (K.Of) { K.Us.Weapons->SetLockedTarget(K.Of); } K.Us.Weapons->FirePhasersFor(3.f); Reply = TEXT("Firing phasers."); return K.Us.Weapons->IsFiringPhasers(); });
-		Add(TEXT("weapons.torpedo"), Tac, TEXT("Fire a torpedo"), [](const FAsk& K) { return K.Of ? FString::Printf(TEXT("Fire a torpedo at %s"), *K.The()) : FString(TEXT("Fire a torpedo")); },
+			[](const FAsk& K, FString& Reply) { if (!ReadyToFire(K, Reply)) { return false; } K.Us.Weapons->FirePhasersFor(3.f); Reply = TEXT("Firing phasers."); return K.Us.Weapons->IsFiringPhasers(); });
+		Add(TEXT("weapons.torpedo"), Tac, TEXT("Fire a torpedo"), [](const FAsk& K) { return K.Of || K.Order.A > 0.0 ? FString::Printf(TEXT("Fire a torpedo at %s"), *ThePart(K)) : FString(TEXT("Fire a torpedo")); },
 			[](const FAsk& K)
 			{
 				const FString No = WhyNoFire(K); if (!No.IsEmpty()) { return No; }
 				const UStarshipWeaponsComponent& W = *K.Us.Weapons;
-				return !W.bUnlimitedTorpedoes && W.TorpedoesCarried <= 0 ? FString(TEXT("Magazine's empty, Captain.")) : W.GetTorpedoReadiness() < 1.f ? FString(TEXT("Tubes reloading.")) : FString();
+				return !W.bUnlimitedTorpedoes && W.TorpedoesCarried <= 0 ? FString(TEXT("Magazine's empty, Captain.")) : W.GetTorpedoReadiness() < 1.f ? FString(TEXT("Tubes reloading.")) : WhyNoPart(K);
 			},
 			// (Whatever else may be in the way of it has been said already.)
-			[](const FAsk& K, FString& Reply) { if (K.Of) { K.Us.Weapons->SetLockedTarget(K.Of); } const bool bGone = K.Us.Weapons->FireTorpedo(); if (bGone) { Reply = TEXT("Torpedo away."); } return bGone; });
+			[](const FAsk& K, FString& Reply) { if (!ReadyToFire(K, Reply)) { return false; } const bool bGone = K.Us.Weapons->FireTorpedo(); if (bGone) { Reply = TEXT("Torpedo away."); } return bGone; });
 		Add(TEXT("weapons.cease"), Tac, TEXT("Cease fire"), T(TEXT("Cease fire")), Armed, [](const FAsk& K, FString& Reply) { K.Us.Weapons->StopPhasers(); Reply = TEXT("Holding fire."); return true; });
 
 		// ---- What is said to other ships, and asked of them.

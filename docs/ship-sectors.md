@@ -10,6 +10,19 @@
 4. Read live output on the Tactical tab. The science report shows the readings at the time of the scan. Scan again to refresh the report without earning more points.
 5. Choose **Center mass** or give the order **target center mass** to keep the ship locked and clear the subsystem aim. **Release** drops the lock.
 
+### By name
+
+Say what you want hit and leave the numbers to the bridge: **target her port nacelle**, **aim for her engines**, **target the Hood’s starboard engine**, **lock phasers on her weapons**. The parts are engines (or nacelles, drives, coils), phasers (or disruptors, banks, cutters), torpedo tubes (or launchers), shields (or shield generators) and weapons, which is whichever bank or tube is nearest. A side is optional: port, starboard, forward, aft, upper or lower.
+
+- **Without a side** the bridge picks the one nearest to us that still works, and one that has power before one that has none. When it goes out the aim shifts to the next, and you hear about it: “Her port drive is out. Shifting to the starboard drive.” With a side, or a sector you picked yourself, the aim stays where you put it.
+- **Before a scan** the bridge scans her first and aims as soon as the scan is done. The part you asked for is on the display until then. If the ship is outside the sensor cone you are asked to bring her ahead. If the scan is lost, so is the aim, and you are told.
+- **To fire at a part** say **fire on her port nacelle**, **fire a torpedo at her engines**, **take out her weapons**, or **target her port nacelle and fire**. On a ship that has not been scanned nobody fires: the bridge scans her, aims, and holds fire until you give the order again.
+- **“Take out the engines”** and **“disable shields”**, without “her”, are asked for again, because they could be about our own.
+
+The Tactical tab on the corner display has a line for this. It says **Scan sectors** before a scan and shows the progress during one. After it, the line names the part we aim at and how well that still works. Click it to aim at the middle of the ship again.
+
+### What stays valid
+
 The scan belongs to the observing ship and the specific target actor and layout. A different contact with the same name needs its own scan. A cloaked contact that has degraded to a bearing cannot be targeted. A fresh scan is needed after reloading the game. Switching contacts clears sector aim immediately. If you switch back to a ship you already scanned, you can select another sector without scanning again.
 
 ![Generated ships in plan and side elevation](media/r144_views.jpg)
