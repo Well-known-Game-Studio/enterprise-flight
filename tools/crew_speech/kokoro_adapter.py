@@ -86,10 +86,14 @@ def render(model, seed, bank, species, tone, take, text, style='steady', deliver
 
 
 def load(root):
+    for name in ('kokoro.onnx', 'voices.bin'):
+        if not (root / name).is_file():
+            raise FileNotFoundError(f'{name} is missing from {root}')
     model = performance_model(root / 'kokoro.onnx', root / 'voices.bin')
 
     def synth(line: Performance):
         v, d = line.voice, line.delivery
         yield render(model, v.seed, v.bank, v.species, d.tone, line.take,
                      line.spoken, d.style, d).tobytes()
+    synth.whole_line = True
     return synth

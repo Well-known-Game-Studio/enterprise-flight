@@ -6,10 +6,17 @@ import signal
 import sys
 import time
 
-import numpy as np
-
 if __name__ == '__main__':
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    # The game starts this without a console. Its last line says there why the voices ended, a missing package included,
+    # so this comes before anything that has to be installed.
+    try:
+        sys.stderr = open(Path(sys.argv[2]).parent / 'worker.log', 'w', encoding='utf-8', errors='backslashreplace', buffering=1)
+    except OSError:
+        pass  # The voices do without it.
+
+import numpy as np
+
 from speech import RATE, load_adapter, plan, unpack, valid_clip_size
 
 # An 800 ms model prefix may be shorter after an officer's cadence adjustment.
@@ -26,6 +33,16 @@ def prune(cache):
             clip.unlink(missing_ok=True)
 
 
+def publish(clip, target):
+    # A virus scanner may hold a file that was written just now.
+    for _ in range(10):
+        try:
+            return os.replace(clip, target)
+        except PermissionError:
+            time.sleep(.02)
+    os.replace(clip, target)
+
+
 def process(job, cache, render):
     """A job owns its partial file. Only a complete, valid utterance enters the cache."""
     line = plan(unpack(job.read_text('utf-8-sig')))
@@ -40,6 +57,9 @@ def process(job, cache, render):
     # A low-priority all-clear can wait for one more decoder block.
     # Avoid a gap mid-sentence when the game and inference contend for Metal.
     prebuffer = PREBUFFER * (2 if line.delivery.act == 'recovery' and job.name.startswith('1-') else 1)
+    # Some adapters make the whole line before they yield. The work is done by then, so the clip is kept even if the
+    # game has dropped the line or something more urgent waits: it is likely to be asked for again.
+    whole = getattr(render, 'whole_line', False)
     temp = job.with_suffix('.part')
     live = job.with_suffix('.live')
     active = temp
@@ -51,9 +71,9 @@ def process(job, cache, render):
             for block in render(line):
                 if not isinstance(block, bytes) or not block:
                     raise ValueError('expected nonempty PCM bytes')
-                if not job.exists():
+                if not whole and not job.exists():
                     return
-                if warm:
+                if warm and not whole:
                     # Finish a matching call once. Don't repeatedly restart a
                     # speculative render if another exchange displaces it.
                     waiting = next_job(job.parent)
@@ -80,9 +100,12 @@ def process(job, cache, render):
                         active = live
         if not valid_clip_size(size) or not audible:
             raise ValueError('short or silent clip')
-        if job.exists():
-            os.replace(active, target)
-            prune(cache)
+        if whole or job.exists():
+            publish(active, target)
+            try:
+                prune(cache)
+            except OSError as exc:
+                print('prune:', exc, file=sys.stderr)  # The new clip is good all the same.
     finally:
         live.unlink(missing_ok=True)
         temp.unlink(missing_ok=True)
@@ -95,8 +118,8 @@ def next_job(queue):
     for job in queue.glob('*.job'):
         try:
             jobs.append((job.name[0], job.stat().st_mtime_ns, job))
-        except FileNotFoundError:
-            continue  # Unreal cancelled the request during enumeration.
+        except OSError:
+            continue  # Unreal cancelled the request during enumeration, or something holds the file.
     return min(jobs)[2] if jobs else None
 
 
@@ -105,7 +128,14 @@ def serve(root, queue, model):
     cache.mkdir(exist_ok=True)
     render = load_adapter(model, root)
     idle_after = 0.
-    while queue.exists() and time.time() - (queue / 'alive').stat().st_mtime < 90:
+    heard = time.time()
+    while queue.exists():
+        try:
+            heard = (queue / 'alive').stat().st_mtime
+        except OSError:
+            pass  # The game may be writing it. What was last known stands.
+        if time.time() - heard >= 90:
+            break
         job = next_job(queue)
         if job is None or (job.name.startswith('3-') and time.monotonic() < idle_after):
             time.sleep(.025)
@@ -116,13 +146,20 @@ def serve(root, queue, model):
                 raise ValueError('bad job name')
             deferred = process(job, cache, render) == 'defer'
         except Exception as exc:
-            if job.exists():
-                job.with_suffix('.error').write_text(type(exc).__name__)
+            print(f'{job.stem}: {type(exc).__name__}: {exc}', file=sys.stderr)
+            try:
+                if job.exists():
+                    job.with_suffix('.error').write_text(f'{type(exc).__name__}: {exc}', encoding='utf-8')
+            except OSError:
+                pass
         finally:
             if job.name.startswith(('0-', '1-')):
                 idle_after = time.monotonic() + .4
             if not deferred:
-                job.unlink(missing_ok=True)
+                try:
+                    job.unlink(missing_ok=True)
+                except OSError:
+                    time.sleep(.025)  # Held by something else. It is found again, and by then its clip is there.
 
 
 if __name__ == '__main__':

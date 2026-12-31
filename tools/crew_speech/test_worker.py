@@ -1,5 +1,7 @@
 """Run with the local voice environment. No model weights or sound device required."""
+import io
 from pathlib import Path
+import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -132,6 +134,116 @@ class TestBridgeRenderer(unittest.TestCase):
             self.assertEqual(list(starts), ['Direct', 'Alert', 'Possible'])
             self.assertLess(starts['Alert'], .1)
             self.assertGreaterEqual(starts['Possible'] - starts['Alert'], .4)
+
+    def test_finished_line_is_kept(self):
+        """Kokoro makes a line in one go: dropped or displaced meanwhile, it is there when it is asked for again."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            cache = root / 'clips'
+            cache.mkdir()
+            sound = np.full(7000, 500, '<i2').tobytes()
+
+            def enqueue(priority, words):
+                payload = '12\nm\nVulcan\ncalm\nsteady\n0\n' + words
+                key = key_for(unpack(payload))
+                path = root / (priority + '-' + key + '-' + 'A'*32 + '.job')
+                path.write_text(payload)
+                return path, cache / (key + '.pcm')
+
+            for whole in (True, False):
+                for priority in ('1', '3'):
+                    job, clip = enqueue(priority, f'Line {whole} {priority}')
+
+                    def render(line):
+                        if priority == '1':
+                            job.unlink()
+                        else:
+                            enqueue('0', 'Alert')
+                        yield sound
+                    render.whole_line = whole
+                    self.assertIsNone(worker.process(job, cache, render))
+                    self.assertEqual(clip.exists(), whole)
+                    for left in root.glob('*.*'):
+                        self.assertEqual(left.suffix, '.job')
+                        left.unlink()
+
+    def test_kokoro_says_that_it_makes_whole_lines(self):
+        with TemporaryDirectory() as directory, patch.object(kokoro, 'performance_model'):
+            root = Path(directory)
+            with self.assertRaisesRegex(FileNotFoundError, 'kokoro.onnx is missing from'):
+                kokoro.load(root)
+            (root / 'kokoro.onnx').touch()
+            with self.assertRaisesRegex(FileNotFoundError, 'voices.bin is missing from'):
+                kokoro.load(root)
+            (root / 'voices.bin').touch()
+            self.assertTrue(kokoro.load(root).whole_line)
+
+    def test_reason_and_locked_files(self):
+        """A line that fails says why. A file that something else holds for a moment does not end the voices."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            queue = root / 'session'
+            queue.mkdir()
+            alive = queue / 'alive'
+            alive.touch()
+            made = []
+
+            def enqueue(words):
+                payload = '12\nm\nVulcan\ncalm\nsteady\n0\n' + words
+                path = queue / ('1-' + key_for(unpack(payload)) + '-' + 'A'*32 + '.job')
+                path.write_text(payload)
+                return path
+
+            def render(line):
+                made.append(line.text)
+                if line.text == 'Bad':
+                    raise ValueError('bad synthesis')
+                yield np.full(7000, 500, '<i2').tobytes()
+
+            bad = enqueue('Bad')
+            good = enqueue('Good')
+            held = {'stat': 3, 'unlink': 3, 'replace': 3}
+            real = {'stat': Path.stat, 'unlink': Path.unlink, 'replace': worker.os.replace}
+
+            def busy(what, applies):
+                def call(path, *args, **kwargs):
+                    if applies(path) and held[what]:
+                        held[what] -= 1
+                        raise PermissionError(what)
+                    return real[what](path, *args, **kwargs)
+                return call
+
+            def wait(_):
+                if not list(queue.glob('*.job')):
+                    worker.os.utime(alive, (1, 1))
+
+            log = io.StringIO()
+            with patch.object(worker, 'load_adapter', return_value=render), \
+                    patch.object(worker.time, 'sleep', side_effect=wait), \
+                    patch.object(Path, 'stat', busy('stat', lambda p: p.name == 'alive')), \
+                    patch.object(Path, 'unlink', busy('unlink', lambda p: p == good)), \
+                    patch.object(worker.os, 'replace', busy('replace', lambda p: True)), \
+                    patch.object(worker.sys, 'stderr', log):
+                worker.serve(root, queue, 'unused')
+            self.assertEqual(held, dict.fromkeys(held, 0))
+            self.assertEqual(made, ['Bad', 'Good'])  # The held job was found again, and its clip was there.
+            self.assertEqual(bad.with_suffix('.error').read_text(), 'ValueError: bad synthesis')
+            self.assertIn('ValueError: bad synthesis', log.getvalue())
+            self.assertEqual(len(list((root / 'clips').glob('*.pcm'))), 1)
+
+    def test_last_words_of_a_worker_that_cannot_start(self):
+        """As the game starts it. A missing package is named in the log beside the clips."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            queue = root / 'session'
+            queue.mkdir()
+            (queue / 'alive').touch()
+            run = subprocess.run([worker.sys.executable, '-I', '-u', worker.__file__, str(root / 'nowhere'), str(queue), 'kokoro'],
+                                 capture_output=True, timeout=60)
+            self.assertEqual(run.returncode, 1)
+            self.assertEqual(run.stderr, b'')
+            said = (root / 'worker.log').read_text('utf-8').strip().splitlines()[-1]
+            self.assertRegex(said, '^FileNotFoundError: kokoro.onnx is missing from .*nowhere')
 
     def test_navigation_and_ranks(self):
         self.assertEqual(normalize("Lt. Cmdr. Dahl, bearing 014. Shields 32%."),

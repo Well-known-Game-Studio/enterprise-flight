@@ -77,7 +77,10 @@ class Performance:
 
 class Adapter(Protocol):
     def __call__(self, line: Performance) -> Iterable[bytes]:
-        """Yield consecutive blocks of 24 kHz mono signed little-endian PCM16."""
+        """Yield consecutive blocks of 24 kHz mono signed little-endian PCM16.
+
+        Set whole_line = True on the callable if the first block is the whole line. It is then kept even when
+        the game has dropped the request meanwhile."""
         ...
 
 
