@@ -28,7 +28,7 @@ Shields absorb damage first. Only penetrating point hits and explosions can woun
 
 A local breaker trips below 15% integrity. A site at 10% still has repairable hardware, but supplies no power. An ordinary sector takes 16% of the ship’s maximum hull strength in penetrating damage to reach zero integrity. A Borg feed takes 4.5%. Equipment condition follows registered fleet hulls through the existing damage save and yard repair system. Transient contacts use the lifetime of the actor. The Enterprise retains its existing player ship systems.
 
-A captain knows what is left. A ship with nothing fit to fire for six seconds stops fighting and runs for it, whatever is left of its hull. If its drives are gone as well it surrenders, unless it belongs to people who never do, such as the Klingons. Six seconds is longer than an emergency power transfer takes, so a bank that is only waiting for power does not end a fight. A new attacker does not make a captain forget what has been lost, and a ship running from you does not turn back because one of your companions hits it.
+A captain knows what is left. A ship with nothing fit to fire for six seconds stops fighting and runs for it, whatever is left of its hull. If its drives are gone as well it surrenders, unless it belongs to people who never do, such as the Klingons. Six seconds is longer than an emergency power transfer takes, so a bank that is only waiting for power does not end a fight. A new attacker does not make a captain forget what has been lost, and a ship running from you does not turn back because one of your companions hits it. A Starfleet ship with nothing to fire does not come when you call, and a companion in that state leaves you to be repaired.
 
 ## Reading the schematic
 
@@ -80,7 +80,7 @@ As plates cover a deep wound, blue weld points trace their edges and fade to amb
 
 [The tactical display](../unreal/Source/Slonk/SectorSchematic.cpp) rasterizes the generated hull mesh once per view of the current layout. Moving trim and other cosmetic components are omitted. A change of target or layout invalidates the old selection. The numbered rows, schematic and spoken commands all use the same order checks.
 
-`Slonk.Mind.Spent` and `Slonk.Conduct.Disabled` check what captains and visitors do without weapons or drives, thrust, shield recharge and the damage a fleet ship keeps. `Slonk.Vessel.WindowsFaceOut` checks that every flat window looks out of the hull it is set in.
+`Slonk.Mind.Spent` and `Slonk.Conduct.Disabled` check what captains and visitors do without weapons or drives, thrust, shield recharge and the damage a fleet ship keeps. `Slonk.Vessel.WindowsFaceOut` checks that no flat window faces into the hull or stands clear of it.
 
 Run `Slonk.Vessel.Sectors` to check Starfleet, Klingon, Romulan, Orion, Andorian, Vulcan, Tellarite, unknown and Borg targets. Check an unscanned lock, a completed scan, the tactical rows, rotation, intercepted damage, power loss and repair. For a visual check, use the four ships pictured above and watch the selected row as each beam hits.
 

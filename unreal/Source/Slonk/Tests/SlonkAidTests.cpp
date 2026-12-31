@@ -22,6 +22,7 @@ bool FSlonkAidAnswers::RunTest(const FString&)
 	TestTrue(TEXT("unless she is a good friend"), With([](FAsked& A) { A.Task = EFleetTask::OnStation; A.Work = EMissionKind::Medical; A.bNeed = true; A.Relation = 0.6f; }).Answer == EAnswer::Coming);
 	TestTrue(TEXT("Nor from trouble of her own, for anybody"), With([](FAsked& A) { A.Task = EFleetTask::OnStation; A.Trouble = EFleetTrouble::Hostiles; A.bNeed = true; A.Relation = 1.f; }).Answer == EAnswer::Busy);
 	TestTrue(TEXT("A wreck is no help"), With([](FAsked& A) { A.Condition = 0.2f; A.bNeed = true; }).Answer == EAnswer::Hurt);
+	TestTrue(TEXT("nor one with nothing to fire"), With([](FAsked& A) { A.bArmed = false; A.bNeed = true; }).Answer == EAnswer::Hurt);
 	TestTrue(TEXT("nor one that would have to break off at the first hit"), With([](FAsked& A) { A.Condition = 0.4f; A.bNeed = true; }).Answer == EAnswer::Hurt);
 	TestTrue(TEXT("Nor does anybody come to us against a friend"), With([](FAsked& A) { A.bWrong = true; A.bNeed = true; A.Relation = 1.f; }).Answer == EAnswer::Wrong);
 	TestTrue(TEXT("One we have wronged has no time for us"), With([](FAsked& A) { A.Relation = -0.5f; }).Answer == EAnswer::Unwilling);

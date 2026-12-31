@@ -59,6 +59,8 @@ UShipConductComponent* UShipConductComponent::AboutUs(const UObject* Context)
 
 bool UShipConductComponent::IsAboutUs() const { const AStarshipPawn* Us = Cast<AStarshipPawn>(Foe.Get()); return IsEngaged() && Us && !Us->IsShuttle(); }
 
+bool UShipConductComponent::HasFire() const { const AProceduralStarship* S = Ship(); return S->BeamOutput() > 0.f || S->LauncherOutput() > 0.f; }
+
 void UShipConductComponent::SetFoe(AActor* InFoe)
 {
 	if (InFoe == Foe.Get() && bMinded) { return; }
@@ -66,8 +68,7 @@ void UShipConductComponent::SetFoe(AActor* InFoe)
 	if (bAbreast && !(InFoe && InFoe->IsA<AStarshipPawn>())) { FallBack(); }
 	// (Where we were when she was last put in her place by us is known.)
 	Foe = InFoe; bFoeSeen = bAbreast; bMinded = InFoe != nullptr; bToldBegan = bToldSpared = bFought = bDefied = false; SaidCount = 0; LowFor = 0.f;
-	const bool bArmed = S->BeamOutput() > 0.f || S->LauncherOutput() > 0.f;
-	Mind.Begin(NatureOf(S->GetBuiltClass(), S->Seed), S->Seed, bArmed ? 0.f : Mind.SpentFor()); Helm.Begin(S->Seed);
+	Mind.Begin(NatureOf(S->GetBuiltClass(), S->Seed), S->Seed, HasFire() ? 0.f : Mind.SpentFor()); Helm.Begin(S->Seed);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -122,7 +123,7 @@ FOwn UShipConductComponent::Self() const
 	FOwn Own;
 	Own.Hull = S->Health / FMath::Max(S->MaxHealth, 1.f); Own.Shields = S->MaxShields > 0.f ? S->Shields / S->MaxShields : 0.f;
 	// (What she has left to fight and to run with is another matter than how much of her is left.)
-	Own.bArmed = S->BeamOutput() > 0.f || S->LauncherOutput() > 0.f; Own.bAdrift = !S->HasDrive();
+	Own.bArmed = HasFire(); Own.bAdrift = !S->HasDrive();
 	// (A ship that is there for the sake of something else keeps to it, and minds nobody till she is hurt.)
 	if (S->bStays || !Cast<AStarshipPawn>(Foe.Get())) { return Own; }
 	const UStandingSubsystem* Standing = UStandingSubsystem::Get(this);

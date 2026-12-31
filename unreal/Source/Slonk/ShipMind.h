@@ -117,6 +117,8 @@ namespace SlonkMind
 		const FNature& GetNature() const { return Nature; }
 		EMood GetMood() const { return Mood; }
 		float SpentFor() const { return Spent; }
+		/** Nothing she carries has been fit to fire for longer than it takes to bring power round to it. */
+		bool IsSpent() const { return Spent >= 6.f; }
 		EMove GetMove() const { return Move; }
 		bool ShieldsUp() const { return bShields; }
 		/** Her weapons are up and she means to use them. */
@@ -173,7 +175,7 @@ namespace SlonkMind
 		bool Unwelcome(const FOther& Other, const FOwn& Own, double Margin = 1.0) const;
 		bool WouldFire(const FOther& Other) const;
 		/** She has weapons, and they work: or are only waiting for power to be brought round from the other engine, which takes some seconds. */
-		bool Able() const { return Nature.IsArmed() && Spent < 6.f; }
+		bool Able() const { return Nature.IsArmed() && !IsSpent(); }
 		/** The same, of one that has been found out: most of them had counted on the surprise. */
 		bool Dares(const FOther& Other) const { return WouldFire(Other) && !bOnlyWatched && !(bCaught && Nature.Temper != ETemper::Proud && Other.Might > 0.9f); }
 	};

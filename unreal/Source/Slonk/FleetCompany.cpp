@@ -74,7 +74,7 @@ SlonkAid::FAsked UFleetCompanyComponent::Seen(const AProceduralStarship& Ship, b
 {
 	SlonkAid::FAsked A; A.bNeed = bNeed;
 	A.bHere = !Ship.IsAway() && TripOf(Ship) < FarSeconds && StarAt(GetWorld(), Ship.GetActorLocation()) == StarAt(GetWorld(), GetOwner()->GetActorLocation());
-	A.Condition = Ship.Health / FMath::Max(Ship.MaxHealth, 1.f);
+	A.Condition = Ship.Health / FMath::Max(Ship.MaxHealth, 1.f); A.bArmed = !Ship.Conduct || Ship.Conduct->HasFire();
 	const UFleetSubsystem* F = Fleet();
 	if (const FFleetShip* R = F ? F->Find(Ship.GetDisplayName()) : nullptr)
 	{
@@ -293,6 +293,8 @@ void UFleetCompanyComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 		}
 		const SlonkMind::EMood Mood = V->Conduct->GetMind().GetMood(); const bool bEngaged = V->Conduct->IsEngaged();
 		if (bEngaged && Mood == SlonkMind::EMood::Leaving) { Release(i, TEXT("We're badly hurt, Enterprise. We have to break off."), false); continue; }
+		// (With nothing to fire she would only be somebody else for us to look after, and she is not mended while she is with us.)
+		if (V->Conduct->GetMind().IsSpent() && !V->Conduct->HasFire()) { Release(i, TEXT("We've nothing left to fire, Enterprise. We'd better go and see to it."), false); continue; }
 		M.bFought = M.bFought || (bEngaged && V->Conduct->GetPostureOf() == EVesselPosture::Firing);
 		if (bEngaged) { M.Quiet = 0.f; continue; }
 		// We are out of warp somewhere else at this star: she comes after us.
