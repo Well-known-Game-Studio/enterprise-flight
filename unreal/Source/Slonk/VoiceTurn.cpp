@@ -61,7 +61,7 @@ namespace SlonkEar
 		const EMode Was = Now; Now = To;
 		if (Was == EMode::Closed && Tail == 0) { Since = Quiet = 0; Recent = 0; bSpeaks = false; Kept.Reset(); Part.Reset(); for (float& L : Least) { L = Nothing; } }
 		if (Was == EMode::Held && To != EMode::Once) { Tail = Late; return; }
-		if (To == EMode::Held) { Tail = 0; }
+		if (To == EMode::Held) { Tail = 0; Begun = Since; }
 		// (A key that was only touched: what was said since then counts.)
 		if (To == EMode::Once) { Tail = Since = Quiet = 0; bSpeaks = false; }
 		if (To == EMode::Closed) { bSpeaks = false; Loud = 0.f; Kept.Reset(); }
@@ -70,7 +70,7 @@ namespace SlonkEar
 	void FTurns::Give(int32 Still)
 	{
 		// (What is quiet at its end is not all wanted.)
-		const int32 Off = FMath::Max(Still - After, 0) * FrameN; if (Kept.Num() > Off + FrameN * 5) { Kept.SetNum(Kept.Num() - Off); Done.Add({ MoveTemp(Kept), Now != EMode::Open || Tail > 0 }); }
+		const int32 Off = FMath::Max(Still - After, 0) * FrameN; if (Kept.Num() > Off + FrameN * 5) { Kept.SetNum(Kept.Num() - Off); Done.Add({ MoveTemp(Kept), Now != EMode::Open || Tail > 0, (float)(Since - Begun) * FrameN / Rate }); }
 		Forget();
 	}
 
@@ -95,7 +95,7 @@ namespace SlonkEar
 		}
 		if (!bSpeaks)
 		{
-			if (FMath::CountBits64(Recent & 63u) >= 4) { bSpeaks = true; Quiet = 0; }
+			if (FMath::CountBits64(Recent & 63u) >= 4) { bSpeaks = true; Quiet = 0; Begun = FMath::Max(Since - 6, 0); }
 			else
 			{
 				if (Kept.Num() > Before * FrameN) { Kept.RemoveAt(0, Kept.Num() - Before * FrameN, EAllowShrinking::No); }
@@ -121,10 +121,10 @@ namespace SlonkEar
 		}
 	}
 
-	bool FTurns::Take(TArray<float>& Out, bool& bCalled)
+	bool FTurns::Take(TArray<float>& Out, bool& bCalled, float* Ago)
 	{
 		if (Done.Num() == 0) { return false; }
-		Out = MoveTemp(Done[0].Sound); bCalled = Done[0].bCalled; Done.RemoveAt(0); return true;
+		Out = MoveTemp(Done[0].Sound); bCalled = Done[0].bCalled; if (Ago) { *Ago = Done[0].Ago; } Done.RemoveAt(0); return true;
 	}
 
 	// ---------------------------------------------------------------------------------------------------------------------

@@ -17,7 +17,8 @@ The strip with that button is there whenever somebody may be listened to, also u
 
 1. **The microphone** (`CaptainsVoice`) is the system's own. It is open only while somebody is listened to, and never while
    another window has the keyboard: what was half said then is dropped, and not gone on with later. Nothing it gives is kept,
-   and nothing leaves the computer. If it is pulled out the strip says so, and it is looked for again every few seconds.
+   and nothing leaves the computer. If it is pulled out the strip says so, what was half said is dropped, and
+   where it listens all the time it is looked for again every few seconds (else when the button is touched).
 2. **A turn** (`VoiceTurn`): what was said at one go, cut out of the sound by how much louder it is than the room, with a
    little before and after. A breath does not end it, and most of a second without a word does. A room that is loud all the
    time is not a voice, and a door is not either.
@@ -76,14 +77,14 @@ Of 240 lines of talk none was done, and one was asked about. (What was done wron
 
 **These are voices made by a computer.** Nobody's own voice has been tried yet, nor an accent, nor a voice that illness has
 changed, and those are the ones that matter. What was made of them can be had in the log, with `log LogSlonkVoice verbose` in
-the console: `"raise shields", off by 1.2: done`. Without that the log has only the orders that were carried out, as it has
-those that were clicked.
+the console: `"raise shields", off by 1.2: done`. Without that the log has only the orders that were carried out and what the
+bridge answered, as it has with those that are clicked or typed.
 
 ## 4. Trying it
 
 - `Slonk.Voice.*`: the sound against numbers from the net's makers, the search, sentences of every kind heard and read, the
-  cutting of turns in quiet and loud rooms, what is done with each answer, the strip in windows of three shapes. No test
-  opens a microphone.
+  cutting of turns in quiet and loud rooms, what is done with each answer, when a microphone is open and what comes of one that
+  is pulled out (with a stand-in), the strip in windows of five shapes. No test opens a real one.
 - `ship voice off | held | always`, and `ship voice play <file.wav>`: a recording, as if it had just been said.
 - `SLONK_VOICE_TRIAL=<folder>` before the tests: `Slonk.Voice.Net` then hears every recording in it that is named in its
   `trial.txt` (`file.wav|what is said`, or nothing after the bar for talk that is no order) and writes `heard.txt` beside them.

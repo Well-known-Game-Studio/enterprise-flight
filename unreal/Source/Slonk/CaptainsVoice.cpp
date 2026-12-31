@@ -27,6 +27,7 @@ DEFINE_LOG_CATEGORY(LogSlonkVoice);
 class UCaptainsVoice::FMicrophone
 {
 public:
+	explicit FMicrophone(const TSharedPtr<FStandInMicrophone>& InStandIn) : StandIn(InStandIn) {}
 	~FMicrophone() { Stop(); if (Its.IsStreamOpen()) { Its.CloseStream(); } }
 	bool IsOn() const { return bOn; }
 	/** (Where it cannot be begun, or gives nothing any more, for it was pulled out, there has to be another of these: one that has stopped
@@ -34,6 +35,7 @@ public:
 	bool Start()
 	{
 		if (bOn) { return true; }
+		if (StandIn) { StandIn->Opened += StandIn->bThere; return bOn = StandIn->bOn = StandIn->bThere; }
 		{ FScopeLock Lock(&Shared->Lock); Shared->Raw.Reset(); }
 		if (Its.IsStreamOpen()) { return bOn = Its.StartStream(); }
 		// (What it gives comes on a thread of its own, which may be there a little longer than we are.)
@@ -44,12 +46,13 @@ public:
 		};
 		return bOn = Its.OpenAudioCaptureStream(Audio::FAudioCaptureDeviceParams(), MoveTemp(Takes), 1024) && Its.StartStream();
 	}
-	void Stop() { if (bOn) { bOn = false; Its.StopStream(); } }
-	void Take(TArray<float>& Out, int32& SampleRate, int32& Channels) { FScopeLock Lock(&Shared->Lock); Out = MoveTemp(Shared->Raw); Shared->Raw.Reset(); SampleRate = Shared->Rate; Channels = Shared->Channels; }
+	void Stop() { if (bOn) { bOn = false; if (StandIn) { StandIn->bOn = false; } else { Its.StopStream(); } } }
+	void Take(TArray<float>& Out, int32& SampleRate, int32& Channels) { if (StandIn) { Out = MoveTemp(StandIn->Gives); StandIn->Gives.Reset(); SampleRate = Rate; Channels = 1; return; } FScopeLock Lock(&Shared->Lock); Out = MoveTemp(Shared->Raw); Shared->Raw.Reset(); SampleRate = Shared->Rate; Channels = Shared->Channels; }
 
 private:
 	struct FShared { FCriticalSection Lock; TArray<float> Raw; int32 Rate = 0, Channels = 0; };
 	TSharedRef<FShared> Shared = MakeShared<FShared>();
+	TSharedPtr<FStandInMicrophone> StandIn;
 	Audio::FAudioCapture Its;
 	bool bOn = false;
 };
@@ -145,10 +148,11 @@ void UCaptainsVoice::Listen(float Dt)
 	{
 		static const bool bNever = FParse::Param(FCommandLine::Get(), TEXT("NoMicrophone")) || FApp::IsUnattended(); const double Now = FPlatformTime::Seconds();
 		// (Not while the captain is at something else, in another window: what is said then is said to somebody else.)
-		const bool bWants = Turns.Wants() && !bNever && !GIsAutomationTesting && Here() && Now >= MicAgain;
-		if (bWants && !Microphone) { Microphone = MakeShared<FMicrophone>(); }
-		// (Looked for again every few seconds, for there may be nobody who can press anything.)
-		auto Lost = [&](const TCHAR* Why) { if (!bMicFailed) { UE_LOG(LogSlonkVoice, Warning, TEXT("%s"), Why); } bMicFailed = true; MicAgain = Now + 5.0; Microphone.Reset(); };
+		const bool bWants = Turns.Wants() && (StandInMicrophone || (!bNever && !GIsAutomationTesting)) && Here() && Now >= MicAgain;
+		if (bWants && !Microphone) { Microphone = MakeShared<FMicrophone>(StandInMicrophone); }
+		// (What was half said goes with it: with no sound a turn has no end, and would go on when there is a microphone again. Where it listens
+		// all the time it is looked for every few seconds, for there may be nobody who can press anything.)
+		auto Lost = [&](const TCHAR* Why) { if (!bMicFailed) { UE_LOG(LogSlonkVoice, Warning, TEXT("%s"), Why); } bMicFailed = true; MicAgain = Now + MicEvery; Microphone.Reset(); Turns = FTurns(); bHeld = false; };
 		if (bWants && !Microphone->IsOn()) { ToRate = FToRate(); GaveAt = Now; if (!Microphone->Start()) { Lost(TEXT("There is no microphone that can be opened.")); } }
 		else if (!bWants && Microphone && Microphone->IsOn()) { Microphone->Stop(); }
 		if (Microphone && Microphone->IsOn())
@@ -156,11 +160,11 @@ void UCaptainsVoice::Listen(float Dt)
 			int32 Its = 0, Channels = 0; Microphone->Take(Raw, Its, Channels);
 			if (Raw.Num() > 0) { bMicFailed = false; GaveAt = Now; if (!ToRate.IsStarted()) { ToRate.Start(Its, Channels); } ToRate.Add(Raw, At16); }
 			// (One that was pulled out says nothing of it, and gives nothing. Some take a second or two to begin.)
-			else if (Now - GaveAt > 4.0) { Lost(TEXT("The microphone gives nothing any more.")); }
+			else if (Now - GaveAt > MicPatience) { Lost(TEXT("The microphone gives nothing any more.")); }
 		}
 	}
 	Turns.Add(At16);
-	FSaid One; while (Turns.Take(One.Sound, One.bCalled)) { One.Began = FPlatformTime::Seconds() - (double)One.Sound.Num() / Rate + 0.4; Waiting.Add(MoveTemp(One)); One = FSaid(); if (Waiting.Num() > 4) { Waiting.RemoveAt(0); } }
+	FSaid One; float Ago = 0.f; while (Turns.Take(One.Sound, One.bCalled, &Ago)) { One.Began = FPlatformTime::Seconds() - Ago; Waiting.Add(MoveTemp(One)); One = FSaid(); if (Waiting.Num() > 4) { Waiting.RemoveAt(0); } }
 }
 
 /** Who and what there is to be spoken of, looked at again now and then; when it has changed the ear is told, aside. */

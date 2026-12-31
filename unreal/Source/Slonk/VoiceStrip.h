@@ -31,7 +31,7 @@ public:
 	 *  room; and under a panel at the very edge, below its frame. */
 	void Stand(const FVector2D& Window, bool bUnder);
 	/** How broad it is there, at the least and at the most. */
-	static constexpr float Narrow = 300.f;
+	static constexpr float Narrow = 220.f;
 	/** What it says just now, and in what room. */
 	const UTextBlock* WordsText() const { return Is.Is == FVoiceReadout::EIs::Asks ? Question : Words; }
 	const UWidget* WholeWidget() const;
@@ -40,13 +40,16 @@ public:
 	/** Tests: what it is the strip of, where there is no player. */
 	static TWeakObjectPtr<UCaptainsVoice> StandInVoice;
 
+protected:
+	virtual FReply NativeOnPreviewMouseButtonDown(const FGeometry& G, const FPointerEvent& E) override;
+
 private:
 	UFUNCTION() void Down();
 	UFUNCTION() void Up();
 	UCaptainsVoice* Voice() const;
 	FVoiceReadout Is;
-	float Bar = 0.f, Mid = 0.f, Wide = Broad, Edge = 28.f;
-	bool bPanel = false;
+	float ButtonW = 88.f, Bar = 0.f, Mid = 0.f, Wide = Broad, Edge = 28.f;
+	bool bPanel = false, bTouched = false;
 	UPROPERTY() TObjectPtr<UCanvasPanel> Root;
 	UPROPERTY() TObjectPtr<USizeBox> Whole;
 	UPROPERTY() TObjectPtr<UTextBlock> Words;
@@ -58,6 +61,7 @@ private:
 	UPROPERTY() TObjectPtr<UBorder> LevelInk;
 	UPROPERTY() TObjectPtr<UBorder> Face;
 	UPROPERTY() TObjectPtr<ULcarsButton> Speak;
+	UPROPERTY() TObjectPtr<USizeBox> SpeakRoom;
 	UPROPERTY() TObjectPtr<USizeBox> Yes;
 	UPROPERTY() TObjectPtr<USizeBox> No;
 };

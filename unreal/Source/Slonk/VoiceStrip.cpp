@@ -18,6 +18,7 @@
 #include "LcarsTheme.h"
 #include "LcarsWidgets.h"
 #include "Misc/App.h"
+#include "CommonActivatableWidget.h"
 #include "SlonkUIRoot.h"
 #include "StarshipHUD.h"
 #include "StarshipPlayerController.h"
@@ -26,7 +27,7 @@ using EIs = FVoiceReadout::EIs;
 
 namespace VoiceFace
 {
-	static constexpr float ButtonW = 88.f, Seam = 4.f;
+	static constexpr float Seam = 4.f;
 }
 
 FString UVoiceStrip::Written(const FVoiceReadout& R) const
@@ -36,13 +37,14 @@ FString UVoiceStrip::Written(const FVoiceReadout& R) const
 	{
 	case EIs::Deaf: return bLittle && R.Words.Contains(TEXT(".")) ? R.Words.Left(R.Words.Find(TEXT("."))) : R.Words;
 	case EIs::Early: return TEXT("Getting ready");
-	case EIs::Rests: return bLittle ? TEXT("Hold it, and speak") : bPanel ? TEXT("Hold or touch it, and speak") : TEXT("Hold or touch it, or Left Ctrl, and speak");
+	case EIs::Rests: return bLittle ? TEXT("Hold to speak") : bPanel ? TEXT("Hold or touch it, and speak") : TEXT("Hold or touch it, or Left Ctrl, and speak");
 	case EIs::Listens: return TEXT("Listening");
 	case EIs::Speaks: return TEXT("Listening");
 	case EIs::Thinks: return TEXT("...");
 	case EIs::Heard: return bLittle ? R.Words : FString::Printf(TEXT("\u201c%s\u201d"), *R.Words);
 	case EIs::Asks: return FString::Printf(TEXT("Did you say \u201c%s\u201d?"), *R.Words);
 	case EIs::Muted: return TEXT("Not listening");
+	case EIs::Again: return bLittle ? TEXT("Say again?") : R.Words;
 	default: return R.Words;
 	}
 }
@@ -66,7 +68,7 @@ bool UVoiceStrip::Initialize()
 	};
 	Speak = Pill(TEXT("Voice"), TEXT("Voice"), Peach, FVector4(High * 0.5f, 0.f, 0.f, High * 0.5f), [] {});
 	Speak->OnPressed.AddDynamic(this, &UVoiceStrip::Down); Speak->OnReleased.AddDynamic(this, &UVoiceStrip::Up);
-	Row->AddChildToHorizontalBox(Sized(Speak, ButtonW, High));
+	SpeakRoom = Sized(Speak, ButtonW, High); Row->AddChildToHorizontalBox(SpeakRoom);
 	Face = MakeBlock(WidgetTree, FLinearColor(Panel.R, Panel.G, Panel.B, 0.78f), FVector4(0.f, High * 0.5f, High * 0.5f, 0.f)); Face->SetPadding(FMargin(0.f));
 	UOverlay* On = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass()); Face->AddChild(On);
 	Words = MakeText(WidgetTree, FString(), 15.f, Ink, false, false); Cut(Words);
@@ -86,6 +88,8 @@ bool UVoiceStrip::Initialize()
 	return bFirst;
 }
 
+// (Nothing here takes the keys, and Slate gives them to the view then: with a panel open they are the panel's, and go back to it.)
+FReply UVoiceStrip::NativeOnPreviewMouseButtonDown(const FGeometry& G, const FPointerEvent& E) { bTouched = true; return Super::NativeOnPreviewMouseButtonDown(G, E); }
 void UVoiceStrip::Down() { if (UCaptainsVoice* V = Voice()) { V->Press(true); } }
 void UVoiceStrip::Up() { if (UCaptainsVoice* V = Voice()) { V->Release(); } }
 bool UVoiceStrip::IsShown() const { return Root && Root->GetVisibility() != ESlateVisibility::Collapsed; }
@@ -105,7 +109,7 @@ void UVoiceStrip::Stand(const FVector2D& Window, bool bUnder)
 	// (Under a panel there is neither of those, and the frame of one leaves some forty units at the foot.)
 	const float NewWide = bUnder ? Broad : FMath::Clamp(To - From, Narrow, Broad), NewMid = bUnder ? 0.f : FMath::Max(FMath::Min(W * 0.5f, To - NewWide * 0.5f), From + NewWide * 0.5f) - W * 0.5f, NewEdge = bUnder ? 5.f : 28.f;
 	if (NewWide == Wide && NewMid == Mid && NewEdge == Edge && bUnder == bPanel) { return; }
-	Wide = NewWide; Mid = NewMid; Edge = NewEdge; bPanel = bUnder; Whole->SetWidthOverride(Wide); Question->SetWrapTextAt(Wide - 30.f);
+	Wide = NewWide; Mid = NewMid; Edge = NewEdge; bPanel = bUnder; Whole->SetWidthOverride(Wide); ButtonW = Wide < 260.f ? 62.f : 88.f; SpeakRoom->SetWidthOverride(ButtonW); Question->SetWrapTextAt(Wide - 30.f);
 	if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(Whole->Slot)) { S->SetPosition(FVector2D(Mid, -Edge)); }
 }
 
@@ -127,15 +131,16 @@ void UVoiceStrip::Advance(float Dt)
 {
 	if (!IsShown()) { return; }
 	const bool bOn = Is.Is == EIs::Listens || Is.Is == EIs::Speaks; const float To = bOn ? Is.Level : 0.f;
-	Bar = FMath::FInterpTo(Bar, To, Dt, 18.f); Level->SetWidthOverride(FMath::Max(1.f, Bar * (Wide - VoiceFace::ButtonW - VoiceFace::Seam - High))); LevelInk->SetRenderOpacity(bOn ? 1.f : 0.f);
+	Bar = FMath::FInterpTo(Bar, To, Dt, 18.f); Level->SetWidthOverride(FMath::Max(1.f, Bar * (Wide - ButtonW - VoiceFace::Seam - High))); LevelInk->SetRenderOpacity(bOn ? 1.f : 0.f);
 	AdvanceButtons(Dt);
 }
 
 void UVoiceStrip::NativeTick(const FGeometry& Geometry, float Dt)
 {
 	Super::NativeTick(Geometry, Dt);
-	const AStarshipPlayerController* PC = Player(); const AStarshipHUD* H = Hud(); const USlonkUIRoot* UI = PC ? PC->GetUIRoot() : nullptr; const UCaptainsVoice* V = Voice();
+	const AStarshipPlayerController* PC = Player(); const AStarshipHUD* H = Hud(); USlonkUIRoot* UI = PC ? PC->GetUIRoot() : nullptr; const UCaptainsVoice* V = Voice();
 	// (It stays when the rest of the display is put away, and under a panel: who is listened to has to see it, and what was made of it.)
 	if (V) { Stand(FVector2D(Geometry.GetLocalSize()), UI && UI->IsMenuOpen()); Show(H && !H->IsLoading() ? V->Read() : FVoiceReadout()); }
+	if (bTouched) { bTouched = false; if (UCommonActivatableWidget* Top = !UI ? nullptr : UI->TopPopup() ? UI->TopPopup() : UI->TopMenu()) { Top->SetFocus(); } }
 	Advance((float)FMath::Min(FApp::GetDeltaTime(), 0.1));
 }

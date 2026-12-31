@@ -26,6 +26,15 @@ struct FVoiceReadout
 	float Level = 0.f;
 };
 
+/** Tests: a microphone that is none. */
+struct FStandInMicrophone
+{
+	bool bThere = true, bOn = false;
+	int32 Opened = 0;
+	/** What it hears, at the rate of the net. */
+	TArray<float> Gives;
+};
+
 UCLASS()
 class SLONK_API UCaptainsVoice : public UActorComponent
 {
@@ -53,8 +62,9 @@ public:
 	void StandIn(AStarshipPawn* Of, EVoiceOrders InHow);
 	/** Tests: whether this window has the keyboard. */
 	bool bStandInHere = true;
-	/** For how long a question stands. */
-	float AskFor = 10.f;
+	TSharedPtr<FStandInMicrophone> StandInMicrophone;
+	/** For how long a question stands; how long a microphone may give nothing at all; and after how long another is looked for. */
+	float AskFor = 10.f, MicPatience = 4.f, MicEvery = 5.f;
 
 private:
 	struct FGraph;

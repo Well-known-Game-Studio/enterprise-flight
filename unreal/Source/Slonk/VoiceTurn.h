@@ -33,8 +33,9 @@ namespace SlonkEar
 		EMode Mode() const { return Now; }
 		/** (At Rate, one channel.) */
 		void Add(TConstArrayView<float> Sound);
-		/** Something that was said, from a little before it to a little after; bCalled: it was meant for the bridge. */
-		bool Take(TArray<float>& Out, bool& bCalled);
+		/** Something that was said, from a little before it to a little after; bCalled: it was meant for the bridge. Ago: how long
+		 *  before it was over somebody began to speak, or took the key. */
+		bool Take(TArray<float>& Out, bool& bCalled, float* Ago = nullptr);
 		/** Whether the microphone is still needed (for a moment longer than somebody holds the key: the end of a word is quiet). */
 		bool Wants() const { return Now != EMode::Closed || Tail > 0; }
 		bool IsSpeaking() const { return bSpeaks; }
@@ -45,13 +46,14 @@ namespace SlonkEar
 		void Frame(TConstArrayView<float> One);
 		void Give(int32 Still);
 		void Forget();
-		struct FSaid { TArray<float> Sound; bool bCalled = false; };
+		struct FSaid { TArray<float> Sound; bool bCalled = false; float Ago = 0.f; };
 		TArray<FSaid> Done;
 		TArray<float> Part, Kept;
 		EMode Now = EMode::Closed;
 		bool bSpeaks = false;
-		/** In frames: what is still to come after the key, how long nothing was said, how long it has been listening. */
-		int32 Tail = 0, Quiet = 0, Since = 0;
+		/** In frames: what is still to come after the key, how long nothing was said, how long it has been listening, and when in
+		 *  that somebody began. */
+		int32 Tail = 0, Quiet = 0, Since = 0, Begun = 0;
 		uint32 Recent = 0;
 		float Loud = 0.f;
 		/** The quietest of the last seconds, a second to each. */
