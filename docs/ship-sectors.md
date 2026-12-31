@@ -42,20 +42,35 @@ The cube has six independently selectable faces. Each pair shares an axis. The n
 
 On a conventional ship, each drive also feeds its own beam bank. Both drives feed the shield grid and torpedo tube. A converter can maintain full service down to 50% drive integrity. Below that, the schematic traces affected circuits from source to consumer. A moving amber pulse marks reduced service and a red line marks a blackout.
 
-- **One drive lost** drains the local bank in up to 0.8 seconds. The opposite bank stays available. The shared launcher output and shield recharge settle at 60%.
+- **One drive lost** drains the local bank in up to 0.8 seconds. The opposite bank initially stays at full power if its drive is healthy. The shared launcher output and shield recharge settle at 60%.
+- **Crossfeed** begins after four continuous seconds with one drive offline and the opposite converter at full capacity. A turquoise line runs from the donor to the stranded beam bank. The healthy bank gives up at most 35 percentage points of supply. With two intact banks the split settles at 35% and 65%. This recovers a weak broadside on the failed side while keeping total forward output at half strength. A damaged receiver draws only what it can use.
 - **Both drives lost** drain the shared reserves in just over two seconds from a full charge. Stored shields still absorb hits.
 - **No feed** means an intact component has lost its supply. **Offline** means its own breaker tripped. Restoring the upstream drive recovers only as much output as the component’s physical condition allows.
 - **Borg redundancy** lets either drive maintain up to 80% service to both cutters and both launchers.
 
-The fleet saves physical damage once per site and reconstructs the power network on load. Old saves with a single Weapons or Disruptors entry apply that condition to both beam banks and the fore tube.
+The fleet saves physical damage once per site and reconstructs the power network on load. The four-second isolation period starts again on load. Fixing the failed drive, tripping the receiving bank or dropping the donor below half integrity ends crossfeed. Old saves with a single Weapons or Disruptors entry apply that condition to both beam banks and the fore tube.
 
 ![Power loss on a Constitution-class ship](media/r144_power.jpg)
 
+![Emergency transfer and return to local power](media/r145_crossfeed.jpg)
+
 ## What you see outside
+
+The first hit that trips a local breaker triggers a short chain of secondary explosions. Drives vent three times in blue, progressing along the pod where the generator supplies a nacelle axis. Other equipment flashes twice in amber. These effects follow the ship and add no damage. Further hits on a tripped breaker and loading a damaged ship leave the sequence dormant.
 
 Damage dims nearby banks of lights. As service fails, some existing illuminated fixtures pulse amber on reserve power. The Borg restore their circuits in green waves. Further hits interrupt regeneration and restart the eight-second delay. Repaired systems return to their normal lighting, subject to any separate hull scar outages.
 
 [The power shader](../tools/ship_materials/sector_power.hlsl) receives six ship-local positions, inverse falloff distances and loss fractions from the vessel. Negative loss signals active regeneration. The material uses game time for pulsing. Run [sector_power.py](../tools/ship_materials/sector_power.py) with the Unreal Python commandlet after rebuilding the ship materials to refresh these inputs.
+
+On a ship with explicit drive geometry, individual sections of the damaged grille drop out. Brief blue arcs move along the failing coils. Run [repair_effects.py](../tools/ship_materials/repair_effects.py) with the Unreal Python commandlet to rebuild these two luminous materials and the breach metal.
+
+## Watching repairs
+
+At a friendly home yard, eligible live fleet ships regain up to four percentage points of hull per fleet hour. Tactical briefly shows **Yard** and the current hull percentage. Each step restores the same fraction of missing equipment integrity as it restores of missing hull. Power returns when the repaired hardware can carry it.
+
+As plates cover a deep wound, blue weld points trace their edges and fade to amber. Restored saves start with cold plates. At-sea patches remain visible until full repairs. A ship that regenerates systems still needs hull work.
+
+![Nacelle damage and staged yard repairs](media/r145_repairs.jpg)
 
 ## How the layout works
 
@@ -64,6 +79,21 @@ Damage dims nearby banks of lights. As service fails, some existing illuminated 
 [The tactical display](../unreal/Source/Slonk/SectorSchematic.cpp) rasterizes the generated hull mesh once per view of the current layout. Moving trim and other cosmetic components are omitted. A change of target or layout invalidates the old selection. The numbered rows, schematic and spoken commands all use the same order checks.
 
 Run `Slonk.Vessel.Sectors` to check Starfleet, Klingon, Romulan, Orion, Andorian, Vulcan, Tellarite, unknown and Borg targets. Check an unscanned lock, a completed scan, the tactical rows, rotation, intercepted damage, power loss and repair. For a visual check, use the four ships pictured above and watch the selected row as each beam hits.
+
+### R145 Mac flight check
+
+In Unreal 5.8 on Mac with Metal SM5, a phaser burst and a photon struck each stationary ship with shields down. A simulated click selected the sector. The scan was accelerated. The Constitution lost 159 hull points, ending at 881 of 1,040. Its secondary explosions caused no further loss. The K’t’inga lost the fore launcher while both beam banks stayed at full power.
+
+For the repair check, the test called the [live yard service step](../unreal/Source/Slonk/SectorFailures.cpp) four times at short intervals. The [fleet simulation](../unreal/Source/Slonk/Fleet.cpp) normally checks location and orders once per fleet hour. This capture tests the repair sequence separately from the trip to a station.
+
+| Constitution | Port drive | Port bank | Starboard bank | Fore tube and shield recharge |
+| --- | --- | --- | --- | --- |
+| Reserves drained | Offline | No feed | 100% | 60% |
+| Emergency transfer | Offline | 35% | 65% | 60% |
+| First yard step | 29% | 59% | 100% | 95% |
+| Second yard step | 54% | 100% | 100% | 100% |
+| Third yard step | 79% | 100% | 100% | 100% |
+| Final yard step | 100% | 100% | 100% | 100% |
 
 ### R144 Mac flight check
 
