@@ -166,6 +166,7 @@ void UScienceLogSubsystem::Reset()
 {
 	Records.Reset();
 	Recount();
+	if (bNoDisk) { return; }
 	UGameplayStatics::DeleteGameInSlot(SlotName, 0);
 	UE_LOG(LogTemp, Log, TEXT("Science log reset"));
 }
