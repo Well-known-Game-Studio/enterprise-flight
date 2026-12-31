@@ -113,6 +113,22 @@ namespace
 {
 	constexpr const TCHAR* YellowCall = TEXT("Yellow alert. Shields up.");
 	constexpr const TCHAR* ShieldFeed = TEXT("Shield power confirmed.");
+	constexpr const TCHAR* StandDown = TEXT("Standing down. Condition green, shields lowered.");
+	struct FPowerReply { EShipSystem Load; EStation Post; const TCHAR* Reply; };
+	constexpr FPowerReply PowerReplies[] = {
+		{ EShipSystem::Shields, EStation::Tactical, ShieldFeed },
+		{ EShipSystem::Sensors, EStation::Science, TEXT("I've got the extra power to sensors.") },
+		{ EShipSystem::Impulse, EStation::Helm, TEXT("Impulse power is up.") },
+		{ EShipSystem::Phasers, EStation::Tactical, TEXT("I've got the extra power to phasers.") },
+		{ EShipSystem::Warp, EStation::Helm, TEXT("I've got more power for warp.") },
+		{ EShipSystem::Torpedoes, EStation::Tactical, TEXT("Power's up at the launchers.") },
+		{ EShipSystem::LifeSupport, EStation::Operations, TEXT("Life support has the extra power.") }
+	};
+
+	FString DivertCall(EShipSystem Load)
+	{
+		return FString::Printf(TEXT("Diverting power to %s."), *UShipSystemsComponent::SystemName(Load).ToLower());
+	}
 	constexpr const TCHAR* BalancedCall = TEXT("Power balanced across all systems.");
 
 	// Resolve the same officer for a prediction and the eventual report.
@@ -176,11 +192,15 @@ void UShipSystemsComponent::SyncOfficersFromRoster()
 {
 	UCrewRosterSubsystem* R = Roster.Get();
 	if (!R) { return; }
+	bool bNewWatch = false;
 	for (FOfficer& O : Officers)
 	{
 		const ECrewDepartment D = UCrewRosterSubsystem::DepartmentOf(O.Station);
 		const FCrewMember* H = R->Head(D);
 		if (!H) { continue; }
+		const bool bWasOnDuty = O.OnDuty();
+		const FString OldActing = O.Acting;
+		const int32 OldId = O.RosterId;
 		O.Name = H->FullName();
 		O.Rank = H->Department == ECrewDepartment::Medical ? TEXT("Dr.") : UCrewRosterSubsystem::RankShort(H->Rank);
 		const FCrewMember* S2 = R->Second(D);
@@ -191,8 +211,28 @@ void UShipSystemsComponent::SyncOfficersFromRoster()
 		if (O.RosterId != H->Id) { O.RosterId = H->Id; O.bLost = false; O.bInjured = false; O.RecoverSeconds = 0.f; }
 		O.bInjured = H->Condition != ECrewCondition::Fit;
 		if (!O.bInjured) { O.RecoverSeconds = 0.f; }
+		bNewWatch |= OldId != O.RosterId || bWasOnDuty != O.OnDuty() || (!O.OnDuty() && OldActing != O.Acting);
 	}
 	RosterRevisionSeen = R->GetRevision();
+	if (!bNewWatch) { return; }
+	if (auto* Voice = UGameInstance::GetSubsystem<UCrewSpeech>(R->GetTypedOuter<UGameInstance>()))
+	{
+		StationSpeech(*this, EStation::Tactical, UCrewSpeech::RedAlert(), true, true, nullptr, ECrewSpeechAct::Auto);
+		PredictStation(*this, EStation::Tactical, YellowCall);
+		Voice->PrepareWatch([this]()
+		{
+			// The early yellow forecast can be cancelled by a slow loading frame.
+			// Recheck its key when idle, alongside the rest of the watch.
+			PredictStation(*this, EStation::Tactical, YellowCall);
+			PredictStation(*this, EStation::Tactical, StandDown);
+			PredictStation(*this, EStation::Engineering, BalancedCall);
+			for (const auto& Feed : PowerReplies)
+			{
+				PredictStation(*this, EStation::Engineering, DivertCall(Feed.Load));
+				PredictStation(*this, Feed.Post, Feed.Reply, ECrewSpeechAct::Acknowledgement);
+			}
+		});
+	}
 }
 
 void UShipSystemsComponent::TickRoster(float DeltaTime, float RealDeltaTime)
@@ -387,14 +427,6 @@ void UShipSystemsComponent::BeginPlay()
 		if (UCrewRosterSubsystem* R = Roster.Get())
 		{
 			if (AStarshipPawn* S = Ship()) { R->SetShipName(S->GetCraftName()); }
-			if (auto* Voice = UGameInstance::GetSubsystem<UCrewSpeech>(R->GetTypedOuter<UGameInstance>()))
-			{
-				if (const auto* Tac = R->Head(ECrewDepartment::Tactical))
-				{
-					Voice->Speak(*Tac, UCrewSpeech::RedAlert(), true, true);
-					Voice->Speak(*Tac, YellowCall, false, true);
-				}
-			}
 			ResetCountsFromRoster();
 		}
 	}
@@ -1121,23 +1153,14 @@ void UShipSystemsComponent::SetAlert(EAlertState NewAlert, bool bByWatch)
 	case EAlertState::Red:
 		Report(EStation::Tactical, UCrewSpeech::RedAlert(), FLinearColor(1.f, 0.35f, 0.3f));
 		// Predict the next all-clear without playing it, changing the log or advancing the take.
-		if (UCrewRosterSubsystem* R = Roster.Get())
-		{
-			if (auto* Voice = UGameInstance::GetSubsystem<UCrewSpeech>(R->GetTypedOuter<UGameInstance>()))
-			{
-				if (const auto* Tac = R->Head(ECrewDepartment::Tactical))
-				{
-					Voice->Speak(*Tac, TEXT("Standing down. Condition green, shields lowered."), false, true);
-				}
-			}
-		}
+		PredictStation(*this, EStation::Tactical, StandDown);
 		break;
 	case EAlertState::Yellow:
 		Report(EStation::Tactical, YellowCall, FLinearColor(1.f, 0.85f, 0.4f));
-		PredictStation(*this, EStation::Engineering, TEXT("Diverting power to shields."));
+		PredictStation(*this, EStation::Engineering, DivertCall(EShipSystem::Shields));
 		PredictStation(*this, EStation::Tactical, ShieldFeed, ECrewSpeechAct::Acknowledgement);
 		break;
-	default: Report(EStation::Tactical, TEXT("Standing down. Condition green, shields lowered."), FLinearColor(0.6f, 1.f, 0.6f)); break;
+	default: Report(EStation::Tactical, StandDown, FLinearColor(0.6f, 1.f, 0.6f)); break;
 	}
 }
 
@@ -1196,16 +1219,9 @@ void UShipSystemsComponent::ReportPower(EShipSystem Load, float Before, const FS
 	if (!Turn || After.Integrity <= 0.f || After.Power <= Before + .001f) { return; }
 	PredictStation(*this, EStation::Engineering, BalancedCall);
 	// Confirm the actual feed. This says nothing about weapons readiness or shield state.
-	switch (Load)
+	for (const auto& Feed : PowerReplies)
 	{
-	case EShipSystem::Shields: ReportLine(EStation::Tactical, ShieldFeed, Color, Turn); break;
-	case EShipSystem::Phasers: ReportLine(EStation::Tactical, TEXT("I've got the extra power to phasers."), Color, Turn); break;
-	case EShipSystem::Torpedoes: ReportLine(EStation::Tactical, TEXT("Launcher power confirmed."), Color, Turn); break;
-	case EShipSystem::Impulse: ReportLine(EStation::Helm, TEXT("I've got it. Impulse power is up."), Color, Turn); break;
-	case EShipSystem::Warp: ReportLine(EStation::Helm, TEXT("Warp power confirmed."), Color, Turn); break;
-	case EShipSystem::Sensors: ReportLine(EStation::Science, TEXT("Confirmed. Sensor power is up."), Color, Turn); break;
-	case EShipSystem::LifeSupport: ReportLine(EStation::Operations, TEXT("Life support has the extra power."), Color, Turn); break;
-	default: break;
+		if (Feed.Load == Load) { ReportLine(Feed.Post, Feed.Reply, Color, Turn); break; }
 	}
 }
 
@@ -1218,7 +1234,7 @@ void UShipSystemsComponent::DivertPower(EShipSystem To)
 	FeedTo = To;
 	UpdatePower(0.f);
 	CreditTransfer(To,Before);
-	ReportPower(To, Before, FString::Printf(TEXT("Diverting power to %s."), *SystemName(To).ToLower()));
+	ReportPower(To, Before, DivertCall(To));
 }
 
 void UShipSystemsComponent::BalancePower()

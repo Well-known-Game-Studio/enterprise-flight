@@ -122,6 +122,16 @@ def projection(line: Performance):
     """Return the tested instruction and sampling temperature together."""
     d = line.delivery
     actor = speaker(line.voice.seed, line.voice.bank)
+    if actor == 'Vivian' and d.tone == 'calm':
+        # Keep the address attached to the question. The generic rising
+        # direction can turn the name alone into a startled exclamation.
+        if d.act == 'question' and d.ending == 'rise' and re.match(
+                r'(helm|tactical|engineering|science|operations|communications),', line.spoken, re.I):
+            return ('Speak in English. Ask a colleague a quick professional question. '
+                    'Keep the name short and lift the final word slightly.'), .65
+        if d.act == 'readout' and re.search(r'\b(bearing|heading|course)\b.*\bmark\b', line.spoken, re.I):
+            return ('Speak in English. Give a quick navigational report. Even tempo, clear and confident. '
+                    'Read the numbers in groups.'), .65
     if actor == 'Ryan' and reassurance(line):
         return ('Speak in English. A professional officer. Reassure the pilot in a firm, '
                 'conversational voice. A short, quick reply.'), .48

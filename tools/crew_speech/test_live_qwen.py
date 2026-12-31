@@ -244,6 +244,33 @@ class LiveSpeech(unittest.TestCase):
             process(job, self.cache, chunks)
             (self.cache / (self.key + '.pcm')).unlink()
 
+    def test_addressed_question_and_grouped_bearing(self):
+        row = dict(seed=2291139593, bank='f', species='Vulcan', style='precise', tone='calm')
+        question = plan(dict(row, text='Helm, can you bring us any closer?'))
+        bearing = plan(dict(row, text='Bearing 014, mark 006.'))
+        self.assertIn('colleague', direction(question))
+        self.assertIn('groups', direction(bearing))
+        self.assertEqual(bearing.spoken, 'Bearing zero one four, mark zero zero six.')
+        self.assertEqual(bearing.text, 'Bearing 014, mark 006.')
+        self.assertIsNone(projected_delivery(plan(dict(row, text='Bearing 014.'))))
+        self.assertIsNone(projected_delivery(plan(dict(row, tone='tense', text=question.text))))
+
+    def test_slow_decoder_adds_reserve_only_for_routine_speech(self):
+        for priority, seconds, immediate in [('1', .95, False), ('0', .95, True), ('1', .20, True)]:
+            job = self.request(priority)
+            live = job.with_suffix('.live')
+
+            def chunks(line):
+                yield BLOCK * 2
+                self.assertEqual(live.exists(), immediate and sys.platform != 'win32')
+                yield BLOCK * 2
+                self.assertEqual(live.exists(), sys.platform != 'win32')
+
+            with patch('worker.time.monotonic', side_effect=[0., seconds]):
+                process(job, self.cache, chunks)
+            self.assertEqual(self.target.read_bytes(), BLOCK * 4)
+            self.target.unlink()
+
     def test_alert_and_confirmations_use_context(self):
         def cue(words, act='report'):
             return plan(dict(seed=3856566712, bank='m', species='Vulcan', tone='calm',

@@ -91,6 +91,62 @@ struct FBridgeSpeechState
 	TArray<BridgeSpeech::FLine> Pending;
 	TMap<FString, int32> NextTake;
 	TMap<FString, FString> ForecastJobs;
+	struct FPrepared { FString Key, Payload; int32 Attempts = 0; };
+	TArray<FPrepared> Watch;
+	bool bGather = false;
+	double NextPrep = 0.;
+	int32 Missing = 0;
+
+	bool Submit(BridgeSpeech::FLine& Line, const FString& Payload, bool bWarm)
+	{
+		const bool bEmergency = Line.bEmergency;
+		const FString Suffix = FString(TEXT("-")) + FGuid::NewGuid().ToString();
+		const FString Stem = Queue / ((bWarm ? (bEmergency ? TEXT("2-") : TEXT("3-")) : bEmergency ? TEXT("0-") : TEXT("1-")) + Line.Key + Suffix);
+		if (!bWarm && !Line.bAside) { Line.Live = Stem + TEXT(".live"); }
+		Line.Failure = Stem + TEXT(".error");
+		IFileManager::Get().Delete(*Line.Failure);
+		Line.Job = Stem + TEXT(".job");
+		const FString Temp = Stem + TEXT(".tmp");
+		if (!FFileHelper::SaveStringToFile(Payload, *Temp, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM) ||
+			!IFileManager::Get().Move(*Line.Job, *Temp)) { return false; }
+		return true;
+	}
+
+	void PrepareNext(double Now)
+	{
+		if (Watch.IsEmpty() || Now < NextPrep || Budget.bBusy || bLaunchFailed) { return; }
+		NextPrep = Now + .25;
+		for (auto It = ForecastJobs.CreateIterator(); It; ++It)
+		{
+			if (!FPaths::FileExists(It.Value())) { It.RemoveCurrent(); }
+		}
+		// Only one background job at a time. A live order can displace one
+		// between decoder blocks. Retry it when idle, without looping on errors.
+		if (!ForecastJobs.IsEmpty()) { return; }
+		while (!Watch.IsEmpty())
+		{
+			auto& Entry = Watch[0];
+			const FString Leaf = Entry.Key + TEXT(".pcm");
+			const bool bReady = BridgeSpeech::HasClip(Cache / Leaf) || (!Bank.IsEmpty() && BridgeSpeech::HasClip(Bank / Leaf));
+			if (bReady || Entry.Attempts >= 2)
+			{
+				if (!bReady) { ++Missing; }
+				Watch.RemoveAt(0);
+				continue;
+			}
+			BridgeSpeech::FLine Line;
+			Line.Key = Entry.Key;
+			++Entry.Attempts;
+			if (EnsureWorker() && Submit(Line, Entry.Payload, true))
+			{
+				ForecastJobs.Add(Line.Key, Line.Job);
+				UE_LOG(LogTemp, Log, TEXT("CrewSpeech preparing %s"), *Line.Key);
+			}
+			return;
+		}
+		UE_LOG(LogTemp, Log, TEXT("CrewSpeech watch queue drained missing=%d"), Missing);
+	}
+
 	TFuture<TArray<uint8>> Read;
 	FString Reading, LastLine;
 	double LastAt = -10., End = 0., Pulse = 0., Resume = 0.;
@@ -149,6 +205,20 @@ FString UCrewSpeech::Response(const FCrewMember& Member, const FString& Text, in
 	const FString Manner = Style(Member);
 	const int32 Pick = (Take + (Manner == TEXT("precise") ? 1 : Manner == TEXT("warm") ? 2 :
 		Manner == TEXT("brisk") ? 3 : 0)) % 4;
+	if (Text == TEXT("Power balanced across all systems."))
+	{
+		static const TCHAR* const Options[] = {
+			TEXT("Power balanced across all systems."), TEXT("All systems back at balanced power."),
+			TEXT("Power's balanced again, Captain."), TEXT("Power's balanced.") };
+		return Options[Pick];
+	}
+	if (Text == TEXT("Shield power confirmed."))
+	{
+		static const TCHAR* const Options[] = {
+			TEXT("Shield power confirmed."), TEXT("Shield power is up."),
+			TEXT("I've got the extra power to shields."), TEXT("More power to shields. Confirmed.") };
+		return Options[Pick];
+	}
 	if (Text == TEXT("Grid stable. Conserve coolant and leave the safety limits engaged."))
 	{
 		static const TCHAR* const Options[] = {
@@ -310,6 +380,22 @@ void UCrewSpeech::Deinitialize()
 	Super::Deinitialize();
 }
 
+void UCrewSpeech::PrepareWatch(TFunctionRef<void()> Gather)
+{
+	if (!State || !State->Collect.IsEmpty() || FParse::Param(FCommandLine::Get(), TEXT("CrewVoiceOnDemand"))) { return; }
+	auto& S = *State;
+	if (!S.Bank.IsEmpty() && !FParse::Param(FCommandLine::Get(), TEXT("CrewVoicePrepare"))) { return; }
+	S.Watch.Reset();
+	S.Missing = 0;
+	TGuardValue<bool> Guard(S.bGather, true);
+	Gather();
+	if (S.Watch.IsEmpty()) { return; }
+	// Start loading weights now. Decoder work waits for idle frames.
+	S.EnsureWorker();
+	S.NextPrep = FApp::GetCurrentTime() + 1.5;
+	UE_LOG(LogTemp, Log, TEXT("CrewSpeech watch requests=%d"), S.Watch.Num());
+}
+
 uint64 UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool bEmergency, bool bWarm, FString* Caption, bool bAside, ECrewSpeechAct Act, uint64 ReplyTo)
 {
 	if (!State || Text.IsEmpty() || !Member.IsFit()) { return 0; }
@@ -398,6 +484,11 @@ uint64 UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool b
 		UE_LOG(LogTemp, Log, TEXT("CrewSpeech collected %s %s"), *Line.Key, *Tone);
 		return Line.Turn;
 	}
+	if (S.bGather && bWarm)
+	{
+		S.Watch.Add({Line.Key, Payload});
+		return 0;
+	}
 	const FString Leaf = Line.Key + TEXT(".pcm");
 	Line.bBank = !S.Bank.IsEmpty() && BridgeSpeech::HasClip(S.Bank / Leaf);
 	Line.File = (Line.bBank ? S.Bank : S.Cache) / Leaf;
@@ -458,15 +549,7 @@ uint64 UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool b
 			if (S.ForecastJobs.Contains(Line.Key) || S.ForecastJobs.Num() >= 4) { return 0; }
 		}
 		if (!S.EnsureWorker()) { return 0; }
-		const FString Suffix = FString(TEXT("-")) + FGuid::NewGuid().ToString();
-		const FString Stem = S.Queue / ((bWarm ? (bEmergency ? TEXT("2-") : TEXT("3-")) : bEmergency ? TEXT("0-") : TEXT("1-")) + Line.Key + Suffix);
-		if (!bWarm && !Line.bAside) { Line.Live = Stem + TEXT(".live"); }
-		Line.Failure = Stem + TEXT(".error");
-		IFileManager::Get().Delete(*Line.Failure);
-		Line.Job = Stem + TEXT(".job");
-		const FString Temp = Stem + TEXT(".tmp");
-		if (!FFileHelper::SaveStringToFile(Payload, *Temp, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM) ||
-			!IFileManager::Get().Move(*Line.Job, *Temp)) { return 0; }
+		if (!S.Submit(Line, Payload, bWarm)) { return 0; }
 		if (bWarm && !bEmergency)
 		{
 			S.ForecastJobs.Add(Line.Key, Line.Job);
@@ -626,10 +709,19 @@ bool UCrewSpeech::Pump(float DeltaTime)
 		auto* Wave = IsValid(Playing) ? Cast<USoundWaveProcedural>(Playing->GetSound()) : nullptr;
 		if (!Wave || Wave->GetAvailableAudioByteCount() == 0 || Now > S.End + 1.) { StopVoice(); S.Finished = S.End; }
 	}
+	// A slow live first line can consume most of the ordinary timeout.
+	// Give its answer a short window after the speaker actually finishes.
 	while (!S.Pending.IsEmpty() && Now - S.Pending[0].Start > (S.Pending[0].bEmergency ? 12. : 8.))
 	{
+		if (S.Pending[0].ReplyTo && S.Pending[0].ReplyTo == S.ForegroundTurn &&
+			(Playing || Now < S.Finished + 1.5)) { break; }
 		UE_LOG(LogTemp, Log, TEXT("CrewSpeech expired %s"), *S.Pending[0].Label);
 		S.Cancel(0);
+	}
+	if (Mode >= ECrewReports::Direct && !Playing && !Aside && S.Pending.IsEmpty() &&
+		Now >= S.Resume && Now >= S.Finished + .5)
+	{
+		S.PrepareNext(Now);
 	}
 	if (Now < S.Resume || S.Pending.IsEmpty()) { return true; }
 	const auto& Line = S.Pending[0];

@@ -45,6 +45,7 @@ def process(job, cache, render):
     active = temp
     size = 0
     audible = False
+    started = time.monotonic()
     try:
         with temp.open('wb') as f:
             for block in render(line):
@@ -61,6 +62,11 @@ def process(job, cache, render):
                     if speculative and waiting == job:
                         # Leave a slice of GPU time between background blocks.
                         time.sleep(.06)
+                # A slow first block can leave a gap in the middle of a conversation.
+                # Hold one more block in reserve for routine calls only. The model
+                # may finish a short reply first, in which case the cache wins.
+                if not size and job.name.startswith('1-') and time.monotonic() - started > PREBUFFER / RATE:
+                    prebuffer = 2 * PREBUFFER
                 size += len(block)
                 if len(block) % 2 or size > RATE * 48:
                     raise ValueError('invalid chunk')

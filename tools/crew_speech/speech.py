@@ -192,9 +192,17 @@ def normalize(text):
     text = re.sub(r'\bCmdr\.', 'Commander', text, flags=re.I)
     text = re.sub(r'\bLt\.', 'Lieutenant', text, flags=re.I)
     text = re.sub(r'\bU\.?S\.?S\.?\s+', 'U S S ', text)
-    text = re.sub(r'\bNCC[- ](\d+)(?:-([A-Z]))?\b',
-                  lambda m: 'N C C ' + ' '.join(DIGITS[int(n)] for n in m[1]) +
-                  (' ' + m[2] if m[2] else ''), text)
-    text = re.sub(r'\b(bearing|heading|course) (\d{3})\b',
-                  lambda m: m[1] + ' ' + ' '.join(DIGITS[int(n)] for n in m[2]), text, flags=re.I)
+    def digits(value):
+        return ' '.join(DIGITS[int(n)] for n in value)
+
+    text = re.sub(r'\b(NCC|NX)[- ]([0-9]+)(?:-([A-Z]))?\b',
+                  lambda m: ' '.join(m[1]) + ' ' + digits(m[2]) +
+                  (' ' + m[3] if m[3] else ''), text)
+    text = re.sub(r'\b(EPS|RCS|EVA|ECM|EMH)\b', lambda m: ' '.join(m[1]), text)
+    text = re.sub(r'\b(bearing|heading|course) ([0-9]{3})\b(?:(,? mark )([0-9]{1,3})\b)?',
+                  lambda m: m[1] + ' ' + digits(m[2]) + (m[3] + digits(m[4]) if m[3] else ''),
+                  text, flags=re.I)
+    text = re.sub(r'\b(warp(?: factor)?) ([0-9])(?:\.([0-9]+))?\b(?!\.[0-9])',
+                  lambda m: m[1] + ' ' + digits(m[2]) + (' point ' + digits(m[3]) if m[3] else ''),
+                  text, flags=re.I)
     return re.sub(r'(?<=\d)%', ' percent', text)

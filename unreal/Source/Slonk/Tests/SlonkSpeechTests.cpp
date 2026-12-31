@@ -190,6 +190,11 @@ bool FBridgePersonalityTest::RunTest(const FString&)
 	for (int32 Take = 0; Take < 4; ++Take)
 	{
 		Versions.Add(UCrewSpeech::Response(M, Report, Take));
+		const FString Feed = UCrewSpeech::Response(M, TEXT("Shield power confirmed."), Take);
+		TestTrue(TEXT("confirmation describes power, never readiness"), Feed.Contains(TEXT("power")) &&
+			Feed.Contains(TEXT("shield")) && !Feed.Contains(TEXT("shields up")));
+		TestNotEqual(TEXT("vary adjacent confirmations"), Feed,
+			UCrewSpeech::Response(M, TEXT("Shield power confirmed."), (Take + 1) % 4));
 		const FString Value = TEXT("Port shields at 17%. Deck 8.");
 		TestEqual(TEXT("numbers preserved"), UCrewSpeech::Response(M, Value, Take), Value);
 	}
@@ -281,7 +286,13 @@ void RunBridgeCue(UShipSystemsComponent* Systems, int32 Index)
 		{ D::Science, .3f, .7f, false, TEXT("The signal is steady again."), false, ECrewSpeechAct::Recovery },
 		{ D::Helm, .3f, .7f, false, TEXT("The signal is steady again."), false, ECrewSpeechAct::Recovery },
 		{ D::Helm, .76f, .5f, false, TEXT("We're losing the signal."), false, ECrewSpeechAct::Report },
-		{ D::Science, .76f, .5f, false, TEXT("We're losing the signal."), false, ECrewSpeechAct::Report }
+		{ D::Science, .76f, .5f, false, TEXT("We're losing the signal."), false, ECrewSpeechAct::Report },
+		{ D::Science, .35f, .65f, false, TEXT("Helm, can you bring us any closer?"), false, ECrewSpeechAct::Question },
+		{ D::Helm, .32f, .62f, false, TEXT("I can get you another hundred meters."), false, ECrewSpeechAct::Acknowledgement },
+		{ D::Science, .28f, .6f, false, TEXT("Bearing 014, mark 006."), false, ECrewSpeechAct::Readout },
+		{ D::Engineering, .45f, .6f, false, TEXT("We've lost the port EPS relay."), false, ECrewSpeechAct::Report },
+		{ D::Tactical, .34f, .65f, false, TEXT("Can we still go to warp?"), false, ECrewSpeechAct::Question },
+		{ D::Engineering, .32f, .6f, false, TEXT("Yes. I can give you warp 3.5."), false, ECrewSpeechAct::Acknowledgement }
 	};
 	if (Index < 0 || Index >= int32(UE_ARRAY_COUNT(Cues))) { return; }
 	const auto& Cue = Cues[Index];

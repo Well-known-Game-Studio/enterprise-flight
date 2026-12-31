@@ -1,6 +1,6 @@
 # Local bridge speech
 
-R164 is an opt-in source-build experiment for a trusted checkout. It uses the game's existing crew and bridge messages. It does not replace the captain's speech recognition, send dialogue to a service or bundle Python or model weights with the game. Shipping, dedicated servers, commandlets and runs with `-NoSound` skip the worker.
+R165 is an opt-in feature for playtesting in a trusted source checkout. It uses the game's existing crew and bridge messages. It does not replace the captain's speech recognition, send dialogue to a service or bundle Python or model weights with the game. Shipping, dedicated servers, commandlets and runs with `-NoSound` skip the worker.
 
 ## Set up
 
@@ -20,6 +20,31 @@ cp SHA256SUMS "$root/"
 
 Add `-CrewVoiceRoot="$HOME/SlonkVoices"` to the Development editor's `-game` command. This runs the environment's interpreter with the repository worker. Use only a directory you trust. To disable it, remove the flag. Windows uses `.venv/Scripts/python.exe` and still needs native validation. Check frontend, voice and model distribution rights before packaging.
 
+## R165 playtest
+
+Use a Development build and a separate test save. [Kokoro setup](#set-up) runs locally on CPU. For the more expressive voices on Apple Silicon, use the [MLX setup](#offline-bank-comparison-on-apple-silicon) and select `-CrewVoiceModel=qwen`. The captain's microphone can stay off. The following drills use typed orders and developer cues. They change ship settings, so keep them away from a campaign save.
+
+### On a new watch
+
+1. Launch with `-game -CrewVoiceRoot=<absolute root> -CrewVoiceModel=qwen` and set crew reports to Direct or All. Assigning a crew starts a local worker. It prioritizes red alert and prepares yellow alert, stand-down, balanced power, and seven power transfers with replies from the receiving stations. An officer taking over a post refreshes the list. The game resolves the actual on-duty officer, tone, wording and next take without advancing the conversation, changing the log or issuing orders.
+2. While the bridge is quiet, background requests run one at a time. Live orders and alarms take priority. The Qwen frame budget pauses speculative work under sustained load. A displaced line can be retried once. Completed clips survive restarts in the bounded game cache. Check for `CrewSpeech watch queue drained missing=0` for the routine list. Red alert runs separately. A fresh roster may use different voices even for familiar names.
+3. For a repeatable preparation run on a slow machine, add `-nullrhi -CrewVoiceUnthrottled -NoMicrophone -SlonkScript=<absolute path to watch-prepare.txt>` to the game launch. This disables rendering for this run. It waits a minute, then exits. Check the log and repeat if the machine needs longer. Keep sound enabled. Remove those flags for regular play.
+4. Restart with the same save, voice settings and cache. Run `-NoMicrophone -SlonkScript=<absolute path to watch-conversation.txt>`. Listen for engineering and station handoffs, a science and helm exchange, a bearing with elevation, an EPS failure, a warp limit and both alerts. Use a fresh cache for live synthesis measurements. Repeating a cue can use the cache. Check `CrewSpeech play` hits, misses, delays and sources, plus any expired lines, stream starvation or mixer underruns.
+
+For a device recording in a Mac Development editor run, add `-CrewMixDeviceTest -NoMicrophone -CrewMixTest=69` to step 4. Recording starts on the first spoken request. The log gives the sample rate and channel count for `Saved/BridgeMix.f32`. Use a separate user directory for each comparison so that the second run preserves the first recording. Copy the same test save and prepared clip cache into that directory if you want the same cast and timings.
+
+### Controls and limitations
+
+- `-CrewVoiceOnDemand` skips the automatic routine list and avoids loading a model for a fully cached crew. A missing red alert still has priority. Off suppresses voice requests. Emergencies skips routine calls. Direct skips asides.
+- A named bank retains its low-load behavior. Add `-CrewVoicePrepare` alongside `-CrewVoiceBank=Watch` to load the fallback model and fill missing routine lines in the game cache. The bank remains read-only. Silent collection and on-demand mode take precedence.
+- Qwen revision 8 and Kokoro revision 5 spell out navigational marks, fractional warp factors, NX registries and common abbreviations only for speech. Captions keep the original technical notation. Rebuild older Qwen banks for the new revision. A legacy flat Kokoro bank must be regenerated explicitly to pick up changed readings.
+- When a routine reply takes more than 690 ms to produce its first audio block, the worker buffers up to one extra block before playback. This trades a little start latency for continuity. Emergency calls keep the short buffer.
+- The game never infers that a weapon is ready or shields are raised from a power transfer. It only adds a confirmation if the system actually gained power and is intact. Live synthesis can still miss a deadline. The bridge log remains available.
+
+### Mac playtest result
+
+With a clean cache for the test crew, the preparation run with rendering disabled filled 18 clips in about 28 seconds. After a restart the rendered game reused 12 prepared lines, synthesized six new lines and played both alerts from cache. At 110% pace, median start delay for standalone or opening lines was 90 ms cached and 1.54 seconds live. All six handoffs were between 131 and 324 ms in the mix. All 18 lines were present. The speech stream had no underruns, though the audio device logged six. These are measurements for one roster and machine. Sustained low frame rates can leave a watch partly prepared during ordinary gameplay.
+
 ## R164 rehearsals and degrees of fear
 
 An officer under increasing stress now moves through tense, worried and anxious delivery. Resolve shifts both escalation thresholds. Worry begins at `0.52 + 0.23 × resolve` and panic at `0.77 + 0.12 × resolve`, with both inputs normalized to 0–1. Emergency orders still take precedence. The speech mixer gives worried officers the same short handoff as tense officers. Kokoro has a new contour for this level. Qwen uses speaker-specific direction.
@@ -30,8 +55,8 @@ Qwen revision 7 keeps the same sampling seed across repeated takes of projected 
 
 Use the Apple Silicon setup below and a development build. This opt-in workflow uses local speech data and the existing Python installation for any live fallback. Keep the same crew save in separate rehearsal and playback directories. The example scripts change alert and power settings. Use disposable copies for testing.
 
-1. Launch with `-game -CrewVoiceRoot=<absolute root> -CrewVoiceModel=qwen -CrewVoiceCollect -SlonkScript=<absolute path to rehearsal.txt>` and reports set to All. The game writes exact requests, including predictions, to `Saved/CrewSpeech/qwen/7/requests` in the rehearsal directory. It suppresses crew audio and starts no model. This flag also works during a custom rehearsal. Each request contains text, seed, voice pool, species, style, tone, take and optional speech act. These files can include private dialogue. Keep them local and omit the flag during normal play.
-2. After exiting, set `requests` to that directory. Run the command below in this tools directory. The builder verifies each file against its runtime key. The result goes under `$root/Banks/Watch/qwen/7`. A second run skips valid clips and loads no model if everything is ready. Use `--replace` to deliberately regenerate selected clips.
+1. Launch with `-game -CrewVoiceRoot=<absolute root> -CrewVoiceModel=qwen -CrewVoiceCollect -SlonkScript=<absolute path to rehearsal.txt>` and reports set to All. The game writes exact requests, including predictions, to `Saved/CrewSpeech/qwen/8/requests` in the rehearsal directory. It suppresses crew audio and starts no model. This flag also works during a custom rehearsal. Each request contains text, seed, voice pool, species, style, tone, take and optional speech act. These files can include private dialogue. Keep them local and omit the flag during normal play.
+2. After exiting, set `requests` to that directory. Run the command below in this tools directory. The builder verifies each file against its runtime key. The result goes under `$root/Banks/Watch/qwen/8`. A second run skips valid clips and loads no model if everything is ready. Use `--replace` to deliberately regenerate selected clips.
 
 ```sh
 "$root/mlx/bin/python" -B bank.py qwen "$root" "$requests" --bank Watch
@@ -237,7 +262,7 @@ Use the editor recording setup below with `delivery.txt`, `-CrewMixTest=49` and 
 - Human, Vulcan, Klingon, Andorian, Tellarite, Orion, Romulan and Caitian profiles alter resonance, pace or articulation. Unlisted species use the neutral treatment. Presets do not change roster generation or assign an accent to a species.
 - Each routine line rotates through four takes per person and mood. The sequence restarts on launch. A single urgent reading permits preparing the tactical officer's red alert at startup. Priority stops routine playback and removes stale requests. An inference already running may finish before an uncached warning can be rendered.
 - A local process writes 24 kHz mono PCM atomically. Unreal reads audio on a background thread and plays it through the game mixer. The queue holds up to three lines. Stale replies expire after eight seconds, alerts after twelve. Push-to-talk has priority over playback. During automatic listening, microphone input is silenced while crew speak. This is half duplex and has no acoustic echo cancellation.
-- Local request files contain dialogue. The persistent clip cache under `Saved/CrewSpeech/kokoro/4/clips` is bounded to 96 MiB by creation time. Delete the cache with the game closed to forget the audio. Bump the cache version when replacing weights or changing the render recipe.
+- Local request files contain dialogue. The persistent clip cache under `Saved/CrewSpeech/kokoro/5/clips` is bounded to 96 MiB by creation time. Delete the cache with the game closed to forget the audio. Bump the cache version when replacing weights or changing the render recipe.
 
 ## R155 crew timing and a second voice model
 

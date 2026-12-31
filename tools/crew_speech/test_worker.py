@@ -139,6 +139,15 @@ class TestBridgeRenderer(unittest.TestCase):
         self.assertEqual(normalize("NCC-1701-A"), "N C C one seven zero one A")
         self.assertEqual(normalize("Deck 14, 3.2 seconds."), "Deck 14, 3.2 seconds.")
 
+    def test_bridge_readings(self):
+        self.assertEqual(normalize("NX-01. Bearing 014, mark 006."),
+                         "N X zero one. Bearing zero one four, mark zero zero six.")
+        self.assertEqual(normalize("Course 192 mark 07, warp factor 9.05."),
+                         "Course one nine two mark zero seven, warp factor nine point zero five.")
+        self.assertEqual(normalize("EPS, RCS. Warp 3.5."), "E P S, R C S. Warp three point five.")
+        self.assertEqual(normalize("Mark 006. Deck 012. STEPS. Warp 10. Hold for my mark."),
+                         "Mark 006. Deck 012. STEPS. Warp 10. Hold for my mark.")
+
     def test_contour(self):
         text = "kˈæptən, ʃˈiːldz."
         for tone in READINGS:

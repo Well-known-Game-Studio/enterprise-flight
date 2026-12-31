@@ -23,6 +23,8 @@ public:
 	// Only pass actual roster members, never names inferred from incoming transmissions.
 	uint64 Speak(const FCrewMember& Member, const FString& Text, bool bEmergency, bool bWarm = false, FString* Caption = nullptr,
 		bool bAside = false, ECrewSpeechAct Act = ECrewSpeechAct::Auto, uint64 ReplyTo = 0);
+	// Resolve predictions synchronously. Only serialized requests survive a watch change.
+	void PrepareWatch(TFunctionRef<void()> Gather);
 	static float Handoff(const FString& Tone, bool bSameSpeaker, bool bEmergency, bool bReply = false);
 	static bool AllowAside(bool bAlarm, bool bOccupied, bool bSameSpeaker, double Age);
 	static FString Style(const FCrewMember& Member);
