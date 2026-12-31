@@ -1,4 +1,5 @@
 #include "StarshipHUD.h"
+#include "SlonkSettings.h"
 #include "CloakContact.h"
 #include "ContactWatch.h"
 #include "FleetCompany.h"
@@ -27,6 +28,9 @@
 #include "RHI.h"
 #include "EngineUtils.h"
 #include "PlanetBody.h"
+#include "Camera/CameraTypes.h"
+#include "Engine/LocalPlayer.h"
+#include "SceneView.h"
 #include "SpaceTarget.h"
 #include "BeltField.h"
 #include "SpaceVessel.h"
@@ -121,6 +125,7 @@ void AStarshipHUD::DrawHUD()
 	const APersonPawn* Person = Cast<APersonPawn>(PlayerOwner->GetPawn());
 	if (!Ship && !Person) { return; }
 	TakeAlert(Ship);
+	if (Ship) { TurnCorner(*Ship, FMath::Min((float)FApp::GetDeltaTime(), 0.1f)); }
 
 	// Here only what goes with things in the view: the reticle, the markers, the map. The figures are the flight
 	// display's (Read), and it says what of the screen it covers. Both measure as the widgets do.
@@ -131,8 +136,9 @@ void AStarshipHUD::DrawHUD()
 		TArray<FSlateRect> Covers; D->Covers(Covers);
 		for (const FSlateRect& R : Covers) { Taken.Add(FBox2D(FVector2D(R.Left, R.Top) * UIScale, FVector2D(R.Right, R.Bottom) * UIScale)); }
 	}
-	Reserved = Taken.Num();
+	Reserved = Taken.Num(); Parts = Taken; Marks.Reset(); MarksAt = GFrameCounter;
 	DrawReticle(UIScale);
+	if (Ship) { DrawHelm(*Ship, UIScale); }
 
 	if (Ship && Ship->Weapons && Ship->Weapons->LockedTarget && SlonkCloak::CanTrack(Ship->Weapons->LockedTarget))
 	{
@@ -154,7 +160,113 @@ void AStarshipHUD::DrawHUD()
 	if (Person && Person->IsAboard()) { return; }
 	const AActor* From = Ship ? (const AActor*)Ship : Person;
 	if (bShowNavMarkers) { DrawNavMarkers(From, UIScale); }
-	if (bShowMinimap) { DrawMinimap(From, UIScale); }
+	if (bShowMinimap && (!Ship || Corner.Now() == ECornerTab::Map)) { DrawMinimap(From, UIScale); }
+}
+
+void AStarshipHUD::TurnCorner(const AStarshipPawn& Ship, float Dt)
+{
+	uint32 Fresh = 0, Needs = 0; CornerLook -= Dt;
+	if (CornerLook <= 0.f)
+	{
+		CornerLook = 0.25f; SlonkCorner::Tend(Ship); TArray<SlonkCorner::FNeed> Now = SlonkCorner::Needs(Ship);
+		for (const SlonkCorner::FNeed& N : Now) { if (!CornerNeeds.Contains(N)) { Fresh |= FCornerTurn::Bit(N.Tab); } }
+		CornerNeeds = MoveTemp(Now);
+	}
+	for (const SlonkCorner::FNeed& N : CornerNeeds) { Needs |= FCornerTurn::Bit(N.Tab); }
+	const UGameInstance* GI = GetGameInstance(); const USlonkSettingsSubsystem* Set = GI ? GI->GetSubsystem<USlonkSettingsSubsystem>() : nullptr;
+	Corner.Tick(Dt, Needs, !Set || Set->DoesCornerTurn(), Fresh);
+}
+
+void AStarshipHUD::ReadCorner(FCornerReadout& Out)
+{
+	AStarshipPawn* Ship = PlayerOwner ? Cast<AStarshipPawn>(PlayerOwner->GetPawn()) : nullptr;
+	Out.bUp = bShowMinimap; Out.bTabs = Ship != nullptr; Out.Tab = Ship ? Corner.Now() : ECornerTab::Map;
+	if (!Out.bUp || !Ship) { return; }
+	for (int32 t = 0; t < (int32)ECornerTab::Count; ++t) { if (Corner.Calls((ECornerTab)t)) { Out.Calls |= FCornerTurn::Bit((ECornerTab)t); } }
+	CornerPlaces.Turn(Out.Tab); SlonkCorner::Read(*Ship, Out.Tab, Out);
+}
+
+double AStarshipHUD::UnitScale() const { return ViewForTest ? 1.0 : FMath::Max(UWidgetLayoutLibrary::GetViewportScale(this), 0.3f); }
+
+AStarshipHUD::FViewNow AStarshipHUD::ViewNow() const
+{
+	if (ViewForTest) { return *ViewForTest; }
+	FViewNow V; if (!PlayerOwner) { return V; }
+	int32 W = 0, H = 0; PlayerOwner->GetViewportSize(W, H); if (W > 0 && H > 0) { V.Size = FVector2D(W, H); }
+	PlayerOwner->GetPlayerViewPoint(V.Eye, V.Look);
+	FMinimalViewInfo Camera; if (const APlayerCameraManager* M = PlayerOwner->PlayerCameraManager) { Camera = M->GetCameraCacheView(); Camera.FOV = M->GetFOVAngle(); }
+	const ULocalPlayer* Player = PlayerOwner->GetLocalPlayer(); V.Focal = FocalFor(Camera, Player ? (int32)Player->AspectRatioAxisConstraint.GetValue() : (int32)AspectRatio_MaintainYFOV, V.Size);
+	return V;
+}
+
+double AStarshipHUD::FocalFor(FMinimalViewInfo Camera, int32 Axis, const FVector2D& Size)
+{
+	Camera.FOV = FMath::Clamp(Camera.FOV, 5.f, 170.f); const FIntRect Whole(0, 0, FMath::Max((int32)Size.X, 1), FMath::Max((int32)Size.Y, 1));
+	FSceneViewProjectionData P; P.SetViewRectangle(Whole); FMinimalViewInfo::CalculateProjectionMatrixGivenViewRectangle(Camera, (EAspectRatioAxisConstraint)Axis, Whole, P);
+	return P.ProjectionMatrix.M[0][0] * Whole.Width() * 0.5;
+}
+
+FVector AStarshipHUD::WayAt(const FVector2D& Px) const
+{
+	const FViewNow V = ViewNow(); const FVector2D Off = Px - V.Size * 0.5;
+	return V.Look.RotateVector(FVector(V.Focal, Off.X, -Off.Y).GetSafeNormal());
+}
+
+bool AStarshipHUD::SeenAt(const FVector& Where, FVector2D& OutPx) const
+{
+	const FViewNow V = ViewNow(); const FVector L = V.Look.UnrotateVector(Where - V.Eye);
+	if (L.X <= 1.0e-6 * L.Size()) { return false; }
+	OutPx = V.Size * 0.5 + FVector2D(L.Y, -L.Z) * (V.Focal / L.X); return true;
+}
+
+AActor* AStarshipHUD::ThingAt(const FVector2D& Px)
+{
+	// What is written on the glass comes before what is behind it: the marks, the nearest of them to the pointer; then their names.
+	const bool bDrawn = IsDrawn(); const double Large = 40.0 * UnitScale(); AActor* Best = nullptr; double Least = 1.0;
+	if (bDrawn)
+	{
+		for (const FNavMark& M : Marks)
+		{
+			// (What is seen for itself, as large as that, is no mark: what the eye meets there is found below.)
+			if (!M.Of.IsValid() || M.Reach > Large) { continue; }
+			const double Off = FVector2D::Distance(Px, M.At) / FMath::Max(M.Reach, 1.0); if (Off <= Least) { Least = Off; Best = M.Of.Get(); }
+		}
+		if (Best) { return Best; }
+		for (const FNavMark& M : Marks) { if (M.Of.IsValid() && M.Name.bIsValid && M.Name.IsInside(Px)) { return M.Of.Get(); } }
+		if (IsOnDisplay(Px)) { return nullptr; }
+	}
+	// Then the things themselves: the first that the eye meets that way. (Without the marks a ship is as large as one would be.)
+	const FViewNow V = ViewNow(); const FVector Way = WayAt(Px); double First = TNumericLimits<double>::Max(), Deep = 0.0, Down = 0.0; AActor* Under = nullptr;
+	for (const FNavObject& O : GetNavObjects())
+	{
+		if (!O.Actor || O.Kind == ENavObjectKind::Belt || O.Kind == ENavObjectKind::Nebula) { continue; }
+		const bool bGlobe = O.Kind == ENavObjectKind::Star || O.Kind == ENavObjectKind::Planet || O.Kind == ENavObjectKind::Moon;
+		const FVector To = O.Actor->GetActorLocation() - V.Eye; const double Dist = To.Size(), Along = FVector::DotProduct(To, Way), Looks = V.Focal * O.RadiusCm / FMath::Max(Dist, 1.0);
+		// (A ship with a mark has been asked for by it. One without, that the captain has put away the marks of, is only there where she can be seen.)
+		if (!bGlobe && bDrawn && bShowNavMarkers && (Looks < 4.0 * UnitScale() || Marks.ContainsByPredicate([&](const FNavMark& M) { return M.Of == O.Actor && M.Reach <= Large; }))) { continue; }
+		// Near by, she is as she is built, and past her on every side is the sky.
+		if (const ASpaceVessel* Ship = bGlobe || Looks <= Large ? nullptr : Cast<ASpaceVessel>(O.Actor)) { const double Meets = Ship->MeetsHull(V.Eye, Way); if (Meets >= 0.0 && Meets < First) { First = Meets; Best = O.Actor; } continue; }
+		// (Down in a basin we are nearer to its middle than the world is wide: then it is all that is below us, and above is the sky.)
+		if (Dist <= O.RadiusCm) { if (bGlobe && Along > 0.0) { Under = O.Actor; Deep = Dist; Down = Along; } continue; }
+		const double Reach = bGlobe ? O.RadiusCm : FMath::Max(O.RadiusCm, Dist * 12.0 * UnitScale() / V.Focal);
+		if (Along <= 0.0 || (To - Way * Along).Size() > Reach) { continue; }
+		const double Meets = Along - FMath::Sqrt(FMath::Max(Reach * Reach - (To - Way * Along).SizeSquared(), 0.0));
+		if (Meets < First) { First = Meets; Best = O.Actor; }
+	}
+	if (!Under || !Best) { return Under ? Under : Best; }
+	// (A ship that way is before the ground, or she is on the far side of all of it: how much nearer to its middle does the way to her go?)
+	const double To = FMath::Min(First, Down), Low = FMath::Sqrt(FMath::Max(Deep * Deep - 2.0 * To * Down + To * To, 0.0));
+	return (Best->IsA<ASpaceVessel>() || Best->IsA<AStarshipPawn>()) && Deep - Low < 1.0e6 ? Best : Under;
+}
+
+void AStarshipHUD::DrawHelm(const AStarshipPawn& Ship, float UIScale)
+{
+	// Where her head is being brought to: an open cross, there till it is there.
+	if (!Ship.IsComingAbout() || Ship.GetNoseOn()) { return; }
+	const FVector Screen = Project(ViewNow().Eye + Ship.HeadingFor() * 1.0e7);
+	if (Screen.Z <= 0.f) { return; }
+	const float In = 6.f * UIScale, Out = 17.f * UIScale; const FLinearColor C(Accent.R, Accent.G, Accent.B, 0.95f);
+	for (const FVector2D& D : { FVector2D(1.0, 0.0), FVector2D(-1.0, 0.0), FVector2D(0.0, 1.0), FVector2D(0.0, -1.0) }) { DrawLine(Screen.X + D.X * In, Screen.Y + D.Y * In, Screen.X + D.X * Out, Screen.Y + D.Y * Out, C, 2.f); }
 }
 
 void AStarshipHUD::TakeAlert(const AStarshipPawn* Ship)
@@ -252,7 +364,12 @@ void AStarshipHUD::Read(FFlightReadout& Out)
 	ReadView(Ship, Person, Out);
 
 	Out.bMap = bShowMinimap && !(Person && Person->IsAboard());
-	if (Out.bMap) { Out.MapNote = FormatDistance(MapReachCm(Pawn)); }
+	Out.bTabs = Ship != nullptr;
+	if (Out.bMap)
+	{
+		const ECornerTab Tab = Ship ? Corner.Now() : ECornerTab::Map;
+		if (Tab == ECornerTab::Map) { Out.MapNote = FormatDistance(MapReachCm(Pawn)); } else { Out.MapName = SlonkCorner::TabName(Tab); Out.MapNote = SlonkCorner::Note(*const_cast<AStarshipPawn*>(Ship), Tab); }
+	}
 	if (!(Person && Person->IsAboard()) && bShowNavMarkers) { Out.Course = CourseLine(Pawn); Out.CourseColor = NavTargetColor(); }
 	if (Ship && Ship->WarpDrive && Ship->WarpDrive->GetState() == EWarpState::Charging) { Out.Charge = Ship->WarpDrive->GetChargeProgress(); }
 }
@@ -666,11 +783,13 @@ void AStarshipHUD::ReadLoading(FLoadingReadout& Out) const
 		return;
 	}
 	const USlonkLoadSubsystem* Load = USlonkLoadSubsystem::Get(this);
-	Out.bOn = Load && !Load->IsInitialLoadDone();
+	Out.bOn = Load && Load->HasBegun() && !Load->IsInitialLoadDone();
 	if (!Out.bOn) { return; }
 	Out.Progress = Load->GetProgress(); Out.Elapsed = Load->GetElapsedSeconds(); Out.Done = Load->GetTasksDone(); Out.Total = Load->GetTasksTotal();
 	Out.Now = Load->GetCurrentLabel(); Out.Recent = Load->GetRecentLabels();
 }
+
+bool AStarshipHUD::IsLoading() const { FLoadingReadout L; ReadLoading(L); return L.bOn; }
 
 double AStarshipHUD::RangeTo(const FNavObject& O, const AActor* From, bool* bOver) const
 {
@@ -1147,18 +1266,17 @@ void AStarshipHUD::DrawNavMarkers(const AActor* Ship, float UIScale)
 	const float EdgeMargin = 36.f * UIScale;
 	NavTime += GetWorld()->GetDeltaSeconds();
 	Taken.Add(FBox2D(FVector2D(CX, CY) - FVector2D(14.f * UIScale), FVector2D(CX, CY) + FVector2D(14.f * UIScale)));   // (the reticle)
-	const float Fov = PlayerOwner && PlayerOwner->PlayerCameraManager ? PlayerOwner->PlayerCameraManager->GetFOVAngle() : 90.f;
-	const double FocalPx = CX / FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(Fov, 5.f, 170.f) * 0.5));
+	const double FocalPx = ViewNow().Focal;
 
 	// The marks are drawn as they are come to; their names after, those that matter most first, each where there is
 	// room for it.
-	struct FName_ { FString Text; FLinearColor Color; FVector2D At; float Off, Size; int32 Rank; double Dist; bool bTick; };
+	struct FName_ { FString Text; FLinearColor Color; FVector2D At; float Off, Size; int32 Rank; double Dist; bool bTick; int32 Mark; };
 	TArray<FName_> Names;
 	auto RankOf = [](const FNavObject& O) { switch (O.Kind) { case ENavObjectKind::Hostile: return 1; case ENavObjectKind::Stranger: case ENavObjectKind::Ship: return 2; case ENavObjectKind::Station: return 3; case ENavObjectKind::Planet: return 4; case ENavObjectKind::Star: return IsUnchartedStar(O) ? 9 : 5; case ENavObjectKind::Moon: return 6; case ENavObjectKind::Nebula: return 7; default: return 8; } };
 
 	for (const FNavObject& O : NavObjects)
 	{
-		const bool bIsNavTarget = NavTarget.IsValid() && O.Actor == NavTarget.Get();
+		const bool bIsNavTarget = NavTarget.IsValid() && O.Actor == NavTarget.Get(), bPointed = Pointed.IsValid() && O.Actor == Pointed.Get();
 		bool bOver = false; const double Dist = FVector::Dist(O.Location, ShipLoc), Range = RangeTo(O, Ship, &bOver);
 		if (bOver) { continue; }   // (the world under us wants no pointing out)
 		// Another system's planets and stations all project onto its star from here: only the star is marked.
@@ -1168,6 +1286,7 @@ void AStarshipHUD::DrawNavMarkers(const AActor* Ship, float UIScale)
 		// An uncharted sun of the catalogue is a fainter thing on the display until the ship has been there.
 		if (IsUnchartedStar(O)) { Color = FLinearColor(Color.R * 0.6f, Color.G * 0.6f, Color.B * 0.6f, Color.A * 0.75f); }
 		if (bIsNavTarget) { Color = NavTargetColor(); }
+		else if (bPointed) { Color = FLinearColor(1.f, 1.f, 1.f, 1.f); }
 
 		// Project; Project() returns Z > 0 when in front of the camera.
 		const FVector Screen = Project(O.Location);
@@ -1192,13 +1311,16 @@ void AStarshipHUD::DrawNavMarkers(const AActor* Ship, float UIScale)
 			const float S = bDisc ? (float)Body : FMath::Max((float)Body, (bIsNavTarget ? 14.f : 8.f) * UIScale);
 			if (!bDisc)
 			{
-				const float Thick = bIsNavTarget ? 2.5f : 1.f;
+				const float Thick = bIsNavTarget ? 2.5f : bPointed ? 2.f : 1.f;
 				DrawLine(Screen.X - S, Screen.Y, Screen.X, Screen.Y - S, Color, Thick);
 				DrawLine(Screen.X, Screen.Y - S, Screen.X + S, Screen.Y, Color, Thick);
 				DrawLine(Screen.X + S, Screen.Y, Screen.X, Screen.Y + S, Color, Thick);
 				DrawLine(Screen.X, Screen.Y + S, Screen.X - S, Screen.Y, Color, Thick);
 			}
 			float Off = S + 5.f * UIScale;
+			// (Under the pointer a world has a ring, as a mark has its own.)
+			if (bPointed && bDisc && !bIsNavTarget) { DrawCircle(Screen.X, Screen.Y, S + 6.f * UIScale, FLinearColor(1.f, 1.f, 1.f, 0.7f), 64, 1.5f); }
+			Marks.Add({ O.Actor, At, FMath::Max(S, 13.f * UIScale) });
 			if (!bLarge) { Taken.Add(FBox2D(At - FVector2D(S), At + FVector2D(S))); }
 			if (bIsNavTarget)
 			{
@@ -1215,7 +1337,7 @@ void AStarshipHUD::DrawNavMarkers(const AActor* Ship, float UIScale)
 				}
 				Off = R + 10.f * UIScale;
 			}
-			Names.Add({ FString::Printf(TEXT("%s   %s"), *O.Label, *FormatDistance(Range)), Color, At, Off, (bIsNavTarget ? 14.f : 11.5f) * UIScale, bIsNavTarget ? 0 : RankOf(O), Dist, IsScanned(O) });
+			Names.Add({ FString::Printf(TEXT("%s   %s"), *O.Label, *FormatDistance(Range)), Color, At, Off, (bIsNavTarget ? 14.f : 11.5f) * UIScale, bIsNavTarget || bPointed ? 0 : RankOf(O), Dist, IsScanned(O), Marks.Num() - 1 });
 			continue;
 		}
 
@@ -1246,6 +1368,7 @@ void AStarshipHUD::DrawNavMarkers(const AActor* Ship, float UIScale)
 			}
 		}
 		Taken.Add(FBox2D(P - FVector2D(A), P + FVector2D(A)));
+		Marks.Add({ O.Actor, P, FMath::Max(A, 13.f * UIScale) });
 		const FVector2D Perp(-Dir.Y, Dir.X);
 		if (bIsNavTarget)
 		{
@@ -1269,7 +1392,7 @@ void AStarshipHUD::DrawNavMarkers(const AActor* Ship, float UIScale)
 			DrawLine(L.X, L.Y, R.X, R.Y, Color, 1.5f);
 		}
 		// (Of the suns out of sight only those the ship has been to are named: the chart has the rest.)
-		if (bIsNavTarget || bEnemy || (O.Kind == ENavObjectKind::Star && !IsUnchartedStar(O))) { Names.Add({ FString::Printf(TEXT("%s   %s"), *O.Label, *FormatDistance(Range)), Color, P - Dir * A * 0.5f, A + 8.f * UIScale, (bIsNavTarget ? 14.f : 11.5f) * UIScale, bIsNavTarget ? 0 : 5, Dist, false }); }
+		if (bIsNavTarget || bEnemy || (O.Kind == ENavObjectKind::Star && !IsUnchartedStar(O))) { Names.Add({ FString::Printf(TEXT("%s   %s"), *O.Label, *FormatDistance(Range)), Color, P - Dir * A * 0.5f, A + 8.f * UIScale, (bIsNavTarget ? 14.f : 11.5f) * UIScale, bIsNavTarget ? 0 : 5, Dist, false, Marks.Num() - 1 }); }
 	}
 
 	Names.Sort([](const FName_& A, const FName_& B) { return A.Rank != B.Rank ? A.Rank < B.Rank : A.Dist < B.Dist; });
@@ -1277,9 +1400,16 @@ void AStarshipHUD::DrawNavMarkers(const AActor* Ship, float UIScale)
 	const FBox2D Within(FVector2D(Rim, Rim), FVector2D(Canvas->ClipX - Rim, Canvas->ClipY - Rim));
 	for (const FName_& N : Names)
 	{
-		if (!PlaceName(N.Text, N.Color, N.At, N.Off, N.Size, Within, N.Rank == 0) || !N.bTick) { continue; }
+		if (!PlaceName(N.Text, N.Color, N.At, N.Off, N.Size, Within, N.Rank == 0)) { continue; }
 		const FBox2D& B = Taken.Last();
+		if (Marks.IsValidIndex(N.Mark)) { Marks[N.Mark].Name = B; }
+		if (!N.bTick) { continue; }
 		DrawTick(B.Min.X + 4.f * UIScale, B.Max.Y + 3.f * UIScale, 7.f * UIScale, N.Color);
+	}
+	// (A world that fills the view has no mark: it is named where the pointer is on it.)
+	if (Pointed.IsValid() && !Marks.ContainsByPredicate([this](const FNavMark& M) { return M.Of == Pointed; }))
+	{
+		if (const FNavObject* O = NavObjects.FindByPredicate([this](const FNavObject& X) { return X.Actor == Pointed.Get(); })) { PlaceName(FString::Printf(TEXT("%s   %s"), *O->Label, *FormatDistance(RangeTo(*O, Ship))), FLinearColor::White, PointedAt, 22.f * UIScale, 11.5f * UIScale, Within, true); }
 	}
 }
 
@@ -1305,7 +1435,7 @@ void AStarshipHUD::DrawMinimap(const AActor* Ship, float UIScale)
 	}
 	// (Under its head, which the flight display draws.)
 	const float W = UFlightDisplay::MapW * UIScale, H = UFlightDisplay::MapH * UIScale;
-	const float X0 = Canvas->ClipX - W - UFlightDisplay::MapEdge * UIScale, Y0 = Canvas->ClipY - H - UFlightDisplay::MapEdge * UIScale;
+	const float X0 = Canvas->ClipX - W - (UFlightDisplay::MapEdge + UFlightDisplay::MapIn(Cast<AStarshipPawn>(Ship) != nullptr)) * UIScale, Y0 = Canvas->ClipY - H - UFlightDisplay::MapEdge * UIScale;
 	const float CX = X0 + W * 0.5f, CY = Y0 + H * 0.52f;
 	{
 		FCanvasTileItem Bg(FVector2D(X0, Y0), FVector2D(W, H), FLinearColor(0.f, 0.004f, 0.018f, 0.72f));
@@ -1391,6 +1521,8 @@ void AStarshipHUD::DrawMinimap(const AActor* Ship, float UIScale)
 		{
 			DrawCircle(P.X, P.Y, Dot + 5.f * UIScale, NavTargetColor(), 16, 2.f);
 		}
+		else if (Pointed.IsValid() && O.Actor == Pointed.Get()) { DrawCircle(P.X, P.Y, Dot + 4.f * UIScale, FLinearColor::White, 16, 1.5f); }
+		Marks.Add({ O.Actor, P, 9.f * UIScale });
 		Canvas->K2_DrawPolygon(nullptr, P, FVector2D(Dot, Dot), 12, Color);
 		if (bIsNavTarget || O.Kind == ENavObjectKind::Star || O.Kind == ENavObjectKind::Planet)
 		{

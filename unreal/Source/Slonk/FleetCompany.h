@@ -40,6 +40,8 @@ public:
 	bool InNeed() const;
 	/** Said to all who can hear, which is everybody at this star: whoever is best placed comes. Whether anybody does. */
 	bool Call();
+	/** That has just been said, and there is no saying it again for a moment. */
+	bool IsCalling() const { return Repeat > 0.f; }
 	/** One ship asked. Whether she comes. */
 	bool Ask(AProceduralStarship& Ship);
 

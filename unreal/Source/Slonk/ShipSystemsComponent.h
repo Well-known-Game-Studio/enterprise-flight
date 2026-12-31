@@ -219,11 +219,13 @@ public:
 	/** "the captain", or the rank and name of whoever has the conn. */
 	FString ConnName() const;
 	/** 0 to 1: how quick the officer at tactical is to see a thing for what it is (their junior, with them in sickbay). */
-	float WatchWits() const;
+	float WatchWits() const { return WitsAt(EStation::Tactical); }
+	/** The same of any station: the best there is at it of the two who stand it, and how well they are. */
+	float WitsAt(EStation Station) const;
 	/** Tests: how quick the watch is with no crew aboard to ask. */
 	float WitsForTest = 0.f;
 	/** The head of the department's, else the second's, whichever is fit to stand it; 0 with neither. */
-	static float WitsOf(const struct FCrewMember* Head, const struct FCrewMember* Second);
+	static float WitsOf(const struct FCrewMember* Head, const struct FCrewMember* Second, EStation Station = EStation::Tactical);
 	UFUNCTION(BlueprintPure, Category = "Ship") const FShipSystemState& GetSystem(EShipSystem System) const { return Systems[(int32)System]; }
 	UFUNCTION(BlueprintPure, Category = "Ship") EShipSystem GetRepairPriority() const { return RepairPriority; }
 	const TArray<FOfficer>& GetOfficers() const { return Officers; }

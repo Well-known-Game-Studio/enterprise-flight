@@ -83,23 +83,19 @@ double UTractorBeamComponent::GetRangeCm() const
 	return Target && GetOwner() ? FVector::Dist(Target->GetActorLocation(), GetOwner()->GetActorLocation()) : 0.0;
 }
 
+bool UTractorBeamComponent::CanHold(const AActor* A) const
+{
+	if (!A || !GetOwner() || A == GetOwner()) { return false; }
+	// Only things small enough to move: rocks, ships, stations.
+	if (!A->IsA<ASpaceVessel>() && !A->IsA<ASpaceTarget>()) { return false; }
+	// Not a hull away on a run (hidden, untargetable at its frozen place) or anything else out of sight.
+	return SlonkCloak::CanTrack(A) && !A->IsHidden() && A->ActorHasTag(ASpaceTarget::TargetableTag);
+}
+
 bool UTractorBeamComponent::Engage(AActor* NewTarget)
 {
 	AActor* Owner = GetOwner();
-	if (!NewTarget || !Owner || NewTarget == Owner)
-	{
-		return false;
-	}
-	// Only things small enough to move: rocks, ships, stations.
-	if (!NewTarget->IsA<ASpaceVessel>() && !NewTarget->IsA<ASpaceTarget>())
-	{
-		return false;
-	}
-	// Not a hull away on a run (hidden, untargetable at its frozen place) or anything else out of sight.
-	if (!SlonkCloak::CanTrack(NewTarget) || NewTarget->IsHidden() || !NewTarget->ActorHasTag(ASpaceTarget::TargetableTag))
-	{
-		return false;
-	}
+	if (!CanHold(NewTarget)) { return false; }
 	if (FVector::Dist(NewTarget->GetActorLocation(), Owner->GetActorLocation()) > MaxRangeCm)
 	{
 		return false;

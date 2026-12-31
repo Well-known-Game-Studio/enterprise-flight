@@ -125,6 +125,8 @@ namespace Lcars
 
 	/** Text: in capitals it is a label (CapsFont), else it is to be read (Font). */
 	UTextBlock* MakeText(UWidgetTree* Tree, const FString& Text, float Size, const FLinearColor& Color, bool bBold = true, bool bUpper = true);
+	/** Too long for its place it ends in three points. (The engine cuts by what clips the text, so it is to clip itself: else it runs on under what stands beside it.) */
+	SLONK_API UTextBlock* Cut(UTextBlock* T);
 	/** A filled block or pill. */
 	UBorder* MakeBlock(UWidgetTree* Tree, const FLinearColor& Color, const FVector4& Radii);
 	/** A block or pill to press, its label in black at its bottom right; OutLabel receives the text block. (A

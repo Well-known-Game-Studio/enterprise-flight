@@ -5,6 +5,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/HUD.h"
+#include "CornerDisplay.h"
 #include "StarshipHUD.generated.h"
 
 UENUM(BlueprintType)
@@ -62,6 +63,8 @@ public:
 	/** The figures as they are now, for the flight display. */
 	void Read(struct FFlightReadout& Out);
 	void ReadLoading(struct FLoadingReadout& Out) const;
+	/** The game is still being got ready, and the loading screen is up. */
+	bool IsLoading() const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HUD")
 	bool bShowHelp = true;
@@ -94,6 +97,49 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "HUD|Nav")
 	TWeakObjectPtr<AActor> NavTarget;
 
+	/** The ship that the captain is speaking to, as the corner display has it. */
+	TWeakObjectPtr<AActor> OnChannel;
+	/** Those that wait for an answer, and whose calls the captain has closed: each is on the list with the others till she has something new to say. */
+	TArray<TWeakObjectPtr<AActor>> HungUp;
+	/** Who stands where on the corner display's lists. */
+	FCornerPlaces CornerPlaces;
+	/** The corner display: the captain picks a tab. */
+	void PickTab(ECornerTab To) { bShowMinimap = true; Corner.Pick(To); }
+	/** What stands on the corner display now. */
+	void ReadCorner(FCornerReadout& Out);
+	const FCornerTurn& GetCorner() const { return Corner; }
+	class UScienceLogSubsystem* ScienceLog() const;
+
+	// ---- What is where in the view (in its pixels, from the top left)
+
+	/** The view that a frame is seen by. */
+	struct FViewNow { FVector Eye = FVector::ZeroVector; FRotator Look = FRotator::ZeroRotator; double Focal = 960.0; FVector2D Size = FVector2D(1920.0, 1080.0); };
+	FViewNow ViewNow() const;
+	/** How many of the view's pixels it is from the eye to the picture, for a camera and a window of that size: as the engine makes
+	 *  its picture (here it is the height that a field of view is kept for, and a broader window sees more to the sides). */
+	static double FocalFor(struct FMinimalViewInfo Camera, int32 Axis, const FVector2D& Size);
+	/** (The tests have no camera.) */
+	TOptional<FViewNow> ViewForTest;
+	/** What is there to be pointed at: a mark or its name, a dot on the map, a world itself. Null for the empty view. */
+	AActor* ThingAt(const FVector2D& Px);
+	/** The way through space that a place in the view is seen in. */
+	FVector WayAt(const FVector2D& Px) const;
+	/** Where in the view a place in space is seen; false when it is behind us. */
+	bool SeenAt(const FVector& Where, FVector2D& OutPx) const;
+	/** Under one of the display's own parts, as they were last drawn (put away, they are nowhere). */
+	bool IsOnDisplay(const FVector2D& Px) const { if (!IsDrawn()) { return false; } for (const FBox2D& B : Parts) { if (B.IsInside(Px)) { return true; } } return false; }
+	bool IsDrawn() const { return GFrameCounter <= MarksAt + 2; }
+	/** Pixels to a unit of the display's; and the window in those. */
+	double UnitScale() const;
+	FVector2D WindowUnits() const { return ViewNow().Size / FMath::Max(UnitScale(), 0.01); }
+	/** What the pointer is on, and where it is: marked, and named. */
+	TWeakObjectPtr<AActor> Pointed;
+	FVector2D PointedAt = FVector2D::ZeroVector;
+	/** A mark as it was last drawn. */
+	struct FNavMark { TWeakObjectPtr<AActor> Of; FVector2D At = FVector2D::ZeroVector; double Reach = 0.0; FBox2D Name = FBox2D(ForceInit); };
+	const TArray<FNavMark>& GetMarks() const { return Marks; }
+	void SetMarksForTest(const TArray<FNavMark>& In, const TArray<FBox2D>& InParts = {}) { Marks = In; Parts = InParts; MarksAt = GFrameCounter; }
+
 	UFUNCTION(BlueprintCallable, Category = "HUD|Nav") void ToggleNavMarkers() { bShowNavMarkers = !bShowNavMarkers; }
 	UFUNCTION(BlueprintCallable, Category = "HUD|Nav") void ToggleMinimap() { bShowMinimap = !bShowMinimap; }
 	UFUNCTION(BlueprintCallable, Category = "HUD|Nav") void CycleNavTarget();
@@ -125,6 +171,14 @@ public:
 	FLinearColor Warning = FLinearColor(1.f, 0.6f, 0.2f);
 
 private:
+	FCornerTurn Corner;
+	/** The corner is turned: once a frame, whatever is drawn. */
+	void TurnCorner(const AStarshipPawn& Ship, float Dt);
+	TArray<SlonkCorner::FNeed> CornerNeeds; float CornerLook = 0.f;
+	TArray<FNavMark> Marks; uint64 MarksAt = 0;
+	/** The display's own parts, as the marks were last drawn round them. */
+	TArray<FBox2D> Parts;
+	void DrawHelm(const class AStarshipPawn& Ship, float UIScale);
 	void GatherNavObjects(bool bForce = false);
 	void DrawNavMarkers(const AActor* Ship, float UIScale);
 	void ReadShip(const class AStarshipPawn& Ship, struct FFlightReadout& Out);
@@ -153,7 +207,6 @@ private:
 	bool IsScanned(const FNavObject& O) const;
 	/** A small tick mark: the object is catalogued. */
 	void DrawTick(float X, float Y, float Size, const FLinearColor& Color);
-	class UScienceLogSubsystem* ScienceLog() const;
 	void DrawCircle(float CX, float CY, float R, const FLinearColor& Color, int32 Segments = 32, float Thickness = 1.f);
 	void DrawEllipse(float CX, float CY, float RX, float RY, const FLinearColor& Color, int32 Segments = 48, float Thickness = 1.f);
 	void DrawArc(float CX, float CY, float R, float FromDeg, float ToDeg, const FLinearColor& Color, int32 Segments = 12, float Thickness = 1.f);

@@ -112,6 +112,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Starship|Weapons")
 	void StopPhasers();
 
+	/** Fire by order: for so many seconds, with nobody's hand on the trigger. */
+	void FirePhasersFor(float Seconds);
+
 	UFUNCTION(BlueprintCallable, Category = "Starship|Weapons")
 	bool FireTorpedo();
 
@@ -160,6 +163,8 @@ private:
 	TArray<TObjectPtr<APhaserBeam>> ActiveBeams;
 
 	bool bPhasersFiring = false;
+	/** Seconds left of an ordered burst (none: the trigger is held). */
+	float Burst = 0.f;
 	float PhaserEnergy = 1.f;
 	/** Seconds of reload left per tube. */
 	TArray<float> TubeTimers;

@@ -160,6 +160,8 @@ public:
 	/** Radius of a sphere enclosing the vessel (cm). */
 	UFUNCTION(BlueprintPure, Category = "Vessel")
 	float GetBoundingRadiusCm() const { return FMath::Max(SizeCm * 0.6f, MeshRadiusCm); }
+	/** How far along a way (of length 1) the eye meets the box that her hull is built in; -1 when it goes by her, or begins within it. */
+	double MeetsHull(const FVector& From, const FVector& Way) const;
 
 	/** Build (or rebuild) the meshes from Seed. Game worlds only. */
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Vessel")
