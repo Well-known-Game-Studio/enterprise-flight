@@ -435,7 +435,7 @@ void UHullScarComponent::Capture(AActor* Ship, FHullDamage& Data)
 	Data.Wounds.Reset();
 	Data.SystemIntegrity.Reset();
 	Data.ConduitHealth.Reset();
-	Data.StarboardFeeds = 0;
+	Data.StarboardFeeds = Data.MovedFeeds = 0;
 	Data.Grid=FGridCondition{};
 	Data.ReserveCharge = 1.f;
 	Data.SectorIntegrity.Reset();
@@ -445,6 +445,7 @@ void UHullScarComponent::Capture(AActor* Ship, FHullDamage& Data)
 		Data.bCrippled = Pilot->Systems->IsCrippled();
 		Data.Grid=Pilot->Systems->GridState();
 		Data.ReserveCharge = Pilot->Systems->ReserveCharge();
+		Data.MovedFeeds = Pilot->Systems->MovedFeeds();
 		for (int32 I = 0; I < static_cast<int32>(EShipSystem::Count); ++I)
 		{
 			const auto& Pair=Pilot->Systems->Conduits(EShipSystem(I));
@@ -496,7 +497,7 @@ void UHullScarComponent::Restore(AActor* Ship, const FHullDamage& Data)
 		{
 			Player->Systems->RestoreDamage(Data.bCrippled, Data.SystemIntegrity, Data.ReserveCharge);
 			Player->Systems->RestoreGrid(Data.Grid);
-			Player->Systems->RestoreConduits(Data.ConduitHealth,Data.StarboardFeeds);
+			Player->Systems->RestoreConduits(Data.ConduitHealth,Data.StarboardFeeds,Data.MovedFeeds);
 		}
 		Hull = Player->ShipMesh;
 		Player->HullIntegrity = FMath::Max(1.f, 100.f * Data.Integrity);

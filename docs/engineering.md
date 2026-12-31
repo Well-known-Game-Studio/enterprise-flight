@@ -51,7 +51,7 @@ A ship can have working shields and still lose the power that feeds them. Ask fo
 
 A penetrating hit damages the line on the side struck, serving the compartment hit or the closest machinery if the compartment has no assigned system. A hit fully absorbed by shields leaves the lines intact. A hit also reduces the capacity of the trunk on that side. A hit in engineering or the reactor compartment can reduce the output available to both trunks. After a bypass, check the load on the other side before switching more systems onto it.
 
-If a system's line is cut and you give no order, the chief switches it to the other side after about four seconds, provided that line and its trunk are sound. A line that is only damaged is left for you to judge.
+If a system's line is cut and you give no order, the chief switches it to the other side after about four seconds, provided that line can carry it. Once the cut line is mended the load goes back to it. A line that is only damaged is left for you to judge. Shields that lose their power let go of their charge over ten seconds, so a quick switch saves most of it.
 
 ## Dispatching repair teams
 

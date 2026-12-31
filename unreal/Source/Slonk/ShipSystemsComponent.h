@@ -193,7 +193,8 @@ public:
 	bool SwitchConduit(EShipSystem System, int32 Side);
 	void BypassDamage();
 	FString ConduitReport() const;
-	void RestoreConduits(TConstArrayView<float> Values, uint8 Starboard);
+	void RestoreConduits(TConstArrayView<float> Values, uint8 Starboard, uint8 ByChief = 0);
+	uint8 MovedFeeds() const { return Moved; }
 	const FGridCondition& GridState() const { return Grid; }
 	void RestoreGrid(const FGridCondition& Saved);
 	float ReactorRating() const { return Grid.Reactor * float(EShipSystem::Count); }
@@ -373,6 +374,8 @@ private:
 	int32 ReactorTold = 0;
 	/** How long each system has sat on a dead line with a sound one beside it, in the ship's seconds. */
 	float DeadLine[int32(EShipSystem::Count)] = {};
+	/** Which systems were put on their other line by the chief, or by a breaker, and not by the captain: a bit each. */
+	uint8 Moved = 0;
 	void WatchBreakers(float Seconds);
 	float Urgency(int32 Index) const;
 	float RepairConduits(int32 Index, float Work);
@@ -448,7 +451,10 @@ private:
 	double BaseImpulse = 7.4948e9;
 	bool bBaseCached = false;
 	void CacheBase();
-	void ApplyEffects();
+	void ApplyEffects(float Seconds = 0.f);
+	float EffectAt(EShipSystem System, float Power) const;
+	/** What of her shields' reach the generators still hold: it follows their power up at once, and down slowly. */
+	float ShieldHeld = 0.f;
 	void AssignTeams();
 	void TickRepairs(float DeltaTime);
 	bool bCrippled = false;

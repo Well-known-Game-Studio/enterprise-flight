@@ -146,11 +146,11 @@ void UFleetSubsystem::BindFlagship(AStarshipPawn* Ship)
 	UHullScarComponent::Restore(Ship, FlagshipDamage);
 }
 
-void UFleetSubsystem::SampleDamage()
+void UFleetSubsystem::SampleDamage(bool bExact)
 {
 	// Compare the actual hull fraction so cooling alone never schedules disk writes. (The grid's heat and the battery's
 	// charge, which drift for minutes after every use, are written with whatever else has changed, or by quarters.)
-	auto Sample = [this](AActor* Ship, float Fraction, FHullDamage& Record)
+	auto Sample = [this, bExact](AActor* Ship, float Fraction, FHullDamage& Record)
 	{
 		if (Fraction <= 0.f || (Fraction == 1.f && Record.Integrity == 1.f && Ship != Flagship.Get())) { return; }
 		// Plating and subsystem work can continue at fixed hull integrity.
@@ -158,7 +158,7 @@ void UFleetSubsystem::SampleDamage()
 		UHullScarComponent::Capture(Ship, Current);
 		FHullDamage Same = Current;
 		auto Drift = [](float& Now, float Then) { if (Now > 0.f && Now < 1.f && FMath::Abs(Now - Then) < 0.25f) { Now = Then; } };
-		Drift(Same.Grid.Heat, Record.Grid.Heat); Drift(Same.ReserveCharge, Record.ReserveCharge);
+		if (!bExact) { Drift(Same.Grid.Heat, Record.Grid.Heat); Drift(Same.ReserveCharge, Record.ReserveCharge); }
 		if (FHullDamage::StaticStruct()->CompareScriptStruct(&Same, &Record, 0)) { return; }
 		Record = MoveTemp(Current);
 		if (!bSaveWanted) { bSaveWanted = true; SaveDelaySeconds = 3.f; }
@@ -176,7 +176,7 @@ void UFleetSubsystem::SampleDamage()
 void UFleetSubsystem::OnWorldClosing(UWorld* World)
 {
 	if (!World || World->GetGameInstance() != GetGameInstance() || World != GetWorld()) { return; }
-	SampleDamage();
+	SampleDamage(true);
 	if (bSaveWanted) { Save(); }
 	Flagship.Reset();
 	for (auto& Ship : Ships) { Ship.DamageOwner.Reset(); }
@@ -185,7 +185,7 @@ void UFleetSubsystem::OnWorldClosing(UWorld* World)
 void UFleetSubsystem::Deinitialize()
 {
 	FWorldDelegates::OnWorldBeginTearDown.RemoveAll(this);
-	SampleDamage();
+	SampleDamage(true);
 	if (bSaveWanted) { Save(); }
 	Super::Deinitialize();
 }
@@ -195,7 +195,7 @@ void UFleetSubsystem::Save()
 	if (bNoDisk) { bSaveWanted = false; return; }
 	USlonkFleetSaveGame* S = Cast<USlonkFleetSaveGame>(UGameplayStatics::CreateSaveGameObject(USlonkFleetSaveGame::StaticClass()));
 	if (!S) { return; }
-	SampleDamage();
+	SampleDamage(true);
 	S->FlagshipDamage = FlagshipDamage;
 	S->Ships = Ships; S->NextPersonId = NextPersonId; S->ReservedHulls = ReservedHulls;
 	UGameplayStatics::SaveGameToSlot(S, SlotName, 0);

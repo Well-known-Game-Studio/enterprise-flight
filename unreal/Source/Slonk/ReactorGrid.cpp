@@ -25,6 +25,7 @@ void UShipSystemsComponent::RestoreGrid(const FGridCondition& Saved)
 	Jumper=EShipSystem::Count;
 	Grid.Heat=FMath::IsFinite(Saved.Heat) ? Within(Saved.Heat) : 1.f;
 	Pushed=EShipSystem::Count;
+	ReactorTold=DamageStep(Grid.Reactor);
 	UpdatePower(0.f);
 }
 
@@ -189,6 +190,7 @@ void UShipSystemsComponent::TickGrid(float DeltaTime,float Sim)
 		// leaving other loads to share the derated trunk and reactor.
 		Pair.Health[Side]=0.f;
 		Pair.Active=Pair.BestSide();
+		if (Pair.Active!=Side) { Moved^=uint8(1u<<int32(Failed)); }
 		float& Trunk=Side==0 ? Grid.Port : Grid.Starboard;
 		Trunk=FMath::Max(0.f,Trunk-.45f);
 		Grid.Reactor=FMath::Max(0.f,Grid.Reactor-.12f);

@@ -589,6 +589,59 @@ bool FSlonkBreakerWatchTest::RunTest(const FString&)
 		TestTrue(TEXT("one line, one report"),Y.GetLogRevision()-Had<=1);
 	}
 	{
+		// Moved for the damage's sake, a load goes home when its line is whole: over a save too. Where the captain put
+		// it, it stays.
+		SlonkTest::FHelmStage M(TEXT("SlonkHomeLine"),1.f), N(TEXT("SlonkHomeSaved"),1.f);
+		auto& Y=*M.Us->Systems;
+		Y.RepairPerSecond=0.f;
+		Y.DamageConduit(E::Warp,1,1.f);
+		Run(Y,5.f);
+		TestTrue(TEXT("five loads crowd one trunk"),Y.Conduits(E::Warp).Active==0 && Y.GetSystem(E::Warp).Power<.9f);
+		FHullDamage Kept;
+		UHullScarComponent::Capture(M.Us,Kept);
+		UHullScarComponent::Restore(N.Us,Kept);
+		for (auto* Ship : {M.Us,N.Us})
+		{
+			auto& Z=*Ship->Systems;
+			Z.RepairPerSecond=1.f;
+			Run(Z,10.f);
+			TestTrue(TEXT("mended, it goes home and all is as it was"),Z.Conduits(E::Warp).Active==1 && Z.GetSystem(E::Warp).Power==1.f && Z.GetSystem(E::Shields).Power==1.f);
+			Z.SwitchConduit(E::Warp,0);
+			Run(Z,10.f);
+			TestEqual(TEXT("the captain's choice stays"),Z.Conduits(E::Warp).Active,0);
+		}
+		Y.RepairPerSecond=0.f;
+		Y.DamageConduit(E::Sensors,0,.95f);
+		TestTrue(TEXT("no switch from a good line to one all but cut"),!Y.CheckConduit(E::Sensors,0).IsEmpty());
+		UHullScarComponent::Capture(M.Us,Kept);
+		UHullScarComponent::Restore(N.Us,Kept);
+		const int32 Had=N.Us->Systems->GetLogRevision();
+		N.Us->Systems->DamageConduit(E::Sensors,0,.01f);
+		TestEqual(TEXT("what was told before the save is not told again"),N.Us->Systems->GetLogRevision(),Had);
+	}
+	{
+		// A cut line does not empty the shields at a stroke.
+		SlonkTest::FHelmStage M(TEXT("SlonkShieldDrain"),1.f);
+		auto& Y=*M.Us->Systems;
+		Y.RepairPerSecond=0.f;
+		Run(Y,.5f);
+		for (int32 I=0; I<4; ++I) { M.Us->ShieldFacing[I]=M.Us->ShieldFacingMax[I]; }
+		const float Whole=M.Us->ShieldFacing[1];
+		Y.DamageConduit(E::Shields,0,1.f);
+		Run(Y,1.f);
+		TestTrue(TEXT("most of the charge is there to be saved"),M.Us->ShieldFacing[1]>.8f*Whole && M.Us->ShieldFacing[1]<.95f*Whole);
+		Run(Y,4.f);
+		TestTrue(TEXT("the chief saves half of it"),M.Us->ShieldFacing[1]>.5f*Whole && M.Us->MaxShieldStrength>.8f*Whole);
+		Y.DamageConduit(E::Shields,1,1.f);
+		Run(Y,11.f);
+		TestTrue(TEXT("with no line at all it goes"),M.Us->ShieldFacing[1]<.1f*Whole);
+		Y.RestoreDamage(false,{});
+		Run(Y,.5f);
+		Y.DevSetIntegrity(E::Shields,.6f);
+		Y.TickComponent(.01f,LEVELTICK_All,nullptr);
+		TestTrue(TEXT("what is broken in the generators is gone at once"),M.Us->MaxShieldStrength<.65f*Whole);
+	}
+	{
 		// Two standby lines are cut, a system in service is hurt, and the line that carries the air is cut: the
 		// standby lines wait.
 		SlonkTest::FHelmStage M(TEXT("SlonkAirFirst"),1.f);
