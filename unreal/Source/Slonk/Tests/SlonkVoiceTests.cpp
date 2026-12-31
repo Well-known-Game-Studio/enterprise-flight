@@ -9,6 +9,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Components/Border.h"
 #include "Components/Overlay.h"
 #include "Components/TextBlock.h"
 #include "Layout/WidgetPath.h"
@@ -327,7 +328,7 @@ bool FSlonkVoiceStripTest::RunTest(const FString&)
 			}
 			// Under a panel: below its frame, which is so high as any of them is, or as much smaller as the window makes it.
 			R.Is = EIs::Rests; W->Stand(Size, true); Draw(R); const FSlateRect Under = W->WholeWidget()->GetCachedGeometry().GetLayoutBoundingRect(); const float Frame = 994.f * (float)FMath::Min(1.0, FMath::Min((Size.X - 24.0) / 1805.0, (Size.Y - 24.0) / 994.0));
-			TestTrue(*FString::Printf(TEXT("%s: under a panel it is below the frame (%.0f, %.0f)"), *On, Under.Top, Under.Bottom), Under.Top > (Size.Y + Frame) * 0.5f && Under.Bottom < Size.Y); TestFalse(*(On + TEXT(": and says nothing of a key that does nothing there")), W->WordsText()->GetText().ToString().Contains(TEXT("Ctrl"))); W->Stand(Size, false);
+			TestTrue(*FString::Printf(TEXT("%s: under a panel it is below the frame (%.0f, %.0f)"), *On, Under.Top, Under.Bottom), Under.Top > (Size.Y + Frame) * 0.5f && Under.Bottom < Size.Y); TestFalse(*(On + TEXT(": and says nothing of a key that does nothing there")), W->WordsText()->GetText().ToString().Contains(TEXT("Ctrl"))); TestEqual(*(On + TEXT(": nothing of the panel shows through a question")), W->Plate()->GetBrushColor().A, 1.f); W->Stand(Size, false); TestTrue(*(On + TEXT(": and of the view a little")), W->Plate()->GetBrushColor().A < 0.9f);
 			Window->SetContent(SNullWidget::NullWidget);
 		}
 		// What the buttons do.

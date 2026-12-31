@@ -35,6 +35,8 @@ public:
 	/** What it says just now, and in what room. */
 	const UTextBlock* WordsText() const { return Is.Is == FVoiceReadout::EIs::Asks ? Question : Words; }
 	const UWidget* WholeWidget() const;
+	/** What lies behind a question. */
+	const UBorder* Plate() const { return Over; }
 	static constexpr float Broad = 470.f;
 	static constexpr float High = 32.f;
 	/** Tests: what it is the strip of, where there is no player. */

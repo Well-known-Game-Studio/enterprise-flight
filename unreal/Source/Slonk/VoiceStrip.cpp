@@ -110,6 +110,8 @@ void UVoiceStrip::Stand(const FVector2D& Window, bool bUnder)
 	const float NewWide = bUnder ? Broad : FMath::Clamp(To - From, Narrow, Broad), NewMid = bUnder ? 0.f : FMath::Max(FMath::Min(W * 0.5f, To - NewWide * 0.5f), From + NewWide * 0.5f) - W * 0.5f, NewEdge = bUnder ? 5.f : 28.f;
 	if (NewWide == Wide && NewMid == Mid && NewEdge == Edge && bUnder == bPanel) { return; }
 	Wide = NewWide; Mid = NewMid; Edge = NewEdge; bPanel = bUnder; Whole->SetWidthOverride(Wide); ButtonW = Wide < 260.f ? 62.f : 88.f; SpeakRoom->SetWidthOverride(ButtonW); Question->SetWrapTextAt(Wide - 30.f);
+	// (A question lies over the foot of the panel, where its keys are written: nothing of them is to show through.)
+	Over->SetBrushColor(FLinearColor(Lcars::Panel.R, Lcars::Panel.G, Lcars::Panel.B, bUnder ? 1.f : 0.86f));
 	if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(Whole->Slot)) { S->SetPosition(FVector2D(Mid, -Edge)); }
 }
 
