@@ -2022,7 +2022,7 @@ bool UCrewRosterSubsystem::Join(FCrewMember M, const FString& Why, FString& OutR
 {
 	M.Id = NextId++;
 	M.Service.JoinedStardate = GetStardate();
-	M.History.Reset(); M.Reaction=FCrewReaction{}; M.bHead = false; M.bSecond = false; M.Condition = ECrewCondition::Fit; M.ConditionHours = 0.f;
+	M.History.Reset(); M.Reaction=FCrewReaction{}; M.Captain=FCaptainBond{}; M.bHead = false; M.bSecond = false; M.Condition = ECrewCondition::Fit; M.ConditionHours = 0.f;
 	{ FRandomStream R(M.Id * 31 + Seed); M.Posting = PostingFor(R, M.Department, R.RandRange(0, 20)); }
 	Record(M, ECrewEventKind::Joined, Why, true);
 	Place(M);

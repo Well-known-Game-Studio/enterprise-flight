@@ -26,6 +26,10 @@ Ask for “Engineering advice” or a “Repair report” to hear the current re
 In an open reaction file, “Hear them out” or “Listen to their concerns” acknowledges that person's account
 once. [Hearing the watch out](crew-and-missions.md#hearing-the-watch-out) explains the follow-up.
 
+“Show command history” or “Show officer trust” opens the [longer-term record](crew-and-missions.md#trust-across-missions).
+An order and a report can sound similar. “Power report” only checks supply. “Transfer power from sensors
+to phasers” changes it.
+
 ## 1. What happens to a sound
 
 1. **The microphone** (`CaptainsVoice`) is the system's own. It is open only while somebody is listened to, and never while

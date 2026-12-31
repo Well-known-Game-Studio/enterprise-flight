@@ -129,6 +129,7 @@ bool FSlonkVoiceSayingsTest::RunTest(const FString&)
 		TEXT("send repair team one to sensors"), TEXT("send repair team two to warp drive"),
 		TEXT("engineering debrief"), TEXT("open engineering debrief"), TEXT("show engineering concerns"),
 		TEXT("hear them out"), TEXT("listen to their concerns"),
+		TEXT("show command history"), TEXT("show officer trust"),
 		TEXT("show crew reactions"), TEXT("crew reaction report"), TEXT("how did the crew react"),
 		TEXT("emergency bypass to shields"), TEXT("emergency bypass to life support"), TEXT("disconnect bypass"),
 		TEXT("engineering advice"), TEXT("what do you recommend"), TEXT("flush the coolant"), TEXT("flush coolant"), TEXT("coolant report"), TEXT("cooling system status"),

@@ -478,17 +478,22 @@ namespace SlonkOrders
 				K.Us.ScreenMessage(Feedback, FColor::Orange, 4.f);
 				return false;
 			});
-		Add(TEXT("crew.reactions"),Ops,TEXT("Crew reactions"),T(TEXT("Show crew reactions")),
-			[](const FAsk& K) -> FString { return Interface(K.Us) ? FString() : FString(TEXT("There's no crew display here.")); },
-			[](const FAsk& K,FString&)
-			{
-				auto* UI=Interface(K.Us);
-				auto* Panel=Cast<UCrewPanel>(UI->TopMenu());
-				if (!Panel) { UI->CloseAll(); Panel=UI->PushMenu<UCrewPanel>(); }
-				if (!Panel) { return false; }
-				Panel->ShowPage(UCrewPanel::Reactions);
-				return true;
-			});
+		for (const bool History : {false, true})
+		{
+			Add(History ? TEXT("crew.history") : TEXT("crew.reactions"),Ops,
+				History ? TEXT("Command history") : TEXT("Crew reactions"),
+				T(History ? TEXT("Show command history") : TEXT("Show crew reactions")),
+				[](const FAsk& K) -> FString { return Interface(K.Us) ? FString() : FString(TEXT("There's no crew display here.")); },
+				[History](const FAsk& K,FString&)
+				{
+					auto* UI=Interface(K.Us);
+					auto* Panel=Cast<UCrewPanel>(UI->TopMenu());
+					if (!Panel) { UI->CloseAll(); Panel=UI->PushMenu<UCrewPanel>(); }
+					if (!Panel) { return false; }
+					Panel->ShowPage(History ? UCrewPanel::Relationships : UCrewPanel::Reactions);
+					return true;
+				});
+		}
 		Add(TEXT("crew.opinion"),Ops,TEXT("Crew reaction report"),T(TEXT("Crew reaction report")),Crewed,
 			[](const FAsk& K,FString&)
 			{
@@ -508,7 +513,13 @@ namespace SlonkOrders
 		Add(TEXT("power.unhook"),Eng,TEXT("Disconnect bypass"),T(TEXT("Disconnect bypass")),Crewed,
 			[](const FAsk& K,FString&) { K.Us.Systems->ReleaseBypass(); return true; });
 		Add(TEXT("power.coolant"),Eng,TEXT("Coolant report"),T(TEXT("Coolant report")),Crewed,
-			[](const FAsk& K,FString&) { K.Us.Systems->Report(EStation::Engineering,K.Us.Systems->CoolantReport()); return true; });
+			[](const FAsk& K,FString&)
+			{
+				auto* Systems = K.Us.Systems.Get();
+				Systems->Report(EStation::Engineering, Systems->CoolantReport());
+				if (auto* R = Systems->GetRoster()) { R->NoteAdviceAction(ECrewAdvice::CheckCoolant, Systems->PushedSystem()); }
+				return true;
+			});
 		Add(TEXT("power.flush"),Eng,TEXT("Flush coolant"),T(TEXT("Flush coolant")),
 			[Crewed](const FAsk& K)
 			{
@@ -548,7 +559,13 @@ namespace SlonkOrders
 		Add(TEXT("power.bypass"), Eng, TEXT("Bypass"), T(TEXT("Bypass damaged conduits")), Crewed,
 			[](const FAsk& K,FString&) { K.Us.Systems->BypassDamage(); return true; });
 		Add(TEXT("power.faults"), Eng, TEXT("Conduit report"), T(TEXT("Engineering casualty report")), Crewed,
-			[](const FAsk& K,FString&) { K.Us.Systems->Report(EStation::Engineering,K.Us.Systems->ConduitReport()); return true; });
+			[](const FAsk& K,FString&)
+			{
+				auto* Systems = K.Us.Systems.Get();
+				Systems->Report(EStation::Engineering, Systems->ConduitReport());
+				if (auto* R = Systems->GetRoster()) { R->NoteAdviceAction(ECrewAdvice::CheckFeeds, Systems->PushedSystem()); }
+				return true;
+			});
 		Add(TEXT("power.route"), Eng, TEXT("Transfer"),
 			[Sys,Source](const FAsk& K) { return FString::Printf(TEXT("Transfer power from %s to %s"), *UShipSystemsComponent::SystemName(Source(K)).ToLower(), *UShipSystemsComponent::SystemName(Sys(K)).ToLower()); },
 			[CheckSystem,Sys,Source](const FAsk& K)
@@ -568,7 +585,13 @@ namespace SlonkOrders
 		Add(TEXT("power.secure"), Eng, TEXT("Secure battery"), T(TEXT("Secure emergency power")), Crewed,
 			[](const FAsk& K,FString&) { K.Us.Systems->SecureReserve(); return true; });
 		Add(TEXT("power.report"), Eng, TEXT("Power report"), T(TEXT("Power report")), Crewed,
-			[](const FAsk& K,FString&) { K.Us.Systems->Report(EStation::Engineering,K.Us.Systems->PowerReport()); return true; });
+			[](const FAsk& K,FString&)
+			{
+				auto* Systems = K.Us.Systems.Get();
+				Systems->Report(EStation::Engineering, Systems->PowerReport());
+				if (auto* R = Systems->GetRoster()) { R->NoteAdviceAction(ECrewAdvice::CheckPower, Systems->PushedSystem()); }
+				return true;
+			});
 		Add(TEXT("repair.second"), Eng, TEXT("Team two"),
 			[Sys](const FAsk& K) { return TEXT("Send repair team two to ")+UShipSystemsComponent::SystemName(Sys(K)).ToLower(); },
 			CheckSystem,[Sys](const FAsk& K,FString&) { K.Us.Systems->SetSecondPriority(Sys(K)); return true; });

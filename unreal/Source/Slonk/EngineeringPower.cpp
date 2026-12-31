@@ -1,4 +1,5 @@
 #include "ShipSystemsComponent.h"
+#include "CrewRoster.h"
 
 namespace
 {
@@ -33,9 +34,14 @@ FString UShipSystemsComponent::CheckTransfer(EShipSystem From, EShipSystem To) c
 bool UShipSystemsComponent::TransferPower(EShipSystem From, EShipSystem To)
 {
 	if (!CheckTransfer(From,To).IsEmpty()) { return false; }
+	const float BeforeTransfer = GetSystem(To).Power;
 	FeedFrom=From;
 	FeedTo=To;
 	UpdatePower(0.f);
+	if (bCrewModel && Roster.IsValid() && Pushed != To && GetSystem(To).Power > BeforeTransfer + .001f)
+	{
+		Roster->NoteAdviceAction(ECrewAdvice::Transfer, To);
+	}
 	Report(EStation::Engineering,FString::Printf(TEXT("Transferring power from %s to %s. Receiving %.0f percent."),
 		*SystemName(From).ToLower(),*SystemName(To).ToLower(),100.f*GetSystem(To).Power));
 	return true;
@@ -162,6 +168,7 @@ void UShipSystemsComponent::SetSecondPriority(EShipSystem System)
 	if (System==RepairPriority) { RepairPriority=TeamTwo; }
 	TeamTwo=System;
 	AssignTeams();
+	if (bCrewModel && Roster.IsValid() && Working[1]==System) { Roster->NoteAdviceAction(ECrewAdvice::Repair, System); }
 	if (Working[1]==System) { Report(EStation::Engineering, TEXT("Team two. ")+TeamStatus(2)); }
 	else { Report(EStation::Engineering, SystemName(System)+TEXT(" ready. Team two will prioritize any new damage there.")); }
 }

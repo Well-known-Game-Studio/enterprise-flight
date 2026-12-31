@@ -388,6 +388,30 @@ bool FSlonkUIDebriefTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkUICommandHistoryTest, "Slonk.UI.CommandHistory", UITestFlags)
+bool FSlonkUICommandHistoryTest::RunTest(const FString&)
+{
+	if (!FSlateApplication::IsInitialized()) { return true; }
+	FUIStage S;
+	auto* P = S.Open<UCrewPanel>();
+	FCommandDecision D;
+	D.Load = EShipSystem::Sensors; D.Result = EShipOrderResult::Flushed; D.Heat = .45f; D.Seconds = 7.f;
+	S.Roster->NoteDecision(D);
+	TestTrue(TEXT("engineer available"), P->OpenDebrief());
+	S.Frames(.5f);
+	FString Reply;
+	const int32 Id = P->GetSelected();
+	TestTrue(TEXT("discussion"), P->DiscussSelected(Reply));
+	S.Frames(.5f);
+	TestTrue(TEXT("history from private file"), P->ClickButton(TEXT("Command history")));
+	S.Frames(.5f);
+	S.Roster->NoteAdviceAction(ECrewAdvice::CheckCoolant);
+	S.Roster->RecordMissionTrust(TEXT("Survey"), TEXT("Completed"));
+	S.Frames(.5f);
+	TestTrue(TEXT("same witness remains visible"), P->GetSelected()==Id && S.Roster->Find(Id)->Captain.Followed==1);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkUIEngineeringTest, "Slonk.UI.Engineering", UITestFlags)
 bool FSlonkUIEngineeringTest::RunTest(const FString&)
 {

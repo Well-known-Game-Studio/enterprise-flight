@@ -81,6 +81,42 @@ other reports take priority. An unspoken line expires after 16 seconds, and the 
 45 seconds between spontaneous comments. Private recommendations and the result of listening stay in
 the crew file. Loading a save restores the account without replaying the announcement.
 
+### Trust across missions
+
+Say **“Show command history”** or open **Crew → Command history**. The list includes senior staff and
+crew who have brought you advice. The file shows the current trust score, what the person is waiting
+to see, their last assessment and up to four recent mission snapshots.
+
+![Command history and the last recommendation](media/command_history.jpg)
+
+In the capture, Dahl ended mission #1 at +7.9 trust. The transfer earned +1.6. By the end of mission #2
+trust had reached +10.7. The +2.8 covers everything that happened between those two checkpoints, including
+the transfer. Trust changes for individual actions appear separately so the captain can see what mattered.
+
+Try this with an engineer who recommended a transfer. Choose **Hear them out**, then check the request
+in the file. If they asked for more phaser power, **“Transfer power from sensors to phasers”** can satisfy it.
+Check the donor first. A rejected command, an unchanged power level or a transfer to shields leaves the
+request open. A second phaser burst before the transfer can count against the captain.
+
+| What the person asked for | What counts |
+| --- | --- |
+| Power transfer | An explicit transfer that raises power on the named system before the next burst. |
+| Short burst | A manual stop or coolant flush at or below 60% heat on that system. An early failure is inconclusive. |
+| Preflight check | A power, coolant or engineering casualty report as requested, before the next burst. Reading a panel does not issue the order. |
+| Repair crew | A team actually assigned to the named system by a dispatch order. |
+
+A person tracks one request at a time. Reading an account creates no obligation. Hearing another
+recommendation replaces the open one without a penalty. Unresolved requests expire after two active
+mission closures. Under fire or on rescue duty, overriding advice has no extra trust cost. The immediate
+effects of a failure still apply. A 15-minute ship-time limit prevents repeated positive credit.
+
+The first active mission to close establishes a baseline. Later entries show the change since the previous
+snapshot, including personal events, losses, commendations and other decisions. Offered jobs and later
+reclassifications of closed missions do not count. The title marks when trust was measured. A success or
+failure alone grants no engineering trust. Recent follow-through has more influence than older history
+on how an officer interprets a borderline risk. A later change in the captain's behavior can reverse that
+expectation. Personal counters, pending requests and history survive a save.
+
 ## Missions
 
 Missions come three ways. Starfleet's orders arrive over subspace as messages in the inbox, the first a few ship's

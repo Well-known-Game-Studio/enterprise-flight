@@ -1902,6 +1902,11 @@ void UMissionSubsystem::PayScience(const FMission& M, const FString& Note)
 
 void UMissionSubsystem::Close(FMission& M, EMissionState State, const FString& Why)
 {
+	// A closed incident may be reclassified later. Count its active closure only.
+	if (M.State == EMissionState::Active && State != EMissionState::Active && State != EMissionState::Offered)
+	{
+		if (auto* R = Roster()) { R->RecordMissionTrust(FString::Printf(TEXT("#%d %s"), M.Id, *M.Title), StateName(State)); }
+	}
 	M.State = State; M.ClosedStardate = Stardate();
 	M.Log.Add(FString::Printf(TEXT("%.1f  %s: %s."), Stardate(), *StateName(State), *Why));
 	if (M.Source == EMissionSource::Event && M.TargetKind == EMissionTarget::Vessel) { RetireHull(M.Id); }
@@ -4234,7 +4239,7 @@ FMission UMissionSubsystem::MakeMission(EMissionKind Kind, EMissionSource Source
 		FMissionOption Page = Opt(TEXT("Have the page read for the orders as they stand"), S::Science, 0.f, D::Science, TEXT(""), TEXT(""), TEXT("The recorder is asked, and the old one reads."), TEXT(""), 0, 0, false, 0.f, 30);
 		Page.bSure = true; Page.Hours = 1.f; Page.Does = TEXT("Page"); Page.NotIfMark = TEXT("Worn"); S0.Options.Add(Page);
 		// (Hard: a fresh crew carries it nine times in ten, a worn one less. At sixty no fresh crew ever failed.)
-		auto Ask = [&S0](const TCHAR* Text, const FBoatAsk& A, S Skill, D Party, const TCHAR* Went, const TCHAR* Failed) { FMissionOption O = Opt(Text, Skill, 85.f, Party, TEXT(""), TEXT(""), Went, Failed, 0, 0, false, 0.f, 40); O.Hours = 1.f; O.Does = A.Does; O.NotIfMark = A.All; S0.Options.Add(O); };
+		auto Ask = [&S0](const TCHAR* Text, const FBoatAsk& A, S Skill, D Party, const TCHAR* Went, const TCHAR* FailureText) { FMissionOption O = Opt(Text, Skill, 85.f, Party, TEXT(""), TEXT(""), Went, FailureText, 0, 0, false, 0.f, 40); O.Hours = 1.f; O.Does = A.Does; O.NotIfMark = A.All; S0.Options.Add(O); };
 		Ask(TEXT("Sound the seam: what turns on where she stands"), BoatAsks[0], S::Science, D::Science, TEXT("It gives back what is dropped into it, a little before it is dropped."), TEXT("What comes back from it is this hour's soundings, in the wrong order."));
 		Ask(TEXT("Take the old boat's drive down: what turns on the core"), BoatAsks[1], S::Engineering, D::Engineering, TEXT("The cell remembers what it was near."), TEXT("The cell is fused through, and says only that it was hot."));
 		Ask(*FString::Printf(TEXT("Let %s sit down with the old one: what turns on the boat"), *M.Site), BoatAsks[2], S::Medicine, D::Medical, TEXT("They sit an hour with somebody from sickbay by. It is like watching a game of chess with a mirror."), TEXT("They sit an hour, with somebody from sickbay by, and neither can be got to begin."));
@@ -4330,9 +4335,9 @@ FMission UMissionSubsystem::MakeMission(EMissionKind Kind, EMissionSource Source
 		M.Brief = FString::Printf(TEXT("The star has thrown off a storm, %s, and %s is in the way of it. It gets there at stardate %.1f. %s"), SlonkStarStorm::StrengthName(C.Strength), *M.TargetName, Stardate() + M.PassHours / 24.0,
 			bApart ? TEXT("There are people there who have never left their world, and have no notion that it is coming.") : SlonkStarStorm::IsApart(C.Folk) ? TEXT("There are people there who have never left their world. They know of us, and they do not know of this.") : C.Folk == EStormFolk::Fleet ? TEXT("There are people there, and ships of theirs in orbit.") : TEXT("There is a colony of ours there."));
 		FMissionStage S0 = Stage(TEXT("Before it comes"), FString(), true);
-		auto Act = [&S0](const FString& Text, const TCHAR* Does, S Skill, float Difficulty, D Party, float Hours, const FString& Went, const TCHAR* Failed, int32 Science) -> FMissionOption&
+		auto Act = [&S0](const FString& Text, const TCHAR* Does, S Skill, float Difficulty, D Party, float Hours, const FString& Went, const TCHAR* FailureText, int32 Science) -> FMissionOption&
 		{
-			FMissionOption O = Opt(*Text, Skill, Difficulty, Party, TEXT(""), TEXT(""), *Went, Failed, 0, 0, false, 0.f, Science);
+			FMissionOption O = Opt(*Text, Skill, Difficulty, Party, TEXT(""), TEXT(""), *Went, FailureText, 0, 0, false, 0.f, Science);
 			O.Hours = Hours; O.Does = Does; O.bSure = Difficulty <= 0.f; return S0.Options.Add_GetRef(O);
 		};
 		// (Fresh crews carry the readings nine times in ten and more, the deflector and the switches four in five, and are believed
@@ -4378,9 +4383,9 @@ FMission UMissionSubsystem::MakeMission(EMissionKind Kind, EMissionSource Source
 		M.Title = TEXT("Who burned them"); M.Standing = 0;
 		M.Brief = FString::Printf(TEXT("There were cities on %s, and every one of them was burned to glass some %d years ago. Nobody has ever said by whom. There is a salvager's buoy in orbit of it."), *M.TargetName, C.Years);
 		FMissionStage S0 = Stage(TEXT("Under the glass"), FString(), true), S1 = Stage(TEXT("What is owed them"), FString(), true);
-		auto Act = [](FMissionStage& To, const FString& Text, const FString& Does, S Skill, float Difficulty, D Party, float Hours, const FString& Went, const TCHAR* Failed, int32 Science, int32 Next) -> FMissionOption&
+		auto Act = [](FMissionStage& To, const FString& Text, const FString& Does, S Skill, float Difficulty, D Party, float Hours, const FString& Went, const TCHAR* FailureText, int32 Science, int32 Next) -> FMissionOption&
 		{
-			FMissionOption O = Opt(*Text, Skill, Difficulty, Party, TEXT(""), TEXT(""), *Went, Failed, Next, Next, false, 0.f, Science);
+			FMissionOption O = Opt(*Text, Skill, Difficulty, Party, TEXT(""), TEXT(""), *Went, FailureText, Next, Next, false, 0.f, Science);
 			O.Hours = Hours; O.Does = FName(*Does); O.bSure = Difficulty <= 0.f; return To.Options.Add_GetRef(O);
 		};
 		// Any two of the first three leave one thing it could be; and there are not the hours for all of it, with anything gone wrong.
@@ -4434,9 +4439,9 @@ FMission UMissionSubsystem::MakeMission(EMissionKind Kind, EMissionSource Source
 			: FString::Printf(TEXT("The people Starfleet sent to %s are calling. There is something in the sky over them that they had taken for a wreck, and it has fired on their boat. There are twelve of them. They can keep warm for some days."), *M.TargetName);
 		M.Marks.Add(TEXT("Under")); M.Marks.Add(TEXT("Quiet"));
 		FMissionStage S0 = Stage(TEXT("Under its eye"), FString(), true);
-		auto Act = [&S0](const TCHAR* Text, FName Does, S Skill, float Difficulty, D Party, float Hours, const TCHAR* Went, const TCHAR* Failed, int32 Science) -> FMissionOption&
+		auto Act = [&S0](const TCHAR* Text, FName Does, S Skill, float Difficulty, D Party, float Hours, const TCHAR* Went, const TCHAR* FailureText, int32 Science) -> FMissionOption&
 		{
-			FMissionOption O = Opt(Text, Skill, Difficulty, Party, TEXT(""), TEXT(""), Went, Failed, 0, 0, false, 0.f, Science);
+			FMissionOption O = Opt(Text, Skill, Difficulty, Party, TEXT(""), TEXT(""), Went, FailureText, 0, 0, false, 0.f, Science);
 			O.Hours = Hours; O.Does = Does; O.bSure = Difficulty <= 0.f; return S0.Options.Add_GetRef(O);
 		};
 		for (int32 k = 0; k < SlonkSentry::SignCount; ++k) { Act(TEXT(""), SlonkSentry::OrderName((ESentrySign)k), S::Command, 0.f, D::Command, 0.f, TEXT("So ordered."), TEXT(""), 0).NeedsMark = TEXT("Quiet"); }
@@ -4501,9 +4506,9 @@ FMission UMissionSubsystem::MakeMission(EMissionKind Kind, EMissionSource Source
 			: C.Place == EAshesFate::Sealed ? FString::Printf(TEXT("Starfleet's people at %s have found a book under the glass, and have sent us what they can read of it. It is about a ship, and four thousand people who were not there when it burned."), *M.Site)
 			: FString::Printf(TEXT("There is a book for sale that came from under %s. The first pages are shown to anybody who asks. It is about a ship, and four thousand people who were not there when it burned."), *M.Site);
 		FMissionStage S0 = Stage(TEXT("The book"), FString(), true), S1 = Stage(TEXT("Alongside her"), FString(), true), S2 = Stage(TEXT("What is owed them"), FString(), true);
-		auto Act = [](FMissionStage& To, const FString& Text, const TCHAR* Does, S Skill, float Difficulty, D Party, float Hours, const TCHAR* Went, const TCHAR* Failed, int32 Science, int32 Next) -> FMissionOption&
+		auto Act = [](FMissionStage& To, const FString& Text, const TCHAR* Does, S Skill, float Difficulty, D Party, float Hours, const TCHAR* Went, const TCHAR* FailureText, int32 Science, int32 Next) -> FMissionOption&
 		{
-			FMissionOption O = Opt(*Text, Skill, Difficulty, Party, TEXT(""), TEXT(""), Went, Failed, Next, Next, false, 0.f, Science);
+			FMissionOption O = Opt(*Text, Skill, Difficulty, Party, TEXT(""), TEXT(""), Went, FailureText, Next, Next, false, 0.f, Science);
 			O.Hours = Hours; O.Does = Does; O.bSure = Difficulty <= 0.f; return To.Options.Add_GetRef(O);
 		};
 		// (A fresh crew carries each of the two that can be missed about nine times in ten.)
@@ -4555,9 +4560,9 @@ FMission UMissionSubsystem::MakeMission(EMissionKind Kind, EMissionSource Source
 		M.Title = TEXT("The same hand"); M.Standing = 0;
 		M.Brief = FString::Printf(TEXT("The %s has a drawer of old calendars for sale, from every people round about, and nobody has ever wanted them. Somebody aboard has seen that a good many of them begin at the same time. It is when %s burned."), *M.Astern, *M.Site);
 		FMissionStage S0 = Stage(TEXT("The drawer of calendars"), FString(), true), S1 = Stage(TEXT("Over their world"), FString(), true), S2 = Stage(TEXT("What is owed"), FString(), true), S3 = Stage(TEXT("What went by"), FString(), true);
-		auto Act = [](FMissionStage& To, const FString& Text, const TCHAR* Does, S Skill, float Difficulty, D Party, float Hours, const TCHAR* Went, const TCHAR* Failed, int32 Science, int32 Next) -> FMissionOption&
+		auto Act = [](FMissionStage& To, const FString& Text, const TCHAR* Does, S Skill, float Difficulty, D Party, float Hours, const TCHAR* Went, const TCHAR* FailureText, int32 Science, int32 Next) -> FMissionOption&
 		{
-			FMissionOption O = Opt(*Text, Skill, Difficulty, Party, TEXT(""), TEXT(""), Went, Failed, Next, Next, false, 0.f, Science);
+			FMissionOption O = Opt(*Text, Skill, Difficulty, Party, TEXT(""), TEXT(""), Went, FailureText, Next, Next, false, 0.f, Science);
 			O.Hours = Hours; O.Does = Does; O.bSure = Difficulty <= 0.f; return To.Options.Add_GetRef(O);
 		};
 		Act(S0, TEXT("Have another of the calendars read"), TEXT("Read"), S::Science, 85.f, D::Science, 2.f, TEXT("One more of them is made out."), TEXT("It is two hours before anybody is sure of it: it is not a calendar. It is what they were owed for fish."), 30, 0).NotIfMark = TEXT("AllRead");

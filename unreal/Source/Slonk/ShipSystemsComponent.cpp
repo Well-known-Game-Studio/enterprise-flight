@@ -1087,6 +1087,10 @@ void UShipSystemsComponent::SetRepairPriority(EShipSystem System)
 	else if (System==TeamTwo) { TeamTwo=RepairPriority; }
 	RepairPriority = System;
 	AssignTeams();
+	if (bCrewModel && Roster.IsValid() && System != EShipSystem::Count && Working[0]==System)
+	{
+		Roster->NoteAdviceAction(ECrewAdvice::Repair, System);
+	}
 	if (System == EShipSystem::Count) { Report(EStation::Engineering, TEXT("Damage control on the worst of it, as I see fit.")); }
 	else if (Working[0]==System) { Report(EStation::Engineering, TEXT("Team one. ")+TeamStatus(1)); }
 	else { Report(EStation::Engineering, SystemName(System)+TEXT(" ready. Team one will prioritize any new damage there.")); }

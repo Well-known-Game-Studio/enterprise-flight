@@ -25,6 +25,7 @@ void UCrewPanel::BuildContent()
 	AddTab(TEXT("In Trouble"), Lcars::Salmon, [this]() { ShowPage(Trouble); });
 	AddTab(TEXT("Everyone"), Lcars::Sky, [this]() { ShowPage(Everyone); });
 	AddTab(TEXT("Reactions"), Lcars::Peach, [this]() { ShowPage(Reactions); });
+	AddTab(TEXT("Command history"), Lcars::Periwinkle, [this]() { ShowPage(Relationships); });
 	const FLinearColor Colors[] = { Lcars::Gold, Lcars::Peach, Lcars::Tan, Lcars::Orange, Lcars::Periwinkle, Lcars::Sky, Lcars::Red, Lcars::Lilac, Lcars::Lavender };
 	for (int32 d = 0; d < (int32)ECrewDepartment::Count; ++d) { AddTab(UCrewRosterSubsystem::DepartmentName((ECrewDepartment)d), Colors[d % UE_ARRAY_COUNT(Colors)], [this, d]() { ShowPage(FirstDepartment + d); }); }
 	SetTab(Show);
@@ -126,6 +127,7 @@ FString UCrewPanel::ListKey() const { const UCrewRosterSubsystem* R = Roster(); 
 
 FString UCrewPanel::ListTitle() const
 {
+	if (Show == Relationships) { return TEXT("Trust in the captain"); }
 	if (Show==Reactions) { return TEXT("Last command"); }
 	return Show == Staff ? TEXT("The senior staff") : Show == Trouble ? TEXT("In trouble, the worst first") : Show == Everyone ? TEXT("Everyone aboard") : UCrewRosterSubsystem::DepartmentName((ECrewDepartment)(Show - FirstDepartment));
 }
@@ -143,6 +145,9 @@ void UCrewPanel::GatherRows()
 	{
 		if (M.Condition == ECrewCondition::Transferred || M.Condition == ECrewCondition::Dead) { continue; }
 		if (Show==Reactions && (!Last || M.Reaction.Sequence!=Last || !M.IsAboard())) { continue; }
+		if (Show == Relationships && (!M.IsAboard() || M.Rank == ECrewRank::Captain ||
+			(!M.bHead && !M.bSecond && !M.Captain.Checkpoints && M.Captain.LastResult.IsEmpty() &&
+				M.Captain.Pending == ECrewAdvice::None))) { continue; }
 		if (Show == Staff && !(M.bHead || M.bSecond)) { continue; }
 		if (Show >= FirstDepartment && (int32)M.Department != Show - FirstDepartment) { continue; }
 		Found.Add(&M);
@@ -151,7 +156,7 @@ void UCrewPanel::GatherRows()
 	else if (Sort == 1) { Found.Sort([](const FCrewMember& A, const FCrewMember& B) { return A.Mood < B.Mood; }); }
 	else { Found.Sort([](const FCrewMember& A, const FCrewMember& B) { return (A.LastName.IsEmpty() ? A.FirstName : A.LastName) < (B.LastName.IsEmpty() ? B.FirstName : B.LastName); }); }
 	for (const FCrewMember* M : Found) { Rows.Add(M->Id); }
-	if (Show==Reactions)
+	if (Show == Reactions || Show == Relationships)
 	{
 		if (Rows.IsEmpty()) { SelectedId=INDEX_NONE; }
 		else if (ChosenRow()==INDEX_NONE) { Choose(0); }
@@ -167,6 +172,17 @@ FLcarsRow UCrewPanel::RowAt(int32 Index) const
 	Row.Name = M->FullName(); Row.Title = M->Styled(); Row.Color = bFit ? MoodColor(M->Mood) : Lcars::Gold;
 	// (In the strip, their initials: a number says nothing about a person.)
 	Row.Cap = M->FirstName.Left(1) + M->LastName.Left(1);
+	if (Show == Relationships)
+	{
+		const auto& Bond = M->Captain;
+		Row.Sub = UCrewRosterSubsystem::DepartmentName(M->Department) +
+			(Bond.Pending != ECrewAdvice::None ? TEXT("   /   Advice pending") :
+				!Bond.Followed && !Bond.PassedOver ? FString() :
+				FString::Printf(TEXT("   /   %d followed, %d passed over"), Bond.Followed, Bond.PassedOver));
+		Row.Due = FString::Printf(TEXT("%+.1f"), M->Trust * 100.f);
+		Row.DueSub = TEXT("trust");
+		return Row;
+	}
 	if (Show==Reactions)
 	{
 		const auto& View=M->Reaction;
@@ -232,6 +248,36 @@ void UCrewPanel::FillReading()
 	const FString State = bFit ? UCrewRosterSubsystem::ActivityName(M->Activity) : UCrewRosterSubsystem::ConditionName(M->Condition);
 	PutTitle(M->Styled());
 	PutMeta(State, bFit ? MoodColor(M->Mood) : Lcars::Gold, { UCrewRosterSubsystem::RankName(M->Rank), FString::Printf(TEXT("%s, %s"), *UCrewRosterSubsystem::DepartmentName(M->Department), *M->Posting), UCrewRosterSubsystem::WatchName(M->Watch) + TEXT(" watch") });
+	if (Show == Relationships)
+	{
+		const auto& Bond = M->Captain;
+		PutLead(Bond.Outlook());
+		PutPoint(FString::Printf(TEXT("Trust now %+.1f    /    %d followed    /    %d passed over"),
+			M->Trust * 100.f, Bond.Followed, Bond.PassedOver), Lcars::Peach);
+		if (Bond.Pending != ECrewAdvice::None)
+		{
+			PutHeading(TEXT("Waiting for a decision"));
+			PutPara(Bond.Request(), Lcars::Gold);
+		}
+		if (!Bond.LastResult.IsEmpty())
+		{
+			PutHeading(TEXT("Last recommendation reviewed"));
+			PutPara(Bond.LastResult, Lcars::Sky);
+		}
+		if (!Bond.Milestones.IsEmpty())
+		{
+			PutHeading(TEXT("Trust at mission close"));
+			for (const auto& Line : Bond.Milestones) { PutPara(Line); }
+			PutPara(TEXT("Changes since the previous entry include other events aboard."), Lcars::Dim, nullptr, 14.f);
+		}
+		else { PutPara(TEXT("The first mission to close sets a baseline."), Lcars::Dim); }
+		if (!Bond.Followed && !Bond.PassedOver && Bond.Pending == ECrewAdvice::None)
+		{
+			PutPara(TEXT("Open a reaction and choose Hear them out to track a recommendation."), Lcars::Sky);
+		}
+		if (!IsOpen()) { return; }
+		PutHeading(TEXT("Personnel file"));
+	}
 	if (Show==Reactions)
 	{
 		const auto& View=M->Reaction;
@@ -385,7 +431,13 @@ void UCrewPanel::FillAside()
 		else
 		{
 			PutPara(TEXT("Conversation recorded"), Lcars::Green, Aside);
-			PutPara(TEXT("The original reaction stays on the record."), Lcars::Dim, Aside, 15.f);
+			if (M->Captain.Pending != ECrewAdvice::None)
+			{
+				PutPara(M->Captain.Request(), Lcars::Gold, Aside, 15.f);
+			}
+			else if (!M->Captain.LastResult.IsEmpty()) { PutPara(M->Captain.LastResult, Lcars::Sky, Aside, 15.f); }
+			Put(Aside, MakeChoice(TEXT("Command history"), TEXT("view"), Lcars::Periwinkle, false,
+				[this]() { ShowPage(Relationships); }), 2.f, 6.f);
 		}
 		if (const auto* S = GetShip(); S && S->Systems)
 		{

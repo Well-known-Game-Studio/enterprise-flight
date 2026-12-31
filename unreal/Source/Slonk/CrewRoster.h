@@ -181,6 +181,31 @@ struct FCrewService
 	UPROPERTY(BlueprintReadOnly) int32 Engagements = 0;
 };
 
+UENUM()
+enum class ECrewAdvice : uint8 { None, Transfer, Heat, CheckFeeds, CheckCoolant, Repair, CheckPower };
+
+/** The captain's history with one person. Only explicitly heard advice is tracked. */
+USTRUCT()
+struct FCaptainBond
+{
+	GENERATED_BODY()
+	UPROPERTY() ECrewAdvice Pending = ECrewAdvice::None;
+	UPROPERTY() EShipSystem Load = EShipSystem::Count;
+	UPROPERTY() int32 PendingAt = 0;
+	UPROPERTY() int32 Followed = 0;
+	UPROPERTY() int32 PassedOver = 0;
+	UPROPERTY() double LastCredit = -1.0;
+	UPROPERTY() float Pattern = 0.f;
+	UPROPERTY() int32 PeriodEvidence = 0;
+	UPROPERTY() float LastTrust = 0.f;
+	UPROPERTY() int32 Checkpoints = 0;
+	UPROPERTY() FString LastResult;
+	UPROPERTY() TArray<FString> Milestones;
+
+	FString Request() const;
+	FString Outlook() const;
+};
+
 /** Last first-hand reaction. The longer account lives in the service log. */
 USTRUCT()
 struct FCrewReaction
@@ -192,6 +217,8 @@ struct FCrewReaction
 	UPROPERTY() float TrustChange = 0.f;
 	UPROPERTY() float StressChange = 0.f;
 	// Stored with the decision so a different watch or later repairs cannot rewrite it.
+	UPROPERTY() ECrewAdvice Advice = ECrewAdvice::None;
+	UPROPERTY() EShipSystem Subject = EShipSystem::Count;
 	UPROPERTY() FString Recommendation;
 	UPROPERTY() FString WatchLine;
 	UPROPERTY() FString Exchange;
@@ -250,6 +277,7 @@ struct FCrewMember
 	UPROPERTY(BlueprintReadOnly) float ConditionHours = 0.f;
 	/** The station they were left at on leave; they come back aboard only alongside it. */
 	UPROPERTY(BlueprintReadOnly) FString LeaveStation;
+	UPROPERTY() FCaptainBond Captain;
 	UPROPERTY() FCrewReaction Reaction;
 	UPROPERTY(BlueprintReadOnly) TArray<FCrewMemory> Memories;
 	UPROPERTY(BlueprintReadOnly) TArray<FCrewEvent> History;
@@ -390,6 +418,8 @@ public:
 	void BindPlaces(const TArray<FString>& Worlds, const TArray<FString>& Stations, const TArray<FString>& Ships);
 	bool HasUnboundTies() const;
 	/** Evaluate one completed engineering order with the people who witnessed it. */
+	void NoteAdviceAction(ECrewAdvice Action, EShipSystem System = EShipSystem::Count);
+	void RecordMissionTrust(const FString& Title, const FString& Outcome);
 	void NoteDecision(const FCommandDecision& Decision);
 	int32 LatestDecision() const;
 	const FCrewMember* DebriefOfficer() const;
@@ -537,6 +567,8 @@ private:
 	void LearnFromPeers();
 	TMap<int32, int32> PeerHours;
 	TSet<FString> UsedNames;
+	void AssessAdvice(FCrewMember& M, bool bFollowed, const FString& Reason);
+	void ReviewBurst(FCrewMember& M, const FCommandDecision& D);
 	void Remember(FCrewMember& M, const FString& Text, float Weight, bool bPermanent = false, FName Command = NAME_None);
 	void Record(FCrewMember& M, ECrewEventKind Kind, const FString& Text, bool bMilestone = false, const TArray<int32>& Others = {});
 	void Bond(FCrewMember& A, FCrewMember& B, float Delta, ECrewRelation KindIfNew);

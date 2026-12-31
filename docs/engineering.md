@@ -49,6 +49,9 @@ Ask for an [engineering debrief](crew-and-missions.md#hearing-the-watch-out) to 
 recommendation with what the chief would do under current conditions. **“Hear them out”** acknowledges
 the selected account. It does not switch feeds, expend coolant or dispatch a team.
 
+Say **“Show command history”** to check [which advice is still open](crew-and-missions.md#trust-across-missions).
+The crew compares later actions with that request, including the system that received power.
+
 ## Bypass a damaged conduit
 
 A ship can have working shields and still lose the power that feeds them. Ask for an **“Engineering casualty report”** to find out which side was hit. The upper row on the engineering board is port and the lower row is starboard. Each number is the condition of that line. A bright connector shows the selected side, even when the line is cut. The power gauges show what reaches the equipment after any transfers and battery support.

@@ -90,6 +90,8 @@ namespace
 		const float Risk=.25f+.75f*D.Heat;
 		// Experience steadies a watch but also makes a veteran wary of sustained overload.
 		float Opinion=.055f*(Daring-Duty)-.012f-.022f*M.Stress+.016f*M.Trust+.14f*Recall;
+		// Previous missions inform a close call but cannot erase a major casualty.
+		Opinion += .012f * M.Captain.Pattern;
 		if (D.bRescue) { Opinion+=.045f+.045f*Empathy; }
 		else if (D.bUnderFire) { Opinion+=.025f+.025f*Practice; }
 		if (Engineer) { Opinion-=.014f*Risk; }
@@ -122,19 +124,23 @@ namespace
 	void DescribeDecision(FCrewReaction& View, const FCrewMember& M, const FCommandDecision& D, float Opinion)
 	{
 		const FString System = UShipSystemsComponent::SystemName(D.Load);
+		View.Subject = D.Load;
+		View.Advice = ECrewAdvice::Heat;
 		View.bEngineering = M.Department == EDept::Engineering;
 		View.Exchange.Reset();
 		View.FollowUp.Reset();
 		if (D.Result == ERuling::Bypass)
 		{
+			View.Advice = ECrewAdvice::Repair;
 			View.WatchLine = System + TEXT(" picked up power on the bypass. That bought us time.");
-			View.Recommendation = TEXT("Next time we bridge a feed, send a team to the damaged line too. A jumper only carries half the load.");
+			View.Recommendation = TEXT("Send a repair team to the damaged line while the bypass holds. A jumper only carries half the load.");
 		}
 		else if (D.Result == ERuling::Trip || D.Result == ERuling::SupplyLost)
 		{
+			View.Advice = ECrewAdvice::CheckFeeds;
 			View.WatchLine = System + (D.Result == ERuling::Trip ? TEXT(" tripped. We need to check the other feed.") :
 				TEXT(" lost power during the burst. I'd check the supply first."));
-			View.Recommendation = D.bUnderFire ? TEXT("Before the next engagement, check both feeds. We need a way back if one trips.") :
+			View.Recommendation = D.bUnderFire ? TEXT("Before the next engagement, check both feeds. Ask for an engineering casualty report first.") :
 				TEXT("Before another burst, ask for an engineering casualty report. I'd want both feeds checked.");
 		}
 		else if (D.Result == ERuling::ThermalStop)
@@ -144,6 +150,7 @@ namespace
 		}
 		else if (D.Result == ERuling::Flushed)
 		{
+			View.Advice = ECrewAdvice::CheckCoolant;
 			View.WatchLine = System + TEXT(" came off overdrive. We spent a coolant charge.");
 			View.Recommendation = TEXT("Ask for cooling system status before another run. I'd save a charge for an emergency.");
 		}
@@ -154,15 +161,17 @@ namespace
 		}
 		else if (Opinion < -.006f)
 		{
-			View.WatchLine = System + TEXT(" came off overdrive safely. I'd try a transfer first next time.");
-			View.Recommendation = M.Stress > .6f ? TEXT("Give the watch a moment to settle. I want a second pair of eyes on the next run.") :
+			View.Advice = View.bEngineering && M.Stress <= .6f ? ECrewAdvice::Transfer : ECrewAdvice::CheckPower;
+			View.WatchLine = System + (View.Advice == ECrewAdvice::Transfer ? TEXT(" came off overdrive safely. I'd try a transfer first next time.") :
+				TEXT(" came off overdrive safely. I'd check our reserves first next time."));
+			View.Recommendation = M.Stress > .6f ? TEXT("Give the watch a moment to settle. Let us check the power report before we run again.") :
 				View.bEngineering ? TEXT("Let me check the spare capacity first. We may be able to transfer power and leave the limits in place.") :
 				TEXT("Tell us what we stand to gain before the next burst. I'd start by checking the power report.");
 		}
 		else if (Opinion > .006f)
 		{
 			View.WatchLine = System + TEXT(" got a short boost. We were clear of the heat warning.");
-			View.Recommendation = D.bRescue ? TEXT("On the next rescue, tell us how much time we need to make up. We can plan the burst around that.") :
+			View.Recommendation = D.bRescue ? TEXT("On the next rescue, plan a short burst and stop by the heat warning.") :
 				TEXT("I'd use a short burst again if we need it. Have engineering call the heat while we work.");
 		}
 		else
@@ -228,6 +237,7 @@ void UCrewRosterSubsystem::NoteDecision(const FCommandDecision& D)
 		auto& View=M.Reaction;
 		// Don't let a captain farm goodwill by disconnecting the same cable.
 		if (Cable && Now-View.LastBypass<.25) { continue; }
+		if (!Cable) { ReviewBurst(M, D); }
 		const FJudgment J=Judge(M,D);
 		const float Weight=Direct ? 1.f : .55f;
 		const float TrustBefore=M.Trust, StressBefore=M.Stress;
@@ -335,6 +345,13 @@ bool UCrewRosterSubsystem::DiscussDecision(int32 Id, int32 Sequence, FString& Re
 	M->Trust += Recovery;
 	View.FollowUp = FString::Printf(TEXT("Heard out   /   Trust %+.1f   /   Stress %+.1f"),
 		100.f * Recovery, Relief > 0.f ? -100.f * Relief : 0.f);
+	if (View.Advice != ECrewAdvice::None)
+	{
+		auto& Bond = M->Captain;
+		Bond.Pending = View.Advice;
+		Bond.Load = View.Subject;
+		Bond.PendingAt = Bond.Checkpoints;
+	}
 	Reply = View.FollowUp;
 	Record(*M, ECrewEventKind::Moment, TEXT("The captain listened after the order. ") + View.Order + TEXT(". ") + View.FollowUp);
 	UpdateMood(*M);

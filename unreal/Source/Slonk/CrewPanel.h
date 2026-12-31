@@ -18,7 +18,7 @@ public:
 	/** Open on a person (from another board). */
 	void Select(int32 Id);
 	/** The pages: the senior staff, those in trouble, everyone, reactions, and then the departments in their order. */
-	enum EShow : int32 { Staff = 0, Trouble, Everyone, Reactions, FirstDepartment };
+	enum EShow : int32 { Staff = 0, Trouble, Everyone, Reactions, Relationships, FirstDepartment };
 	void ShowPage(int32 Page);
 	bool OpenDebrief();
 	bool DiscussSelected(FString& Reply);
