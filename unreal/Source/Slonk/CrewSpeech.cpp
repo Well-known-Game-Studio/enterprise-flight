@@ -87,6 +87,7 @@ struct FBridgeSpeechState
 	uint32 ForegroundActor = 0, AsideActor = 0;
 	TArray<BridgeSpeech::FLine> Pending;
 	TMap<FString, int32> NextTake;
+	TMap<FString, FString> ForecastJobs;
 	TFuture<TArray<uint8>> Read;
 	FString Reading, LastLine;
 	double LastAt = -10., End = 0., Pulse = 0., Resume = 0.;
@@ -305,6 +306,7 @@ uint64 UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool b
 	{
 		return bWarm ? 0 : S.NextTurn++;
 	}
+	if (bWarm && !bEmergency && FParse::Param(FCommandLine::Get(), TEXT("CrewVoiceOnDemand"))) { return 0; }
 	const FString Tone = !bEmergency && Act == ECrewSpeechAct::Recovery ? TEXT("relieved") : Delivery(Member, Text, bEmergency);
 	const TCHAR* Bank = Member.Pronoun == TEXT("he") ? TEXT("m") : Member.Pronoun == TEXT("she") ? TEXT("f") : TEXT("x");
 	FString Phrase = Text.Replace(TEXT("\n"), TEXT(" ")).Replace(TEXT("\r"), TEXT(" ")).TrimStartAndEnd();
@@ -332,8 +334,8 @@ uint64 UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool b
 	}
 #endif
 	if (!bWarm && Id == S.LastLine && Now - S.LastAt < 1.2) { return 0; }
-	if (S.NextTake.Num() >= 256) { S.NextTake.Reset(); }
-	int32& Take = S.NextTake.FindOrAdd(Id);
+	if (!bWarm && S.NextTake.Num() >= 256) { S.NextTake.Reset(); }
+	const int32 Take = S.NextTake.FindRef(Id);
 	if (!bEmergency && Phrase == Text)
 	{
 		Phrase = Response(Member, Text, Take);
@@ -348,7 +350,7 @@ uint64 UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool b
 	Line.Start = Now;
 	Line.bEmergency = bEmergency;
 	Line.Actor = VoiceSeed(Member);
-	Line.Turn = S.NextTurn++;
+	Line.Turn = bWarm ? 0 : S.NextTurn++;
 	Line.ReplyTo = ReplyTo;
 	if (ReplyTo)
 	{
@@ -394,7 +396,7 @@ uint64 UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool b
 		}
 		S.LastLine = Id;
 		S.LastAt = Now;
-		if (!bEmergency) { Take = (Take + 1) % 4; }
+		if (!bEmergency) { S.NextTake.Add(Id, (Take + 1) % 4); }
 	}
 	// Even when the alert is cached, load the model during bridge setup so
 	// a new order will not wait for the Python interpreter and Metal weights.
@@ -404,9 +406,17 @@ uint64 UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool b
 	}
 	if (!Line.bCached)
 	{
+		if (bWarm && !bEmergency)
+		{
+			for (auto It = S.ForecastJobs.CreateIterator(); It; ++It)
+			{
+				if (!FPaths::FileExists(It.Value())) { It.RemoveCurrent(); }
+			}
+			if (S.ForecastJobs.Contains(Line.Key) || S.ForecastJobs.Num() >= 4) { return 0; }
+		}
 		if (!S.EnsureWorker()) { return 0; }
 		const FString Suffix = FString(TEXT("-")) + FGuid::NewGuid().ToString();
-		const FString Stem = S.Queue / ((bWarm ? TEXT("2-") : bEmergency ? TEXT("0-") : TEXT("1-")) + Line.Key + Suffix);
+		const FString Stem = S.Queue / ((bWarm ? (bEmergency ? TEXT("2-") : TEXT("3-")) : bEmergency ? TEXT("0-") : TEXT("1-")) + Line.Key + Suffix);
 		if (!bWarm && !Line.bAside) { Line.Live = Stem + TEXT(".live"); }
 		Line.Failure = Stem + TEXT(".error");
 		IFileManager::Get().Delete(*Line.Failure);
@@ -414,6 +424,11 @@ uint64 UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool b
 		const FString Temp = Stem + TEXT(".tmp");
 		if (!FFileHelper::SaveStringToFile(Payload, *Temp, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM) ||
 			!IFileManager::Get().Move(*Line.Job, *Temp)) { return 0; }
+		if (bWarm && !bEmergency)
+		{
+			S.ForecastJobs.Add(Line.Key, Line.Job);
+			UE_LOG(LogTemp, Log, TEXT("CrewSpeech predicted %s"), *Line.Key);
+		}
 	}
 	if (bWarm) { return 0; }
 	const uint64 Turn = Line.Turn;
@@ -517,6 +532,11 @@ bool UCrewSpeech::Pump(float DeltaTime)
 	}
 	const auto* Prefs = GetGameInstance()->GetSubsystem<USlonkSettingsSubsystem>();
 	const ECrewReports Mode = Prefs ? Prefs->GetReports() : ECrewReports::All;
+	if (Mode < ECrewReports::Direct && !S.ForecastJobs.IsEmpty())
+	{
+		for (const auto& Job : S.ForecastJobs) { IFileManager::Get().Delete(*Job.Value); }
+		S.ForecastJobs.Reset();
+	}
 	if (Aside && (Now >= S.AsideEnd || Mode != ECrewReports::All)) { StopAside(0.f); }
 	if (Playing && !USlonkSettingsSubsystem::AllowsSpeech(Mode, S.bPlayingAlert, false))
 	{

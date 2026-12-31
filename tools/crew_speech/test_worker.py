@@ -61,11 +61,12 @@ class TestBridgeRenderer(unittest.TestCase):
                 p.touch()
                 worker.os.utime(p, (timestamp, timestamp))
                 return p
+            prediction = queue('3-A', 99)
             warm = queue('2-1', 100)
             question = queue('1-F', 101)
             answer = queue('1-0', 102)
             alert = queue('0-Z', 103)
-            for expected in (alert, question, answer, warm):
+            for expected in (alert, question, answer, warm, prediction):
                 self.assertEqual(worker.next_job(root), expected)
                 expected.unlink()
             self.assertIsNone(worker.next_job(root))
@@ -94,6 +95,43 @@ class TestBridgeRenderer(unittest.TestCase):
             self.assertEqual(played, ['Alert', 'Routine'])
             self.assertEqual(list(queue.glob('*.job')), [])
             self.assertEqual(len(list((root / 'clips').glob('*.pcm'))), 2)
+
+    def test_prediction_backoff_does_not_delay_an_emergency(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            queue = root / 'session'
+            queue.mkdir()
+            alive = queue / 'alive'
+            alive.touch()
+            elapsed = 0.
+            starts = {}
+
+            def enqueue(priority, words):
+                payload = '12\nm\nVulcan\ncalm\nsteady\n0\n' + words
+                key = key_for(unpack(payload))
+                (queue / (priority + '-' + key + '-' + 'A'*32 + '.job')).write_text(payload)
+
+            def render(line):
+                starts[line.text] = elapsed
+                yield np.full(7000, 500, '<i2').tobytes()
+
+            def advance(seconds):
+                nonlocal elapsed
+                if elapsed == 0.:
+                    enqueue('0', 'Alert')
+                elapsed += seconds
+                if elapsed > 1. or not list(queue.glob('*.job')):
+                    worker.os.utime(alive, (1, 1))
+
+            enqueue('1', 'Direct')
+            enqueue('3', 'Possible')
+            with patch.object(worker, 'load_adapter', return_value=render), \
+                    patch.object(worker.time, 'sleep', side_effect=advance), \
+                    patch.object(worker.time, 'monotonic', side_effect=lambda: elapsed):
+                worker.serve(root, queue, 'unused')
+            self.assertEqual(list(starts), ['Direct', 'Alert', 'Possible'])
+            self.assertLess(starts['Alert'], .1)
+            self.assertGreaterEqual(starts['Possible'] - starts['Alert'], .4)
 
     def test_navigation_and_ranks(self):
         self.assertEqual(normalize("Lt. Cmdr. Dahl, bearing 014. Shields 32%."),

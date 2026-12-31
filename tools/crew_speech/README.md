@@ -1,6 +1,6 @@
 # Local bridge speech
 
-R161 is an opt-in source-build experiment for a trusted checkout. It uses the game's existing crew and bridge messages. It does not replace the captain's speech recognition, send dialogue to a service or bundle Python or model weights with the game. Shipping, dedicated servers, commandlets and runs with `-NoSound` skip the worker.
+R162 is an opt-in source-build experiment for a trusted checkout. It uses the game's existing crew and bridge messages. It does not replace the captain's speech recognition, send dialogue to a service or bundle Python or model weights with the game. Shipping, dedicated servers, commandlets and runs with `-NoSound` skip the worker.
 
 ## Set up
 
@@ -19,6 +19,36 @@ cp SHA256SUMS "$root/"
 ```
 
 Add `-CrewVoiceRoot="$HOME/SlonkVoices"` to the Development editor's `-game` command. This runs the environment's interpreter with the repository worker. Use only a directory you trust. To disable it, remove the flag. Windows uses `.venv/Scripts/python.exe` and still needs native validation. Check frontend, voice and model distribution rights before packaging.
+
+## R162 situational delivery and predicted replies
+
+The Qwen adapter gives a station order two clear beats, uses a short acknowledgment for a confirmed feed and keeps a recovery report audible. The Sohee preset uses a different deterministic sampling seed for short tense acknowledgments, recovery and some distressed replies. It generates one performance per request. The officer identity, caption, chosen take and urgency are unchanged. A request for help retains its own delivery. Qwen uses cache revision 5. Kokoro remains on revision 4.
+
+For Sohee, inferred and explicit recovery cues now use the same sampling seed for the same officer, text and take. Their request keys remain separate. When streaming a routine recovery report, the worker waits for 1.38 seconds of audio or the end of the clip, whichever comes first. This extra block helps keep an all-clear intact under rendering load. Priority calls retain the 690 ms threshold.
+
+The game prepares only a few likely lines in addition to the red alert and stand-down predictions.
+
+| Event | Candidate speech |
+| --- | --- |
+| Tactical officer assigned at startup | Yellow alert |
+| Captain orders yellow alert | Engineering diverts power to shields and tactical confirms receipt |
+| Power increases on a working system | Engineering reports power balanced |
+
+A prediction never issues an order, changes the bridge log or advances a take. The real report still requires the order and any applicable power checks. A new watch, emotional state or take can produce a different cache key. The player hears only the actual officer’s current line.
+
+The queue prioritizes emergency calls, regular lines, red alert preparation, then speculative work. At most four distinct speculative requests are outstanding. The worker waits 400 ms after processing foreground jobs before starting a speculative job and pauses briefly between its blocks. A matching foreground request can use the result. An unrelated higher-priority request displaces the prediction at a block boundary. Displaced speculative work is discarded. This trades some extra background synthesis for faster likely replies. It cannot guarantee a reduction in total GPU work.
+
+Selecting **Off** or **Emergencies** drops outstanding routine predictions. Use `-CrewVoiceOnDemand` to skip non-emergency predictions including stand-down. A missing startup red alert can still start the worker.
+
+### Reproduce the readiness exercise
+
+Use the Mac device setup below, an isolated save with a crew on duty, **All**, 110% pace, `readiness.txt` and `-CrewMixTest=45`. Use another empty cache with the same starting roster and `-CrewVoiceOnDemand` for comparison. The script routes typed orders through the game’s order handler. Three additional helm cues use copies of the pilot, beginning steady and progressing through strain and recovery. The exercise is scripted and does not simulate an actual helm failure. Compare `CrewSpeech predicted` keys with `CrewSpeech play` hits and the order log. Measure the start of an exchange separately from its reply, which waits for the first officer to finish.
+
+### R162 Mac listening check
+
+With the same roster in separate empty caches, the first voices for yellow alert, divert power to shields and balance power began after 161, 77 and 538 ms with prediction. Two runs with `-CrewVoiceOnDemand` took 1973, 843 and 739 ms and 3261, 1565 and 1045 ms respectively. These are log delays from request to playback, excluding microphone and hardware output latency. The tactical acknowledgment was also prepared and waited for engineering to finish. The script gives preparation several seconds between orders. Consecutive orders or a different watch may miss the cache.
+
+The rendered command drill streamed ten uncached lines. Comparing the game mix with the generated waveforms at 110% pace gave gaps of 103–206 ms between linked voices. The corrected pilot all-clear in the readiness exercise took 2.48 seconds and finished before the alert. There were no speech stream starvation messages in these runs. The Mac device mixer still logged underruns and the rendered frame rate varied substantially. Use these samples to judge delivery and order timing. They do not establish a frame rate improvement or guarantee uninterrupted hardware output.
 
 ## R161 commands and battle reports
 
@@ -188,7 +218,7 @@ The officer seed and voice bank choose one of six stock speakers. Reassignment a
 - The worker estimates one gain from the first 800 ms of speech. It processes that prefix and appends later audio from 800 ms model chunks while Unreal plays. Short lines and background remarks can use completed clips. A chunk is a transport unit, never a new utterance.
 - A private job ID keeps an interrupted take separate from a later request. Unreal reads only new samples from the active file and continues at the same byte offset when the worker publishes the completed clip. A cancelled or failed generation leaves no partial cache entry.
 - Startup prepares the head of tactical’s red alert. Calling red alert predicts the same officer’s next all-clear. Predictions do not change captions, issue orders or advance take rotation. Unrelated speech can preempt a prediction between chunks. Different duty officers or changes in delivery can miss the prediction.
-- Completed clips occupy up to 96 MiB under `Saved/CrewSpeech/qwen/4/clips`. They contain dialogue and survive restarts. Clear this folder with the game closed after changing models or voice settings. Change the cache namespace when changing the render recipe.
+- Completed clips occupy up to 96 MiB under `Saved/CrewSpeech/qwen/5/clips`. They contain dialogue and survive restarts. Clear this folder with the game closed after changing models or voice settings. Change the cache namespace when changing the render recipe.
 
 ### Reproducing the live and restart comparison
 

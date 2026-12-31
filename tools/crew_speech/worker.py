@@ -35,7 +35,11 @@ def process(job, cache, render):
     target = cache / (key + '.pcm')
     if target.is_file() and 0 < target.stat().st_size <= RATE * 48 and not target.stat().st_size % 2:
         return
-    warm = job.name.startswith('2-')
+    speculative = job.name.startswith('3-')
+    warm = speculative or job.name.startswith('2-')
+    # A low-priority all-clear can wait for one more decoder block.
+    # Avoid a gap mid-sentence when the game and inference contend for Metal.
+    prebuffer = PREBUFFER * (2 if line.delivery.act == 'recovery' and job.name.startswith('1-') else 1)
     temp = job.with_suffix('.part')
     live = job.with_suffix('.live')
     active = temp
@@ -48,15 +52,21 @@ def process(job, cache, render):
                     raise ValueError('expected nonempty PCM bytes')
                 if not job.exists():
                     return
-                if warm and any(p.stem[2:34] != key for p in job.parent.glob('[01]-*.job')):
-                    # Yield to real speech. Keep the prediction queued for the next idle period.
-                    return 'defer'
+                if warm:
+                    # Finish a matching call once. Don't repeatedly restart a
+                    # speculative render if another exchange displaces it.
+                    waiting = next_job(job.parent)
+                    if waiting and waiting.name[0] < job.name[0] and waiting.stem[2:34] != key:
+                        return None if speculative else 'defer'
+                    if speculative and waiting == job:
+                        # Leave a slice of GPU time between background blocks.
+                        time.sleep(.06)
                 size += len(block)
                 if len(block) % 2 or size > RATE * 48:
                     raise ValueError('invalid chunk')
                 audible |= bool(np.any(np.abs(np.frombuffer(block, '<i2').astype('i')) > 200))
                 f.write(block)
-                if os.name != 'nt' and not warm and audible and size >= PREBUFFER * 2:
+                if os.name != 'nt' and not warm and audible and size >= prebuffer * 2:
                     f.flush()
                     if active == temp:
                         # The open descriptor keeps appending to the renamed file on macOS.
@@ -88,20 +98,23 @@ def serve(root, queue, model):
     cache = queue.parent / 'clips'
     cache.mkdir(exist_ok=True)
     render = load_adapter(model, root)
+    idle_after = 0.
     while queue.exists() and time.time() - (queue / 'alive').stat().st_mtime < 90:
         job = next_job(queue)
-        if job is None:
+        if job is None or (job.name.startswith('3-') and time.monotonic() < idle_after):
             time.sleep(.025)
             continue
         deferred = False
         try:
-            if not re.fullmatch(r'[012]-[0-9A-F]{32}-[0-9A-F]{32}', job.stem):
+            if not re.fullmatch(r'[0123]-[0-9A-F]{32}-[0-9A-F]{32}', job.stem):
                 raise ValueError('bad job name')
             deferred = process(job, cache, render) == 'defer'
         except Exception as exc:
             if job.exists():
                 job.with_suffix('.error').write_text(type(exc).__name__)
         finally:
+            if job.name.startswith(('0-', '1-')):
+                idle_after = time.monotonic() + .4
             if not deferred:
                 job.unlink(missing_ok=True)
 

@@ -109,27 +109,43 @@ void UShipSystemsComponent::Report(EStation From, const FString& ReportText, con
 	ReportLine(From, ReportText, Color, 0);
 }
 
+namespace
+{
+	constexpr const TCHAR* YellowCall = TEXT("Yellow alert. Shields up.");
+	constexpr const TCHAR* ShieldFeed = TEXT("Shield power confirmed.");
+	constexpr const TCHAR* BalancedCall = TEXT("Power balanced across all systems.");
+
+	// Resolve the same officer for a prediction and the eventual report.
+	// A change of watch or mood naturally gives the actual line a new key.
+	uint64 StationSpeech(UShipSystemsComponent& Systems, EStation From, const FString& Words,
+		bool bEmergency, bool bPredict, FString* Caption, ECrewSpeechAct Act, uint64 ReplyTo = 0)
+	{
+		const FOfficer* O = Systems.OfficerAt(From);
+		auto* R = Systems.GetRoster();
+		if (!O || !R) { return 0; }
+		auto* Voice = UGameInstance::GetSubsystem<UCrewSpeech>(R->GetTypedOuter<UGameInstance>());
+		if (!Voice) { return 0; }
+		const auto* Member = O->OnDuty() ? R->Find(O->RosterId) :
+			R->Second(UCrewRosterSubsystem::DepartmentOf(From));
+		if (!Member || (!O->OnDuty() && Member->Styled() != O->Acting)) { return 0; }
+		return Voice->Speak(*Member, Words, bEmergency, bPredict, Caption, false, Act, ReplyTo);
+	}
+
+	void PredictStation(UShipSystemsComponent& Systems, EStation From, const FString& Words,
+		ECrewSpeechAct Act = ECrewSpeechAct::Auto)
+	{
+		StationSpeech(Systems, From, Words, false, true, nullptr, Act);
+	}
+}
+
 uint64 UShipSystemsComponent::ReportLine(EStation From, const FString& ReportText, const FLinearColor& Color, uint64 ReplyTo)
 {
-	uint64 Turn = 0;
 	FString Text = ReportText;
 	const FOfficer* O = OfficerAt(From);
-	if (O && Roster.IsValid())
-	{
-		auto* Voice = UGameInstance::GetSubsystem<UCrewSpeech>(Roster->GetTypedOuter<UGameInstance>());
-		if (Voice)
-		{
-			const auto* Member = O->OnDuty() ? Roster->Find(O->RosterId) :
-				Roster->Second(UCrewRosterSubsystem::DepartmentOf(From));
-			if (Member && (O->OnDuty() || Member->Styled() == O->Acting))
-			{
-				const bool Emergency = Text.StartsWith(TEXT("Red alert")) || Text.Contains(TEXT("overload!")) ||
-					Text.StartsWith(TEXT("Feed compromised")) || (Color.R > .85f && Color.G < .42f);
-				Turn = Voice->Speak(*Member, ReportText, Emergency, false, &Text, false,
-					ReplyTo ? ECrewSpeechAct::Acknowledgement : ECrewSpeechAct::Auto, ReplyTo);
-			}
-		}
-	}
+	const bool Emergency = Text.StartsWith(TEXT("Red alert")) || Text.Contains(TEXT("overload!")) ||
+		Text.StartsWith(TEXT("Feed compromised")) || (Color.R > .85f && Color.G < .42f);
+	const uint64 Turn = StationSpeech(*this, From, ReportText, Emergency, false, &Text,
+		ReplyTo ? ECrewSpeechAct::Acknowledgement : ECrewSpeechAct::Auto, ReplyTo);
 	if (ReplyTo && !Turn) { return 0; }
 	const FString Speaker = O ? O->Speaker() : StationName(From);
 	FBridgeLogEntry E; E.Time = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f; E.Station = From; E.Speaker = Speaker; E.Text = Text; E.Color = Color;
@@ -376,6 +392,7 @@ void UShipSystemsComponent::BeginPlay()
 				if (const auto* Tac = R->Head(ECrewDepartment::Tactical))
 				{
 					Voice->Speak(*Tac, UCrewSpeech::RedAlert(), true, true);
+					Voice->Speak(*Tac, YellowCall, false, true);
 				}
 			}
 			ResetCountsFromRoster();
@@ -1115,7 +1132,11 @@ void UShipSystemsComponent::SetAlert(EAlertState NewAlert, bool bByWatch)
 			}
 		}
 		break;
-	case EAlertState::Yellow: Report(EStation::Tactical, TEXT("Yellow alert. Shields up."), FLinearColor(1.f, 0.85f, 0.4f)); break;
+	case EAlertState::Yellow:
+		Report(EStation::Tactical, YellowCall, FLinearColor(1.f, 0.85f, 0.4f));
+		PredictStation(*this, EStation::Engineering, TEXT("Diverting power to shields."));
+		PredictStation(*this, EStation::Tactical, ShieldFeed, ECrewSpeechAct::Acknowledgement);
+		break;
 	default: Report(EStation::Tactical, TEXT("Standing down. Condition green, shields lowered."), FLinearColor(0.6f, 1.f, 0.6f)); break;
 	}
 }
@@ -1173,10 +1194,11 @@ void UShipSystemsComponent::ReportPower(EShipSystem Load, float Before, const FS
 	const uint64 Turn = ReportLine(EStation::Engineering, Words, Color, 0);
 	const auto& After = GetSystem(Load);
 	if (!Turn || After.Integrity <= 0.f || After.Power <= Before + .001f) { return; }
+	PredictStation(*this, EStation::Engineering, BalancedCall);
 	// Confirm the actual feed. This says nothing about weapons readiness or shield state.
 	switch (Load)
 	{
-	case EShipSystem::Shields: ReportLine(EStation::Tactical, TEXT("Shield power confirmed."), Color, Turn); break;
+	case EShipSystem::Shields: ReportLine(EStation::Tactical, ShieldFeed, Color, Turn); break;
 	case EShipSystem::Phasers: ReportLine(EStation::Tactical, TEXT("I've got the extra power to phasers."), Color, Turn); break;
 	case EShipSystem::Torpedoes: ReportLine(EStation::Tactical, TEXT("Launcher power confirmed."), Color, Turn); break;
 	case EShipSystem::Impulse: ReportLine(EStation::Helm, TEXT("I've got it. Impulse power is up."), Color, Turn); break;
@@ -1205,7 +1227,7 @@ void UShipSystemsComponent::BalancePower()
 	FinishBurst(EShipOrderResult::Secured);
 	FeedFrom = FeedTo = Auxiliary = EShipSystem::Count;
 	UpdatePower(0.f);
-	Report(EStation::Engineering, TEXT("Power balanced across all systems."));
+	Report(EStation::Engineering, BalancedCall);
 }
 
 void UShipSystemsComponent::SetRepairPriority(EShipSystem System)

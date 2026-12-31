@@ -5,7 +5,7 @@ import re
 
 import numpy as np
 
-from speech import RATE, Cadence, Performance
+from speech import RATE, Cadence, Performance, key_for
 
 # Ten 80 ms Qwen codec frames. Level and publish the first decoder result
 # immediately instead of waiting for two six-frame blocks.
@@ -48,14 +48,60 @@ def linked_reply(line: Performance):
     return lead + ', ' + body
 
 
+def performance_seed(line: Performance) -> int:
+    """Keep the same officer and take. Offset sampling only for fragile deliveries."""
+    d = line.delivery
+    if speaker(line.voice.seed, line.voice.bank) == 'Sohee':
+        # This preset can stretch a two-word confirmation or swallow the
+        # ending of an all-clear. Use a repeatable alternate draw, no retries.
+        if d.act == 'recovery':
+            # Automatic and directed all-clears should sound the same. Keep
+            # their wire keys independent and preserve the retry offset.
+            voice = line.voice
+            directed = key_for(dict(seed=voice.seed, bank=voice.bank, species=voice.species,
+                                    tone=d.tone, style=d.style, take=line.take,
+                                    text=line.text, act=d.act))
+            retry = line.sample_seed - int(line.key[:7], 16)
+            return int(directed[:7], 16) + retry + 1
+        if d.act == 'acknowledgement':
+            if d.tone == 'tense' and len(line.spoken.split()) <= 3:
+                return line.sample_seed + 1
+            if d.tone == 'anxious' and '!' in line.spoken and not asking_for_help(line):
+                return line.sample_seed + 2
+    return line.sample_seed
+
+
+def asking_for_help(line: Performance):
+    return bool(re.search(r"\b(give me|help me|need more time)\b", line.spoken, re.I))
+
+
+STATION_ORDER = ('Speak in English. A senior officer. Give this order firmly, '
+                 'in two short beats. Drop your pitch at the end.')
+CONFIRMATION = ('Speak in English. A short, confident answer to the officer beside you. '
+                'Clear, low and matter of fact.')
+
+
 def direction(line: Performance):
     d = line.delivery
     actor = speaker(line.voice.seed, line.voice.bank)
+    if d.act == 'report' and d.tone == 'calm':
+        if line.spoken.lower().startswith('yellow alert'):
+            return STATION_ORDER
+        if line.spoken.lower().startswith('power balanced'):
+            return CONFIRMATION
+        if actor == 'Dylan':
+            return ('Speak in English. Give a concise update to your captain. Normal room volume. '
+                    'Stress the finding. Steady voice.')
+        if actor == 'Uncle_Fu':
+            return ('Speak in English. A professional officer reporting a problem. '
+                    'Calm, direct, normal conversational volume.')
     if d.act == 'acknowledgement':
+        if d.tone == 'calm' and line.spoken.lower().endswith(' confirmed.'):
+            return CONFIRMATION
         if d.tone == 'relieved' or (d.tone == 'calm' and line.spoken.startswith('Good. ')):
             return ('Speak in English. Calm reassurance. A quick approving word, '
                     'then a quiet but firm instruction.')
-        if d.tone == 'anxious' and re.search(r"\b(give me|help me|need more time)\b", line.spoken, re.I):
+        if d.tone == 'anxious' and asking_for_help(line):
             return ('Speak in English. Your voice is strained. Shout back a short, desperate reply '
                     'across the room. You need help now.')
         if d.tone == 'anxious':
@@ -94,8 +140,8 @@ def direction(line: Performance):
     if d.act == 'report' and d.tone == 'urgent':
         return 'Speak in English. An urgent update for your team. Project clearly, quick and confident, with a decisive finish.'
     if d.act == 'recovery' and actor == 'Sohee':
-        return ('Speak in English. The danger is over. Relieved but still on duty. '
-                'Speak clearly, then let your voice settle.')
+        return ('Speak in English. The danger has passed. A quiet sigh of relief, '
+                'then speak naturally at normal volume.')
     if d.act == 'recovery':
         return 'Speak in English. The emergency has passed. Give the all clear with quiet relief. Still on duty, composed and clearly audible.'
     if d.act == 'order' and d.tone == 'frustrated' and '!' in line.spoken:
@@ -103,8 +149,7 @@ def direction(line: Performance):
                 'Stress the first verb and project clearly.')
     if d.act == 'order' and d.tone in ('tense', 'urgent'):
         if re.match(r'(helm|tactical|engineering|science|operations|communications),', line.spoken, re.I):
-            return ('Speak in English. A senior officer giving a precise order under pressure. '
-                    'Stress the action, then finish low and firm.')
+            return STATION_ORDER
         return ('Speak in English. Issue a direct urgent order to your team. '
                 'Stress the action. Clipped, clear and firm.')
     if d.act == 'order' and d.tone == 'frustrated':
@@ -212,7 +257,7 @@ def load(root):
 
     def chunks(line):
         text = (linked_reply(line) or line.spoken).replace('Khitomer', 'Kitomer')
-        mx.random.seed(line.sample_seed)
+        mx.random.seed(performance_seed(line))
         parts = model.generate_custom_voice(text=text, language='English',
                     speaker=speaker(line.voice.seed, line.voice.bank), instruct=direction(line),
                     temperature=.73, max_tokens=min(250, 26+len(text)*2),

@@ -242,7 +242,9 @@ void RunBridgeCue(UShipSystemsComponent* Systems, int32 Index)
 		{ D::Engineering, .54f, .5f, false, TEXT("Switch to the manual bypass. Now."), false, ECrewSpeechAct::Order },
 		{ D::Helm, .92f, .4f, false, TEXT("It's jammed. Give me a second!"), false, ECrewSpeechAct::Acknowledgement },
 		{ D::Helm, .38f, .7f, false, TEXT("I've got the helm back. We're clear."), false, ECrewSpeechAct::Recovery },
-		{ D::Engineering, .24f, .7f, false, TEXT("Good. Keep her steady."), false, ECrewSpeechAct::Acknowledgement }
+		{ D::Engineering, .24f, .7f, false, TEXT("Good. Keep her steady."), false, ECrewSpeechAct::Acknowledgement },
+		{ D::Helm, .52f, .6f, false, TEXT("I'm holding her steady."), false, ECrewSpeechAct::Acknowledgement },
+		{ D::Helm, .92f, .4f, false, TEXT("I can't hold this course much longer!"), false, ECrewSpeechAct::Acknowledgement }
 	};
 	if (Index < 0 || Index >= int32(UE_ARRAY_COUNT(Cues))) { return; }
 	const auto& Cue = Cues[Index];
@@ -259,7 +261,8 @@ void RunBridgeCue(UShipSystemsComponent* Systems, int32 Index)
 	UE_LOG(LogTemp, Log, TEXT("BridgeCue %d %s %s"), Index, *Officer.FullName(), *UCrewSpeech::Style(Officer));
 	Systems->ReportAs(Officer.Styled(), Cue.Words, FLinearColor::White);
 	const uint64 Turn = Speech->Speak(Officer, Cue.Words, Cue.bAlarm, false, nullptr, Cue.bAside, Cue.Act);
-	if (Turn && Index + 1 < int32(UE_ARRAY_COUNT(Cues)) && Cues[Index + 1].Act == ECrewSpeechAct::Acknowledgement)
+	if (Turn && Cue.Act != ECrewSpeechAct::Acknowledgement && Index + 1 < int32(UE_ARRAY_COUNT(Cues)) &&
+		Cues[Index + 1].Act == ECrewSpeechAct::Acknowledgement)
 	{
 		const auto& Answer = Cues[Index + 1];
 		if (const auto* Respondent = Roster->Head(Answer.Post))
