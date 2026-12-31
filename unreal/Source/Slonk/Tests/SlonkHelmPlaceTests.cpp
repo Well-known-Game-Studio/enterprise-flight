@@ -3,6 +3,7 @@
 #include "Misc/AutomationTest.h"
 #include "SlonkHelmStage.h"
 #include "../Orders.h"
+#include "../PhotonTorpedo.h"
 #include "../PlanetBody.h"
 #include "../StarshipWeaponsComponent.h"
 #include "../WarpDriveComponent.h"
@@ -62,9 +63,13 @@ bool FSlonkHelmWordsTest::RunTest(const FString& Parameters)
 		{ TEXT("Come alongside"), TEXT("helm.match"), 1, 0, Haul }, { TEXT("Stay alongside the Hood"), TEXT("helm.match"), 1, 0, Hood }, { TEXT("Take us alongside her"), TEXT("helm.match"), 1, 0, Haul },
 		{ TEXT("Close to five kilometers"), TEXT("helm.range"), 5000, 0, Haul }, { TEXT("Open the range to 20 kilometers"), TEXT("helm.range"), 20000, 0, Haul }, { TEXT("Stay ten kilometers off"), TEXT("helm.range"), 10000, 0, Haul }, { TEXT("Close to one kilometer"), TEXT("helm.range"), 1000, 0, Haul }, { TEXT("Hold the range at a thousand meters"), TEXT("helm.range"), 1000, 0, Haul },
 		{ TEXT("Take us down to 300 meters and follow the ground"), TEXT("helm.height"), 300, 0, nullptr }, { TEXT("Down to three hundred meters"), TEXT("helm.height"), 300, 0, nullptr }, { TEXT("Climb to two kilometers"), TEXT("helm.height"), 2000, 0, nullptr }, { TEXT("Follow the ground"), TEXT("helm.height"), 0, 0, nullptr }, { TEXT("Follow the terrain at five hundred meters"), TEXT("helm.height"), 500, 0, nullptr },
-		{ TEXT("Level off"), TEXT("helm.height"), 0, 0, nullptr }, { TEXT("Level off at one thousand meters"), TEXT("helm.height"), 1000, 0, nullptr }, { TEXT("Hold this altitude"), TEXT("helm.height"), 0, 0, nullptr }, { TEXT("Maintain altitude"), TEXT("helm.height"), 0, 0, nullptr }, { TEXT("Follow the canyon"), TEXT("helm.canyon"), 0, 0, nullptr }, { TEXT("Follow the canyon at 200 meters"), TEXT("helm.canyon"), 200, 0, nullptr },
+		{ TEXT("Level off"), TEXT("helm.height"), -1, 0, nullptr }, { TEXT("Level off at one thousand meters"), TEXT("helm.height"), 1000, 0, nullptr }, { TEXT("Hold this altitude"), TEXT("helm.height"), -1, 0, nullptr }, { TEXT("Maintain altitude"), TEXT("helm.height"), -1, 0, nullptr }, { TEXT("Follow the canyon"), TEXT("helm.canyon"), 0, 0, nullptr }, { TEXT("Follow the canyon at 200 meters"), TEXT("helm.canyon"), 200, 0, nullptr },
 		{ TEXT("Stop following her"), TEXT("helm.belay"), 0, 0, nullptr }, { TEXT("Break off pursuit"), TEXT("helm.belay"), 0, 0, nullptr },
+		{ TEXT("Follow her, ahead full"), TEXT("helm.follow"), 0, 0, Haul }, { TEXT("Go after her at best speed"), TEXT("helm.follow"), 0, 0, Haul }, { TEXT("Stay close to her"), TEXT("helm.follow"), 0, 0, Haul }, { TEXT("Get behind her"), TEXT("helm.follow"), 0, 0, Haul }, { TEXT("Follow the Hood at 10km"), TEXT("helm.follow"), 10000, 0, Hood },
+		{ TEXT("Follow her at 500 m"), TEXT("helm.follow"), 500, 0, Haul }, { TEXT("Follow her at 1.5km"), TEXT("helm.follow"), 1500, 0, Haul }, { TEXT("Follow her at two and a half kilometres"), TEXT("helm.follow"), 2500, 0, Haul }, { TEXT("Close to point five kilometers"), TEXT("helm.range"), 500, 0, Haul },
+		{ TEXT("Close to five kilometers from the Hood"), TEXT("helm.range"), 5000, 0, Hood }, { TEXT("Back her off to ten kilometers"), TEXT("helm.range"), 10000, 0, Haul }, { TEXT("Back off ten kilometers"), TEXT("helm.range"), 10000, 0, Haul }, { TEXT("Stand off at ten kilometers"), TEXT("helm.range"), 10000, 0, Haul }, { TEXT("Hold at ten kilometers"), TEXT("helm.range"), 10000, 0, Haul },
 		// And what was something else before.
+		{ TEXT("Back her off"), TEXT("helm.reverse"), 0, 0, nullptr },
 		{ TEXT("Keep our nose on her"), TEXT("helm.nose"), 0, 0, Haul }, { TEXT("Keep her steady"), TEXT("helm.steady"), 0, 0, nullptr }, { TEXT("Hold this course"), TEXT("helm.steady"), 0, 0, nullptr }, { TEXT("Bring us alongside the Hood"), TEXT("course.go"), 0, 0, Hood }, { TEXT("Hold station on the Hood"), TEXT("orbit.hold"), 0, 0, Hood },
 		{ TEXT("Come to starboard"), TEXT("helm.turn"), 0, 10, nullptr }, { TEXT("Down ten degrees"), TEXT("helm.turn"), -10, 0, nullptr }, { TEXT("Back us off"), TEXT("helm.reverse"), 0, 0, nullptr }, { TEXT("Go to the Hood"), TEXT("course.go"), 0, 0, Hood } };
 	for (const FCase& C : Cases)
@@ -72,10 +77,28 @@ bool FSlonkHelmWordsTest::RunTest(const FString& Parameters)
 		FOrder O; const bool bRead = Read(Us, C.Said, O); if (!TestTrue(*FString::Printf(TEXT("\"%s\" is made out"), C.Said), bRead)) { continue; }
 		TestEqual(*FString::Printf(TEXT("\"%s\""), C.Said), O.Id.ToString(), FString(C.Id)); TestTrue(*FString::Printf(TEXT("\"%s\": %g, %g"), C.Said, O.A, O.B), FMath::IsNearlyEqual(O.A, C.A, 1.0e-6) && FMath::IsNearlyEqual(O.B, C.B, 1.0e-6)); if (C.Of) { TestTrue(*FString::Printf(TEXT("\"%s\": whom"), C.Said), O.Of == C.Of); }
 	}
-	for (const TCHAR* No : { TEXT("Follow the money"), TEXT("Follow me"), TEXT("Keep her happy"), TEXT("Down to earth"), TEXT("Close to kilometers"), TEXT("Follow her at ten"), TEXT("Keep our people to starboard"), TEXT("Keep her"), TEXT("Stay her"), TEXT("Tail the Long Haul") }) { FOrder O; TestFalse(*FString::Printf(TEXT("\"%s\" is no order"), No), Read(Us, No, O)); }
+	for (const TCHAR* No : { TEXT("Follow the money"), TEXT("Follow me"), TEXT("Keep her happy"), TEXT("Down to earth"), TEXT("Close to kilometers"), TEXT("Follow her at ten"), TEXT("Keep our people to starboard"), TEXT("Keep her"), TEXT("Stay her"), TEXT("Tail the Long Haul"), TEXT("Stay on target"), TEXT("Stay on it"), TEXT("Don't lose it"), TEXT("Put that right"), TEXT("Put that behind us"), TEXT("Stay on station"), TEXT("Follow her at ten m of rope") }) { FOrder O; TestFalse(*FString::Printf(TEXT("\"%s\" is no order"), No), Read(Us, No, O)); }
+	// What is no name is not said to be one that nobody knows.
+	for (const TCHAR* No : { TEXT("Stay on course"), TEXT("Follow me"), TEXT("Keep our shields up"), TEXT("Keep your distance") }) { TArray<FOrder> O; FString Answer; ReadAll(Us, No, O, &Answer); TestFalse(*FString::Printf(TEXT("\"%s\": %s"), No, *Answer), Answer.Contains(TEXT("know of no"))); }
+	{ TArray<FOrder> O; FString Answer; ReadAll(Us, TEXT("Follow the Potemkin"), O, &Answer); TestTrue(TEXT("The Potemkin is"), Answer.Contains(TEXT("know of no"))); }
+	// "Her" is, for the helm, by whom we keep our place, whoever we are locked on; and with nobody of whom it may be meant one is asked.
+	{
+		AProceduralStarship* Other = M.Add(EStarshipClass::Freighter, TEXT("Other Haul"), FVector(-50.0, 0.0, 0.0)); M.Hud->GetNavObjects(true); FOrder O; FString Answer; TArray<FOrder> All;
+		auto Of = [&](const TCHAR* Said) -> AActor* { FOrder R; return Read(Us, Said, R) ? R.Of.Get() : nullptr; };
+		TestTrue(TEXT("Following the Hood"), Hear(Us, TEXT("Follow the Hood")));
+		for (const bool bLocked : { true, false })
+		{
+			Us.Weapons->LockedTarget = bLocked ? Haul : nullptr; const TCHAR* const When = bLocked ? TEXT("locked on another") : TEXT("locked on nobody");
+			for (const TCHAR* Said : { TEXT("Keep her to starboard"), TEXT("Circle her"), TEXT("Stay alongside her"), TEXT("Stay ten kilometers from her"), TEXT("Stay ten kilometers off"), TEXT("Match her course and speed"), TEXT("Close to five kilometers") }) { TestTrue(*FString::Printf(TEXT("\"%s\", %s"), Said, When), Of(Said) == Hood); }
+			TestTrue(TEXT("Stop following her"), Read(Us, TEXT("Stop following her"), O) && O.Is(TEXT("helm.belay"))); TestTrue(TEXT("Come to ten kilometres is how near"), Read(Us, TEXT("Come to ten kilometers"), O) && O.Is(TEXT("helm.range")) && O.Of == Hood);
+		}
+		Us.Weapons->LockedTarget = Haul; TestTrue(TEXT("To follow her is of the other"), Of(TEXT("Follow her")) == Haul); Us.Weapons->LockedTarget = nullptr; Hear(Us, TEXT("Belay that"));
+		for (const TCHAR* Said : { TEXT("Come alongside"), TEXT("Match course and speed"), TEXT("Close to five kilometers") }) { Answer.Reset(); TestTrue(*FString::Printf(TEXT("\"%s\", of two: which"), Said), !ReadAll(Us, Said, All, &Answer) && Answer.Contains(TEXT("Which of them"))); }
+		M.Ships.Remove(Other); Other->Destroy(); Us.Weapons->LockedTarget = Haul; M.Hud->GetNavObjects(true);
+	}
 	// What stands on the display is read as it was meant.
 	for (const FOrder& O : { FOrder(TEXT("helm.follow"), Hood, 10000.0), FOrder(TEXT("helm.follow"), Hood), FOrder(TEXT("helm.follow"), Hood, 2000000.0), FOrder(TEXT("helm.keep"), Hood, 135.0), FOrder(TEXT("helm.keep"), Hood, -45.0, 20000.0), FOrder(TEXT("helm.keep"), Hood, 0.0), FOrder(TEXT("helm.keep"), Hood, 180.0),
-		FOrder(TEXT("helm.circle"), Hood, 5000.0), FOrder(TEXT("helm.match"), Hood), FOrder(TEXT("helm.match"), Hood, 1.0), FOrder(TEXT("helm.range"), Hood, 1500.0), FOrder(TEXT("helm.height"), nullptr, 300.0), FOrder(TEXT("helm.canyon"), nullptr, 200.0) })
+		FOrder(TEXT("helm.circle"), Hood, 5000.0), FOrder(TEXT("helm.match"), Hood), FOrder(TEXT("helm.match"), Hood, 1.0), FOrder(TEXT("helm.range"), Hood, 1500.0), FOrder(TEXT("helm.height"), nullptr, 300.0), FOrder(TEXT("helm.height"), nullptr, -1.0), FOrder(TEXT("helm.canyon"), nullptr, 200.0) })
 	{
 		FOrder Back; const FString Said = Say(Us, O); TestTrue(*FString::Printf(TEXT("\"%s\" is what it was"), *Said), Read(Us, Said, Back) && Back == O);
 	}
@@ -109,6 +132,36 @@ bool FSlonkHelmFollowTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Given"), Hear(*M.Us, TEXT("Follow the Windfall at five kilometers"))); const FStood St = Watch(M, S, 60.f); AddInfo(FString::Printf(TEXT("Head on: %.2f km at the nearest, then %.2f km off"), St.Nearest, M.Km(S)));
 		TestTrue(*FString::Printf(TEXT("Not run into (%.2f km)"), St.Nearest), St.Nearest * 1.0e5 > M.Us->PlaceClearCm(S) * 0.7); TestTrue(*FString::Printf(TEXT("And followed (%.2f km)"), M.Km(S)), FMath::Abs(M.Km(S) - 5.0) < 0.6);
 	}
+	// One that is astern of us, and nearer than she is to be: we turn to her, and do not back into her.
+	for (const FVector& From : { FVector(-10.0, 0.0, 0.0), FVector(-10.0, 1.0, 0.0), FVector(0.0, 8.0, 1.0) })
+	{
+		FHelmStage M(TEXT("SlonkHelmFollowAstern"), 1.f); AProceduralStarship* S = M.Add(EStarshipClass::Freighter, TEXT("Windfall"), From); M.Hud->GetNavObjects(true); const FString Which = FString::Printf(TEXT("From %s"), *From.ToCompactString());
+		TestTrue(TEXT("Given"), Hear(*M.Us, TEXT("Follow the Windfall at fifty kilometers"))); double Least = M.Km(S); M.Seconds = 0.f; while (!M.Us->GetPlace().bThere && M.Seconds < 60.f) { M.Frame(); Least = FMath::Min(Least, M.Km(S)); }
+		TestTrue(*FString::Printf(TEXT("%s: never nearer (%.2f km)"), *Which, Least), Least > From.Size() * 0.95); TestTrue(*FString::Printf(TEXT("%s: and there (%.1f km after %.0f s)"), *Which, M.Km(S), M.Seconds), FMath::Abs(M.Km(S) - 50.0) < 3.0 && M.Seconds < 40.f);
+	}
+	// One that fights us as we go: we do not drive each other on.
+	for (const TCHAR* Said : { TEXT("Follow her at five kilometers"), TEXT("Keep her to starboard at five kilometers"), TEXT("Match course and speed") })
+	{
+		FHelmStage M(TEXT("SlonkHelmFights"), 1.f); AProceduralStarship* S = M.Add(EStarshipClass::D7, TEXT("Klingon"), FVector(12.0, 3.0, 0.0)); M.Hud->GetNavObjects(true); M.Ships.Reset(); M.Us->Weapons->LockedTarget = S; M.Hit(S, 20.f); double Fastest = 0.0, Farthest = 0.0;
+		TestTrue(Said, Hear(*M.Us, Said)); for (int32 i = 0; i < 24 * 90; ++i) { S->Tick(1.f / 24.f); M.Frame(); Fastest = FMath::Max(Fastest, M.Us->Movement->Velocity.Size() / 1.0e5); Farthest = FMath::Max(Farthest, M.Km(S)); }
+		AddInfo(FString::Printf(TEXT("\"%s\", and she is at us: %.1f km/s at the most, %.1f km/s at the end; %.0f km off at the most, %.1f at the end"), Said, Fastest, M.Us->Movement->Velocity.Size() / 1.0e5, Farthest, M.Km(S)));
+		const bool bMatch = FCString::Strstr(Said, TEXT("Match")) != nullptr; TestTrue(TEXT("She is at us, and we keep our place"), S->Conduct->GetFoe() == M.Us && (M.Us->GetPlace().Kind != EPlace::None) == !bMatch && !Told(*M.Us, TEXT("The throttle's yours")));
+		if (bMatch) { TestTrue(TEXT("One that is at us has no course to match"), Told(*M.Us, TEXT("no course to match")) && Why(*M.Us, FOrder(TEXT("helm.match"), S)).Contains(TEXT("no course to match"))); } TestTrue(TEXT("No faster and faster"), M.Us->Movement->Velocity.Size() < 2.0e6);
+	}
+	// A torpedo that we run into bursts on us, and does not stop us.
+	for (const bool bBursts : { true, false })
+	{
+		FHelmStage M(TEXT("SlonkHelmTorpedo"), 1.f); M.Us->Movement->SetThrottle(0.1); for (int32 i = 0; i < 24 * 3; ++i) { M.Frame(); } const double Was = M.Us->Movement->Velocity.Size();
+		APhotonTorpedo* T = M.World->SpawnActor<APhotonTorpedo>(M.Us->GetActorLocation() + M.Us->GetActorForwardVector() * (M.Us->Movement->HullExtentCm.X + Was * 0.1), FRotator::ZeroRotator); if (bBursts) { T->DispatchBeginPlay(); }
+		for (int32 i = 0; i < 12; ++i) { M.Frame(); } const FString Which = bBursts ? TEXT("One that bursts") : TEXT("One that does not"); TestTrue(*(Which + TEXT(": met")), !bBursts || !IsValid(T));
+		TestTrue(*FString::Printf(TEXT("%s: she goes on (%.0f m/s of %.0f)"), *Which, M.Us->Movement->Velocity.Size() / 100.0, Was / 100.0), Was > 1.0e5 && M.Us->Movement->Velocity.Size() > Was * 0.95 && M.Us->Movement->Throttle == 0.1);
+	}
+	// Her way led by a station: we wait, and do not follow through it.
+	{
+		FHelmStage M(TEXT("SlonkHelmStation"), 1.f); ASpaceStation* Dock = M.World->SpawnActor<ASpaceStation>(FVector(3.0e6, 0.0, 0.0), FRotator::ZeroRotator); AProceduralStarship* S = M.Add(EStarshipClass::Freighter, TEXT("Windfall"), FVector(60.0, 0.0, 0.0)); M.Hud->GetNavObjects(true); double Least = 1.0e9;
+		TestTrue(TEXT("Given"), Hear(*M.Us, TEXT("Follow the Windfall at five kilometers"))); for (int32 i = 0; i < 24 * 15; ++i) { M.Frame(); Least = FMath::Min(Least, FVector::Dist(Dock->GetActorLocation(), M.Us->GetActorLocation())); }
+		TestTrue(*FString::Printf(TEXT("Not into the station (%.1f km, and she is %.1f km across)"), Least / 1.0e5, Dock->SizeCm / 1.0e5), Least > Dock->GetBoundingRadiusCm() && M.Us->GetPlace().bWaits && Told(*M.Us, TEXT("between us and")));
+	}
 	// With a world between them she waits, and goes on when it is out of the way.
 	{
 		FHelmStage M(TEXT("SlonkHelmFollowWorld"), 1.f); APlanetBody* World = M.World->SpawnActor<APlanetBody>(FVector(5.0e8, 0.0, 0.0), FRotator::ZeroRotator); World->RadiusKm = 1000.f; AProceduralStarship* S = M.Add(EStarshipClass::Freighter, TEXT("Windfall"), FVector(10000.0, 0.0, 0.0)); M.Hud->GetNavObjects(true);
@@ -134,6 +187,29 @@ bool FSlonkHelmSideTest::RunTest(const FString& Parameters)
 		AddInfo(FString::Printf(TEXT("%s: %.2f to %.2f km off, bearing %.1f to %.1f, %.1f degrees over our wings at the most, %.0f degrees round, x%.1f at the least"), *Which, St.Nearest, St.Farthest, St.Low, St.High, St.Up, St.Round, M.Least));
 		TestTrue(*(Which + TEXT(": on that side")), FMath::Abs(St.Low - C.Want) < 25.0 && FMath::Abs(St.High - C.Want) < 25.0); TestTrue(*(Which + TEXT(": as far off as she was")), St.Nearest > Off * 0.85 && St.Farthest < Off * 1.2);
 		TestTrue(*(Which + TEXT(": level with our wings")), St.Up < 12.0); TestTrue(*(Which + TEXT(": and round her")), St.Round > 300.0); TestEqual(TEXT("The captain's speed is kept"), M.Us->GetPlace().Asked, C.Throttle, 1.0e-6);
+	}
+	// At rest, and a distance named: she gets under way for it, and says so; and is there, and no nearer on the way.
+	struct FNamed { const TCHAR* Said; FVector From; double Km, Want; };
+	for (const FNamed& C : { FNamed{ TEXT("Keep the Windfall to starboard at five kilometers"), FVector(20.0, 2.0, 0.0), 5.0, 90.0 }, FNamed{ TEXT("Keep the Windfall to port at twenty kilometers"), FVector(6.0, 0.0, 0.0), 20.0, -90.0 }, FNamed{ TEXT("Keep the Windfall off our port bow at ten kilometers"), FVector(30.0, 5.0, 0.0), 10.0, -90.0 },
+		FNamed{ TEXT("Keep the Windfall dead ahead at ten kilometers"), FVector(-30.0, 5.0, 0.0), 10.0, 0.0 }, FNamed{ TEXT("Keep the Windfall dead ahead at ten kilometers"), FVector(-3.0, 0.0, 0.0), 10.0, 0.0 }, FNamed{ TEXT("Keep the Windfall astern at ten kilometers"), FVector(4.0, 1.0, 0.0), 10.0, 180.0 }, FNamed{ TEXT("Circle the Windfall"), FVector(8.0, 0.0, 0.0), 8.0, 90.0 }, FNamed{ TEXT("Circle the Windfall at five kilometers"), FVector(8.0, -1.0, 0.0), 5.0, -90.0 } })
+	{
+		FHelmStage M(TEXT("SlonkHelmNamed"), 1.f); AProceduralStarship* S = M.Add(EStarshipClass::Freighter, TEXT("Windfall"), C.From); M.Hud->GetNavObjects(true); const FString Which = FString::Printf(TEXT("\"%s\" from %s"), C.Said, *C.From.ToCompactString());
+		if (!TestTrue(*(Which + TEXT(": given")), Hear(*M.Us, C.Said))) { continue; } TestTrue(*(Which + TEXT(": that it takes some way is said")), Told(*M.Us, TEXT("ahead one quarter")));
+		double Least = M.Km(S), Most = Least; M.Seconds = 0.f; while (M.Seconds < 60.f && !M.Us->GetPlace().bThere) { M.Frame(); Least = FMath::Min(Least, M.Km(S)); Most = FMath::Max(Most, M.Km(S)); } const float T = M.Seconds; const FStood In = Watch(M, S, 6.f), St = Watch(M, S, 20.f); Least = FMath::Min3(Least, In.Nearest, St.Nearest);
+		AddInfo(FString::Printf(TEXT("%s: there in %.1f s, %.2f km at the nearest and %.2f at the farthest on the way; then %.2f to %.2f km off, and bearing %.1f to %.1f; after that %.2f to %.2f, and %.1f to %.1f"), *Which, T, Least, Most, In.Nearest, In.Farthest, In.Low, In.High, St.Nearest, St.Farthest, St.Low, St.High));
+		TestTrue(*(Which + TEXT(": there")), T < 45.f); TestTrue(*(Which + TEXT(": as far off as was asked")), In.Nearest > C.Km * 0.85 && In.Farthest < C.Km * 1.15 && St.Nearest > C.Km * 0.93 && St.Farthest < C.Km * 1.07); TestTrue(*(Which + TEXT(": with no run past her")), Most < FMath::Max(C.From.Size(), C.Km) * 1.3); TestTrue(*(Which + TEXT(": and not into her")), Least * 1.0e5 > FMath::Min(M.Us->PlaceClearCm(S) * 0.9, C.From.Size() * 0.9e5));
+		if (C.Want == 180.0) { TestTrue(*(Which + TEXT(": astern")), FMath::Abs(Bears(*M.Us, S)) > 170.0); } else { TestTrue(*(Which + TEXT(": on that side")), FMath::Abs(In.Low - C.Want) < 25.0 && FMath::Abs(In.High - C.Want) < 25.0 && FMath::Abs(St.Low - C.Want) < 6.0 && FMath::Abs(St.High - C.Want) < 6.0); }
+	}
+	// After following one that lies still she lies still: what the helm had on the throttle for the last of it is not the captain's.
+	for (const float Asked : { 1.f, 60.f })
+	{
+		FHelmStage M(TEXT("SlonkHelmStill"), Asked); AProceduralStarship* S = M.Add(EStarshipClass::Excelsior, TEXT("Windfall"), FVector(20.0, 12.0, 0.0)); M.Hud->GetNavObjects(true); TestTrue(TEXT("Followed"), Hear(*M.Us, TEXT("Follow the Windfall at three kilometers"))); Settle(M, S, 60.f); Watch(M, S, 8.f);
+		TestTrue(TEXT("At rest"), M.Us->Movement->Throttle == 0.0); TestTrue(TEXT("Given"), Hear(*M.Us, TEXT("Keep the Windfall to starboard"))); const FStood St = Watch(M, S, 30.f); TestTrue(*FString::Printf(TEXT("x%g: she lies where she lay (%.2f to %.2f km)"), Asked, St.Nearest, St.Farthest), St.Nearest > 2.8 && St.Farthest < 3.2 && M.Us->Movement->Throttle == 0.0);
+	}
+	// By a world it is over its ground that the distance is.
+	{
+		FHelmStage M(TEXT("SlonkHelmWorld"), 1.f); APlanetBody* World = M.World->SpawnActor<APlanetBody>(FVector(9.0e8, 0.0, 0.0), FRotator::ZeroRotator); World->RadiusKm = 3000.f; M.Hud->GetNavObjects(true); const double Radius = World->GetRadiusCm();
+		TestTrue(TEXT("Given"), Give(*M.Us, FOrder(TEXT("helm.keep"), World, 90.0, 2000000.0))); TestTrue(TEXT("and said"), Told(*M.Us, TEXT("2,000 kilometres off"))); TestEqual(TEXT("From its middle"), M.Us->GetPlace().RangeCm, Radius + 2.0e8, 1.0e3); TestTrue(TEXT("Nearer or farther"), Why(*M.Us, FOrder(TEXT("helm.range"), World, 1500000.0)).IsEmpty());
 	}
 	// One that is under way: we run with her, and she is on that side of us all the way.
 	for (const double TurnDeg : { 0.0, 3.0 })
@@ -186,7 +262,7 @@ bool FSlonkHelmWithTest::RunTest(const FString& Parameters)
 		FHelmStage M(TEXT("SlonkHelmAlongside"), 1.f); AProceduralStarship* S = M.Add(EStarshipClass::Freighter, TEXT("Windfall"), FVector(20.0, 12.0, 0.0)); S->SetVelocityOf(FVector(KmS * 1.0e5, 0.0, 0.0)); M.Hud->GetNavObjects(true);
 		TestTrue(TEXT("Given"), Hear(*M.Us, TEXT("Come alongside the Windfall"))); const float T = Settle(M, S, 90.f); const FStood St = Watch(M, S, 20.f); const FVector By = S->GetActorTransform().InverseTransformVectorNoScale(M.Us->GetActorLocation() - S->GetActorLocation()) / 1.0e5;
 		AddInfo(FString::Printf(TEXT("Alongside at %g km/s: %.1f s, %s km by her, nose %.1f off hers"), KmS, T, *By.ToCompactString(), Apart(M.Us->GetActorForwardVector(), S->GetActorForwardVector())));
-		TestTrue(TEXT("There"), T < 60.f && Told(*M.Us, TEXT("Alongside, Captain"))); TestTrue(TEXT("On her port side"), By.Y < -0.5 && By.Y > -4.0 && FMath::Abs(By.X) < 0.5 && FMath::Abs(By.Z) < 0.5); TestTrue(TEXT("As she lies"), Apart(M.Us->GetActorForwardVector(), S->GetActorForwardVector()) < 5.0);
+		TestTrue(TEXT("There"), T < 60.f && Told(*M.Us, TEXT("Alongside, Captain"))); TestTrue(TEXT("On her port side"), By.Y < -0.4 && By.Y > -1.6 && FMath::Abs(By.X) < 0.5 && FMath::Abs(By.Z) < 0.5); TestTrue(TEXT("As she lies"), Apart(M.Us->GetActorForwardVector(), S->GetActorForwardVector()) < 5.0);
 	}
 	return true;
 }
@@ -214,6 +290,14 @@ bool FSlonkHelmEndsTest::RunTest(const FString& Parameters)
 	With([&](FHelmStage& M, AProceduralStarship* S) { M.Hud->NavTarget = S; M.Us->SetAutopilot(2, 100.0, 1.f); M.Frame(); TestTrue(TEXT("The autopilot"), None(M)); }, TEXT("Match course and speed with the Windfall"));
 	With([&](FHelmStage& M, AProceduralStarship* S) { S->SetActorLocation(FVector(9.0e11, 0.0, 0.0)); M.Frame(); TestTrue(TEXT("She is out of all reach"), None(M) && Told(*M.Us, TEXT("too far off to keep our place by"))); });
 	With([&](FHelmStage& M, AProceduralStarship* S) { M.Hud->NavTarget = S; M.Us->SetOrbitHold(true); TestTrue(TEXT("In formation she is held, and flies no place"), M.Us->Movement->bOrbitHold && None(M)); });
+	With([&](FHelmStage& M, AProceduralStarship*) { M.Us->Movement->SetThrottle(0.0); M.Us->Movement->OnCollision.Broadcast(FHitResult()); M.Frame(); TestTrue(TEXT("Run into something: no hand of the captain's"), None(M) && M.Us->Movement->Throttle == 0.0 && Told(*M.Us, TEXT("not keeping our place by")) && !Told(*M.Us, TEXT("The throttle's yours"))); });
+	With([&](FHelmStage& M, AProceduralStarship* S) { S->Conduct->Join(SlonkAid::EOrder::WithUs, 0); M.Frame(); TestTrue(TEXT("She has come to fly with us"), None(M) && Told(*M.Us, TEXT("keeping her place by us now"))); });
+	With([&](FHelmStage& M, AProceduralStarship* S)
+	{
+		const FOrder Full(TEXT("helm.impulse"), nullptr, 1.0); Give(*M.Us, Full); TestTrue(TEXT("The captain's speed, and it is said what ends with it"), M.Us->GetPlace().Kind == EPlace::None && Told(*M.Us, TEXT("how near we come is yours to say")));
+	});
+	With([&](FHelmStage& M, AProceduralStarship*) { Hear(*M.Us, TEXT("Ahead one half")); TestTrue(TEXT("Matched no more, and said"), None(M) && Told(*M.Us, TEXT("We're not keeping our place by her any more"))); }, TEXT("Match course and speed with the Windfall"));
+	With([&](FHelmStage& M, AProceduralStarship*) { FString No = Why(*M.Us, FOrder(TEXT("helm.follow"), M.Ships[0])); TestTrue(*No, No.Contains(TEXT("We're on her"))); Hear(*M.Us, TEXT("Close to two kilometers")); M.Frame(); No = Why(*M.Us, FOrder(TEXT("helm.follow"), M.Ships[0])); TestTrue(*No, No.Contains(TEXT("on our way"))); });
 	// Whoever cannot be kept a place by.
 	{
 		FHelmStage M(TEXT("SlonkHelmNot"), 1.f); AProceduralStarship* S = M.Add(EStarshipClass::Freighter, TEXT("Windfall"), FVector(8.0, 1.0, 0.0)), * Far = M.Add(EStarshipClass::Freighter, TEXT("Beyond"), FVector(9.0e6, 0.0, 0.0)); APlanetBody* World = M.World->SpawnActor<APlanetBody>(FVector(0.0, 5.0e9, 0.0), FRotator::ZeroRotator); World->RadiusKm = 3000.f; M.Hud->GetNavObjects(true);
@@ -249,6 +333,22 @@ bool FSlonkHelmHeightTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Level off"), Hear(Us, TEXT("Level off"))); for (int32 i = 0; i < 24 * 8; ++i) { M.Frame(); } TestTrue(*FString::Printf(TEXT("Level (%.2f), as high as she was (%.0f m)"), Nose(), Move.AltitudeAGLCm / 100.0), FMath::Abs(Nose()) < 1.0 && Us.IsAtHeight() && Move.AltitudeAGLCm > 9.0e4);
 	TestTrue(TEXT("Belayed"), Hear(Us, TEXT("Belay that")) && !Us.KeepsHeight() && !Move.bTerrainFollow);
 	TestTrue(TEXT("As low as she goes"), Hear(Us, TEXT("Down to five meters")) && Told(Us, TEXT("as low as she'll go"))); TestFalse(TEXT("There is no canyon"), Hear(Us, TEXT("Follow the canyon")));
+	// A height that was ordered is the height for whatever is followed at it; and "hold this altitude" is of the one she has.
+	Hear(Us, TEXT("Climb to three kilometers")); for (int32 i = 0; i < 12; ++i) { M.Frame(); } Hear(Us, TEXT("Follow the ground")); TestEqual(TEXT("Three kilometres still"), Us.GetHeightCm(), 3.0e5, 1.0); Hear(Us, TEXT("Hold this altitude")); TestTrue(*FString::Printf(TEXT("As high as she is (%.0f m)"), Us.GetHeightCm() / 100.0), Us.GetHeightCm() < 2.5e5 && FMath::IsNearlyEqual(Us.GetHeightCm(), Move.AltitudeAGLCm, 1.0));
+	// "Hold at" is how high, low over the ground, whoever is near.
+	{ FOrder O; M.Add(EStarshipClass::Freighter, TEXT("Windfall"), (Us.GetActorLocation() + FVector(0.0, 0.0, 5.0e6)) / 1.0e5); M.Hud->GetNavObjects(true); TestTrue(TEXT("Hold at 500 metres"), Read(Us, TEXT("Hold at five hundred meters"), O) && O.Is(TEXT("helm.height")) && O.A == 500.0); }
+	// All stop, on the way down: as high as she is then.
+	Hear(Us, TEXT("Climb to eight kilometers")); M.Seconds = 0.f; while (!Us.IsAtHeight() && M.Seconds < 90.f) { M.Frame(); } Hear(Us, TEXT("Down to three hundred meters")); for (int32 i = 0; i < 48; ++i) { M.Frame(); } const double Now = Move.AltitudeAGLCm; Hear(Us, TEXT("All stop")); for (int32 i = 0; i < 24 * 5; ++i) { M.Frame(); }
+	TestTrue(*FString::Printf(TEXT("All stop is all stop (%.0f m, and she had %.0f)"), Move.AltitudeAGLCm / 100.0, Now / 100.0), Now > 1.0e5 && Now < 7.9e5 && Us.IsAtHeight() && FMath::Abs(Move.AltitudeAGLCm - Now) < Now * 0.1);
+	// Nobody in the chair: no hand on the stick, though there was one a moment ago.
+	{ const FVector Head = Us.GetActorForwardVector(); Us.HandOnHelm(FVector(0.0, 1.0, 0.0), 0.f, false); for (int32 i = 0; i < 48; ++i) { M.Frame(); } TestTrue(*FString::Printf(TEXT("She goes on as she went (%.1f degrees)"), Apart(Head, Us.GetActorForwardVector())), Apart(Head, Us.GetActorForwardVector()) < 5.0); }
+	// From high up she comes down to one, and follows none up there.
+	{
+		FHelmStage H(TEXT("SlonkHelmHigh"), 60.f); APlanetBody* W = H.World->SpawnActor<APlanetBody>(FVector::ZeroVector, FRotator::ZeroRotator); W->RadiusKm = 3000.f; H.Us->SetActorLocation(FVector(0.0, 0.0, 3.0e8 + 2.0e7)); for (int32 i = 0; i < 6; ++i) { H.Frame(); }
+		TestTrue(TEXT("Too high to follow the ground"), Why(*H.Us, FOrder(TEXT("helm.height"))).Contains(TEXT("Give me a height"))); TestTrue(TEXT("Down"), Hear(*H.Us, TEXT("Take us down to eight hundred meters and follow the ground"))); H.Seconds = 0.f; while (!H.Us->IsAtHeight() && H.Seconds < 240.f) { H.Frame(); }
+		AddInfo(FString::Printf(TEXT("200 km down to 800 m in %.0f s"), H.Seconds)); TestTrue(TEXT("There"), H.Us->IsAtHeight() && FMath::Abs(H.Us->Movement->AltitudeAGLCm - 8.0e4) < 4.0e3 && H.Seconds < 200.f);
+		H.Us->SetActorLocation(FVector(0.0, 0.0, 3.0e8 + 9.0e7)); H.Us->LeaveHeight(); H.Frame(); H.Frame(); TestTrue(TEXT("From 900 km the course is laid otherwise"), Why(*H.Us, FOrder(TEXT("helm.height"), nullptr, 800.0)).Contains(TEXT("Bring us under")));
+	}
 	// The captain's hand on the lifters, on the way there, has the height.
 	Hear(Us, TEXT("Climb to two kilometers")); M.Frame(); Us.HandOnHelm(FVector::ZeroVector, 1.f, false); TestFalse(TEXT("A hand on the lifters"), Us.KeepsHeight() || Us.IsDebugVertical());
 	return true;

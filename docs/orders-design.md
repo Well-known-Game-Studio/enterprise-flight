@@ -103,12 +103,15 @@ Orders for the helm are the kind given on a bridge, never movements of a stick.
   - "Keep her to starboard", "keep them off our port bow", "circle her": one that lies still is gone round, as far off as
     she was and as fast as the captain has set, but never faster than the ship can turn. One that is under way is run with,
     and is on that side of us all the way; the speed is then the helm's to find.
+    A distance that is named is held on every side of us. At rest, she goes ahead one quarter to get there, and says so.
   - "Match course and speed": where we are by her now, on her course and at her speed. "Come alongside": abeam of her, on
-    the side that we are on.
+    the side that we are on, about a kilometre off. Alongside a station means going there.
   - "Close to five kilometres", "stay ten kilometres off": the same place, nearer or farther.
+  - "Her" is whoever we keep a place by, before whoever we are locked on. By a world, the distance is over its ground.
 - **A height:** "take us down to 300 metres and follow the ground", "level off", "climb to two kilometres", "follow the
   canyon". She goes down or up on her lifters and then keeps that height, on an even keel; turns and speed stay the
-  captain's. An order that puts her nose up or down lets the height go.
+  captain's. An order that puts her nose up or down lets the height go. "Level off" and "hold this altitude" are of the
+  height that she has. She comes down to a named height from as far up as 500 km.
 
 The helm holds what it was told until something else is said or somebody touches the stick. How quickly and how cleanly
 she comes round is the officer's: their skill, and how well they are.
@@ -120,15 +123,20 @@ hard, and can be left behind by one that is faster. What ends it:
 - Any other order to the helm, "all stop", "belay that", or the stick.
 - A hand on the throttle, except when going round somebody, where that is how fast. Behind her, our nose stays on her.
 - She goes to warp, is destroyed, or cloaks. The helm says so, and does not go after her.
+- She comes to fly in company with us, and keeps her place by us.
+- She attacks us, when it was her course and speed that we matched. One that is at us goes as we go, and has none to match.
+- We run into something, land, or leave the chair for a shuttle or a spacewalk.
 
-She comes no nearer to anybody than two and a half times their size and her own length. With a world between them she
-waits. While a place is kept the clock is held to what the helm can fly at that distance (`PlaceClock`).
+She comes no nearer to anybody than two and a half times their size and her own length. With a world, a star or a
+station between them she waits, and the helm says what is in the way. While a place is kept the clock is held to what the
+helm can fly at that distance (`PlaceClock`).
 
 Still to come: manoeuvres in a fight ("evasive", "put that moon between us").
 
 ## 5. Trying it
 
-`Slonk.Orders.*` are tests of the words, of the lists, and of turns flown by the real movement; `Slonk.Pointer.*` of what
+`Slonk.Orders.*` are tests of the words, of the lists, and of turns flown by the real movement; `Slonk.Helm.*` of the
+places and heights that the helm keeps, by ships that lie still, turn, run and attack; `Slonk.Pointer.*` of what
 is under the pointer, against the picture that the engine makes in windows of five shapes; of every way that two buttons
 can go down and come up, sent through the engine's own routing with a mouse of the test's own; of the list; and of every
 tab of the corner display at three window sizes and in three typefaces.

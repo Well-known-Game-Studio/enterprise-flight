@@ -790,7 +790,9 @@ public:
 		FVector Offset = FVector::ZeroVector; double Asked = 0.0, Set = 0.0;
 		/** Where that was a moment ago, in the world: it goes round with her when she turns. */
 		FVector Was = FVector::ZeroVector;
-		/** She has been told that we are there; a world is between us; we run with her; and we go round her as fast as we can. */
+		/** The captain has said how far off. */
+		bool bNamed = false;
+		/** She has been told that we are there; something is in the way; we run with her; and we go round her as fast as we can. */
 		bool bThere = false, bWaits = false, bRuns = false, bMost = false;
 	};
 	const FHelmPlace& GetPlace() const { return HelmPlace; }
@@ -801,6 +803,14 @@ public:
 	void TakeThrottle();
 	/** How fast, as the captain has it, whoever has the throttle just now. */
 	double SpeedAsked() const;
+	/** That, and where the helm had it, how fast she goes by whom we kept our place: none, by one that lies still. */
+	double OwnSpeed() const;
+	/** From where the distance to somebody is counted: a world's ground, or the middle of a ship. */
+	static double PlaceBaseCm(const AActor* By);
+	/** The way that it has on it, for us to go by: none, of one that is at us and goes as we do. */
+	FVector PlaceWay(const AActor* By) const;
+	/** She is to move after us from now on: then we do not wait for her, by whom we keep our place. */
+	void MovesBefore(AActor* Her);
 	void AskSpeed(double Throttle);
 	/** As near as we go to anything, centre to centre; and as far off as a place is kept, short of a course. */
 	double PlaceClearCm(const AActor* By) const;
@@ -816,8 +826,11 @@ public:
 	void LeaveHeight();
 	bool KeepsHeight() const { return bKeepsHeight; }
 	bool IsAtHeight() const { return bKeepsHeight && bHeightThere; }
+	bool FollowsCanyon() const { return bKeepsHeight && bHeightCanyon; }
 	double GetHeightCm() const { return HeightCm; }
 	static constexpr double MostHeightCm = 1.0e7;
+	/** From no higher than this she goes down to one by the lifters. */
+	static constexpr double MostDescentCm = 5.0e7;
 	/** A way through the sky, brought down (or up) to the horizon; and whether it goes under it. */
 	FVector OverGround(const FVector& Dir) const;
 	bool IsUnder(const FVector& Dir) const;
@@ -1005,6 +1018,10 @@ private:
 	void HelmSays(const FString& Text) const;
 	/** The height that she keeps over the ground, or is on her way to. */
 	bool bKeepsHeight = false, bHeightThere = false, bHeightCanyon = false;
+	/** The lowest that she has been on her way down, and for how long she has come no lower: on a slope her hull is down before her middle is. */
+	double HeightLeast = 0.0; float HeightHeld = 0.f;
+	/** We have run into something, and the throttle was shut for that. */
+	bool bStruck = false;
 	double HeightCm = 0.0;
 	FVector HelmHand = FVector::ZeroVector;
 	void TickHeight(float DeltaTime);

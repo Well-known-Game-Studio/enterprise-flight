@@ -3,6 +3,7 @@
 
 #include "EngineUtils.h"
 #include "GameClock.h"
+#include "PhotonTorpedo.h"
 #include "PlanetBody.h"
 #include "PlanetTerrainComponent.h"
 #include "StarBody.h"
@@ -314,6 +315,13 @@ void UStarshipMovementComponent::TickComponent(float DeltaTime, ELevelTick TickT
 	{
 		FHitResult Hit;
 		SafeMoveUpdatedComponent(Delta, NewQuat, /*bSweep*/ true, Hit);
+		// A torpedo that she runs into bursts on her (and may be gone by now), and does not stop her: she goes on for the rest of the way.
+		FVector Rest = Delta;
+		for (int32 n = 0; n < 4 && Hit.IsValidBlockingHit() && (!Hit.GetActor() || Hit.GetActor()->IsA<APhotonTorpedo>()); ++n)
+		{
+			if (UPrimitiveComponent* Hull = Hit.GetActor() ? Cast<UPrimitiveComponent>(UpdatedComponent) : nullptr) { Hull->IgnoreActorWhenMoving(Hit.GetActor(), true); }
+			Rest *= 1.0 - Hit.Time; Hit = FHitResult(); SafeMoveUpdatedComponent(Rest, NewQuat, /*bSweep*/ true, Hit);
+		}
 		if (Hit.IsValidBlockingHit())
 		{
 			// Bounce a little off whatever we hit and kill the throttle.

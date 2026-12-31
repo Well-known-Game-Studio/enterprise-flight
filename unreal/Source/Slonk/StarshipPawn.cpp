@@ -1398,7 +1398,7 @@ void AStarshipPawn::SetupHullLights()
 
 void AStarshipPawn::HandleCollision(const FHitResult& Hit)
 {
-	AddCameraShake(0.8f);
+	AddCameraShake(0.8f); bStruck = true;
 	if (ShieldUp <= 0.f)
 	{
 		// The shields are what a bump wears, when they are up. Down, it is the plating: a point for every kilometre a second she
@@ -5510,6 +5510,7 @@ bool AStarshipPawn::StepOutside()
 	if (Movement && !Movement->bLanded)
 	{
 		// The craft parks while the crew is outside.
+		BelayComeAbout(); LeaveHeight();
 		Movement->SetThrottle(0.0);
 		Movement->ClearOrbitHold();
 		Movement->ClearTerrainFollow();
@@ -5775,6 +5776,7 @@ bool AStarshipPawn::GoOutside(APersonPawn* Person)
 		FString Why;
 		if (!CanStepOutside(Why)) { ScreenMessage(FString::Printf(TEXT("Airlock: %s"), *Why), FColor::Orange); return; }
 		SetInteriorRoom(EShipRoom::Count); // the hatch trace must not meet a wall
+		BelayComeAbout(); LeaveHeight(); // (nor she be off after somebody with one of us on the hull)
 		const FTransform Airlock = GetAirlockTransform();
 		Who->BeginEVA(this, Airlock, PersonStartsOnHull() ? this : nullptr);
 		if (AStarshipHUD* H = PlayerHUD()) { H->SetNavTargetActor(this); }
@@ -6205,6 +6207,7 @@ bool AStarshipPawn::LaunchShuttle()
 	if (Movement)
 	{
 		// The ship parks: the shuttle has to find the bay again.
+		BelayComeAbout(); LeaveHeight();
 		Movement->SetThrottle(0.0);
 		Movement->ClearOrbitHold();
 		Movement->ClearTerrainFollow();
@@ -6843,8 +6846,9 @@ void AStarshipPawn::Ship(const FString& Command)
 void AStarshipPawn::AllStop()
 {
 	if (AutopilotState != 0) { SetAutopilot(0, 0.0, 0.f); }
-	// (A place by another ship is kept with the throttle; a height over the ground is not.)
+	// (A place by another ship is kept with the throttle; a height over the ground is not, and one that she was on her way to is the one she has.)
 	if (HelmPlace.Kind != EHelmPlace::None) { BelayComeAbout(); }
+	if (bKeepsHeight && !bHeightThere && Movement) { if (Movement->AltitudeAGLCm > MostHeightCm) { LeaveHeight(); } else { HeightCm = FMath::Max(Movement->AltitudeAGLCm, Movement->GroundClearanceCm); } }
 	if (Movement) { Movement->EndScriptedFlight(); Movement->SetThrottle(0.0); }
 	if (WarpDrive && WarpDrive->IsWarpEngaged()) { WarpDrive->DisengageWarp(); }
 }

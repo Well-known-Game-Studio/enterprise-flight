@@ -8,17 +8,21 @@
 #include "../StarshipPlayerController.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
+#include "UObject/Script.h"
 
 namespace SlonkTest
 {
 	/** The Enterprise with somebody at her helm, a display with a mark on it, and the clock: her own autopilot, her own movement. */
 	struct FHelmStage : FMeeting
 	{
+		/** (What one tells another by the engine's own events is heard, as in a game: that she has run into something, that a torpedo has.) */
+		FEditorScriptExecutionGuard Events;
 		AStarshipPlayerController* Captain = nullptr; AStarshipHUD* Hud = nullptr; UGameClockSubsystem* Clock = nullptr; float Least = 1.0e9f, Seconds = 0.f;
 		FHelmStage(const TCHAR* Name, float Asked = 60.f) : FMeeting(Name)
 		{
 			AStarshipPlayerController* PC = Captain = World->SpawnActor<AStarshipPlayerController>(); PC->PlayerState = World->SpawnActor<APlayerState>();
 			Hud = World->SpawnActor<AStarshipHUD>(); Hud->PlayerOwner = PC; Hud->CornerDrawnForTest = false; PC->MyHUD = Hud; PC->Possess(Us);
+			FScriptDelegate Hit; Hit.BindUFunction(Us, TEXT("HandleCollision")); Us->Movement->OnCollision.Add(Hit);
 			Clock = UGameClockSubsystem::Get(Us); Clock->SetRequested(Asked);
 		}
 		/** Every ship goes on by the way that she has on her; and in the order of the game: they move, we move, and then the helm looks where

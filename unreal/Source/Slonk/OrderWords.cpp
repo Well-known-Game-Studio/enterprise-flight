@@ -129,7 +129,7 @@ namespace SlonkOrders
 			{
 				TArray<FRule> R;
 				auto Add = [&R](const TCHAR* Id, const TCHAR* Text, double A = 0.0) -> FRule& { return R.Emplace_GetRef(Id, Text, A); };
-				Add(TEXT("helm.belay"), TEXT("disengage|cancel|stop autopilot; autopilot off; stop|quit following|chasing|circling|shadowing|tailing [<thing>]; stop following ground|surface|terrain|canyon; break off pursuit|chase"));
+				Add(TEXT("helm.belay"), TEXT("disengage|cancel|stop autopilot; autopilot off; stop|quit following|chasing|circling|shadowing|tailing [her|them|him|it]; stop|quit following|chasing|circling|shadowing|tailing <thing>; stop following ground|surface|terrain|canyon; break off pursuit|chase"));
 				// (The 1 says to the reader that what was said just before is not to be done, whatever it was; it goes no further.)
 				Add(TEXT("helm.belay"), TEXT("belay [that|it|my_last|last] [order]; as you were; cancel that|it|my_last|last [order]"), 1.0);
 
@@ -239,14 +239,16 @@ namespace SlonkOrders
 				Add(TEXT("helm.nose"), TEXT("put|point|keep|set|get|turn|bring|aim nose|bow [round|around] on|at|to|onto|toward|towards <thing>; point|aim [her|ship] at|toward|towards|to <thing>; turn [her|ship] [round|around] to|toward|towards|to_face <thing>; [come|turn] [about|round|around] [to] face <thing>"));
 				// A place by another ship, and a height over the ground.
 				Add(TEXT("helm.height"), TEXT("[take|bring|get|put] [her|ship] down|up to <range> [over|above|off] [ground|surface] [follow|following|hug|hugging ground|surface|terrain]; come|go|climb|descend|drop|rise [down|up] to <range> [over|above|off] [ground|surface] [follow|following|hug|hugging ground|surface|terrain]; hold|keep|maintain [her|ship] [at] [altitude|height] [of|at] <range> over|above|off ground|surface; hold|keep|maintain altitude|height [of|at] <range>"));
-				Add(TEXT("helm.height"), TEXT("follow|hug ground|surface|terrain [at <range>]; terrain following [at <range>]; level [her] off [at <range>]; fly [low] at <range>; hold|keep|maintain [this|your|present|current] altitude|height; stay at this height|altitude"));
+				Add(TEXT("helm.height"), TEXT("follow|hug ground|surface|terrain [at <range>]; terrain following [at <range>]; fly [low] at <range>"));
+				// (Not the one that was ordered, but the one that she has.)
+				Add(TEXT("helm.height"), TEXT("level [her] off [at <range>]; hold|keep|maintain [this|your|present|current] altitude|height; stay at this height|altitude"), -1.0);
 				Add(TEXT("helm.canyon"), TEXT("follow canyon|gorge|ravine [at <range>]; take|fly [her|ship] along|down|through canyon|gorge|ravine [at <range>]"));
 				Add(TEXT("helm.match"), TEXT("match [her|their|his|its] course [speed] [with|of <thing>]; match [her|their|his|its] speed [course|heading] [with|of <thing>]; match [<whose>] course|speed [speed|course]; [fly] in formation with <thing>; form up on|with <thing>")).Her();
 				Add(TEXT("helm.match"), TEXT("stay|keep|hold|lie|come|go|pull [up] alongside|abreast|beside [of] [<thing>]; take [her|ship] alongside [<thing>]"), 1.0).Her();
-				Add(TEXT("helm.follow"), TEXT("follow [behind] <thing> [at|from <range>]; shadow|pursue|chase <thing> [at|from <range>]; stay|keep|stick [right|close|up] behind|with|on <thing> [at|from <range>]; stay|keep|get|sit|stick [right|close] on <whose> tail|heels [at|from <range>]; fall in behind <thing> [at|from <range>]; go after <thing>; dont|do_not lose <thing>"));
+				Add(TEXT("helm.follow"), TEXT("follow [behind] <thing> [at|from <range>] [[ahead|at] full|flank|best|top|maximum [speed|impulse|ahead]]; shadow|pursue|chase <thing> [at|from <range>] [[ahead|at] full|flank|best|top|maximum [speed|impulse|ahead]]; stay|keep|stick close to <thing>; stay|keep|stick [right|close|up] behind|with|on <thing> [at|from <range>]; stay|keep|get|sit|stick [right|close] on <whose> tail|heels [at|from <range>]; fall|get|drop [in] behind <thing> [at|from <range>]; go after <thing> [[ahead|at] full|flank|best|top|maximum [speed|impulse|ahead]]; dont|do_not lose <thing>"));
 				Add(TEXT("helm.circle"), TEXT("circle [round|around] <thing> [at <range>]; go|fly [round|around] in circles round|around <thing> [at <range>]; keep circling <thing>"));
 				Add(TEXT("helm.keep"), TEXT("keep|hold|put <thing> [to|on|off|at] <place> [of ship] [at <range>]"));
-				Add(TEXT("helm.range"), TEXT("close|open|increase|reduce|widen|cut|shorten [range|distance] to <range>; hold|keep [range|distance] at <range>; stay|keep|hold|back <range> off|away|back [from <thing>]; stay|keep|hold <range> from <thing>; back|stand|draw off to <range>")).Her();
+				Add(TEXT("helm.range"), TEXT("close|open|increase|reduce|widen|cut|shorten [range|distance] to <range> [from|of|with <thing>]; hold|keep|stay [range|distance] at <range>; stay|keep|hold|back <range> off|away|back [from <thing>]; stay|keep|hold <range> from <thing>; back [her|ship] off [to|at] <range> [from <thing>]; stand|draw|pull off [to|at] <range> [from <thing>]")).Her();
 
 				Add(TEXT("helm.to"), TEXT("[come|turn|go|bring|swing|veer|steer] [her|ship] [about|round|around|left|right|port|starboard|to_port|to_starboard] to|onto [new] [heading|course|bearing] [of] <heading>"));
 				Add(TEXT("helm.to"), TEXT("[come|turn|go|bring|swing|steer|set|lay|lay_in|plot|change|alter|make|adopt|new] [her|ship] [about] [to] [new] heading|course|bearing [to|for|of|at] <heading>; steer <heading>; <mark>"));
@@ -304,7 +306,7 @@ namespace SlonkOrders
 		static const TCHAR* const Famous = TEXT("kirk|spock|mccoy|bones|scott|scotty|sulu|uhura|chekov|saavik|chapel|riker|data|worf|troi|crusher|geordi|laforge|yar|wesley|obrien|kira|odo|dax|bashir|tuvok|chakotay|torres|archer|tpol|tucker|reed|mayweather|everyone|everybody|sir|team|folks|gentlemen|people");
 		static const TCHAR* const Titles = TEXT("mister|mr|miss|ms|mrs|lieutenant|lt|commander|ensign|doctor|dr|chief|yeoman|crewman");
 		/** With one of these before the comma it is no name that is called: "if attacked, fire", "no, wait". */
-		static const TCHAR* const NoName = TEXT("no|not|dont|never|nobody|none|negative|if|when|whenever|unless|until|till|once|after|before|soon|later|tomorrow|maybe|perhaps|almost|nearly|would|could|should|shall|will|did|does|do|is|are|was|were|have|has|had|be|been|what|why|who|how|where|which|whether|wait|stop|hold|belay|cancel|abort|cease|careful|suppose|imagine|because|but|or|except|without|instead|i|he|she|it|they|we|you|her|them|him");
+		static const TCHAR* const NoName = TEXT("no|not|dont|never|nobody|none|negative|if|when|whenever|unless|until|till|once|after|before|soon|later|tomorrow|maybe|perhaps|almost|nearly|would|could|should|shall|will|did|does|do|is|are|was|were|have|has|had|be|been|what|why|who|how|where|which|whether|wait|stop|hold|belay|cancel|abort|cease|me|course|heading|position|distance|shields|careful|suppose|imagine|because|but|or|except|without|instead|i|he|she|it|they|we|you|her|them|him");
 		/** Every word that something is ordered with: whoever says one of them by itself wants something done, and calls nobody. */
 		static const TSet<FString>& Working()
 		{
@@ -328,7 +330,7 @@ namespace SlonkOrders
 		/** Where one is to be kept, by our own bow (degrees, and to starboard). "Off our port bow": what is only manners is left out. */
 		static const struct { const TCHAR* Words; double Is; } Places[] = { { TEXT("starboard|right|starboard side|right side|starboard beam"), 90.0 }, { TEXT("port|left|port side|left side|port beam"), -90.0 }, { TEXT("starboard bow"), 45.0 }, { TEXT("port bow"), -45.0 },
 			{ TEXT("starboard quarter"), 135.0 }, { TEXT("port quarter"), -135.0 }, { TEXT("ahead|dead ahead|ahead of|in front|in front of"), 0.0 }, { TEXT("astern|dead astern|astern of|behind|aft"), 180.0 } };
-		static const TCHAR* const Kilometres = TEXT("kilometers|kilometer|kilometres|kilometre|km|klicks|klick"), * const Metres = TEXT("meters|meter|metres|metre");
+		static const TCHAR* const Kilometres = TEXT("kilometers|kilometer|kilometres|kilometre|km|klicks|klick"), * const Metres = TEXT("meters|meter|metres|metre|m");
 		static const TCHAR* const Systems[(int32)EShipSystem::Count] = { TEXT("shields|shield|shield generators|deflectors"), TEXT("phasers|phaser|phaser banks|weapons"), TEXT("torpedoes|torpedo launchers|torpedo launcher|torpedo tubes|tubes|launchers|torpedo"), TEXT("warp drive|warp|warp engines|warp core"), TEXT("impulse engines|impulse|impulse drive|engines|impulse power"), TEXT("sensors|sensor|sensor array|scanners|communications|comms"), TEXT("life support") };
 
 		// -----------------------------------------------------------------------------------------------------------------
@@ -376,6 +378,8 @@ namespace SlonkOrders
 			const TArray<FOrder>* Sofar = nullptr;
 			/** Somebody or something that was named, and is not to be found. */
 			FString Unknown;
+			/** What is being tried is for the helm; it is to follow somebody; and what we do not know in it is not taken for a name ("stay on course"). */
+			bool bHelm = false, bFollows = false, bQuiet = false;
 			struct FCalled { FString Its; AActor* A; double Off; };
 			TArray<FCalled> Names; bool bNamed = false;
 
@@ -385,7 +389,9 @@ namespace SlonkOrders
 			{
 				FString At, Raw;
 				auto Done = [&] { while (At.EndsWith(TEXT("."))) { At.LeftChopInline(1); Raw.LeftChopInline(1); } if (!At.IsNumeric()) { At.ReplaceInline(TEXT("."), TEXT("")); } if (!At.IsEmpty()) { W.Add(At); AsSaid.Add(Raw); for (TBitArray<>* B : { &Stop, &Breath, &Ends, &Asks }) { B->Add(false); } } At.Reset(); Raw.Reset(); };
-				auto Halt = [&](bool bEnds, bool bAsks) { Done(); if (const int32 n = W.Num() - 1; n >= 0) { Stop[n] = true; Breath[n] = true; if (bEnds) { Ends[n] = true; } if (bAsks) { Asks[n] = true; } } };
+				// ("10km", "500m": the number is a word, and so is what it is of.)
+				auto Word = [&] { int32 n = 0; while (n < At.Len() && (FChar::IsDigit(At[n]) || At[n] == TEXT('.'))) { ++n; } if (const FString Unit = At.Mid(n); n > 0 && n == Raw.Len() - Unit.Len() && (Among(Unit, Kilometres) || Among(Unit, Metres))) { const FString Its = Raw.Mid(n); At.LeftInline(n); Raw.LeftInline(n); Done(); At = Unit; Raw = Its; } Done(); };
+				auto Halt = [&](bool bEnds, bool bAsks) { Word(); if (const int32 n = W.Num() - 1; n >= 0) { Stop[n] = true; Breath[n] = true; if (bEnds) { Ends[n] = true; } if (bAsks) { Asks[n] = true; } } };
 				for (int32 i = 0; i < Said.Len(); ++i)
 				{
 					const TCHAR C = Said[i], Next = i + 1 < Said.Len() ? Said[i + 1] : TEXT(' ');
@@ -399,9 +405,9 @@ namespace SlonkOrders
 					else if (C == TEXT('.') && (Among(At, TEXT("mr|mrs|ms|dr|lt")) || (Raw.Contains(TEXT(".")) && !At.IsNumeric()))) { Done(); }   // (the last of U.S.S. ends nothing)
 					else if (C == TEXT('?')) { Halt(true, true); bQuestion = true; }
 					else if (FChar::IsPunct(C) && C != TEXT('-') && C != TEXT('"') && C != TEXT('(') && C != TEXT(')')) { Halt(C != TEXT(',') && C != TEXT(':'), false); }
-					else { Done(); }
+					else { Word(); }
 				}
-				Done();
+				Word();
 				for (int32 i = 1; i < W.Num(); ++i) { if (Among(W[i], TEXT("and|then"))) { Stop[i - 1] = true; } }
 				// ("Fire at once": what is said behind it is no part of it.)
 				for (int32 i = 1; i < W.Num(); ++i) { if (Among(W[i], TEXT("immediately|quickly")) || (i + 1 < W.Num() && Among(W[i] + TEXT(" ") + W[i + 1], TEXT("at once|right away|right now")))) { Stop[i - 1] = true; } }
@@ -464,6 +470,8 @@ namespace SlonkOrders
 				auto Fits = [bShip](const AActor* A) { return A && (!bShip || A->IsA<ASpaceVessel>()); };
 				if (bLost) { bWhich = true; return nullptr; }
 				if (Fits(Lately)) { return Lately; }
+				// (For the helm it is by whom we keep our place. But to follow her, when we follow somebody, is said of another that we are locked on.)
+				if (AActor* By = bHelm && Us.GetPlace().Kind != AStarshipPawn::EHelmPlace::None ? Us.GetNoseOn() : nullptr; By && !(bFollows && Us.GetPlace().Kind == AStarshipPawn::EHelmPlace::Behind && Us.Weapons && Us.Weapons->LockedTarget && Us.Weapons->LockedTarget != By)) { return By; }
 				if (Us.Weapons && Fits(Us.Weapons->LockedTarget)) { return Us.Weapons->LockedTarget; }
 				if (!Hud) { return nullptr; }
 				if (Fits(Hud->OnChannel.Get())) { return Hud->OnChannel.Get(); }
@@ -522,7 +530,7 @@ namespace SlonkOrders
 			/** It is taken for a name that we do not know: a word or a few, and none of them one that a sentence is made with. */
 			void NotFound(int32 i, int32 End)
 			{
-				if (End - i > 4) { return; }
+				if (End - i > 4 || bQuiet) { return; }
 				FString S; for (int32 k = i; k < End; ++k) { if (Among(W[k], NoName) || Among(W[k], TEXT("to|at|on|of|for|with|and|then|as"))) { return; } S += (S.IsEmpty() ? TEXT("") : TEXT(" ")) + AsSaid[k]; }
 				if (!S.IsEmpty() && (Unknown.IsEmpty() || S.Len() < Unknown.Len())) { Unknown = S; }
 			}
@@ -540,9 +548,11 @@ namespace SlonkOrders
 			bool Range(int32& i, int32 End, double& Out) const
 			{
 				int32 To = i; double N = 1.0; const bool bHalf = W[i] == TEXT("half"); bool bAny = bHalf;
-				if (bHalf) { N = 0.5; ++To; } else if (ReadNumber(W, To, N)) { bAny = true; } else { N = 1.0; To = i; }
+				if (bHalf) { N = 0.5; ++To; } else if (W[i] == TEXT("point") && i + 1 < End && Digit(W[i + 1]) >= 0) { bAny = true; N = 0.0; double Place = 0.1; for (++To; To < End && Digit(W[To]) >= 0; ++To, Place *= 0.1) { N += Digit(W[To]) * Place; } }
+				else if (ReadNumber(W, To, N)) { bAny = true; if (const int32 At = Skip(To, End); At > To + 1 && At < End && W[At] == TEXT("half")) { N += 0.5; To = At + 1; } } else { N = 1.0; To = i; }
 				if (!bHalf && To < End && W[To] == TEXT("thousand")) { bAny = true; ++To; N *= 1000.0; double More; int32 At = Skip(To, End); if (At < End && ReadNumber(W, At, More) && More < 1000.0) { N += More; To = At; } }
 				To = Skip(To, End); if (To >= End) { return false; }
+				if (W[To] == TEXT("m") && !W[To - 1].IsNumeric()) { return false; }
 				const bool bKilo = Among(W[To], Kilometres); if (!bKilo && !Among(W[To], Metres)) { return false; }
 				// ("Close to a kilometer", but not "hold kilometers".)
 				if (!bAny && !(i > 0 && Among(W[i - 1], TEXT("a|one")))) { return false; }
@@ -787,22 +797,40 @@ namespace SlonkOrders
 				return Aim;
 			}
 
+			/** "Stay on target", "don't lose it", "put that right": said of all sorts of things, and seldom of a ship. */
+			bool IsTalk(const FName& Id, int32 i, int32 End) const
+			{
+				if (i >= End) { return false; }
+				if (Id == TEXT("helm.follow")) { return Among(W[i], TEXT("stay|keep|stick|dont|do")) && Among(W[End - 1], TEXT("it|that|this|target|contact|station")); }
+				const int32 k = Skip(i + 1, End), Next = Skip(k + 1, End);
+				return Id == TEXT("helm.keep") && Next < End && Among(W[k], TEXT("it|that|this")) && Among(W[Next], TEXT("right|left|behind|ahead|in|aft"));
+			}
+
 			bool One(int32 i, int32 End, FOrder& Out)
 			{
 				// (No order goes on past the end of a sentence.)
 				for (int32 k = i; k < End - 1; ++k) { if (Ends[k]) { return false; } }
 				bool bTold = false; if (Tell(i, End, Out, bTold)) { return true; } if (bTold) { return false; }
 				const bool bAtWarp = Us.WarpDrive && Us.WarpDrive->IsWarpEngaged();
+				TGuardValue<bool> Helms(bHelm, false), Follows(bFollows, false), Quiet(bQuiet, false); const int32 First = Skip(i, End);
 				for (const FRule& R : Rules())
 				{
+					bHelm = R.Id.ToString().StartsWith(TEXT("helm.")); bFollows = R.Id == TEXT("helm.follow") || R.Id == TEXT("helm.nose");
+					bQuiet = bHelm && First < End && Among(W[First], TEXT("stay|keep|stick|hold|put|dont|do"));
 					FFound F; if (!Whole(R.Ways, i, End, F)) { continue; }
 					// ("Stop the fire on deck six" is for those with the water.)
 					if (R.Id == TEXT("weapons.cease")) { bool bBurns = false; for (int32 k = i + 2; k < End; ++k) { bBurns |= W[k] == TEXT("fire") && Among(W[k - 1], TEXT("the|a|that|this")) && W[k - 2] == TEXT("stop"); } if (bBurns) { bBurns = false; for (int32 k = i; k < End; ++k) { bBurns |= Among(W[k], TEXT("deck|decks|section|engineering|sickbay|bay|corridor|galley|quarters|engine|room|hangar|aboard")); } } if (bBurns) { return false; } }
+					if (bHelm && IsTalk(R.Id, First, End)) { continue; }
 					Out = FOrder(); Out.Id = R.Id; Out.Of = F.Of; Out.A = F.bA ? F.A : R.A; Out.B = F.B;
+					// ("Hold at 500 metres", low over the ground, is how high; and "come to ten kilometres", out in space and by somebody, is how near.)
+					const bool bByHer = Us.GetPlace().Kind != AStarshipPawn::EHelmPlace::None; const double Up = Us.Movement ? Us.Movement->AltitudeAGLCm : -1.0;
+					if (Out.Is(TEXT("helm.range")) && !F.bOf && (Us.KeepsHeight() || (!bByHer && Up >= 0.0 && Up < AStarshipPawn::MostHeightCm)) && First + 1 < End && Among(W[First], TEXT("hold|keep|stay")) && W[First + 1] == TEXT("at")) { Out.Id = TEXT("helm.height"); return true; }
+					if (Out.Is(TEXT("helm.height")) && F.bA && bByHer && Up < 0.0 && First + 1 < End && Among(W[First], TEXT("come|go")) && W[First + 1] == TEXT("to")) { Out.Id = TEXT("helm.range"); Out.Of = Us.GetNoseOn(); return true; }
 					if (R.bHer && !F.bOf && bLost) { bWhich = true; return false; }
 					if (R.bHer && !F.bOf) { const bool bScan = Out.Is(TEXT("scan.this")); Out.Of = bScan && Us.Movement && Us.Movement->bLanded ? nullptr : Her(!bScan); }
-					// (By whom we keep a place is whom we are to be nearer to, or alongside of.)
-					if (R.bHer && !F.bOf && !Lately && (Out.Is(TEXT("helm.range")) || Out.Is(TEXT("helm.match"))) && Us.GetPlace().Kind != AStarshipPawn::EHelmPlace::None) { Out.Of = Us.GetNoseOn(); }
+					if (bHelm && R.bHer && !F.bOf && !Out.Of.IsValid() && bWhich) { return false; }
+					// (What lies still is come alongside of by going there.)
+					if (Out.Is(TEXT("helm.match")) && Out.A > 0.0 && Out.Of.IsValid() && !Out.Of->IsA<AProceduralStarship>()) { Out.Id = TEXT("course.go"); Out.A = 0.0; }
 					// (What was locked on, or steered for, in the same breath is what is fired at, or gone to.)
 					if (Out.Id.ToString().StartsWith(TEXT("weapons.")) && !Out.Is(TEXT("weapons.cease")) && Sofar)
 					{
@@ -1150,7 +1178,8 @@ namespace SlonkOrders
 			else if (Is(TEXT("range")))
 			{
 				// "Ten kilometers", "two thousand meters", "half a kilometer".
-				const int32 N = S.State(), K = S.State(); Number(F, N); S.Say(N, K, TEXT("thousand")); S.Say(F, K, TEXT("thousand")); Any(N, T, TEXT("kilometers|kilometer|meters")); Any(K, T, TEXT("kilometers|meters")); Words(F, T, TEXT("half kilometer"));
+				const int32 N = S.State(), K = S.State(); Number(F, N); S.Say(N, K, TEXT("thousand")); S.Say(F, K, TEXT("thousand")); Any(N, T, TEXT("kilometers|kilometer|meters|klicks")); Any(K, T, TEXT("kilometers|meters")); Any(F, T, TEXT("half kilometer|kilometer"));
+				const int32 M = S.State(), H = S.State(); Number(K, M); S.Say(M, T, TEXT("meters")); S.Say(N, H, TEXT("and a half")); S.Say(H, T, TEXT("kilometers"));
 			}
 			else if (Is(TEXT("sys")) || Is(TEXT("from"))) { for (const TCHAR* X : Heard::Systems) { Any(F, T, X); } }
 			else if (Is(TEXT("tab"))) { for (int32 k = 0; k < (int32)ECornerTab::Count; ++k) { Any(F, T, SlonkCorner::TabWords((ECornerTab)k)); } }

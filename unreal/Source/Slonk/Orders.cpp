@@ -1,5 +1,6 @@
 // Slonk - orders: the table of them. (What is made of the captain's words is in OrderWords.cpp.)
 #include "Orders.h"
+#include "BorgCube.h"
 #include "CloakContact.h"
 #include "ContactWatch.h"
 #include "CornerDisplay.h"
@@ -480,29 +481,39 @@ namespace SlonkOrders
 		auto Metres = [](double M) { return AStarshipPawn::SayRange(M * 100.0); };
 		auto AtM = [Metres](double M) { return M > 0.0 ? TEXT(" at ") + Metres(M) : FString(); };
 		auto Keeps = [](const FAsk& K, EPlace Kind) { return K.Of && K.Us.GetNoseOn() == K.Of && K.Us.GetPlace().Kind == Kind; };
-		auto Same = [](const FAsk& K, double M) { return M <= 0.0 || FMath::IsNearlyEqual(K.Us.GetPlace().RangeCm, M * 100.0, 1.0); };
+		auto Same = [](const FAsk& K, double M) { return M <= 0.0 || FMath::IsNearlyEqual(K.Us.GetPlace().RangeCm - AStarshipPawn::PlaceBaseCm(K.Of), M * 100.0, 1.0); };
+		// (Ordered again on the way there it is no more true than it was.)
+		auto Already = [](const FAsk& K, const TCHAR* There) { return FString(K.Us.GetPlace().bThere ? There : TEXT("We're on our way, Captain.")); };
+		auto TooFar = [](double M) { return M * 100.0 > AStarshipPawn::MostPlaceCm; }; static const TCHAR* const SoFar = TEXT("That's too far off to keep a place by anybody, Captain.");
+		auto Goes = [](const FAsk& K) { return K.Us.PlaceWay(K.Of).SizeSquared() > 1.0e8; };
+		// (For more or less distance it is the place that we have by her; and if we have none, behind her.)
+		auto Kept = [](const FAsk& K) { return K.Of && K.Us.GetNoseOn() == K.Of && K.Us.GetPlace().Kind != EPlace::None ? K.Us.GetPlace().Kind : EPlace::Behind; };
 		// (Nearer than we may come, it is as near as we may.)
-		auto Take = [](const FAsk& K, const FPlace& Its, const FString& What, FString& Reply)
+		auto Take = [Goes](const FAsk& K, const FPlace& Its, const FString& What, FString& Reply)
 		{
-			const bool bNear = Its.RangeCm > 0.0 && Its.RangeCm < K.Us.PlaceClearCm(K.Of) - 100.0; K.Us.KeepPlace(K.Of, Its); if (K.Us.GetPlace().Kind == EPlace::None) { return false; }
-			Reply = FString::Printf(TEXT("%s %s, %s off."), bNear ? TEXT("No nearer than this, Captain:") : TEXT("Aye,"), *What, *AStarshipPawn::SayRange(K.Us.GetPlace().RangeCm)); return true;
+			const double Base = AStarshipPawn::PlaceBaseCm(K.Of); const bool bNear = Its.RangeCm > 0.0 && Its.RangeCm + Base < K.Us.PlaceClearCm(K.Of) - 100.0, bStill = FMath::IsNearlyZero(K.Us.OwnSpeed(), 0.01);
+			K.Us.KeepPlace(K.Of, Its); const FPlace& Now = K.Us.GetPlace(); if (Now.Kind == EPlace::None) { return false; }
+			// (With no way on us it takes some to go round her, or to go to where we are to be: that is said.)
+			const bool bGets = bStill && Now.Kind == EPlace::Side && Now.Asked > 0.01 && !Goes(K);
+			Reply = FString::Printf(TEXT("%s %s, %s off."), bNear ? TEXT("No nearer than this, Captain:") : bGets ? TEXT("Aye, ahead one quarter,") : TEXT("Aye,"), *What, *AStarshipPawn::SayRange(Now.RangeCm - Base)); return true;
 		};
 		Add(TEXT("helm.follow"), Helm, TEXT("Follow her"), [AtM](const FAsk& K) { return FString::Printf(TEXT("Follow %s%s"), *K.The(), *AtM(K.Order.A)); },
-			[Keeps,Same](const FAsk& K) { const FString No = K.Us.WhyNoPlace(K.Of, EPlace::Behind); return !No.IsEmpty() ? No : Keeps(K, EPlace::Behind) && Same(K, K.Order.A) ? FString(TEXT("We're on her, Captain.")) : FString(); },
+			[Keeps,Same,Already,TooFar](const FAsk& K) { const FString No = K.Us.WhyNoPlace(K.Of, EPlace::Behind); return !No.IsEmpty() ? No : TooFar(K.Order.A) ? FString(SoFar) : Keeps(K, EPlace::Behind) && Same(K, K.Order.A) ? Already(K, TEXT("We're on her, Captain.")) : FString(); },
 			[Take](const FAsk& K, FString& Reply) { FPlace P; P.Kind = EPlace::Behind; P.RangeCm = K.Order.A * 100.0; return Take(K, P, TEXT("following ") + K.The(), Reply); });
 		Add(TEXT("helm.keep"), Helm, TEXT("Keep her there"), [AtM](const FAsk& K) { return FString::Printf(TEXT("Keep %s %s%s"), *K.The(), *AStarshipPawn::SayPlace(K.Order.A), *AtM(K.Order.B)); },
-			[Keeps,Same](const FAsk& K) { const FString No = K.Us.WhyNoPlace(K.Of, EPlace::Side); return !No.IsEmpty() ? No : Keeps(K, EPlace::Side) && FMath::IsNearlyEqual(K.Us.GetPlace().Bearing, K.Order.A, 0.1) && Same(K, K.Order.B) ? FString(TEXT("That's where she is, Captain.")) : FString(); },
+			[Keeps,Same,Already,TooFar](const FAsk& K) { const FString No = K.Us.WhyNoPlace(K.Of, EPlace::Side); return !No.IsEmpty() ? No : TooFar(K.Order.B) ? FString(SoFar) : Keeps(K, EPlace::Side) && FMath::IsNearlyEqual(K.Us.GetPlace().Bearing, K.Order.A, 0.1) && Same(K, K.Order.B) ? Already(K, TEXT("That's where she is, Captain.")) : FString(); },
 			[Take](const FAsk& K, FString& Reply) { FPlace P; P.Kind = EPlace::Side; P.Bearing = K.Order.A; P.RangeCm = K.Order.B * 100.0; return Take(K, P, FString::Printf(TEXT("keeping %s %s"), *K.The(), *AStarshipPawn::SayPlace(K.Order.A)), Reply); });
 		// (On whichever side of us she is; and with no way on us there is no going round anything.)
 		Add(TEXT("helm.circle"), Helm, TEXT("Circle her"), [AtM](const FAsk& K) { return FString::Printf(TEXT("Circle %s%s"), *K.The(), *AtM(K.Order.A)); },
-			[Keeps,Same](const FAsk& K) { const FString No = K.Us.WhyNoPlace(K.Of, EPlace::Side); return !No.IsEmpty() ? No : Keeps(K, EPlace::Side) && FMath::IsNearlyEqual(FMath::Abs(K.Us.GetPlace().Bearing), 90.0) && Same(K, K.Order.A) && K.Us.GetPlace().Asked != 0.0 ? FString(TEXT("We're going round her, Captain.")) : FString(); },
-			[Take](const FAsk& K, FString& Reply)
+			[Keeps,Same,Already,TooFar](const FAsk& K) { const FString No = K.Us.WhyNoPlace(K.Of, EPlace::Side); return !No.IsEmpty() ? No : TooFar(K.Order.A) ? FString(SoFar) : Keeps(K, EPlace::Side) && FMath::IsNearlyEqual(FMath::Abs(K.Us.GetPlace().Bearing), 90.0) && Same(K, K.Order.A) && K.Us.GetPlace().Asked != 0.0 ? Already(K, K.Us.GetPlace().bRuns ? TEXT("We're running with her, Captain.") : TEXT("We're going round her, Captain.")) : FString(); },
+			[Take,Goes](const FAsk& K, FString& Reply)
 			{
-				if (FMath::IsNearlyZero(K.Us.SpeedAsked(), 0.01)) { K.Us.TakeThrottle(); K.Us.AskSpeed(0.25); }
-				FPlace P; P.Kind = EPlace::Side; P.Bearing = FVector::DotProduct(K.Of->GetActorLocation() - K.Us.GetActorLocation(), K.Us.GetActorRightVector()) < 0.0 ? -90.0 : 90.0; P.RangeCm = K.Order.A * 100.0; return Take(K, P, TEXT("circling ") + K.The(), Reply);
+				FPlace P; if (FMath::IsNearlyZero(K.Us.OwnSpeed(), 0.01)) { P.Asked = 0.25; } P.Kind = EPlace::Side; P.Bearing = FVector::DotProduct(K.Of->GetActorLocation() - K.Us.GetActorLocation(), K.Us.GetActorRightVector()) < 0.0 ? -90.0 : 90.0; P.RangeCm = K.Order.A * 100.0;
+				// (One that is under way is not gone round, but run with.)
+				return Take(K, P, Goes(K) ? FString::Printf(TEXT("keeping %s %s"), *K.The(), *AStarshipPawn::SayPlace(P.Bearing)) : TEXT("circling ") + K.The(), Reply);
 			});
 		Add(TEXT("helm.match"), Helm, TEXT("Match her course and speed"), [](const FAsk& K) { return K.Order.A > 0.0 ? FString::Printf(TEXT("Come alongside %s"), *K.The()) : FString::Printf(TEXT("Match course and speed with %s"), *K.The()); },
-			[Keeps](const FAsk& K) { const FString No = K.Us.WhyNoPlace(K.Of, EPlace::With); return !No.IsEmpty() ? No : Keeps(K, EPlace::With) && K.Us.GetPlace().bHers == (K.Order.A > 0.0) ? FString(TEXT("We're with her, Captain.")) : FString(); },
+			[Keeps,Already](const FAsk& K) { const FString No = K.Us.WhyNoPlace(K.Of, EPlace::With); return !No.IsEmpty() ? No : Keeps(K, EPlace::With) && K.Us.GetPlace().bHers == (K.Order.A > 0.0) ? Already(K, TEXT("We're with her, Captain.")) : FString(); },
 			[](const FAsk& K, FString& Reply)
 			{
 				FPlace P; P.Kind = EPlace::With; P.bHers = K.Order.A > 0.0; K.Us.KeepPlace(K.Of, P); Reply = P.bHers ? FString::Printf(TEXT("Aye, coming alongside %s."), *K.The()) : FString::Printf(TEXT("Aye, matching course and speed with %s."), *K.The());
@@ -510,10 +521,10 @@ namespace SlonkOrders
 			});
 		// (Of the place that we keep by her; and if we keep none, behind her.)
 		Add(TEXT("helm.range"), Helm, TEXT("Keep our distance"), [Metres](const FAsk& K) { return K.Of ? FString::Printf(TEXT("Stay %s from %s"), *Metres(K.Order.A), *K.The()) : FString::Printf(TEXT("Stay %s off"), *Metres(K.Order.A)); },
-			[](const FAsk& K) { const FString No = K.Us.WhyNoPlace(K.Of, EPlace::Behind); return !No.IsEmpty() ? No : K.Order.A <= 0.0 ? FString(TEXT("How far off, Captain?")) : FString(); },
-			[Take](const FAsk& K, FString& Reply)
+			[Kept,TooFar](const FAsk& K) { const FString No = K.Us.WhyNoPlace(K.Of, Kept(K)); return !No.IsEmpty() ? No : TooFar(K.Order.A) ? FString(SoFar) : K.Order.A <= 0.0 ? FString(TEXT("How far off, Captain?")) : FString(); },
+			[Take,Kept](const FAsk& K, FString& Reply)
 			{
-				FPlace P; if (K.Us.GetNoseOn() == K.Of) { P.Kind = K.Us.GetPlace().Kind; P.Bearing = K.Us.GetPlace().Bearing; P.bHers = K.Us.GetPlace().bHers; } if (P.Kind == EPlace::None) { P.Kind = EPlace::Behind; }
+				FPlace P; if (K.Us.GetNoseOn() == K.Of) { P.Bearing = K.Us.GetPlace().Bearing; P.bHers = K.Us.GetPlace().bHers; } P.Kind = Kept(K);
 				P.RangeCm = K.Order.A * 100.0; return Take(K, P, P.Kind == EPlace::Behind ? TEXT("following ") + K.The() : TEXT("keeping our place by ") + K.The(), Reply);
 			});
 		auto Height = [Metres](const FAsk& K, bool bCanyon, FString& Reply)
@@ -525,27 +536,29 @@ namespace SlonkOrders
 			return true;
 		};
 		const FSay NoHeight = [](const FAsk& K) { return K.Us.WhyNoHeight(K.Order.A * 100.0); };
-		Add(TEXT("helm.height"), Helm, TEXT("Follow the ground"), [AtM](const FAsk& K) { return TEXT("Follow the ground") + AtM(K.Order.A); }, NoHeight, [Height](const FAsk& K, FString& Reply) { return Height(K, false, Reply); });
+		Add(TEXT("helm.height"), Helm, TEXT("Follow the ground"), [AtM](const FAsk& K) { return K.Order.A < 0.0 ? FString(TEXT("Hold this altitude")) : TEXT("Follow the ground") + AtM(K.Order.A); }, NoHeight, [Height](const FAsk& K, FString& Reply) { return Height(K, false, Reply); });
 		Add(TEXT("helm.canyon"), Helm, TEXT("Follow the canyon"), [AtM](const FAsk& K) { return TEXT("Follow the canyon") + AtM(K.Order.A); },
 			[NoHeight](const FAsk& K) { const FString No = NoHeight(K); return !No.IsEmpty() ? No : K.Us.IsOverCanyon() ? FString() : FString(TEXT("There's no canyon under us, Captain.")); }, [Height](const FAsk& K, FString& Reply) { return Height(K, true, Reply); });
 
 		// ---- And her way.
+		// (What ends with it, when it is by her speed that a place was kept.)
+		auto Ends = [](const FAsk& K) { const FPlace& P = K.Us.GetPlace(); return P.Kind == EPlace::Behind ? TEXT(" Our nose is on her still, Captain, and how near we come is yours to say.") : P.Kind == EPlace::With || P.bRuns ? TEXT(" We're not keeping our place by her any more.") : TEXT(""); };
 		Add(TEXT("helm.impulse"), Helm, TEXT("Ahead"), [](const FAsk& K) { return TEXT("Ahead ") + SayShare(K.Order.A); }, WhyNoHelm,
-			[](const FAsk& K, FString& Reply)
+			[Ends](const FAsk& K, FString& Reply)
 			{
-				const bool bRound = K.Us.Movement->bOrbitHold; TakeHer(K);
+				const TCHAR* const Then = Ends(K); const bool bRound = K.Us.Movement->bOrbitHold; TakeHer(K);
 				if (K.AtWarp()) { K.Us.WarpDrive->DisengageWarp(); }
-				K.Us.AskSpeed(FMath::Clamp(K.Order.A, 0.0, 1.0)); Reply = FString::Printf(TEXT("%shead %s, aye."), bRound ? TEXT("Breaking orbit. A") : TEXT("A"), *SayShare(K.Order.A)); return true;
+				K.Us.AskSpeed(FMath::Clamp(K.Order.A, 0.0, 1.0)); Reply = FString::Printf(TEXT("%shead %s, aye.%s"), bRound ? TEXT("Breaking orbit. A") : TEXT("A"), *SayShare(K.Order.A), Then); return true;
 			});
 		Add(TEXT("helm.liftoff"), Helm, TEXT("Take off"), T(TEXT("Take off")), [](const FAsk& K) { return K.Us.Movement && K.Us.Movement->bLanded ? FString() : FString(TEXT("We're off the ground, Captain.")); }, [](const FAsk& K, FString& Reply) { K.Us.Movement->TakeOff(); Reply = TEXT("Lifting off, aye."); return true; });
 		Add(TEXT("helm.stop"), Helm, TEXT("All stop"), T(TEXT("All stop")), [](const FAsk& K) { return K.Us.Movement ? FString() : FString(TEXT("She has no helm to answer.")); }, [](const FAsk& K, FString& Reply) { K.Us.AllStop(); Reply = K.Us.Movement->bOrbitHold ? TEXT("All stop, aye. We're holding where we are.") : TEXT("All stop, aye."); return true; });
 		// (A share of it is a share of what she can do astern, which is less than ahead.)
 		Add(TEXT("helm.reverse"), Helm, TEXT("Back her off"), [](const FAsk& K) { return K.Order.A > 0.0 ? TEXT("Reverse, ") + SayShare(K.Order.A) : FString(TEXT("Back her off")); }, [](const FAsk& K) { const FString No = WhyNoHelm(K); return !No.IsEmpty() ? No : K.AtWarp() ? FString(TEXT("Not at warp, Captain.")) : FString(); },
-			[](const FAsk& K, FString& Reply) { TakeHer(K); K.Us.AskSpeed(-K.Us.Movement->ReverseThrottleLimit * (K.Order.A > 0.0 ? FMath::Min(K.Order.A, 1.0) : 1.0)); Reply = TEXT("Backing her off, aye."); return true; });
-		auto Speed = [](const FAsk& K, double Sign, FString& Reply)
+			[Ends](const FAsk& K, FString& Reply) { const TCHAR* const Then = Ends(K); TakeHer(K); K.Us.AskSpeed(-K.Us.Movement->ReverseThrottleLimit * (K.Order.A > 0.0 ? FMath::Min(K.Order.A, 1.0) : 1.0)); Reply = FString(TEXT("Backing her off, aye.")) + Then; return true; });
+		auto Speed = [Ends](const FAsk& K, double Sign, FString& Reply)
 		{
 			if (K.AtWarp()) { K.Us.WarpDrive->AdjustWarpFactor((float)Sign); Reply = FString::Printf(TEXT("Warp %.1f, aye."), K.Us.WarpDrive->WarpFactor); return true; }
-			K.Us.TakeThrottle(); K.Us.AskSpeed(K.Us.SpeedAsked() + Sign * 0.1); const double Th = K.Us.SpeedAsked(); Reply = FMath::IsNearlyZero(Th, 0.01) ? FString(TEXT("All stop, aye.")) : Th < 0.0 ? FString(TEXT("Astern, aye.")) : FString::Printf(TEXT("Ahead %s, aye."), *SayShare(Th)); return true;
+			const TCHAR* const Then = Ends(K); K.Us.TakeThrottle(); K.Us.AskSpeed(K.Us.SpeedAsked() + Sign * 0.1); const double Th = K.Us.SpeedAsked(); Reply = FMath::IsNearlyZero(Th, 0.01) ? FString(TEXT("All stop, aye.")) : Th < 0.0 ? FString(TEXT("Astern, aye.")) : FString::Printf(TEXT("Ahead %s, aye."), *SayShare(Th)); Reply += Then; return true;
 		};
 		// (Held in an orbit she goes at the orbit's pace, whatever the throttle says.)
 		const FSay NotHeld = [](const FAsk& K) { const FString No = WhyNoHelm(K); return !No.IsEmpty() ? No : K.Us.Movement->bOrbitHold && !K.AtWarp() ? FString(TEXT("We're holding orbit, Captain. Shall I break it?")) : FString(); };
@@ -861,9 +874,15 @@ namespace SlonkOrders
 		{
 			if (Us.GetNoseOn() == Thing && Us.GetPlace().Kind != AStarshipPawn::EHelmPlace::None) { Could.AddUnique(FOrder(TEXT("helm.belay"))); }
 			// (One that lies still has no course to be matched.)
-			Could.Append({ FOrder(TEXT("helm.follow"), Thing), FOrder(TEXT("helm.circle"), Thing), FOrder(TEXT("helm.match"), Thing, Ship->Velocity.SizeSquared() > 1.0e8 ? 0.0 : 1.0) });
+			Could.Append({ FOrder(TEXT("helm.follow"), Thing), FOrder(TEXT("helm.circle"), Thing), FOrder(TEXT("helm.match"), Thing, Us.PlaceWay(Ship).SizeSquared() > 1.0e8 ? 0.0 : 1.0) });
 		}
-		if (Us.Movement && Us.Movement->GroundBody == Thing) { Could.Add(Us.KeepsHeight() ? FOrder(TEXT("helm.belay")) : FOrder(TEXT("helm.height"))); }
+		else if (Thing->IsA<ABorgCube>()) { Could.Add(Us.GetNoseOn() == Thing && Us.GetPlace().Kind != AStarshipPawn::EHelmPlace::None ? FOrder(TEXT("helm.belay")) : FOrder(TEXT("helm.circle"), Thing)); }
+		// (Of the ground and the canyon that is over it, the one that she is not following.)
+		if (Us.Movement && Us.Movement->GroundBody == Thing)
+		{
+			if (!Us.KeepsHeight() || Us.FollowsCanyon()) { Could.Add(FOrder(TEXT("helm.height"))); } if (!Us.FollowsCanyon()) { Could.Add(FOrder(TEXT("helm.canyon"))); }
+			if (Us.KeepsHeight()) { Could.AddUnique(FOrder(TEXT("helm.belay"))); }
+		}
 		if (Thing->IsA<ASpaceStation>()) { Could.Add(FOrder(TEXT("resupply"))); }
 		for (const FOrder& O : Could) { if (Why(Us, O).IsEmpty()) { Out.Add(O); } }
 		return Out;

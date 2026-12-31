@@ -506,7 +506,7 @@ void AStarshipHUD::ReadShip(const AStarshipPawn& Ship, FFlightReadout& Out)
 		{
 			const AActor* By = Ship.GetNoseOn(); const FString Who = UContactWatchComponent::Label(&Ship, By).ToUpper(); const bool bBehind = Place.Kind == AStarshipPawn::EHelmPlace::Behind, bSide = Place.Kind == AStarshipPawn::EHelmPlace::Side;
 			Helm.Add(bBehind ? TEXT("Following") : bSide ? TEXT("Keeping") : TEXT("Alongside"), bSide ? FString::Printf(TEXT("%s %s"), *Who, *AStarshipPawn::SayPlace(Place.Bearing)) : Who, 0, Sky)
-				.With(FString::Printf(TEXT("%s off%s. The stick takes the helm back."), *FormatDistance(FVector::Dist(By->GetActorLocation(), Ship.GetActorLocation())), Place.bWaits ? TEXT(", with a world between us") : bSide && !Place.bRuns && Place.bMost && Place.bThere ? TEXT(", as fast as we can go round") : Place.bThere ? TEXT("") : *FString::Printf(TEXT(", making it %s"), *FormatDistance(Place.RangeCm))));
+				.With(FString::Printf(TEXT("%s off%s. The stick takes the helm back."), *FormatDistance(FVector::Dist(By->GetActorLocation(), Ship.GetActorLocation()) - AStarshipPawn::PlaceBaseCm(By)), Place.bWaits ? TEXT(", with something in the way") : bSide && !Place.bRuns && Place.bMost && Place.bThere ? TEXT(", as fast as we can go round") : Place.bThere ? TEXT("") : *FString::Printf(TEXT(", making it %s"), *FormatDistance(Place.RangeCm - AStarshipPawn::PlaceBaseCm(By)))));
 		}
 		if (const AShuttlecraftPawn* Shuttle = Cast<AShuttlecraftPawn>(&Ship))
 		{
