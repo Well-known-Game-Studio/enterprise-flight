@@ -67,6 +67,8 @@ public:
 	/** The ships that could hear us: one that waits for an answer first, then what we have our weapons on, then the nearest. */
 	static TArray<UShipConductComponent*> InHail(const AStarshipPawn& Us);
 	const FString& GetLastWords() const { return LastWords; }
+	/** Seconds since she said them. */
+	double SinceSaid() const;
 	/** What she is about, for a line on a board. */
 	FString StateText() const;
 
@@ -156,6 +158,7 @@ private:
 	float ThinkTimer = 0.f, SinceThought = 0.f, AboutTimer = 0.f, BeamTimer = 0.f, TorpedoTimer = 3.f, FiredAgo = 100.f, LowFor = 0.f, LeavingFor = 0.f;
 	int32 SaidCount = 0;
 	FString LastWords;
+	double SaidAt = -1.0e6;
 	bool bMinded = false, bFoeSeen = false, bFlying = false, bHasWords = false, bToldBegan = false, bToldSpared = false, bFought = false;
 	/** We have fired on her since we were beaten: she owes us no mercy. */
 	bool bDefied = false;

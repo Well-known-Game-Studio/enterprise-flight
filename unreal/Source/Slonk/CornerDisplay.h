@@ -5,6 +5,7 @@
 
 #include "CoreMinimal.h"
 #include "Orders.h"
+#include "OkudaInk.h"
 #include "PointerLayer.h"
 #include "CornerDisplay.generated.h"
 
@@ -59,6 +60,10 @@ private:
 	TArray<TWeakObjectPtr<AActor>> In;
 };
 
+/** How a thing on a drawing looks: a button with an edge of its colour; a lamp, full of its colour when it is lit; words alone; or no way
+ *  of its own, but a part of the drawing. */
+enum class ECornerLook : uint8 { Edge, Lamp, Bare, Part };
+
 /** One thing on the display: words, a figure, a bar; and, where it can be clicked, what is then ordered or whose list is opened. */
 struct FCornerCell
 {
@@ -72,6 +77,10 @@ struct FCornerCell
 	/** All that can be ordered of this opens beside it. */
 	TWeakObjectPtr<AActor> Thing;
 	bool bLit = false, bDull = false;
+	/** On a drawing: how it looks, where it is (a part is where the drawing says), and how large its words are. */
+	ECornerLook Look = ECornerLook::Edge;
+	FSlateRect At = FSlateRect(0.f, 0.f, 0.f, 0.f);
+	float Type = 8.5f;
 
 	FCornerCell() {}
 	FCornerCell(const FString& InText, const FString& InValue, const FLinearColor& InColor, float InWeight = 1.f) : Text(InText), Value(InValue), Color(InColor), Weight(InWeight) {}
@@ -100,6 +109,16 @@ struct FCornerReadout
 	/** The tabs that have something to say (FCornerTurn::Bit). */
 	uint32 Calls = 0;
 	TArray<FCornerRow> Rows;
+	/** A drawing in place of the rows: what can be clicked on it (FOkudaInk::FSpot::Which numbers these), what is drawn, and where a word
+	 *  about what the pointer is on stands. */
+	bool bDrawn = false;
+	TArray<FCornerCell> Things;
+	TFunction<void(FOkudaInk&, const TArray<FCornerCell>&)> Picture;
+	FSlateRect HintAt = FSlateRect(0.f, 0.f, 0.f, 0.f);
+	int32 Put(const FCornerCell& C, float X, float Y, float W, float H, ECornerLook Look = ECornerLook::Edge, float Type = 8.5f) { FCornerCell& N = Things.Add_GetRef(C); N.At = FSlateRect(X, Y, X + W, Y + H); N.Look = Look; N.Type = Type; return Things.Num() - 1; }
+	int32 Part(const FCornerCell& C) { return Put(C, 0.f, 0.f, 0.f, 0.f, ECornerLook::Part); }
+	/** One of them by what is ordered with it, or by whose list it opens. */
+	const FCornerCell* Its(TFunctionRef<bool(const FCornerCell&)> Is) const { return Things.FindByPredicate(Is); }
 	FCornerRow& Row() { return Rows.AddDefaulted_GetRef(); }
 	void Prose(int32 Lines, const FString& Text, const FLinearColor& Color) { FCornerRow& R = Row(); R.Lines = Lines; R.bProse = true; R.Add(FCornerCell(Text, FString(), Color)); }
 	int32 Height() const { int32 N = 0; for (const FCornerRow& R : Rows) { N += R.Lines; } return N; }
@@ -114,9 +133,16 @@ namespace SlonkCorner
 	SLONK_API const TCHAR* TabName(ECornerTab T);
 	/** What a captain may call it, with a bar between. */
 	SLONK_API const TCHAR* TabWords(ECornerTab T);
+	/** The colour that is its own, on the tab and at the head. */
+	SLONK_API FLinearColor TabColor(ECornerTab T);
 
-	/** What a station's tab shows of the ship now (the map is the HUD's own); and a word for the head. */
+	/** What a station's tab shows of the ship now, in words (the map is the HUD's own); the same as a drawing; the map as one, for whoever
+	 *  is on foot as well (no ship); and a word for the head. */
 	SLONK_API void Read(AStarshipPawn& Us, ECornerTab Tab, FCornerReadout& Out);
+	SLONK_API void Draw(AStarshipPawn& Us, ECornerTab Tab, FCornerReadout& Out);
+	SLONK_API void DrawMap(class AStarshipHUD& Hud, AStarshipPawn* Us, FCornerReadout& Out);
+	/** All of a drawing: the picture, what stands on it to be clicked, and what that would do where the pointer is. */
+	SLONK_API void Paint(FOkudaInk& Ink, const FCornerReadout& Now, AStarshipPawn* Us);
 	SLONK_API FString Note(AStarshipPawn& Us, ECornerTab Tab);
 	/** What will not wait, and whose station it is: everybody who waits for an answer of ours, everybody who means us harm. */
 	struct FNeed { ECornerTab Tab; uint32 Who; bool operator==(const FNeed& O) const { return Tab == O.Tab && Who == O.Who; } };
@@ -129,7 +155,7 @@ namespace SlonkCorner
 	SLONK_API void Tend(const AStarshipPawn& Us);
 }
 
-/** The display itself: the tabs down the side, as the view's blocks stand over them, and the rows of the one that is up. */
+/** The display itself: the tabs down the side, as the view's blocks stand over them, and the rows or the drawing of the one that is up. */
 UCLASS()
 class SLONK_API UCornerDisplay : public UOrderWidget
 {
@@ -148,12 +174,18 @@ public:
 	/** Every row's words with the room that they have and what they stand on, for the tests. */
 	void EachText(TFunctionRef<void(const UTextBlock&, const UTextBlock*, float, const UWidget&)> Do) const;
 	int32 TimesBuilt() const { return Built; }
+	/** The drawing, when it is one; and the thing on it by its name, as it is said, clicked. */
+	const UOkudaPicture* PictureWidget() const { return Picture; }
+	bool TouchNamed(const FString& Name);
 
 private:
 	struct FCellW { TObjectPtr<UBorder> Ground; TObjectPtr<UTextBlock> Text, Value; TObjectPtr<USizeBox> Fill; TObjectPtr<UBorder> FillInk; TWeakObjectPtr<ULcarsButton> Button; float Width = 0.f; bool bLit = false; };
 	void Build(const FCornerReadout& Now);
 	void Dress(const FCornerReadout& Now);
 	bool IsHeld() const;
+	void Touched(const FCornerCell& C);
+	/** What is up, and what was last drawn: a click is on that. */
+	TSharedPtr<const FCornerReadout> Up, Painted;
 	FString Shape;
 	double NextRead = 0.0;
 	int32 Built = 0;
@@ -165,6 +197,7 @@ private:
 	UPROPERTY() TObjectPtr<USizeBox> Rail;
 	UPROPERTY() TObjectPtr<USizeBox> Face;
 	UPROPERTY() TObjectPtr<UVerticalBox> Body;
+	UPROPERTY() TObjectPtr<UOkudaPicture> Picture;
 	UPROPERTY() TArray<TObjectPtr<ULcarsButton>> TabButtons;
 	UPROPERTY() TArray<TObjectPtr<UBorder>> TabBlocks;
 	UPROPERTY() TArray<TObjectPtr<ULcarsButtonBinding>> TabBound;

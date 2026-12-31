@@ -1,11 +1,9 @@
 // Slonk - what stands on the corner display: a station's tab as rows, read from the ship.
-#include "CornerDisplay.h"
+#include "CornerParts.h"
 #include "CloakContact.h"
 #include "ContactWatch.h"
 #include "FleetCompany.h"
 #include "LcarsPanels.h"
-#include "LcarsProse.h"
-#include "LcarsTheme.h"
 #include "MissionPanel.h"
 #include "Missions.h"
 #include "PlanetBody.h"
@@ -27,20 +25,14 @@ namespace SlonkCorner
 	using SlonkOrders::FOrder;
 	using namespace Lcars;
 
-	static FString Percent(double Share) { return FString::Printf(TEXT("%d%%"), FMath::RoundToInt(FMath::Clamp(Share, 0.0, 9.99) * 100.0)); }
-	static FLinearColor Health(double Share) { return Share < 0.35 ? Alarm : Share < 0.7 ? Gold : Green; }
-	static FString First(const FString& S) { return S.Left(1).ToUpper() + S.Mid(1); }
 	static FCornerCell Line(const FString& Text, const FLinearColor& Color = Dim) { return FCornerCell(Text, FString(), Color); }
-	static double FarFrom(const AStarshipPawn& Us, const AActor* A) { const APlanetBody* P = Cast<APlanetBody>(A); return P ? FMath::Max(FVector::Dist(P->GetActorLocation(), Us.GetActorLocation()) - P->GetRadiusCm(), 0.0) : UContactWatchComponent::RangeCm(&Us, A); }
+	double FarFrom(const AStarshipPawn& Us, const AActor* A) { const APlanetBody* P = Cast<APlanetBody>(A); return P ? FMath::Max(FVector::Dist(P->GetActorLocation(), Us.GetActorLocation()) - P->GetRadiusCm(), 0.0) : UContactWatchComponent::RangeCm(&Us, A); }
 	/** "The rest": all that can be ordered of it opens beside the display. */
 	static FCornerCell Rest(AActor* A) { return FCornerCell(TEXT("..."), FString(), Ink, 0.1f).Opens(A); }
 
 	/** There is more than there is room for, and this is how much; and the board that has all of it. */
 	static FCornerCell More(int32 N, int32 Board) { return FCornerCell(TEXT("On the board"), FString::Printf(TEXT("%d more"), N), Dim).Does(FOrder(TEXT("board"), nullptr, Board)); }
-	/** What was written for a board, in one paragraph and with nothing marked in it. */
-	static FString Flat(const FString& Text) { FString Out; for (const SlonkProse::FBlock& B : SlonkProse::Blocks(Text)) { Out += (Out.IsEmpty() ? TEXT("") : TEXT(" ")) + SlonkProse::Plain(B.Text); } return Out; }
-	/** Who stands where: as they stood. */
-	static TArray<AActor*> Settle(const AStarshipPawn& Us, ECornerTab Tab, const TArray<FCornerPlaces::FWho>& All, int32 Room) { FCornerPlaces Fresh; AStarshipHUD* H = Us.PlayerHUD(); return (H ? H->CornerPlaces : Fresh).Settle(Tab, All, Room); }
+	TArray<AActor*> Settle(const AStarshipPawn& Us, ECornerTab Tab, const TArray<FCornerPlaces::FWho>& All, int32 Room) { FCornerPlaces Fresh; AStarshipHUD* H = Us.PlayerHUD(); return (H ? H->CornerPlaces : Fresh).Settle(Tab, All, Room); }
 
 	// (One that has struck has nothing more to ask, and is told nothing.)
 	bool Waits(const UShipConductComponent& Her) { return Her.IsAboutUs() && Her.GetMind().AwaitsAnswer() && Her.GetMind().GetMood() != SlonkMind::EMood::Yielded; }
@@ -72,6 +64,19 @@ namespace SlonkCorner
 
 	// ---- Tactical
 
+	TArray<FSeen> SeenAbout(const AStarshipPawn& Us)
+	{
+		TArray<FSeen> Seen; const UStarshipWeaponsComponent* Arms = Us.Weapons; const UContactWatchComponent* Watch = UContactWatchComponent::Of(&Us); TArray<TPair<AActor*, double>> Found; UTacticalPanel::FindContacts(Us, Found);
+		for (const TPair<AActor*, double>& F : Found)
+		{
+			FSeen S; S.A = F.Key; S.Far = F.Value; S.bTrace = SlonkCloak::Observe(F.Key, &Us) == SlonkCloak::EContact::Trace; const SlonkWatch::FHeld* Held = Watch ? Watch->Find(F.Key) : nullptr; const bool bOn = Arms && Arms->LockedTarget == F.Key;
+			S.bFoe = Held && (Held->Level() != SlonkWatch::ELevel::None || Held->IsFoe());
+			S.Rank = bOn ? 0 : S.bFoe ? 1 : S.bTrace ? 2 : Cast<ASpaceVessel>(F.Key) ? 3 : 4; S.Color = S.bTrace ? Gold : S.bFoe ? Red : bOn ? Orange : Periwinkle; Seen.Add(S);
+		}
+		Seen.StableSort([](const FSeen& A, const FSeen& B) { return A.Rank < B.Rank; });   // (as they come, the nearest is first)
+		return Seen;
+	}
+
 	static void Tactical(AStarshipPawn& Us, FCornerReadout& Out)
 	{
 		const UShipSystemsComponent* Sys = Us.Systems; const UStarshipWeaponsComponent* Arms = Us.Weapons;
@@ -102,17 +107,8 @@ namespace SlonkCorner
 			R.Add(FCornerCell(TEXT("Torpedo"), FString::FromInt(Ready), Salmon).Does(Tube).Dull(!SlonkOrders::Why(Us, Tube).IsEmpty()));
 			R.Add(FCornerCell(TEXT("Release"), FString(), Ink, 0.62f).Does(Free).Dull(!SlonkOrders::Why(Us, Free).IsEmpty()));
 		}
-		// Who is about: whom we have locked and those who mean us harm are there whatever else is, then the ships, the nearest first.
-		// Once there they keep their places.
-		struct FSeen { AActor* A = nullptr; int32 Rank = 0; double Far = 0.0; bool bTrace = false, bFoe = false; };
-		TArray<FSeen> Seen; const UContactWatchComponent* Watch = UContactWatchComponent::Of(&Us); TArray<TPair<AActor*, double>> Found; UTacticalPanel::FindContacts(Us, Found);
-		for (const TPair<AActor*, double>& F : Found)
-		{
-			FSeen S; S.A = F.Key; S.Far = F.Value; S.bTrace = SlonkCloak::Observe(F.Key, &Us) == SlonkCloak::EContact::Trace; const SlonkWatch::FHeld* Held = Watch ? Watch->Find(F.Key) : nullptr;
-			S.bFoe = Held && (Held->Level() != SlonkWatch::ELevel::None || Held->IsFoe());
-			S.Rank = Arms && Arms->LockedTarget == F.Key ? 0 : S.bFoe ? 1 : S.bTrace ? 2 : Cast<ASpaceVessel>(F.Key) ? 3 : 4; Seen.Add(S);
-		}
-		Seen.StableSort([](const FSeen& A, const FSeen& B) { return A.Rank < B.Rank; });   // (as they come, the nearest is first)
+		// (Once there they keep their places.)
+		const TArray<FSeen> Seen = SeenAbout(Us);
 		TArray<FCornerPlaces::FWho> All; for (const FSeen& S : Seen) { All.Add({ S.A, S.Rank, S.Far }); }
 		const int32 Room = Rows - Out.Rows.Num(), Shown = All.Num() > Room ? Room - 1 : All.Num();
 		for (const AActor* A : Settle(Us, ECornerTab::Tactical, All, Shown))
@@ -120,7 +116,7 @@ namespace SlonkCorner
 			const FSeen& S = *Seen.FindByPredicate([A](const FSeen& X) { return X.A == A; }); FCornerRow& R = Out.Row(); const bool bOn = Arms && Arms->LockedTarget == S.A;
 			if (S.bTrace) { R.Add(FCornerCell(TEXT("Sensor distortion"), TEXT("bearing only"), Gold)); continue; }
 			const FOrder Lock = bOn ? FOrder(TEXT("target.clear")) : FOrder(TEXT("target.this"), S.A);
-			R.Add(FCornerCell(First(UContactWatchComponent::Label(&Us, S.A)), SlonkWatch::SayRange(S.Far), S.bFoe ? Red : bOn ? Orange : Periwinkle).Does(Lock).Lit(bOn).Dull(!SlonkOrders::Why(Us, Lock).IsEmpty()));
+			R.Add(FCornerCell(First(UContactWatchComponent::Label(&Us, S.A)), SlonkWatch::SayRange(S.Far), S.Color).Does(Lock).Lit(bOn).Dull(!SlonkOrders::Why(Us, Lock).IsEmpty()));
 			R.Add(Rest(S.A));
 		}
 		if (Shown < All.Num()) { Out.Row().Add(More(All.Num() - Shown, 1)); }
@@ -145,8 +141,7 @@ namespace SlonkCorner
 
 	// ---- Comms
 
-	/** How it stands between us, in as many words as there is room for beside her name. */
-	static FString InShort(const UShipConductComponent& Her)
+	FString InShort(const UShipConductComponent& Her)
 	{
 		const SlonkMind::FMind& Mind = Her.GetMind();
 		if (Her.IsEngaged() && !Her.IsAboutUs()) { return TEXT("busy"); }
@@ -224,9 +219,31 @@ namespace SlonkCorner
 
 	// ---- Science
 
+	TArray<FThing> ThingsAbout(const AStarshipPawn& Us)
+	{
+		TArray<FThing> Things; const UScienceScannerComponent* Scan = Us.Scanner; AStarshipHUD* H = Us.PlayerHUD(); const UScienceLogSubsystem* Log = H ? H->ScienceLog() : nullptr; if (!Scan || !H) { return Things; }
+		for (const FNavObject& O : H->GetNavObjects())
+		{
+			EScanKind Kind; if (!O.Actor || !UScienceScannerComponent::ClassifyTarget(O.Actor, Kind) || Things.ContainsByPredicate([&O](const FThing& X) { return X.A == O.Actor; })) { continue; }
+			double Far = 0.0, Reach = 0.0; const bool bIn = Scan->InRange(O.Actor, Kind, Far, Reach); const ASpaceVessel* V = Cast<ASpaceVessel>(O.Actor);
+			const bool bDone = UContactWatchComponent::KnownOf(&Us, O.Actor) == EContactKnown::Name && Log && Log->IsScanned(UScienceScannerComponent::KeyFor(O.Actor, V ? V->GetDisplayName() : O.Label));
+			// (What is a whole system away is the chart's business.)
+			if (Far > FMath::Max(Reach * 400.0, 3.0e12)) { continue; }
+			Things.Add({ O.Actor, V ? UContactWatchComponent::Label(&Us, O.Actor) : O.Label, bDone ? 2 : bIn ? 0 : 1, Far });
+		}
+		Things.StableSort([](const FThing& A, const FThing& B) { return A.Rank != B.Rank ? A.Rank < B.Rank : A.Far < B.Far; });
+		return Things;
+	}
+
+	bool Survey(const AStarshipPawn& Us, FString& System, int32& Done, int32& All)
+	{
+		AStarshipHUD* H = Us.PlayerHUD(); const UScienceLogSubsystem* Log = H ? H->ScienceLog() : nullptr; if (!Log) { return false; }
+		TArray<FString> Keys; UScienceScannerComponent::SurveyKeys(Us.GetWorld(), Us.GetActorLocation(), System, Keys); Done = Log->CountScanned(Keys); All = Keys.Num(); return All > 0;
+	}
+
 	static void Science(AStarshipPawn& Us, FCornerReadout& Out)
 	{
-		const UScienceScannerComponent* Scan = Us.Scanner; AStarshipHUD* H = Us.PlayerHUD(); UScienceLogSubsystem* Log = H ? H->ScienceLog() : nullptr;
+		const UScienceScannerComponent* Scan = Us.Scanner; AStarshipHUD* H = Us.PlayerHUD();
 		if (!Scan) { Out.Row().Add(Line(TEXT("There is nothing aboard to scan with"))); return; }
 		const bool bBusy = Scan->IsBusy(), bHeld = Scan->GetState() == EScanState::Held, bDown = Us.Movement && Us.Movement->bLanded;
 		if (bBusy) { Out.Row().Add(FCornerCell(FString::Printf(TEXT("Stop: %s"), *(Cast<ASpaceVessel>(Scan->GetTarget()) ? UContactWatchComponent::Label(&Us, Scan->GetTarget()) : Scan->GetTargetLabel())), bHeld ? Scan->GetStatusText() : Percent(Scan->GetProgress()), bHeld ? Orange : Sky).Gauge(Scan->GetProgress()).Does(FOrder(TEXT("scan.stop"))).Lit(true)); }
@@ -239,19 +256,8 @@ namespace SlonkCorner
 		}
 		// What there is to be scanned: what can be reached and is not in the log yet, the nearest first; then the rest of the sort. (And
 		// once there it keeps its place, though it be done with.)
-		struct FThing { AActor* A = nullptr; FString Name; int32 Rank = 0; double Far = 0.0; };
-		TArray<FThing> Things;
-		if (H) { for (const FNavObject& O : H->GetNavObjects())
-		{
-			EScanKind Kind; if (!O.Actor || !UScienceScannerComponent::ClassifyTarget(O.Actor, Kind)) { continue; }
-			double Far = 0.0, Reach = 0.0; const bool bIn = Scan->InRange(O.Actor, Kind, Far, Reach); const ASpaceVessel* V = Cast<ASpaceVessel>(O.Actor);
-			const bool bDone = UContactWatchComponent::KnownOf(&Us, O.Actor) == EContactKnown::Name && Log && Log->IsScanned(UScienceScannerComponent::KeyFor(O.Actor, V ? V->GetDisplayName() : O.Label));
-			// (What is a whole system away is the chart's business.)
-			if (Far > FMath::Max(Reach * 400.0, 3.0e12)) { continue; }
-			Things.Add({ O.Actor, V ? UContactWatchComponent::Label(&Us, O.Actor) : O.Label, bDone ? 2 : bIn ? 0 : 1, Far });
-		} }
-		Things.StableSort([](const FThing& A, const FThing& B) { return A.Rank != B.Rank ? A.Rank < B.Rank : A.Far < B.Far; });
-		TArray<FCornerPlaces::FWho> All; for (const FThing& T : Things) { if (!All.ContainsByPredicate([&T](const FCornerPlaces::FWho& X) { return X.A == T.A; })) { All.Add({ T.A, T.Rank, T.Far }); } }
+		const TArray<FThing> Things = ThingsAbout(Us);
+		TArray<FCornerPlaces::FWho> All; for (const FThing& T : Things) { All.Add({ T.A, T.Rank, T.Far }); }
 		const int32 Room = Rows - Out.Rows.Num() - 1, Shown = All.Num() > Room ? Room - 1 : All.Num();
 		for (const AActor* A : Settle(Us, ECornerTab::Science, All, Shown))
 		{
@@ -260,14 +266,19 @@ namespace SlonkCorner
 		}
 		if (Shown < All.Num()) { FCornerCell& C = Out.Row().Add(More(All.Num() - Shown, 0)); C.Text = TEXT("On the star chart"); }
 		if (Things.Num() == 0) { Out.Row().Add(Line(TEXT("Nothing near enough to scan"))); }
-		if (Log)
-		{
-			FString System; TArray<FString> Keys; UScienceScannerComponent::SurveyKeys(Us.GetWorld(), Us.GetActorLocation(), System, Keys);
-			const int32 Done = Log->CountScanned(Keys); if (Keys.Num() > 0) { Out.Row().Add(FCornerCell(TEXT("The survey of ") + System, FString::Printf(TEXT("%d of %d"), Done, Keys.Num()), Lilac).Gauge((float)Done / Keys.Num())); }
-		}
+		FString System; int32 Done = 0, Whole = 0; if (Survey(Us, System, Done, Whole)) { Out.Row().Add(FCornerCell(TEXT("The survey of ") + System, FString::Printf(TEXT("%d of %d"), Done, Whole), Lilac).Gauge((float)Done / Whole)); }
 	}
 
 	// ---- Mission
+
+	FGoal GoalOf(const AStarshipPawn& Us, const UMissionSubsystem& All, const FMission& M)
+	{
+		FGoal G; if (All.TargetKindOf(M) == EMissionTarget::None) { return G; }
+		G.bIs = true; G.Where = All.TargetNameOf(M); G.bHere = All.IsAtTarget(M); AStarshipHUD* H = Us.PlayerHUD(); if (!H) { return G; }
+		const bool bAny = All.TargetKindOf(M) == EMissionTarget::Station && G.Where == TEXT("a starbase"); double Least = TNumericLimits<double>::Max();
+		for (const FNavObject& O : H->GetNavObjects()) { if (!O.Actor || !(bAny ? O.Kind == ENavObjectKind::Station : O.Label.Equals(G.Where, ESearchCase::IgnoreCase))) { continue; } const double Far = FarFrom(Us, O.Actor); if (Far < Least) { Least = Far; G.To = O.Actor; } }
+		G.Far = G.To ? Least : 0.0; G.bLaid = G.To && H->NavTarget == G.To; return G;
+	}
 
 	static void Mission(AStarshipPawn& Us, FCornerReadout& Out)
 	{
@@ -278,15 +289,13 @@ namespace SlonkCorner
 			Out.Row().Add(FCornerCell(M->Title, FString(), Gold).Does(Board));
 			const FMissionStage* St = M->Stages.IsValidIndex(M->Stage) ? &M->Stages[M->Stage] : nullptr;
 			Out.Prose(3, Flat(St && !St->Text.IsEmpty() ? St->Text : M->Brief), Ink);
-			if (All->TargetKindOf(*M) != EMissionTarget::None)
+			if (const FGoal G = GoalOf(Us, *All, *M); G.bIs)
 			{
 				// Where it is to be done: there, or a course for it.
-				const FString Where = All->TargetNameOf(*M); const bool bAny = All->TargetKindOf(*M) == EMissionTarget::Station && Where == TEXT("a starbase"); AActor* To = nullptr; double Least = TNumericLimits<double>::Max();
-				if (H) { for (const FNavObject& O : H->GetNavObjects()) { if (!O.Actor || !(bAny ? O.Kind == ENavObjectKind::Station : O.Label.Equals(Where, ESearchCase::IgnoreCase))) { continue; } const double Far = FarFrom(Us, O.Actor); if (Far < Least) { Least = Far; To = O.Actor; } } }
 				FCornerRow& R = Out.Row();
-				if (All->IsAtTarget(*M)) { R.Add(FCornerCell(First(Where), TEXT("in range"), Green)); if (To) { R.Add(Rest(To)); } }
-				else if (To) { const FOrder Lay(TEXT("course.lay"), To); const bool bLaid = H->NavTarget == To; R.Add(FCornerCell((bLaid ? TEXT("On course for ") : TEXT("Course for ")) + Where, H->FormatDistance(Least), Sky).Does(Lay).Lit(bLaid)); R.Add(Rest(To)); }
-				else { R.Add(FCornerCell(First(Where), TEXT("off our charts"), Dim)); }
+				if (G.bHere) { R.Add(FCornerCell(First(G.Where), TEXT("in range"), Green)); if (G.To) { R.Add(Rest(G.To)); } }
+				else if (G.To) { R.Add(FCornerCell((G.bLaid ? TEXT("On course for ") : TEXT("Course for ")) + G.Where, H->FormatDistance(G.Far), Sky).Does(FOrder(TEXT("course.lay"), G.To)).Lit(G.bLaid)); R.Add(Rest(G.To)); }
+				else { R.Add(FCornerCell(First(G.Where), TEXT("off our charts"), Dim)); }
 			}
 			for (const FMission* O : All->Active()) { if (O == M) { continue; } if (Out.Height() >= Rows - 1) { ++Others; } else { Out.Row().Add(FCornerCell(O->Title, All->TargetNameOf(*O), Peach).Does(Board)); } }
 		}

@@ -16,4 +16,9 @@ a filled silhouette and a Freestyle line drawing, top (bow up) and side (bow rig
     /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python tools/okudagram/render_ship_views.py -- <Enterprise-A.obj>
     magick ship_views/ship_top_sil.png -threshold 50% -depth 8 ship_views/ship_top_sil.png   # and the side; the lines keep their grey
 
+The flight display draws the same ship with lines, not with a picture: `trace_ship_views.py` traces the views in
+`ship_views/` and writes them as points to `unreal/Source/Slonk/ShipViews.inl`. Run it again when the views change:
+
+    python3 tools/okudagram/trace_ship_views.py
+
 `gen_okuda.py` wants Pillow: on this machine `/opt/homebrew/bin/python3.13` has it.
