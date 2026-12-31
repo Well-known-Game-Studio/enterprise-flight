@@ -290,6 +290,7 @@ void UControlsPanel::BuildKeys()
 		{ TEXT("Y"), TEXT("clear weapons target") },
 		{ TEXT("Backspace"), TEXT("hail the nearest ship, or answer the one that hails us") },
 		{ TEXT("B"), TEXT("tractor beam on the locked or nav target") },
+		{ TEXT("Left Ctrl"), TEXT("hold and speak an order, or touch it first (voice is chosen in the settings)") },
 		{ TEXT("Enter"), TEXT("scan the locked or nav target; landed, survey the ground") },
 		{ TEXT("\\"), TEXT("sensor sweep: shows for a moment what is cloaked within 12 km") },
 		{ TEXT("L"), TEXT("next nav target") },
@@ -410,6 +411,7 @@ void USettingsPanel::BuildContent()
 	AddHeading(All, TEXT("The flight display"));
 	AddChoiceRow(All, TEXT("The mouse"), TEXT("*A pointer*: click a ship, a world or a station for what can be ordered of it, and the empty view to turn there; hold the right button to steer, the middle one to look round. *Flies*: every movement of it steers."), { TEXT("A pointer"), TEXT("Flies") }, !Settings || Settings->IsPointer() ? 0 : 1, [Settings](int32 Pick) { if (Settings) { Settings->SetPointer(Pick == 0); } return Pick; });
 	AddChoiceRow(All, TEXT("Corner display's tabs"), TEXT("Whether it turns by itself to the station that has something that will not wait, a fight or a hail, and back after."), { TEXT("Turns by itself"), TEXT("Stays") }, !Settings || Settings->DoesCornerTurn() ? 0 : 1, [Settings](int32 Pick) { if (Settings) { Settings->SetCornerTurns(Pick == 0); } return Pick; });
+	AddChoiceRow(All, TEXT("Orders by voice"), TEXT("Said as on any bridge: *hail the Long Haul*, *twenty degrees to port*, *ahead one quarter*. The microphone listens while Left Ctrl or the button at the foot of the view is held, or all the time. It is made out on this computer; nothing of it is kept or sent anywhere."), { TEXT("Off"), TEXT("While held"), TEXT("All the time") }, Settings ? (int32)Settings->GetVoice() : 0, [Settings](int32 Pick) { if (Settings) { Settings->SetVoice((EVoiceOrders)Pick); } return Pick; });
 	AStarshipHUD* H = GetHUD();
 	AddChoiceRow(All, TEXT("Nav markers"), TEXT("For this flight. N changes it too."), { TEXT("Nav markers on"), TEXT("Off") }, H && H->bShowNavMarkers ? 0 : 1, [this](int32 Pick) { if (AStarshipHUD* Hud = GetHUD()) { Hud->bShowNavMarkers = Pick == 0; } return Pick; });
 	AddChoiceRow(All, TEXT("Corner display shown"), TEXT("For this flight."), { TEXT("Shown"), TEXT("Off") }, H && H->bShowMinimap ? 0 : 1, [this](int32 Pick) { if (AStarshipHUD* Hud = GetHUD()) { Hud->bShowMinimap = Pick == 0; } return Pick; });

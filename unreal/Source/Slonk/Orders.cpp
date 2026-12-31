@@ -235,7 +235,7 @@ namespace SlonkOrders
 		Add(TEXT("target.nearest"), Tac, TEXT("Lock on the nearest"), T(TEXT("Lock on the nearest")), Armed, [Locked](const FAsk& K, FString& Reply) { K.Us.Weapons->LockNearest(); return Locked(K, Reply); });
 		Add(TEXT("target.clear"), Tac, TEXT("Release the lock"), T(TEXT("Release the lock")), [](const FAsk& K) { return K.Us.Weapons && K.Us.Weapons->LockedTarget ? FString() : FString(TEXT("Nothing is locked, Captain.")); },
 			[](const FAsk& K, FString& Reply) { K.Us.Weapons->ClearTarget(); Reply = TEXT("Weapons released."); return true; });
-		Add(TEXT("weapons.phasers"), Tac, TEXT("Fire phasers"), T(TEXT("Fire phasers")),
+		Add(TEXT("weapons.phasers"), Tac, TEXT("Fire phasers"), [](const FAsk& K) { return K.Of ? FString::Printf(TEXT("Fire phasers at %s"), *K.The()) : FString(TEXT("Fire phasers")); },
 			[](const FAsk& K)
 			{
 				const FString No = WhyNoFire(K); if (!No.IsEmpty()) { return No; }
@@ -245,7 +245,7 @@ namespace SlonkOrders
 					: K.Us.Weapons->GetPhaserEnergy() <= 0.02f ? FString(TEXT("The banks are empty, Captain.")) : FString();
 			},
 			[](const FAsk& K, FString& Reply) { if (K.Of) { K.Us.Weapons->LockedTarget = K.Of; } K.Us.Weapons->FirePhasersFor(3.f); Reply = TEXT("Firing phasers."); return K.Us.Weapons->IsFiringPhasers(); });
-		Add(TEXT("weapons.torpedo"), Tac, TEXT("Fire a torpedo"), T(TEXT("Fire a torpedo")),
+		Add(TEXT("weapons.torpedo"), Tac, TEXT("Fire a torpedo"), [](const FAsk& K) { return K.Of ? FString::Printf(TEXT("Fire a torpedo at %s"), *K.The()) : FString(TEXT("Fire a torpedo")); },
 			[](const FAsk& K)
 			{
 				const FString No = WhyNoFire(K); if (!No.IsEmpty()) { return No; }
@@ -475,6 +475,14 @@ namespace SlonkOrders
 	EStation Whose(const FOrder& O) { const FKind* K = Find(O.Id); return K ? K->To : EStation::Operations; }
 	FString Say(AStarshipPawn& Us, const FOrder& O) { const FKind* K = Find(O.Id); return K ? K->Say(Asked(Us, O)) : FString(); }
 
+	bool IsGrave(const FOrder& O) { for (const TCHAR* X : { TEXT("weapons.phasers"), TEXT("weapons.torpedo"), TEXT("shields.down"), TEXT("alert.green"), TEXT("hail.say"), TEXT("help.call"), TEXT("company.ask"), TEXT("company.order"), TEXT("dark.callout"), TEXT("dark.prove"), TEXT("dark.accuse") }) { if (O.Is(X)) { return true; } } return false; }
+
+	FString SayAll(AStarshipPawn& Us, const TArray<FOrder>& All)
+	{
+		FString Out; for (int32 i = 0; i < All.Num(); ++i) { FString One = Say(Us, All[i]); if (i > 0 && !One.IsEmpty()) { One[0] = FChar::ToLower(One[0]); Out += i == All.Num() - 1 ? TEXT(", and ") : TEXT(", "); } Out += One; }
+		return Out;
+	}
+
 	FString Short(AStarshipPawn& Us, const FOrder& O)
 	{
 		const FKind* K = Find(O.Id); if (!K) { return FString(); }
@@ -541,11 +549,10 @@ namespace SlonkOrders
 		if (ReadAll(Us, Said, All, &No))
 		{
 			// One after another; and what cannot be done is no reason to leave the others undone, for each is judged by itself.
-			bool bDone = true; for (const FOrder& O : All) { UE_LOG(LogTemp, Log, TEXT("Heard \"%s\": %s"), *Said, *Say(Us, O)); bDone &= Give(Us, O); }
+			bool bDone = true; for (const FOrder& O : All) { bDone &= Give(Us, O); }
 			if (!No.IsEmpty()) { Answer(Us, EStation::Operations, No, false); return false; }
 			return bDone;
 		}
-		UE_LOG(LogTemp, Log, TEXT("Heard \"%s\", and made nothing of it: %s"), *Said, *No);
 		Answer(Us, EStation::Operations, No, false);
 		return false;
 	}

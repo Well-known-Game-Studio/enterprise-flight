@@ -8,6 +8,7 @@
 #include "ShipSystemsComponent.h"
 
 class AStarshipPawn;
+namespace SlonkEar { class FSayings; }
 
 namespace SlonkOrders
 {
@@ -29,6 +30,10 @@ namespace SlonkOrders
 		bool Is(const TCHAR* What) const { return Id == What; }
 	};
 
+	/** One that cannot be taken back: a shot, the shields down, words to somebody on the channel. */
+	SLONK_API bool IsGrave(const FOrder& Order);
+	/** Several, as one sentence: "Raise shields, and come to 213 mark 15". */
+	SLONK_API FString SayAll(AStarshipPawn& Us, const TArray<FOrder>& Orders);
 	/** What there is to be said against it just now; nothing, when it can be given. */
 	SLONK_API FString Why(AStarshipPawn& Us, const FOrder& Order);
 	/** Give it. Who carries it out says so (bAloud), or why not; false when it is not done. */
@@ -49,6 +54,20 @@ namespace SlonkOrders
 	SLONK_API bool Read(AStarshipPawn& Us, const FString& Said, FOrder& Out);
 	/** Said on the bridge: made out and given, or asked for again. */
 	SLONK_API bool Hear(AStarshipPawn& Us, const FString& Said);
+	/** Who and what there is to be spoken of just now, for the ear (VoiceEar.h). */
+	struct SLONK_API FAround
+	{
+		TArray<FString> Things, Crew;
+		/** What stands to be said to whoever is on the channel, if anybody is. */
+		TArray<FString> Lines;
+		bool bChannel = false;
+		/** The captain was asked something that is answered with yes or no. */
+		bool bAsked = false;
+		static FAround Of(AStarshipPawn& Us);
+		bool operator==(const FAround& O) const { return Things == O.Things && Crew == O.Crew && Lines == O.Lines && bChannel == O.bChannel && bAsked == O.bAsked; }
+	};
+	/** Everything that may be said of it, made of the same phrases that the words are read with. (On any thread.) */
+	SLONK_API void Speakable(const FAround& Around, SlonkEar::FSayings& Out);
 	/** What is meant by some words: a name, "her", "the station". */
 	SLONK_API AActor* Whom(AStarshipPawn& Us, const FString& Words);
 

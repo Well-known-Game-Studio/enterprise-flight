@@ -216,6 +216,12 @@ ordered of a ship and of a world, and turns flown to a heading by the ship's own
 (Tests/SlonkPointerTests.cpp) cover what is under the pointer, clicks and drags, the list of orders, and the corner display's
 tabs at three window sizes and in three typefaces, with every button looked for where the mouse would be.
 
+`Slonk.Voice.*` (Tests/SlonkVoiceTests.cpp) cover orders by voice: the sound against numbers from the net's makers, the search,
+sentences of every kind heard and read, turns cut out of quiet and loud rooms, what is done, asked or left with each answer, when
+the microphone is open (a stand-in: no test opens a real one), and the strip in windows of five shapes. With `SLONK_VOICE_TRIAL=<folder>[;<folder>]` set, `Slonk.Voice.Net`
+hears every recording named in the folder's `trial.txt` and writes `heard.txt` beside them, and `Slonk.Voice.Bridge` gives one of
+them to the bridge ([orders by voice](voice-design.md#4-trying-it)).
+
 `Slonk.UI.*` (Tests/SlonkUITests.cpp) cover the panels and the flight display. A panel is made in a window that is
 nowhere, with stand-ins for the subsystems that keep the player's saves, and laid out and painted as a real one is.
 `Panels` opens every one of them in two window sizes, with what it has and with forty more of everything

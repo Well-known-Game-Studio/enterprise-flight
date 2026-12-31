@@ -13,6 +13,7 @@
 #include "Engine/World.h"
 #include "Misc/App.h"
 #include "StarshipPlayerController.h"
+#include "VoiceStrip.h"
 
 USlonkUIRoot::USlonkUIRoot()
 {
@@ -40,8 +41,9 @@ void USlonkUIRoot::MakeStacks()
 	Pointer = CreateWidget<UPointerLayer>(this, UPointerLayer::StaticClass());
 	Flight = CreateWidget<UFlightDisplay>(this, UFlightDisplay::StaticClass());
 	Corner = CreateWidget<UCornerDisplay>(this, UCornerDisplay::StaticClass());
+	Strip = CreateWidget<UVoiceStrip>(this, UVoiceStrip::StaticClass());
 	Orders = CreateWidget<UOrderList>(this, UOrderList::StaticClass());
-	for (UWidget* W : { (UWidget*)Pointer, (UWidget*)Flight, (UWidget*)Corner, (UWidget*)Orders })
+	for (UWidget* W : { (UWidget*)Pointer, (UWidget*)Flight, (UWidget*)Corner })
 	{
 		if (UOverlaySlot* S = W ? Root->AddChildToOverlay(W) : nullptr) { S->SetHorizontalAlignment(HAlign_Fill); S->SetVerticalAlignment(VAlign_Fill); }
 	}
@@ -53,6 +55,11 @@ void USlonkUIRoot::MakeStacks()
 	for (UWidget* W : { (UWidget*)MenuStack, (UWidget*)PopupStack })
 	{
 		if (UOverlaySlot* S = Root->AddChildToOverlay(W)) { S->SetHorizontalAlignment(HAlign_Fill); S->SetVerticalAlignment(VAlign_Fill); }
+	}
+	// Over them the strip: while somebody is listened to it is there to be seen. And over that the list of orders, which is shut under a panel.
+	for (UWidget* W : { (UWidget*)Strip, (UWidget*)Orders })
+	{
+		if (UOverlaySlot* S = W ? Root->AddChildToOverlay(W) : nullptr) { S->SetHorizontalAlignment(HAlign_Fill); S->SetVerticalAlignment(VAlign_Fill); }
 	}
 	BuiltFace = (int32)Lcars::GetTypeface(); BuiltCrowd = ULcarsPanel::Crowd();
 }

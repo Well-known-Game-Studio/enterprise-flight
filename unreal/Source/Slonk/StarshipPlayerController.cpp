@@ -1,5 +1,6 @@
 #include "StarshipPlayerController.h"
 
+#include "CaptainsVoice.h"
 #include "EnhancedInputComponent.h"
 #include "GameClock.h"
 #include "EnhancedInputSubsystems.h"
@@ -40,7 +41,11 @@ AStarshipPlayerController::AStarshipPlayerController()
 {
 	bShowMouseCursor = false;
 	PrimaryActorTick.bCanEverTick = true;
+	Voice = CreateDefaultSubobject<UCaptainsVoice>(TEXT("Voice"));
 }
+
+void AStarshipPlayerController::OnVoiceStarted() { Voice->Press(); }
+void AStarshipPlayerController::OnVoiceCompleted() { Voice->Release(); }
 
 AStarshipPawn* AStarshipPlayerController::GetStarship() const
 {
@@ -141,6 +146,7 @@ void AStarshipPlayerController::CreateDefaultInputAssets()
 	Ensure(IA_Vertical, TEXT("IA_Vertical"), EInputActionValueType::Axis1D);
 	Ensure(IA_OrbitHold, TEXT("IA_OrbitHold"), EInputActionValueType::Boolean);
 	Ensure(IA_TractorBeam, TEXT("IA_TractorBeam"), EInputActionValueType::Boolean);
+	Ensure(IA_Voice, TEXT("IA_Voice"), EInputActionValueType::Boolean);
 	Ensure(IA_ThrusterFore, TEXT("IA_ThrusterFore"), EInputActionValueType::Axis1D);
 	Ensure(IA_ThrusterSide, TEXT("IA_ThrusterSide"), EInputActionValueType::Axis1D);
 	Ensure(IA_CycleNavFilter, TEXT("IA_CycleNavFilter"), EInputActionValueType::Boolean);
@@ -271,6 +277,7 @@ void AStarshipPlayerController::CreateDefaultInputAssets()
 	MapNegated(Ctx, IA_Vertical, EKeys::PageDown);
 	Map(Ctx, IA_OrbitHold, EKeys::O);
 	Map(Ctx, IA_TractorBeam, EKeys::B);
+	Map(Ctx, IA_Voice, EKeys::LeftControl);
 	// Reaction control thrusters: arrow keys translate the hull (hold), fore/aft and port/starboard.
 	Map(Ctx, IA_ThrusterFore, EKeys::Up);
 	MapNegated(Ctx, IA_ThrusterFore, EKeys::Down);
@@ -370,6 +377,8 @@ void AStarshipPlayerController::SetupInputComponent()
 	EIC->BindAction(IA_ThrusterSide, ETriggerEvent::Completed, this, &AStarshipPlayerController::OnThrusterSideReleased);
 	EIC->BindAction(IA_OrbitHold, ETriggerEvent::Started, this, &AStarshipPlayerController::OnOrbitHold);
 	EIC->BindAction(IA_TractorBeam, ETriggerEvent::Started, this, &AStarshipPlayerController::OnTractorBeam);
+	EIC->BindAction(IA_Voice, ETriggerEvent::Started, this, &AStarshipPlayerController::OnVoiceStarted);
+	EIC->BindAction(IA_Voice, ETriggerEvent::Completed, this, &AStarshipPlayerController::OnVoiceCompleted);
 	EIC->BindAction(IA_ToggleWarpVisuals, ETriggerEvent::Started, this, &AStarshipPlayerController::OnToggleWarpVisuals);
 	EIC->BindAction(IA_CycleNavFilter, ETriggerEvent::Started, this, &AStarshipPlayerController::OnCycleNavFilter);
 	EIC->BindAction(IA_Autopilot, ETriggerEvent::Started, this, &AStarshipPlayerController::OnAutopilot);
@@ -624,6 +633,14 @@ FString AStarshipPlayerController::PointerCommand(const TArray<FString>& Args)
 	if (What == TEXT("on") || What == TEXT("off")) { if (Set) { Set->SetPointer(What == TEXT("on")); } return FString(); }
 	const UGameViewportClient* Client = GetLocalPlayer() ? GetLocalPlayer()->ViewportClient.Get() : nullptr; const TSharedPtr<SViewport> View = Client ? Client->GetGameViewportWidget() : nullptr; const TSharedPtr<SWindow> Window = Client ? Client->GetWindow() : nullptr;
 	AStarshipHUD* H = Cast<AStarshipHUD>(GetHUD()); if (!View || !Window || !H || !FSlateApplication::IsInitialized()) { return TEXT("pointer: there is no window"); }
+	if (What == TEXT("key"))
+	{
+		// (To whoever has the keys, as one that is pressed on the desk: "ui key" gives it to the open panel, whoever has them.)
+		FSlateApplication& Keys = FSlateApplication::Get(); const FKey Its(*(Args.IsValidIndex(2) ? Args[2] : FString())); if (!Its.IsValid()) { return TEXT("pointer: there is no such key"); }
+		const TSharedPtr<SWidget> Who = Keys.GetUserFocusedWidget(0); const FKeyEvent Pressed(Its, FModifierKeysState(), 0, false, 0, 0); const bool bDone = Keys.ProcessKeyDownEvent(Pressed); Keys.ProcessKeyUpEvent(Pressed);
+		const ULcarsPanel* Top = !UIRoot ? nullptr : UIRoot->TopPopup() ? Cast<ULcarsPanel>(UIRoot->TopPopup()) : Cast<ULcarsPanel>(UIRoot->TopMenu());
+		UE_LOG(LogTemp, Log, TEXT("pointer: key %s to %s, %s; open is %s, on \"%s\""), *Its.ToString(), Who ? *Who->GetTypeAsString() : TEXT("nobody"), bDone ? TEXT("taken") : TEXT("not taken"), Top ? *Top->GetClass()->GetName() : TEXT("nothing"), Top ? *Top->HeldName() : TEXT("")); return FString();
+	}
 	const FGeometry G = View->GetTickSpaceGeometry(); FVector2D Uv(FCString::Atod(*Word(2)), FCString::Atod(*Word(3))); FString Which = Word(4); FVector2D By = FVector2D::ZeroVector;
 	if (What == TEXT("pick"))
 	{
@@ -641,7 +658,8 @@ FString AStarshipPlayerController::PointerCommand(const TArray<FString>& Args)
 	auto Event = [&](const FVector2D& Where, const FVector2D& From, const TSet<FKey>& Down, const FKey& Its) { return FPointerEvent(0, FSlateApplicationBase::CursorPointerIndex, Where, From, Down, Its, 0.f, None); };
 	App.ProcessMouseMoveEvent(Event(At, At - FVector2D(1.0, 0.0), {}, EKeys::Invalid), true);
 	if (What == TEXT("move")) { return FString(); }
-	if (What != TEXT("click") && What != TEXT("pick") && What != TEXT("drag")) { return TEXT("pointer on|off | click <x> <y> [right|middle] | move <x> <y> | drag <x> <y> <dx> <dy> [button, or fire: both, till the next click] | pick <name>   (x and y from 0 to 1)"); }
+	if (What == TEXT("release")) { App.ProcessMouseButtonUpEvent(Event(At, At, {}, Key)); return FString(); }
+	if (What != TEXT("click") && What != TEXT("pick") && What != TEXT("drag") && What != TEXT("press")) { return TEXT("pointer on|off | click <x> <y> [right|middle] | press <x> <y> | release <x> <y> | key <key> | move <x> <y> | drag <x> <y> <dx> <dy> [button, or fire: both, till the next click] | pick <name>   (x and y from 0 to 1)"); }
 	CameBackAt = -1.0;
 	App.ProcessMouseButtonDownEvent(Window->GetNativeWindow(), Event(At, At, { Key }, Key));
 	// (Not as one that Slate has made up for itself: those do not reach whoever holds the mouse.)
@@ -650,7 +668,7 @@ FString AStarshipPlayerController::PointerCommand(const TArray<FString>& Args)
 	const AStarshipPawn* Craft = GetStarship();
 	UE_LOG(LogTemp, Log, TEXT("pointer: %s at %.0f %.0f%s%s"), *What, At.X, At.Y, IsPointerHeld() ? TEXT(", held") : TEXT(""), Craft && Craft->Weapons && Craft->Weapons->IsFiringPhasers() ? TEXT(", firing") : TEXT(""));
 	// (What is fired goes on: a console has no finger to keep on the button.)
-	if (bFire) { return FString(); }
+	if (bFire || What == TEXT("press")) { return FString(); }
 	App.ProcessMouseButtonUpEvent(Event(At + By, At + By, {}, Key));
 	return FString();
 }
