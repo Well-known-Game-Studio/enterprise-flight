@@ -343,7 +343,7 @@ bool FSlonkCabinGlass::RunTest(const FString&)
 	return true;
 }
 
-// Every window of every kind of ship is set in her side and looks out of it.
+// Every flat window of every kind of ship is set in her side and looks out of it.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWindowsFaceOut, "Slonk.Vessel.WindowsFaceOut",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
@@ -354,6 +354,9 @@ bool FSlonkWindowsFaceOut::RunTest(const FString&)
 	{
 		const auto Type = EStarshipClass(I);
 		if (Type == EStarshipClass::Visitor) { continue; }   // (Slonk.Vessel.SpaceCulture sees to those.)
+		// (Those whose windows are in the paint of their hulls, or are all round ports.)
+		const bool bPainted = Type == EStarshipClass::Constitution || Type == EStarshipClass::Miranda || Type == EStarshipClass::Excelsior || Type == EStarshipClass::Freighter
+			|| Type == EStarshipClass::OrionInterceptor || Type == EStarshipClass::TellariteCruiser;
 		for (int32 Seed = 66; Seed < 69; ++Seed)
 		{
 			const FString Label = FString::Printf(TEXT("%s %d"), SlonkDesign::ClassName(Type), Seed);
@@ -363,8 +366,8 @@ bool FSlonkWindowsFaceOut::RunTest(const FString&)
 			const auto Fit = SlonkGlass::Fit(Ship->GlowWarm->GetDynamicMesh()->GetMeshRef(), Ship->Hull->GetDynamicMesh()->GetMeshRef(), Ship->SizeCm);
 			if (Fit.Turned || Fit.Loose) { AddInfo(FString::Printf(TEXT("%s: the first of them at %s of her length"), *Label, *Fit.First.ToString())); }
 			TestEqual(Label + TEXT(": windows that look inward"), Fit.Turned, 0);
-			// (Two short rows of the heavy warbird's ride clear of her brow, as they did before they were glazed.)
-			TestEqual(Label + TEXT(": windows set in nothing"), Fit.Loose, Type == EStarshipClass::RomulanHeavyWarbird ? 14 : 0);
+			TestEqual(Label + TEXT(": windows set in nothing"), Fit.Loose, 0);
+			TestTrue(Label + TEXT(": windows in the open"), bPainted || Fit.All > Fit.Covered);
 			Scene.Ships.Pop(); Ship->Destroy();
 		}
 	}

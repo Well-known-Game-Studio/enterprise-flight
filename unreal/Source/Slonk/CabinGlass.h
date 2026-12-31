@@ -78,7 +78,7 @@ namespace SlonkGlass
 	/** How the panes of a finished ship are set in her hull, two triangles to a pane. One is turned if it looks into something solid and
 	 *  would look out the other way about; and one with nothing behind it stands out from her side like a fin. (A row that runs on
 	 *  under some other part of her is only covered there.) */
-	struct FFit { int32 All=0, Turned=0, Loose=0; FVector First=FVector::ZeroVector; };
+	struct FFit { int32 All=0, Turned=0, Loose=0, Covered=0; FVector First=FVector::ZeroVector; };
 	inline FFit Fit(const UE::Geometry::FDynamicMesh3& Warm,const UE::Geometry::FDynamicMesh3& Hull,double Length)
 	{
 		using namespace UE::Geometry;
@@ -100,11 +100,11 @@ namespace SlonkGlass
 			if (!Glass) { continue; }
 			const FVector N=Warm.GetTriNormal(T), P=Warm.GetTriCentroid(T), Front=P+N*(Length*2.e-5);
 			IMeshSpatial::FQueryOptions Behind;
-			Behind.MaxDistance=Length*.012;
-			const bool Turned=Solid.IsInside(Front) && !Solid.IsInside(P-N*(Length*.005));
-			const bool Loose=!Turned && !Solid.IsInside(Front) && Tree.FindNearestHitTriangle(FRay3d(Front,-N),Behind)==IndexConstants::InvalidID;
+			Behind.MaxDistance=Length*.0085;
+			const bool Inside=Solid.IsInside(Front), Turned=Inside && !Solid.IsInside(P-N*(Length*.005));
+			const bool Loose=!Inside && Tree.FindNearestHitTriangle(FRay3d(Front,-N),Behind)==IndexConstants::InvalidID;
 			if ((Turned || Loose) && !Found.Turned && !Found.Loose) { Found.First=P/Length; }
-			++Found.All; Found.Turned+=Turned; Found.Loose+=Loose;
+			++Found.All; Found.Turned+=Turned; Found.Loose+=Loose; Found.Covered+=Inside && !Turned;
 		}
 		return Found;
 	}
