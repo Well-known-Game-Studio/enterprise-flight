@@ -414,6 +414,7 @@ void USettingsPanel::BuildContent()
 	AddHeading(All, TEXT("The flight display"));
 	AddChoiceRow(All, TEXT("The mouse"), TEXT("*A pointer*: click a ship, a world or a station for what can be ordered of it, and the empty view to turn there; hold the right button to steer, the middle one to look round. *Flies*: every movement of it steers."), { TEXT("A pointer"), TEXT("Flies") }, !Settings || Settings->IsPointer() ? 0 : 1, [Settings](int32 Pick) { if (Settings) { Settings->SetPointer(Pick == 0); } return Pick; });
 	AddChoiceRow(All, TEXT("Corner display's tabs"), TEXT("Whether it turns by itself to the station that has something that will not wait, a fight or a hail, and back after."), { TEXT("Turns by itself"), TEXT("Stays") }, !Settings || Settings->DoesCornerTurn() ? 0 : 1, [Settings](int32 Pick) { if (Settings) { Settings->SetCornerTurns(Pick == 0); } return Pick; });
+	AddChoiceRow(All, TEXT("Corner display drawn"), TEXT("*Drawn*: the ship, her shields and whoever is about her, as the bridge's own displays have them; what is on the drawing can be clicked. *Text only*: the same in rows of words."), { TEXT("Drawn"), TEXT("Text only") }, !Settings || Settings->IsCornerDrawn() ? 0 : 1, [Settings](int32 Pick) { if (Settings) { Settings->SetCornerDrawn(Pick == 0); } return Pick; });
 	AddChoiceRow(All, TEXT("Orders by voice"), TEXT("Said as on any bridge: *hail the Long Haul*, *twenty degrees to port*, *ahead one quarter*. The microphone listens while Left Ctrl or the button at the foot of the view is held, or all the time. It is made out on this computer; nothing of it is kept or sent anywhere."), { TEXT("Off"), TEXT("While held"), TEXT("All the time") }, Settings ? (int32)Settings->GetVoice() : 0, [Settings](int32 Pick) { if (Settings) { Settings->SetVoice((EVoiceOrders)Pick); } return Pick; });
 	AStarshipHUD* H = GetHUD();
 	AddChoiceRow(All, TEXT("Nav markers"), TEXT("For this flight. N changes it too."), { TEXT("Nav markers on"), TEXT("Off") }, H && H->bShowNavMarkers ? 0 : 1, [this](int32 Pick) { if (AStarshipHUD* Hud = GetHUD()) { Hud->bShowNavMarkers = Pick == 0; } return Pick; });
@@ -665,10 +666,10 @@ void UEngineeringPanel::BuildContent()
 	Put(Left,Network);
 	auto* Key=WidgetTree->ConstructWidget<UVerticalBox>();
 	Network->AddChildToHorizontalBox(Sized(Key,100.f));
-	for (int32 Side=0; Side<2; ++Side)
+	for (int32 Feed=0; Feed<2; ++Feed)
 	{
-		TrunkReadout[Side]=Lcars::MakeText(WidgetTree,TEXT(""),14.f,Side==0 ? Lcars::Peach : Lcars::Sky);
-		Put(Key,TrunkReadout[Side],Side==0 ? 0.f : 38.f);
+		TrunkReadout[Feed]=Lcars::MakeText(WidgetTree,TEXT(""),14.f,Feed==0 ? Lcars::Peach : Lcars::Sky);
+		Put(Key,TrunkReadout[Feed],Feed==0 ? 0.f : 38.f);
 	}
 	static const TCHAR* const Labels[]={TEXT("Shields"),TEXT("Phasers"),TEXT("Tubes"),TEXT("Warp"),TEXT("Impulse"),TEXT("Sensors"),TEXT("Life sup.")};
 	static_assert(UE_ARRAY_COUNT(Labels)==int32(EShipSystem::Count));
@@ -678,21 +679,21 @@ void UEngineeringPanel::BuildContent()
 		auto* Cell=Network->AddChildToHorizontalBox(Node);
 		Cell->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 		Cell->SetPadding(FMargin(4.f,3.f));
-		auto Wire=[&](int32 Side)
+		auto Wire=[&](int32 Feed)
 		{
 			auto* Line=Lcars::MakeBlock(WidgetTree,Lcars::Dim,Square);
-			Rows[I].Branch[Side]=Line;
+			Rows[I].Branch[Feed]=Line;
 			Node->AddChildToVerticalBox(Sized(Line,9.f,14.f))->SetHorizontalAlignment(HAlign_Center);
 		};
-		auto Breaker=[&](int32 Side)
+		auto Breaker=[&](int32 Feed)
 		{
-			auto*& Button=Rows[I].Breakers[Side];
+			auto*& Button=Rows[I].Breakers[Feed];
 			auto* Tile=MakePill(TEXT("100%"),FString(),Lcars::Sky,[](){},Square,38.f,0.f,&Button);
 			if (auto* Face=Cast<UButtonSlot>(Button->GetContentSlot())) { Face->SetPadding(FMargin(3.f,0.f,3.f,4.f)); }
 			Button->Label->SetJustification(ETextJustify::Center);
-			const FString Which=Side==0 ? TEXT(" to port") : TEXT(" to starboard");
+			const FString Which=Feed==0 ? TEXT(" to port") : TEXT(" to starboard");
 			Unbind(Button);
-			Bind(Button,[Issue,I,Side]() { Issue(Side==0 ? TEXT("power.port") : TEXT("power.starboard"),I); },
+			Bind(Button,[Issue,I,Feed]() { Issue(Feed==0 ? TEXT("power.port") : TEXT("power.starboard"),I); },
 				TEXT("Switch ")+UShipSystemsComponent::SystemName(EShipSystem(I))+Which);
 			Put(Node,Tile);
 		};
@@ -841,17 +842,17 @@ void UEngineeringPanel::Refresh()
 	if (!Sys) { return; }
 	const bool bPushing=Sys->PushedSystem()!=EShipSystem::Count;
 	Lcars::SetButtonColor(StopButton,bPushing ? Lcars::Orange : Lcars::Darker(Lcars::Red,.4f));
-	for (int32 Side=0; Side<2; ++Side)
+	for (int32 Feed=0; Feed<2; ++Feed)
 	{
-		const float Limit=Sys->TrunkRating(Side);
-		const float Ratio=Limit>0.f ? Sys->TrunkDraw(Side)/Limit : 0.f;
+		const float Limit=Sys->TrunkRating(Feed);
+		const float Ratio=Limit>0.f ? Sys->TrunkDraw(Feed)/Limit : 0.f;
 		const FString Load=Limit>0.f ? Percent(Ratio) : FString(TEXT("OFF"));
-		const FString Label=FString(Side==0 ? TEXT("PORT") : TEXT("STARBOARD"))+TEXT("\n")+Load;
-		auto* Readout=TrunkReadout[Side];
+		const FString Label=FString(Feed==0 ? TEXT("PORT") : TEXT("STARBOARD"))+TEXT("\n")+Load;
+		auto* Readout=TrunkReadout[Feed];
 		if (Readout && Readout->GetText().ToString()!=Label)
 		{
 			Readout->SetText(FText::FromString(Label));
-			Readout->SetColorAndOpacity(Ratio>1.f || Limit<=0.f ? Lcars::Red : Side==0 ? Lcars::Peach : Lcars::Sky);
+			Readout->SetColorAndOpacity(Ratio>1.f || Limit<=0.f ? Lcars::Red : Feed==0 ? Lcars::Peach : Lcars::Sky);
 		}
 	}
 	const EShipSystem RepairPriority = Sys->GetRepairPriority();
@@ -860,19 +861,19 @@ void UEngineeringPanel::Refresh()
 	{
 		const auto Bus=EShipSystem(i);
 		const auto& Pair=Sys->Conduits(Bus);
-		for (int32 Side=0; Side<2; ++Side)
+		for (int32 Feed=0; Feed<2; ++Feed)
 		{
-			auto* Button=Rows[i].Breakers[Side];
-			const bool bActive=Pair.Active==Side;
-			const float Health=Pair.Health[Side];
-			const auto Rail=Side==0 ? Lcars::Peach : Lcars::Sky;
+			auto* Button=Rows[i].Breakers[Feed];
+			const bool bActive=Pair.Active==Feed;
+			const float Health=Pair.Health[Feed];
+			const auto Rail=Feed==0 ? Lcars::Peach : Lcars::Sky;
 			const auto Color=Health<=.25f ? Lcars::Red : Health<1.f ? Lcars::Gold : Rail;
 			Button->SetBase(bActive ? Color : Lcars::Darker(Color,.46f));
-			Rows[i].Branch[Side]->SetBrushColor(bActive ? Color : Lcars::Well);
+			Rows[i].Branch[Feed]->SetBrushColor(bActive ? Color : Lcars::Well);
 			const int32 Value=Health>0.f && Health<1.f ? FMath::Clamp(FMath::RoundToInt(100.f*Health),1,99) : Health>0.f ? 100 : 0;
-			if (Rows[i].Displayed[Side]!=Value)
+			if (Rows[i].Displayed[Feed]!=Value)
 			{
-				Rows[i].Displayed[Side]=Value;
+				Rows[i].Displayed[Feed]=Value;
 				Button->Label->SetText(FText::FromString(Value==0 ? FString(TEXT("CUT")) : FString::Printf(TEXT("%d%%"),Value)));
 			}
 		}

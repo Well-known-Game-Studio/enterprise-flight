@@ -330,7 +330,7 @@ namespace SlonkDesign
 			for (int J=0; J<5; ++J)
 			{
 				const FVector P=FMath::Lerp(CheekStart,CheekEnd,(J+.5)/5.);
-				SlonkGlass::PaneAt(L,W,P+V*.013,{Run*(J%2?.063:.094),.003,.0036});
+				SlonkGlass::PaneAt(L,W,P+V*.013,{Run*(J%2?.063:.094),.003,.0036},{},false,V);
 			}
 			if (Freight)
 			{

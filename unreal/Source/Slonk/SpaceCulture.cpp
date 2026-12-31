@@ -281,10 +281,10 @@ namespace SlonkCulture
 			}
 		}
 
-		void Block(int Slot,FVector C,FVector D)
+		void Block(int Slot,FVector C,FVector D,FVector Out=FVector::ZeroVector)
 		{
 			CurrentMaterialID()=FMath::Max(Slot,0);
-			if (Slot==-2) { SlonkGlass::Pane(W,C*L,D*L); }
+			if (Slot==-2) { SlonkGlass::Pane(W,C*L,D*L,{},false,Out); }
 			else { Box(Slot==-1?G:H,C*L,D*L); }
 		}
 
@@ -388,7 +388,7 @@ namespace SlonkCulture
 						Block(2,P+X*S*.056,{.012,.177,.142});
 					}
 					Block(1,P+V*.085,{.081,.005,.07});
-					for (int J=-1; J<=1; ++J) { Block(-2,P+V*.089+X*.022*J,{.007,.004,.042}); }
+					for (int J=-1; J<=1; ++J) { Block(-2,P+V*.089+X*.022*J,{.007,.004,.042},V); }
 				}
 			}
 			else
@@ -574,7 +574,7 @@ namespace SlonkCulture
 				Block(1,C+Y*S*.065,{.071,.005,.048});
 				for (int J=-2; J<=2; ++J)
 				{
-					Block(-2,C+Y*S*.068+X*.012*J,{.006,.003,.013});
+					Block(-2,C+Y*S*.068+X*.012*J,{.006,.003,.013},Y*S);
 				}
 			}
 			Block(1,C+Z*.061,{.054,.067,.005});
@@ -936,7 +936,7 @@ namespace SlonkCulture
 					}
 					for (int K=0; K<5; ++K)
 					{
-						Block(-2,P+Z*(Height+.002)+X*(K*.018-.036)+V*.075,{.009,.004,.008});
+						Block(-2,P+Z*(Height+.002)+X*(K*.018-.036)+V*.075,{.009,.004,.008},V);
 					}
 					const FVector Hook=P+Z*Height-V*.139;
 					Block(2,Hook+V*.044,{.032,.162,.018});
@@ -1177,6 +1177,9 @@ bool FSpaceCultureTest::RunTest(const FString&)
 				TestEqual(TEXT("material coverage"),Mask,Part==Yard.H?7:1);
 			}
 			TestEqual(TEXT("triangle quality"),Bad,0);
+			const auto Glazing=SlonkGlass::Fit(Yard.W->GetMeshRef(),Yard.H->GetMeshRef(),Yard.L);
+			TestEqual(TEXT("windows that look inward"),Glazing.Turned,0);
+			TestEqual(TEXT("windows set in nothing"),Glazing.Loose,0);
 			if (Orbital)
 			{
 				if (Id.Family==0)

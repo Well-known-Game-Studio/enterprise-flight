@@ -142,7 +142,7 @@ bool UFlightDisplay::Initialize()
 	// The map's head; the HUD draws the map under it.
 	{
 		UHorizontalBox* Head = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
-		Across(Head, Corner(Piece(Tan, FVector4(18.f, 0.f, 0.f, 0.f)), 40.f, MapHead - Seam, 18.f, false), 0.f, false, VAlign_Fill);
+		HeadTrim = Trim.Num(); Across(Head, Corner(Piece(Tan, FVector4(18.f, 0.f, 0.f, 0.f)), 40.f, MapHead - Seam, 18.f, false), 0.f, false, VAlign_Fill);
 		MapTitle = Words(TEXT("SYSTEM MAP"), 13.f, Peach, true, true); Across(Head, MapTitle, 9.f, false, VAlign_Center);
 		Across(Head, Sized(Piece(Lavender, FVector4(0.f, 0.f, 0.f, 0.f)), 0.f, 12.f), 9.f, true, VAlign_Center);
 		MapText = Words(FString(), 12.5f, Dim, false, true); Across(Head, MapText, 9.f, false, VAlign_Center);
@@ -344,6 +344,8 @@ void UFlightDisplay::Show(const FFlightReadout& Now)
 	Say(CourseText, Now.Course); SetInk(CourseText, Now.CourseColor); Seen(CoursePart, !Now.Course.IsEmpty());
 	Seen(ChargePart, Now.Charge >= 0.f); if (Now.Charge >= 0.f) { ChargeFill->SetWidthOverride(FMath::Max(260.f * FMath::Clamp(Now.Charge, 0.f, 1.f), 0.01f)); }
 	Seen(MapPart, Now.bMap); Say(MapTitle, Now.MapName.ToUpper()); Say(MapText, Now.MapNote);
+	// (In the colour of the tab that is up.)
+	for (int32 k = 0; k < 3; ++k) { TrimColors[HeadTrim + k] = Now.MapColor; }
 	// (With tabs beside it the head goes on over them, and its end is as broad as they are.)
 	bMapTabs = Now.bTabs; MapPart->SetWidthOverride(MapW + MapIn(bMapTabs)); MapCap->SetWidthOverride(bMapTabs ? TabsW : 40.f);
 	Fit();

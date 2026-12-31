@@ -18,7 +18,7 @@ namespace SlonkTest
 		FHelmStage(const TCHAR* Name, float Asked = 60.f) : FMeeting(Name)
 		{
 			AStarshipPlayerController* PC = Captain = World->SpawnActor<AStarshipPlayerController>(); PC->PlayerState = World->SpawnActor<APlayerState>();
-			Hud = World->SpawnActor<AStarshipHUD>(); Hud->PlayerOwner = PC; PC->MyHUD = Hud; PC->Possess(Us);
+			Hud = World->SpawnActor<AStarshipHUD>(); Hud->PlayerOwner = PC; Hud->CornerDrawnForTest = false; PC->MyHUD = Hud; PC->Possess(Us);
 			Clock = UGameClockSubsystem::Get(Us); Clock->SetRequested(Asked);
 		}
 		/** Every ship goes on by the way that she has on her. */
