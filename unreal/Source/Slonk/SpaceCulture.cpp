@@ -2,6 +2,7 @@
 #include "Civilization.h"
 #include "SpaceVessel.h"
 #include "MeshPrims.h"
+#include "CabinGlass.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "Misc/AutomationTest.h"
 
@@ -95,7 +96,13 @@ namespace SlonkCulture
 		void Spar(int32 Slot,FVector A,FVector B,double R)
 		{
 			CurrentMaterialID()=FMath::Max(0,Slot);
-			CylinderBetween(Slot==-1?G:Slot==-2?W:H,A*L,B*L,R*L,(Id.Family==1 || Id.Family==3)?6:16);
+			const int Sides=(Id.Family==1 || Id.Family==3)?6:16;
+			CylinderBetween(Slot==-1?G:Slot==-2?W:H,A*L,B*L,R*L,Sides);
+		}
+
+		void Porthole(FVector A,FVector B,double R)
+		{
+			SlonkGlass::Port(W,A*L,B*L,R*L,(Id.Family==1 || Id.Family==3)?6:16);
 		}
 
 		void Shell(int32 Slot,FVector A,FVector B,double Width,double Height)
@@ -156,6 +163,10 @@ namespace SlonkCulture
 				const FVector Elbow=Face+R*(U*.54+V*Id.Hook);
 				Spar(2,Face+U*R*.19,Elbow,R*.073);
 				Spar(2,Elbow,Face+U*R*.78,R*.071);
+				// Inlay follows the raised emblem on the command deck.
+				const FVector Lift=Z*R*.066;
+				Spar(-1,Face+U*R*.23+Lift,Elbow+Lift,R*.04);
+				Spar(-1,Elbow+Lift,Face+U*R*.75+Lift,R*.04);
 			}
 			Spar(-1,C,C+Z*R*.12,R*.2);
 		}
@@ -168,7 +179,7 @@ namespace SlonkCulture
 			for (int J=-4; J<=4; ++J)
 			{
 				const FVector P=Deck+Y*(.009*J)+X*(.106-.002*J*J);
-				Spar(-2,P-X*.025,P+X*.009,.003);
+				Porthole(P-X*.025,P+X*.009,.003);
 			}
 			Crest(Deck+Z*.043,.039);
 		}
@@ -249,7 +260,8 @@ namespace SlonkCulture
 				{
 					const double A=J*(2.*PI/18.);
 					const FVector Out=U*FMath::Cos(A)+V*FMath::Sin(A);
-					Spar((J+I)%5==0?2:-2,D+Out*.063,D+Out*.085,.0036);
+					if ((J+I)%5==0) { Spar(2,D+Out*.063,D+Out*.085,.0036); }
+					else { Porthole(D+Out*.063,D+Out*.085,.0036); }
 				}
 			}
 			const FVector Face=C+U*.099;
@@ -269,10 +281,11 @@ namespace SlonkCulture
 			}
 		}
 
-		void Block(int Slot,FVector C,FVector D)
+		void Block(int Slot,FVector C,FVector D,FVector Out=FVector::ZeroVector)
 		{
 			CurrentMaterialID()=FMath::Max(Slot,0);
-			Box(Slot==-1?G:Slot==-2?W:H,C*L,D*L);
+			if (Slot==-2) { SlonkGlass::Pane(W,C*L,D*L,{},false,Out); }
+			else { Box(Slot==-1?G:H,C*L,D*L); }
 		}
 
 		// A ribbed annular drive. Each race has a ceramic outer lip and a
@@ -289,6 +302,13 @@ namespace SlonkCulture
 				const FVector P=C+U*R;
 				Spar(1,P-U*T*1.16,P+U*T*1.21,T*.73);
 				Spar(-1,P+U*T*1.2,P+U*T*1.25,T*.48);
+				// Paired index marks on the shoulders of each race bearing.
+				const FVector Up=Rotation.RotateVector(Z);
+				for (double S : {-1.,1.})
+				{
+					const FVector Mark=P+Up*(S*T*.72);
+					Spar(-1,Mark-U*T*.68,Mark+U*T*.64,T*.135);
+				}
 			}
 		}
 
@@ -347,6 +367,7 @@ namespace SlonkCulture
 				{
 					const FVector Rib=Start+X*(.031+.019*K);
 					Spar(1,Rib-Z*.034,Rib+Z*.047,.009);
+					if (K!=1) { Spar(-1,Rib+Z*.046,Rib+Z*.049,.006); }
 				}
 			}
 			if (Kit==0)
@@ -367,7 +388,7 @@ namespace SlonkCulture
 						Block(2,P+X*S*.056,{.012,.177,.142});
 					}
 					Block(1,P+V*.085,{.081,.005,.07});
-					for (int J=-1; J<=1; ++J) { Block(-2,P+V*.089+X*.022*J,{.007,.004,.042}); }
+					for (int J=-1; J<=1; ++J) { Block(-2,P+V*.089+X*.022*J,{.007,.004,.042},V); }
 				}
 			}
 			else
@@ -384,6 +405,20 @@ namespace SlonkCulture
 			}
 		}
 
+		// The tapered luminous vein sits on the rounded outer ridge of
+		// a Bloom petal. Follow the same stations as the shell profile.
+		void Vein(FVector Start,FVector End,double Height,double Sign)
+		{
+			const FVector Up=FRotationMatrix::MakeFromZX(End-Start,Z).GetUnitAxis(EAxis::X)*Sign;
+			const FVector A=FMath::Lerp(Start,End,.29)+Up*(.90*Height);
+			const FVector B=FMath::Lerp(Start,End,.41)+Up*Height;
+			const FVector C=FMath::Lerp(Start,End,.53)+Up*(.96*Height);
+			const FVector D=FMath::Lerp(Start,End,.69)+Up*(.77*Height);
+			Spar(-1,A,B,.0028);
+			Spar(-1,B,C,.0034);
+			Spar(-1,C,D,.0021);
+		}
+
 		void BloomWing(int Kit,FVector V,double B)
 		{
 			const FVector Stem=X*.309+V*.028;
@@ -393,6 +428,7 @@ namespace SlonkCulture
 					Kit==1?V*B-X*.414+Z*S*.105:V*(B+.089)-X*.196+Z*S*.225;
 				Shell(0,Stem,Tip,Kit==0?.133:.091,.046);
 				Shell(2,Stem+Z*(S*.025),Tip+Z*(S*.006),.039,.026);
+				Vein(Stem+Z*(S*.025),Tip+Z*(S*.006),.026,S);
 				const FVector Axis=(Stem-Tip).GetSafeNormal();
 				Spar(-1,Tip,Tip+Axis*.064,.009);
 				if (Kit==0)
@@ -442,6 +478,8 @@ namespace SlonkCulture
 				const double Angle=2.*PI*J/3;
 				const FVector Edge=Q.RotateVector({FMath::Cos(Angle),FMath::Sin(Angle),0});
 				Spar(2,Base+Edge*R,A+Axis*Length*.686+Edge*R*.923,R*.042);
+				// Short cyan facets, set into alternate edges above the growth band.
+				Spar(-1,A+Axis*Length*.31+Edge*R*1.035,A+Axis*Length*.48+Edge*R*.998,R*.028);
 			}
 		}
 
@@ -450,7 +488,7 @@ namespace SlonkCulture
 			for (int J=0; J<Count; ++J)
 			{
 				const FVector P=C+V*((J-.5*(Count-1))*.014);
-				Spar(-2,P-U*.017,P+U*.003,.0036);
+				Porthole(P-U*.017,P+U*.003,.0036);
 			}
 		}
 
@@ -536,11 +574,16 @@ namespace SlonkCulture
 				Block(1,C+Y*S*.065,{.071,.005,.048});
 				for (int J=-2; J<=2; ++J)
 				{
-					Block(-2,C+Y*S*.068+X*.012*J,{.006,.003,.013});
+					Block(-2,C+Y*S*.068+X*.012*J,{.006,.003,.013},Y*S);
 				}
 			}
 			Block(1,C+Z*.061,{.054,.067,.005});
 			Block(2,C+Z*.065,{.039,.042,.004});
+			for (double S : {-1.,1.})
+			{
+				Block(-1,C+Z*.064+X*.049*S,{.005,.054,.004});
+				Block(-1,C+Y*.068*S-Z*.018,{.049,.003,.003});
+			}
 		}
 
 		void Girder(FVector A,FVector B,FVector Offset,int Bays)
@@ -693,7 +736,7 @@ namespace SlonkCulture
 					const double A=2.*PI*J/12;
 					const FVector U(FMath::Cos(A),FMath::Sin(A),0);
 					Spar(2,C+U*.117-Z*.149,C+U*.117+Z*.149,.009);
-					Spar(-2,C+U*.107+Z*.104,C+U*.13+Z*.104,.005);
+					Porthole(C+U*.107+Z*.104,C+U*.13+Z*.104,.005);
 				}
 				Crest(C+Z*.348,.061);
 				for (int J=-2; J<=2; ++J)
@@ -713,6 +756,7 @@ namespace SlonkCulture
 					Spar(2,A-X*.047,Tip,.007);
 					Spar(-1,A-X*.048,Tip-X*.003,.004);
 					Spar(-1,Tip,Tip-V*.028,.006);
+					Spar(-1,A-V*.112,A-V*.116,.036);
 					Spar(1,A,A-V*.111,.028);
 					Spar(2,A-V*.098,A-V*.126,.035);
 					Spar(-1,A-V*.126,A-V*.131,.021);
@@ -736,6 +780,9 @@ namespace SlonkCulture
 				const FVector Tip=Tail+X*(.069+.058*J)+V*(.088-.018*J)+Z*J*.021;
 				Shell(J==1?2:0,Start,Tip,.061,.032);
 				Spar(-1,Tip,Tip+X*.032,.005);
+				const FVector Band=FMath::Lerp(Start,Tip,.41);
+				const FVector Direction=(Tip-Start).GetSafeNormal();
+				Spar(-1,Band-Direction*.004,Band+Direction*.004,.033);
 			}
 			const FVector Balance=X*.193-V*(.129+.033*Kit);
 			Shell(2,-X*.146,Balance,.043,.051);
@@ -816,7 +863,7 @@ namespace SlonkCulture
 				for (int I=0; I<Id.Arms; ++I)
 				{
 					const FVector P=V*.069+Z*.038+X*(.035+I*.021);
-					Spar(-2,P-V*.015,P+V*.032,.004);
+					Porthole(P-V*.015,P+V*.032,.004);
 				}
 				Spar(-1,Root+Z*.049-X*.136,Root+Z*.049-X*.035,.005);
 			}
@@ -883,9 +930,13 @@ namespace SlonkCulture
 					Block(1,P+Z*Height*.5,{.086,.107,Height});
 					Block(0,P+Z*Height,{.102,.148,.04});
 					Block(2,P+Z*(Height-.026),{.099,.14,.012});
+					for (double Side : {-1.,1.})
+					{
+						Block(-1,P+Z*(Height-.025)+V*.071+X*(Side*.033),{.024,.005,.004});
+					}
 					for (int K=0; K<5; ++K)
 					{
-						Block(-2,P+Z*(Height+.002)+X*(K*.018-.036)+V*.075,{.009,.004,.008});
+						Block(-2,P+Z*(Height+.002)+X*(K*.018-.036)+V*.075,{.009,.004,.008},V);
 					}
 					const FVector Hook=P+Z*Height-V*.139;
 					Block(2,Hook+V*.044,{.032,.162,.018});
@@ -932,6 +983,7 @@ namespace SlonkCulture
 				const FVector Tip=U*.291+V*.098+Z*(Rise+.174);
 				Shell(0,U*.037+Z*.144,Tip,.087,.032);
 				Shell(2,U*.055+Z*.172,Tip+Z*.009,.024,.014);
+				Vein(U*.055+Z*.172,Tip+Z*.009,.014,1.);
 				Spar(-1,Tip,Tip-U*.034,.007);
 				Shell(0,C-U*.105,C+U*.079,.065,.068);
 				Spar(1,C+U*.044,C+U*.072,.044);
@@ -954,7 +1006,7 @@ namespace SlonkCulture
 				{
 					const double T=J*PI/3.;
 					const FVector Out=U*FMath::Cos(T)+V*FMath::Sin(T);
-					Spar(-2,Bud+Out*.033,Bud+Out*.05,.003);
+					Porthole(Bud+Out*.033,Bud+Out*.05,.003);
 				}
 			}
 		}
@@ -972,6 +1024,42 @@ namespace SlonkCulture
 		}
 
 	};
+
+	// Ships and orbitals share a signal colour and cadence. Pick extremal
+	// points on the completed skin so even asymmetric variants carry their
+	// markers on real structure. Never spend the yard's layout RNG here.
+	void Markers(int32 Key,int32 Seed,bool Station,const UDynamicMesh* Hull,double Size,TArray<FRunningLight>& Lights)
+	{
+		const auto Id=Identity(Key);
+		const auto& Mesh=Hull->GetMeshRef();
+		if (!Mesh.VertexCount()) { return; }
+		const float Period[]={3.6f,2.4f,4.2f,3.1f,4.8f,2.8f};
+		const int Count=Station ? Id.Arms : 4;
+		const float Offset=float((uint32(Seed)*2654435761u)>>16)/65536.f;
+		const bool Chase=Id.Family==2 || Id.Family==5;
+		const FLinearColor Tint=Id.Family==4 ? Id.Trim : FMath::Lerp(Id.Light,Id.Ports,.13f);
+		for (int I=0; I<Count; ++I)
+		{
+			const double Angle=2.*PI*I/Count;
+			const FVector Axis(FMath::Cos(Angle),FMath::Sin(Angle),Station && I%2 ? -.26 : .26);
+			FVector Tip=FVector::ZeroVector;
+			double Best=-TNumericLimits<double>::Max();
+			for (int32 Vertex : Mesh.VertexIndicesItr())
+			{
+				const FVector P=Mesh.GetVertex(Vertex);
+				const double Depth=P.Dot(Axis);
+				if (Depth>Best) { Best=Depth; Tip=P; }
+			}
+			if (Lights.ContainsByPredicate([&](const FRunningLight& Other)
+				{ return FVector::DistSquared(Other.LocalPosition,Tip)<FMath::Square(Size*.025); })) { continue; }
+			const bool Fixed=(I%2==0 && !Chase);
+			const bool DoubleFlash=Id.Family==1 || Id.Family==3;
+			const auto Mode=Fixed ? ERunningLightMode::Steady :
+				DoubleFlash ? ERunningLightMode::Strobe : ERunningLightMode::Blink;
+			const float Phase=FMath::Frac(Offset+(Chase ? float(I)/Count : 0.f));
+			Lights.Emplace(Tip,Fixed ? Id.Ports : Tint,Mode,Period[Id.Family],Phase,float(Size*.00053),1.85f);
+		}
+	}
 
 	void Build(ASpaceVessel& Vessel,bool Station,UDynamicMesh* Hull,UDynamicMesh* Cool,UDynamicMesh* Warm)
 	{
@@ -1049,6 +1137,18 @@ bool FSpaceCultureTest::RunTest(const FString&)
 			TGuardValue<int32> Restore(SlonkMesh::CurrentMaterialID(),0);
 			FYard Yard{Id,Samples[I],36000.,NewObject<UDynamicMesh>(),NewObject<UDynamicMesh>(),NewObject<UDynamicMesh>()};
 			if (Orbital) { Yard.Station(); } else { Yard.Ship(); }
+			TArray<FRunningLight> Lamps;
+			Markers(Key,Samples[I],Orbital,Yard.H,Yard.L,Lamps);
+			TestTrue(TEXT("perimeter markers"),Lamps.Num()>=3 && Lamps.Num()<=(Orbital ? Id.Arms : 4));
+			for (int32 J=0; J<Lamps.Num(); ++J)
+			{
+				const auto& Lamp=Lamps[J];
+				TestTrue(TEXT("valid signal timing"),Lamp.Phase>=0.f && Lamp.Phase<1.f && Lamp.Period>1.f);
+				for (int32 K=0; K<J; ++K)
+				{
+					TestTrue(TEXT("distinct fittings"),FVector::Distance(Lamp.LocalPosition,Lamps[K].LocalPosition)>=Yard.L*.025);
+				}
+			}
 			if (Id.Family>=3 && (I==0 || I>=6))
 			{
 				const auto& HullMesh=Yard.H->GetMeshRef();
@@ -1077,6 +1177,9 @@ bool FSpaceCultureTest::RunTest(const FString&)
 				TestEqual(TEXT("material coverage"),Mask,Part==Yard.H?7:1);
 			}
 			TestEqual(TEXT("triangle quality"),Bad,0);
+			const auto Glazing=SlonkGlass::Fit(Yard.W->GetMeshRef(),Yard.H->GetMeshRef(),Yard.L);
+			TestEqual(TEXT("windows that look inward"),Glazing.Turned,0);
+			TestEqual(TEXT("windows set in nothing"),Glazing.Loose,0);
 			if (Orbital)
 			{
 				if (Id.Family==0)

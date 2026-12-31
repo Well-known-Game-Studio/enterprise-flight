@@ -4,6 +4,72 @@ The generator builds ships and stations at runtime. For a starting point, see [f
 
 ![Starfleet vessels inside Spacedock](media/vessel_spacedock.png)
 
+## Starfleet exterior lights
+
+The refit overlay and generated engineering hulls use a 3.05 m vertical pitch, matching the visual floor spacing in [damaged compartments](hull-damage.md). Projected windows follow the hull in ship coordinates. A rounded frame, header, sill and occasional centre bar suggest depth without adding geometry to every cabin. The fine lines fade at distance. The local power mask still acts on the resulting light.
+
+The Miranda, Constitution refit and Excelsior have modeled windows on the saucer. They use that row alone. The player's refit overlay leaves space for the ship name beside the two lateral docking hatches.
+
+![Enterprise pylon and lamp housing comparison, including both blink phases](media/r137_enterprise.jpg)
+
+[Earlier close view of the engineering hull and saucer rim](media/r136_cabins.jpg)
+
+Navigation lamps use a second instanced mesh for the fixed bases. Only the lenses grow with viewing distance. The player ship probes its own surface at fit-out. Generated hulls use a temporary nearest-triangle index because their collision can still be cooking. The closest point must be within the fitting distance. If no nearby face qualifies, the original marker stays in place without a base. Starfleet blink periods and phases are preserved. The base now extends about 10% beyond the lens radius. Its previous 62% overhang produced a dark ring on light hulls.
+
+![Generated hulls and a local loss of cabin light during repair](media/r136_running.jpg)
+
+To refresh the window shader after editing `tools/ship_materials/windows.hlsl`, run `tools/ship_materials/window_refresh.py` with the Unreal Python commandlet. This replaces the window expression in the base hull, plated hull and refit overlay in place, preserving the other material connections. The full hull generator reads the same file.
+
+These are staged Mac Unreal captures. The comparison uses fixed lighting, with a tracking camera for the lamp close-ups. Generated Starfleet pylons and fittings use unglazed material slots. Switching off emission alone still leaves the pane in the base color. The Enterprise overlay also excludes the aft shoulder above the cabins and restricts the saucer projection to the rim.
+
+## Alien exterior lights
+
+The six ship families use modeled ports. Edit the window placement in each hull builder alongside the hull sections, keeping the openings clear of wing supports. The warm mesh also contains equipment lights on some classes, so turning down the whole mesh can unintentionally dim propulsion.
+
+![Alien deck windows in Unreal](media/r137_windows.jpg)
+
+| Family | Deck treatment | Running lights |
+| --- | --- | --- |
+| Klingon | Framed command pod ports and solid bands along the boom | Red-orange |
+| Romulan | Narrow and wide panes on curved courses | Green, with the warbird lamp above the aft grille |
+| Orion | Paired lookout panes and divided front glazing | Gold |
+| Andorian | Staggered blue-white rows under the bridge brow | Ice blue |
+| Vulcan | Groups of amber panes separated by solid sections | Warm white |
+| Tellarite | Paired groups of circular ports on the cruiser | Orange |
+
+The two navigation lights on each sampled ship share a phase derived from the vessel seed. This leaves the geometry random stream untouched. The same surface fitting and lens scaling apply to all six families. Housings disappear when the cloak suppresses the lamps. Shuttlecraft, stations and custom encounter designs keep their own layouts.
+
+Run `Slonk.Vessel.AlienRunningLights` to check both mounts, visibility under cloak and recovery on reveal. For visual checks use K’t’inga, D’deridex, Orion raider, Andorian cruiser, Vulcan cruiser and Tellarite cruiser with seeds 68 through 73 respectively.
+
+### Recessed glazing and cabin occupancy
+
+![Modeled glazing on six ships in Unreal](media/r138_glass.jpg)
+
+Rectangular windows use four sloped edges and an inset pane. This replaces each twelve-triangle light box with ten triangles. The frame sits on the existing hull surface. Round ports keep their original cylinders and shade the recess on the cap. An occupied cabin can show a header light, a partly lowered blind or a divider. An empty cabin retains a cool reflection. These are exterior effects with no room behind the glass.
+
+Use `SlonkGlass::PaneAt` for normalized ship coordinates, `Pane` for centimeters or `Port` for a round fitting. Each emits a stable UV0 tile for `M_CabinGlass`. Ordinary UVs in the unit square keep the original emitter color and intensity. Keep engines, docking lights and instruments on that path. The warm mesh still receives cloak fading and local damage masks.
+
+The ship seed and civilization key select a repeatable layout. Time drives independent fades on the GPU, with each window reconsidered every 90–126 seconds. Stations tend to have more occupied cabins. This is a visual approximation independent of the crew roster. Starfleet’s projected engineering windows use their existing period with staggered transitions. The modeled Starfleet saucer windows retain their original treatment.
+
+To regenerate the assets, run [cabin_glass.py](../tools/ship_materials/cabin_glass.py) through Unreal’s Python commandlet. It rebuilds the glass shader, reconnects the local power mask and refreshes the three projected window materials. Run `Slonk.Vessel.CabinGlass` for frame depth and UV assignments, then `Slonk.Vessel.AlienRunningLights` to check the material on completed ships.
+
+### Signals shared by ships and orbitals
+
+![Local ships beside their orbital counterparts](media/r138_signals.jpg)
+
+Civilizations use the same palette and timing on ships and stations. At build time the generator selects outer hull vertices in four directions for a ship, or one direction per orbital arm. It skips points within 2.5% of nominal size of another lamp and fits the remaining markers to the completed mesh. This leaves the random stream used for the design untouched.
+
+| Family | Physical detail | Signal period |
+| --- | --- | --- |
+| Halo | Paired marks on ring bearings | 3.6 s blink |
+| Bastion | Paired rib caps and tower bars | 2.4 s double flash |
+| Bloom | Tapered veins along petal ridges | 4.2 s sequence |
+| Prism | Short cyan segments on alternating crystal edges | 3.1 s double flash |
+| Foundry | Module roof and service door strips | 4.8 s blink |
+| Kestra | Offset collars on vanes and fan roots | 2.8 s sequence |
+
+Use `Slonk.Vessel.SpaceCulture` to exercise all six families over multiple seeds, including spacing, timing, bounds and docking clearance. The comparison uses civilization keys 42, 43, 44, −45, −46 and −47 with vessel seed 68.
+
 ## What a design controls
 
 The fleet and the renderer share the class resolution in `VesselDesign.cpp`. The registry uses the full USS name as its legacy lookup key. A deterministic choice supplies a hull for an unassigned name, including numeric successors. The stock assignments for named Mirandas, Excelsiors and the listed refit cruisers remain explicit. Saved class takes priority for a surviving ship. The first binding of an old fleet entry supplies its missing hull seed and length. The crew seed stays separate. A lost record is retired by the existing fleet system.
@@ -18,12 +84,38 @@ The civilian builder attaches 3–6 paired cargo modules to a backbone with a ra
 
 The cargo is fixed geometry and does not represent inventory. Visitors with a nonzero civilization key use the six families described below.
 
+## Borg cube
+
+The cube keeps its three-kilometer collision box. The geometry inside the outer shell is decorative. Gaps in the armor reveal service galleries, but they do not admit ships or let shots bypass the collision surface.
+
+![The six machinery chambers on one R141 cube](media/r141_chambers.jpg)
+
+[BorgCube.cpp](../unreal/Source/Slonk/BorgCube.cpp) builds each face in a local coordinate frame with 1,000 units per side. Each face reserves an offset machinery well before splitting the surrounding armor into unequal regions. The floor sits 93 units below the collision surface. Each cube uses six different assemblies, shuffled by seed. A stepped crown, accumulator bank, segmented coil, radiator, split vane assembly and transfer frame each occupy one well. Slatted bridges and feeder pipes surround them. A pair of offset service trenches changes width and direction at independent junctions on either side of each well. The surrounding panels have clipped corners and occasional angled covers.
+
+The generator splits the longer side of each remaining region, reserving wider channels at the first few splits. Pipe bundles, braces and bridges span these channels. Smaller regions contain raised plates, shuttered vents, valve housings or pressure drums. A separate pass wraps the twelve edges. The same seed reproduces the division pattern and equipment.
+
+The green and warm emitters have separate meshes. The [surface shader](../tools/ship_materials/borg.hlsl) adds smaller details in hull space, projects them along the dominant normal of each triangle and fades out fine lines at a distance. Each hull material instance receives six power feed positions as fractions of a side. Green spill falls off with distance from the local feed and fades out near the surface. Smaller pools break up the light along the service runs. This approximates reflected light without spawning a light for each opening. Run [borg.py](../tools/ship_materials/borg.py) through the Unreal Python commandlet to regenerate `M_BorgStructure` with the local power mask.
+
+### Scanning and targeting
+
+After mesh installation, `ABorgCube::GetChambers()` exposes six records in −X, +X, −Y, +Y, −Z, +Z order. The array index identifies the face even when the equipment changes. `CenterCm` and `FeedCm` are hull-local positions. Transform them through the actor for world coordinates. The view is empty before installation and a rebuild invalidates prior views.
+
+A completed [sector scan](ship-sectors.md) shows the six feed locations and their condition in Tactical. The weapon lock follows the selected feed at the surface of the collision box. Penetration reduces local integrity. The other feeds continue to supply the ship while damaged systems regenerate.
+
+### Loading and testing the cube
+
+On spawn a background task builds the triangles and normals directly in three private dynamic meshes using only the size and seed. The load queue can process other ready work while it waits. The game thread checks the owner and layout, moves the finished meshes onto the actor and sets up materials, collision and shields. A changed seed or size triggers a replacement build. Removing the actor discards its result. Explicit `Rebuild()` calls remain synchronous and take precedence over a pending spawn. Worlds without a load queue or multithreading use the synchronous path.
+
+In an R140 UE 5.8 Mac development run, the first seed 68 build spent 37.7 ms generating geometry on a worker and 7.4 ms in the game-thread rebuild, including material setup. The R139 game-thread rebuild took 258 ms on the same machine. These single samples measure CPU work and exclude queue latency and rendering. The three R140 layouts tested ranged from 261,964 to 268,492 triangles including emitters. R141 measured 282,128, 282,688 and 270,616 triangles for seeds 68, 12345 and 978 respectively. The cube disables complex mesh cooking and uses its simple collision box for both simple and complex traces.
+
+Run `Slonk.Vessel.LoadQueue` to check that a pending cube allows ready work through while keeping the loading screen active. Run `Slonk.Vessel.BorgStructure` for repeatability, six distinct chambers, face registration, seed variation, closed surfaces, normal orientation, geometry cost and material coverage. It traces rays outward from the recessed power strips and inward through the six machinery wells. For visual checks compare seeds 68, 12345 and 978 from a corner, then move in along a channel to check surface projection and parallax. Compare the [R140 wells](media/r140_wells.jpg) and [R139 seed layouts](media/r139_borg.jpg) for earlier versions.
+
 ## Geometry contracts
 
 - Local units are centimeters with the bow along +X and dorsal along +Z for conventional vessels.
 - Pole-to-pole profiles use the welded path generator. Annular profiles continue to use a closed polygon.
 - Measure hull and glow vertices before moving the geometry into game components. Keep the previous nominal sphere as a floor, expand it for protruding spires and corners, and derive shield extent from the resulting radius. This radius is conservative. It is not a docking corridor or a replacement for collision.
-- The Borg cube remains an expensive special case. Profile its bounds pass on hardware before optimizing it.
+- The Borg geometry check budgets 400,000 triangles across structural and emissive meshes for each tested layout. The collision box stays independent of that budget.
 - Frame timing and packaged rendering require measurements separate from the geometry tests.
 
 ## Spacedock entrances

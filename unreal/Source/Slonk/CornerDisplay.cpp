@@ -1,5 +1,6 @@
 // Slonk - the corner display.
 #include "CornerDisplay.h"
+#include "SectorSchematic.h"
 #include "FlightDisplay.h"
 #include "LcarsPanel.h"
 #include "LcarsTheme.h"
@@ -142,6 +143,15 @@ bool UCornerDisplay::Initialize()
 	Picture->Draw([this](FOkudaInk& On) { Painted = Up; if (Up) { SlonkCorner::Paint(On, *Up, Ship()); } });
 	UOverlay* Both = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass()); for (UWidget* W : { (UWidget*)Body, (UWidget*)Picture }) { if (UOverlaySlot* S = Both->AddChildToOverlay(W)) { S->SetHorizontalAlignment(HAlign_Fill); S->SetVerticalAlignment(VAlign_Fill); } }
 	Face = Sized(Both, UFlightDisplay::MapW, UFlightDisplay::MapH); Place(Face, UFlightDisplay::MapEdge + UFlightDisplay::TabsW + UFlightDisplay::TabsGap);
+	Diagram=WidgetTree->ConstructWidget<USectorSchematic>();
+	Diagram->SetVisibility(ESlateVisibility::Collapsed);
+	if (auto* SlotOnCanvas=Root->AddChildToCanvas(Diagram))
+	{
+		SlotOnCanvas->SetAnchors(FAnchors(1.f,1.f));
+		SlotOnCanvas->SetAlignment(FVector2D(1.,1.));
+		SlotOnCanvas->SetPosition(FVector2D(-UFlightDisplay::MapEdge,-USectorSchematic::Bottom));
+		SlotOnCanvas->SetSize(FVector2D(USectorSchematic::Width,USectorSchematic::Height));
+	}
 	return bFirst;
 }
 
@@ -162,6 +172,7 @@ void UCornerDisplay::Show(const FCornerReadout& Now)
 {
 	const ESlateVisibility Vis = Now.bUp && (Now.bTabs || Now.bDrawn) ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed;
 	if (Root->GetVisibility() != Vis) { Root->SetVisibility(Vis); }
+	Diagram->Observe(Now.bUp && Now.bTabs && Now.Tab==ECornerTab::Tactical ? Cast<AStarshipPawn>(GetOwningPlayerPawn()) : nullptr);
 	Calls = Now.Calls;
 	if (Vis == ESlateVisibility::Collapsed) { Picture->Forget(); Up.Reset(); return; }
 	const FString Its = Now.Shape();

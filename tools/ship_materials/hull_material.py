@@ -14,55 +14,8 @@ from uemat import *
 
 # P, N: object-space position / normal (cm). The mesh->pawn transform (MeshScale, MeshRelLoc, AxisX/Y/Z) is identity
 # for M_Hull; the Enterprise overlay uses it so zones can be given in pawn space. Returns (win*bright, win, h, 0).
-WINDOW_FN = """
-float3 Pp = MeshRelLoc + MeshScale * (AxisX * P.x + AxisY * P.y + AxisZ * P.z);
-float3 Nn = normalize(AxisX * N.x + AxisY * N.y + AxisZ * N.z);
-float sideHull = 1.0 - smoothstep(0.72, 0.92, abs(Nn.z));            // side-facing plating
-float sideRim = 1.0 - smoothstep(0.90, 0.985, abs(Nn.z));            // a saucer rim is a bevel: only the flat plates are excluded
-float3 d = Pp - SaucerCenter;
-float r = length(d.xy);
-float inS = (1.0 - smoothstep(SaucerRadius, SaucerRadius * 1.08, r)) * (1.0 - smoothstep(SaucerThickness * 1.1, SaucerThickness * 1.3, abs(d.z)));
-float inH = (1.0 - smoothstep(HullMaxY * 0.9, HullMaxY, abs(Pp.y))) * (1.0 - smoothstep(HullMaxZ * 0.9, HullMaxZ, Pp.z))
-          * smoothstep(HullMinZ, HullMinZ * 0.9, Pp.z) * step(HullMinX, Pp.x) * step(Pp.x, HullMaxX);
-// Bridge module: a ring of small panes round the superstructure at the saucer's centre (BridgeRadius 0 = none).
-float inBr = step(1.0, BridgeRadius) * (1.0 - smoothstep(BridgeRadius, BridgeRadius * 1.06, r)) * step(BridgeMinZ, Pp.z) * step(Pp.z, BridgeMaxZ);
-inS *= 1.0 - inBr;
-// Annulus zones about the vessel's own axis: RingA/B = (centre z, major radius, half width), RingAH/BH = half
-// height. Major 0 is a vertical cylinder (a shaft, a column, a pod cluster); width 0 switches the zone off.
-float rr = length(Pp.xy);
-float inR1 = RingA.z > 0.0 ? (1.0 - smoothstep(RingA.z, RingA.z * 1.1, abs(rr - RingA.y))) * (1.0 - smoothstep(RingAH, RingAH * 1.1, abs(Pp.z - RingA.x))) : 0.0;
-float inR2 = RingB.z > 0.0 ? (1.0 - smoothstep(RingB.z, RingB.z * 1.1, abs(rr - RingB.y))) * (1.0 - smoothstep(RingBH, RingBH * 1.1, abs(Pp.z - RingB.x))) : 0.0;
-float inRing = saturate(inR1 + inR2) * (1.0 - saturate(inS + inBr));
-float zone = saturate(inS + inH + inBr + inRing);
-// Keep-out boxes (pawn space): the deflector housing and dish, and the torpedo bay. A box with Min > Max is off.
-float inA = all(Pp > ExcludeAMin) && all(Pp < ExcludeAMax) ? 1.0 : 0.0;
-float inB = all(Pp > ExcludeBMin) && all(Pp < ExcludeBMax) ? 1.0 : 0.0;
-zone *= (1.0 - inA) * (1.0 - inB);
-float side = max(max(sideHull * inH, sideRim * inS), max(sideHull * inBr, sideHull * inRing));
-float arc = atan2(d.y, d.x) * lerp(SaucerRadius, BridgeRadius, inBr);   // arc length round the saucer (or the bridge)
-float arcR = atan2(Pp.y, Pp.x) * max(rr, 1.0);                           // arc length round the vessel's axis
-float u = lerp(lerp(Pp.x, arc, saturate(inS + inBr)), arcR, inRing);
-// A saucer rim is a thin bevel: finer cells there so two rows of smaller panes fit, and a few more of them lit.
-// The bridge is smaller again, with most of its panes lit.
-float cu = u / lerp(lerp(Pitch, Pitch * 0.65, inS), Pitch * 0.45, inBr);
-float cz = Pp.z / lerp(lerp(Deck, Deck * 0.7, inS), Deck * 0.6, inBr);
-float2 cell = floor(float2(cu, cz));
-float fu = frac(cu), fz = frac(cz);
-// Panes PaneW of the pitch wide and PaneH of the deck tall: a quarter and a fifth on a ship, like the refit's;
-// stations use wider, taller panes so their decks read as lit rows from kilometres away.
-float hw = PaneW * 0.5, hz = PaneH * 0.5;
-float wu = smoothstep(0.5 - hw - 0.05, 0.5 - hw, fu) * (1.0 - smoothstep(0.5 + hw, 0.5 + hw + 0.05, fu));
-float wz = smoothstep(0.5 - hz - 0.05, 0.5 - hz, fz) * (1.0 - smoothstep(0.5 + hz, 0.5 + hz + 0.05, fz));
-float h = frac(sin(dot(cell, float2(12.9898, 78.233))) * 43758.5453);          // this window's identity
-// Each window keeps its state for a Period, then re-rolls; the roll times are staggered per window, so the
-// pattern drifts across the hull instead of all switching at once. A window is either on or off.
-float epoch = floor(T / max(Period, 1.0) + h * 7.0);
-float h2 = frac(sin(dot(cell + epoch * 37.0 + 11.0, float2(26.651, 61.137))) * 24634.6345);
-float lit = h2 < lerp(OnFraction, 0.85, inBr) ? 1.0 : 0.0;
-float win = wu * wz * lit * side * zone;
-float bright = 0.55 + 0.6 * h;
-return float4(win * bright, win, h, 0.0);
-"""
+with open(os.path.join(os.path.dirname(__file__), "windows.hlsl"), encoding="utf-8") as f:
+    WINDOW_FN = f.read()
 INPUTS = ["P", "N", "T", "MeshScale", "MeshRelLoc", "AxisX", "AxisY", "AxisZ", "SaucerCenter", "SaucerRadius", "SaucerThickness",
           "HullMaxY", "HullMaxZ", "HullMinZ", "HullMinX", "HullMaxX", "Pitch", "Deck", "OnFraction", "Period", "ExcludeAMin", "ExcludeAMax",
           "ExcludeBMin", "ExcludeBMax", "BridgeRadius", "BridgeMinZ", "BridgeMaxZ", "RingA", "RingB", "RingAH", "RingBH", "PaneW", "PaneH"]

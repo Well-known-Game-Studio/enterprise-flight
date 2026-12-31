@@ -26,7 +26,7 @@ void UHailPanel::BuildContent()
 	AddSidebarButton(TEXT("Lock Weapons"), Lcars::Salmon, [this, Ship]()
 	{
 		AStarshipPawn* S = GetShip(); const AProceduralStarship* V = Ship(); if (!S || !S->Weapons || !V) { return; }
-		if (S->Weapons->LockedTarget == V) { S->Weapons->ClearTarget(); Say(TEXT("Weapons released.")); } else { S->Weapons->LockedTarget = const_cast<AProceduralStarship*>(V); Say(TEXT("Weapons locked. She will know it."), false); }
+		if (S->Weapons->LockedTarget == V) { S->Weapons->ClearTarget(); Say(TEXT("Weapons released.")); } else { S->Weapons->SetLockedTarget(const_cast<AProceduralStarship*>(V)); Say(TEXT("Weapons locked. She will know it."), false); }
 	});
 	AddSidebarButton(TEXT("Tactical"), Lcars::Red, [this]() { if (USlonkUIRoot* UI = GetUIRoot()) { Close(); UI->PushMenu<UTacticalPanel>(); } });
 	AddSidebarButton(TEXT("Main Menu"), Lcars::Lavender, [this]() { if (USlonkUIRoot* UI = GetUIRoot()) { Close(); UI->PushMenu<UMainMenuPanel>(); } });

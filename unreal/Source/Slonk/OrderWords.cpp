@@ -156,6 +156,7 @@ namespace SlonkOrders
 				Add(TEXT("tractor.off"), TEXT("release|disengage|drop|cut|stop|shut_off|shut_down|deactivate tractor [beam]; tractor beam off"));
 				Add(TEXT("tractor.on"), TEXT("[lock|put|engage|activate|use|get] tractor [beam] [on|onto|to <thing>]; tractor <thing>; hold|catch <thing> with|in tractor [beam]")).Her();
 				Add(TEXT("target.clear"), TEXT("release|clear|drop|cancel|break|undo [weapons|weapon|phaser|target|targeting] lock|target; unlock [weapons|phasers|target]; release weapons"));
+				Add(TEXT("target.sector"), TEXT("target sector <n>; aim at sector <n>; target center|centre mass; aim at center|centre mass"));
 				Add(TEXT("target.next"), TEXT("next target; target next [ship|one|contact|enemy]; switch|change target|targets"));
 				Add(TEXT("target.nearest"), TEXT("nearest target; target|lock [weapons|phasers|on|onto|on_to|weapons_on|phasers_on] nearest|closest [target|ship|contact|one]"));
 				Add(TEXT("target.this"), TEXT("target <thing>; lock|get|aim|train [target] [weapons|phasers|torpedoes] [lock] on|onto|at|on_to|in_on <thing>"));

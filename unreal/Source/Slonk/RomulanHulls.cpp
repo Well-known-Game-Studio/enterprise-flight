@@ -1,5 +1,6 @@
 #include "VesselDesign.h"
 #include "MeshPrims.h"
+#include "CabinGlass.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 
 namespace SlonkDesign
@@ -186,7 +187,7 @@ namespace SlonkDesign
 				Light(G,Eye+Y*(S*.012),{.083,.003,.006},Rake);
 				for (int J=-5; J<=5; ++J)
 				{
-					if (J%4) { Light(W,Eye+Rake.RotateVector({J*.008,S*.012,.011}),{.004,.002,.003},Rake); }
+					if (J%4) { SlonkGlass::PaneAt(L,W,Eye+Rake.RotateVector({J*.008,S*.012,.011}),{.004,.002,.003},Rake); }
 				}
 				const FVector Lamp=Eye+Rake.RotateVector({.044,S*.014,.011});
 				Panel(4,Lamp,{.01,.008,.011},Rake);
@@ -265,7 +266,7 @@ namespace SlonkDesign
 			for (int I=-10; I<=10; ++I)
 			{
 				const FRotator Rot(0,I*6.,0);
-				if (I%4) { Light(W,C+Rot.Vector()*.366,{.003,.007,.003},Rot); }
+				if (I%4) { SlonkGlass::PaneAt(L,W,C+Rot.Vector()*.366,{.003,.007,.003},Rot); }
 			}
 			Panel(1,{.5,0,0},{.003,.026,.014});
 			Light(G,{.501,0,0},{.001,.014,.005});
@@ -469,7 +470,9 @@ namespace SlonkDesign
 					const FVector P=FMath::Lerp(Point(A,Angle),Point(B,Angle),Blend);
 					const FVector Along=Point(A,Angle+.01)-Point(A,Angle-.01);
 					const FVector Up=Point(B,Angle)-Point(A,Angle);
-					Light(W,P,{.00135,.00165,.00088},FRotationMatrix::MakeFromYZ(Along,Up).Rotator());
+					// Vary the apertures along the curved course without advancing the design stream.
+					const bool Narrow = ((I+Phase+260)%5) < 2;
+					SlonkGlass::PaneAt(L,W,P,{.00135,Narrow?.00084:.00148,Narrow?.00074:.00062},FRotationMatrix::MakeFromYZ(Along,Up).Rotator(),true);
 				}
 			};
 			for (int I=0; I<3; ++I)
@@ -593,9 +596,10 @@ namespace SlonkDesign
 					Plate(2,Side*.079,X,Z,.009,{{.07,.15},{.063,.214},{.084,.217},{.172,.172}});
 					Plate(4,Side*.079,X,Z,.011,{{.072,.194},{.073,.201},{.12,.18},{.115,.177}});
 					Light(W,{.078,S*.079,.216},{.008,.005,.003});
-					for (int J=0; J<10; ++J)
+					// (Forward of this the brow falls away from the line they are on.)
+					for (int J=6; J<13; ++J)
 					{
-						Light(W,{.114+.0048*J,S*(.052+.00065*J),.198},{.003,.002,.0018});
+						SlonkGlass::PaneAt(L,W,{.114+.0048*J,S*(.052+.00065*J),.198},{.003,.002,.0018});
 					}
 					// Angled lower cheek guards leave the sensor throat exposed.
 					const int32 JawStart=H->GetMeshRef().MaxVertexID();
@@ -947,7 +951,7 @@ namespace SlonkDesign
 						const double At=-.24+.012*J;
 						const double Edge=At<-.182 ? FMath::Lerp(.038,.056,(At+.357)/.175) :
 							FMath::Lerp(.056,.047,(At+.182)/.224);
-						Light(W,{At,Rail+S*Edge,.15},{.004,.002,.002});
+						if (J%5!=4) { SlonkGlass::PaneAt(L,W,{At,Rail+S*Edge,.15},{.0028,.002,.00125}); }
 					}
 					// The carrier ends in two separated drive housings at each
 					// wingtip. A swept saddle joins them to both structural foils.
@@ -1066,7 +1070,10 @@ namespace SlonkDesign
 				}
 				Body(1,B,{{.032,.016,.012,0},{.043,.012,.011,0},{.047,.007,.007,0}});
 				Light(G,{.047,B,0},FVector(.003,.024,.015));
-				Lamps.Emplace(FVector(-.29,B+S*.016,.006)*L,URunningLightsComponent::FormationAmber(),
+				// A small cast boss above the aft grille. The old lamp sat inside
+				// the later armored cheek and was invisible from outside.
+				Panel(2,{-.294,B+S*.0225,.0066},{.0015,.003,.0016});
+				Lamps.Emplace(FVector(-.294,B+S*.024,.0066)*L,URunningLightsComponent::FormationAmber(),
 					ERunningLightMode::Blink,2.7f,0.f,.001f*L);
 				auto Drive=[B](FVector P)
 				{
@@ -1189,8 +1196,8 @@ namespace SlonkDesign
 				{
 					if (J%6==5 || (J+Row*3)%7==0) { continue; }
 					const double A=J*.004-.032;
-					Light(W,Gallery+Cant.RotateVector({A,S*.0088,(.5-Row)*.0056}),
-						{.00145,.0016,.00125},Cant);
+					SlonkGlass::PaneAt(L,W,Gallery+Cant.RotateVector({A,S*.0088,(.5-Row)*.0056}),
+						{.00145,.0016,.00125},Cant,false,Cant.RotateVector(Y*S));
 				}
 			}
 			Lamps.Emplace(FVector(-.302+D,B+S*.031,.007)*L,URunningLightsComponent::FormationAmber(),

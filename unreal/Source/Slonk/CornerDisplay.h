@@ -193,6 +193,7 @@ private:
 	float Age = 0.f;
 	TArray<FCellW> Cells;
 	UPROPERTY() TObjectPtr<UCanvasPanel> Root;
+	UPROPERTY() TObjectPtr<class USectorSchematic> Diagram;
 	UPROPERTY() TObjectPtr<USizeBox> Rail;
 	UPROPERTY() TObjectPtr<USizeBox> Face;
 	UPROPERTY() TObjectPtr<UVerticalBox> Body;

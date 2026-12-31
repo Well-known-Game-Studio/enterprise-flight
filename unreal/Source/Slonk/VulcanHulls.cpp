@@ -1,5 +1,6 @@
 #include "VesselDesign.h"
 #include "MeshPrims.h"
+#include "CabinGlass.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 
 namespace SlonkDesign
@@ -118,7 +119,7 @@ namespace SlonkDesign
 				Lathe(3,Side,{{0,-.04},{.027,.055},{.033,.152},{.027,.235},{0,.332}},1.13,1.);
 				for (int J=0; J<6; ++J)
 				{
-					Lamp(W,Side+V*.032+X*(.08+J*.024),{.014,.006,.011});
+					SlonkGlass::PaneAt(L,W,Side+V*.032+X*(.08+J*.024),{.014,.006,.011});
 				}
 				Lathe(2,Side+Z*.023,{{0,.002},{.021,.107},{.019,.215},{0,.29}},.6,1.);
 				CurrentMaterialID()=2;
@@ -229,7 +230,7 @@ namespace SlonkDesign
 					{.008,-.414},{0,-.402}},1.,1.);
 				for (int I=0; I<5; ++I)
 				{
-					Lamp(W,{-.471+.014*I,S*.034,.052},{.008,.003,.003});
+					SlonkGlass::PaneAt(L,W,{-.471+.014*I,S*.034,.052},{.008,.003,.003},{},false,Y*-S);   // (over the deck between the walls)
 				}
 				CurrentMaterialID()=3;
 				Box(H,FVector(-.432,S*.011,.036)*L,FVector(.029,.007,.017)*L);
@@ -257,7 +258,7 @@ namespace SlonkDesign
 			{
 				const double A=.265+J*.01;
 				const double Wd=A<.314?.024+(A-.26)/6.:.033-(A-.314)*.18;
-				Lamp(W,{A,S*Wd*Width,Deck},{.005,.003,.004});
+				if (J%4!=3) { SlonkGlass::PaneAt(L,W,{A,S*Wd*Width,Deck},{.004,.003,.0027}); }
 			}
 			// Paired copper cartouches with a central glyph and two smaller
 			// strokes on the raised command deck.
@@ -274,7 +275,7 @@ namespace SlonkDesign
 			Lathe(3,Rail,{{0,.173},{.011,.228},{.015,.274},{.012,.319},{0,.38}},1.25,.9);
 			for (int J=0; J<10; ++J)
 			{
-				Lamp(W,Rail+V*.013+X*(.238+.008*J),{.005,.003,.004});
+				if (J!=4 && J!=5) { SlonkGlass::PaneAt(L,W,Rail+V*.013+X*(.238+.008*J),{.0038,.003,.0024}); }
 			}
 			if (Survey)
 			{
@@ -344,7 +345,9 @@ namespace SlonkDesign
 				{
 					const double A=(.21+.041*J)*PI;
 					const FVector P=C+X*(.337*FMath::Cos(A))+V*((Belt+.034)*FMath::Sin(A));
-					Lamp(W,P,{.005,.005,.003});
+					// Square to the belt, all the way round it.
+					const FVector Outward=X*(FMath::Cos(A)/.337)+V*(FMath::Sin(A)/(Belt+.034));
+					if (J%4!=3) { SlonkGlass::PaneAt(L,W,P,{.004,.0038,.0022},FRotationMatrix::MakeFromXZ(Outward,Z).Rotator(),true); }
 				}
 			}
 			const FVector Nav=Survey ? X*(Axis+(Kit==1?.058:0.))+V*(R+(Kit==1?.023:.025))

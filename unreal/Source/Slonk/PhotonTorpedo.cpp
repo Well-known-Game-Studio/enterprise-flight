@@ -128,6 +128,7 @@ void APhotonTorpedo::Launch(const FVector& Direction, double InheritedSpeed, AAc
 	// at a set rate rather than the engine's homing acceleration bending the track from the first frame.
 	Movement->bIsHomingProjectile = false;
 	SeekTarget = HomingTarget;
+	SeekOffset = FVector::ZeroVector;
 	SeekDirection = AimDirection.GetSafeNormal();
 	bSeeking = (HomingTarget != nullptr) || !SeekDirection.IsNearlyZero();
 
@@ -218,7 +219,7 @@ void APhotonTorpedo::Tick(float DeltaTime)
 		if (SeekTarget.IsValid())
 		{
 			// Where she will be, not where she is: one that comes on or crosses faster than it can turn is by it before it has turned.
-			Want = Lead(SeekTarget->GetActorLocation() - GetActorLocation(), TargetVelocity, Movement->Velocity.Size());
+			Want = Lead(SeekTarget->GetActorTransform().TransformPosition(SeekOffset) - GetActorLocation(), TargetVelocity, Movement->Velocity.Size());
 		}
 		const double CurSpeed = Movement->Velocity.Size();
 		if (!Want.IsNearlyZero() && CurSpeed > 1.0)

@@ -310,9 +310,7 @@ void AStarshipPawn::SetupRunningLights()
 	Lights.Add(FRunningLight(Probe(FVector(0, -1, 0), BridgePort, FVector(8050.f, -600.f, 3250.f)), RL::StrobeWhite(), ERunningLightMode::Steady, 1.f, 0.f, Bulb * 0.7f, 0.6f));
 	Lights.Add(FRunningLight(Probe(FVector(0, 1, 0), BridgeStbd, FVector(8050.f, 600.f, 3250.f)), RL::StrobeWhite(), ERunningLightMode::Steady, 1.f, 0.f, Bulb * 0.7f, 0.6f));
 
-	RunningLights->MaxRadiusCm = L * 0.012f;
-	RunningLights->MinAngularRadius = 0.002f;
-	RunningLights->SetLights(Lights);
+	RunningLights->SetHullLights(Lights, ShipMesh, L);
 
 	// Floodlights (refit convention). Saucer: lamps near the middle of the top and underside, facing radially out
 	// across the plating to the rim. Flanks: lamps at the stern of the engineering hull shining forward along the
@@ -1627,7 +1625,7 @@ void AStarshipPawn::ApplyViewVisibility()
 	const bool bHullShown = (!bBridge && !bInside) || ShownRoom == EShipRoom::ShuttleBay;
 	ShipMesh->SetOwnerNoSee(false);
 	ShipMesh->SetVisibility(bHullShown);
-	if (RunningLights) { RunningLights->SetVisibility(!bBridge && !bInside); }
+	if (RunningLights) { RunningLights->SetVisibility(!bBridge && !bInside, true); }
 	if (BridgeInterior) { BridgeInterior->SetVisibility(bBridge, true); }
 	if (BayDoors) { BayDoors->SetShown(bHullShown); }
 	// On boarding the launch camera is already inside the bay, one tick before the doors move.

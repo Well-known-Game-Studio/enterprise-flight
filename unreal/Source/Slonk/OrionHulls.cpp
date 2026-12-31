@@ -1,5 +1,6 @@
 #include "VesselDesign.h"
 #include "MeshPrims.h"
+#include "CabinGlass.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 
 namespace SlonkDesign
@@ -85,7 +86,7 @@ namespace SlonkDesign
 			Block(1,C+X*(.048*K)+Z*(.009*K),FVector(.035,.095,.019)*K);
 			for (int J=-5; J<=5; ++J)
 			{
-				Lamp(W,C+FVector(.0655,J*.0076,.009)*K,FVector(.002,.005,.006)*K);
+				SlonkGlass::PaneAt(L,W,C+FVector(.0655,J*.0076,.009)*K,FVector(.002,J%3==0?.003:.005,.004)*K);
 			}
 			Shell(0,{{C.X-.068*K,C.Y,C.Z+.027*K,.043*K,.012*K},{C.X-.025*K,C.Y,C.Z+.036*K,.063*K,.016*K},
 				{C.X+.072*K,C.Y,C.Z+.021*K,.049*K,.004*K}});
@@ -94,7 +95,9 @@ namespace SlonkDesign
 				Pipe(3,C+FVector(-.055,S*.056,.018)*K,C+FVector(.061,S*.046,.019)*K,.003*K);
 				for (int J=0; J<6; ++J)
 				{
-					Lamp(W,C+FVector(-.044+.012*J,S*(.069-.0021*J),.002)*K,FVector(.005,.003,.004)*K);
+					const FVector PortCenter=C+FVector(-.044+.012*J,S*(.069-.0021*J),.002)*K;
+					Block(1,PortCenter,FVector(.009,.003,.006)*K,FRotator(0,-10*S,0));
+					SlonkGlass::PaneAt(L,W,PortCenter+FVector(0,S*.0016*K,0),FVector(J%3==0?.003:.0055,.0014,.0032)*K,FRotator(0,-10*S,0));
 				}
 			}
 		};
@@ -122,7 +125,7 @@ namespace SlonkDesign
 				Drive(S,S*Span,.063,0);
 				for (int I=0; I<8; ++I)
 				{
-					Lamp(W,{.313+I*.012,S*.086,Deck-.014},{.007,.003,.005});
+					SlonkGlass::PaneAt(L,W,{.313+I*.012,S*.086,Deck-.014},{.007,.003,.005});
 				}
 				// Sloping machinery casings with banded exhaust trunks.
 				const double Flue=S*.064;
@@ -390,7 +393,11 @@ namespace SlonkDesign
 				const double A=-.099+.043*I;
 				Block(2,{A,B+S*.067,.003},{.039,.033,.053});
 				Block(1,{A,B+S*.084,.003},{.029,.004,.039});
-				Lamp(W,{A,B+S*.086,.004},{.018,.003,.004});
+				// Two lights in a recessed cargo lookout, separated by a mullion.
+				for (double PaneOffset : {-.005,.005})
+				{
+					SlonkGlass::PaneAt(L,W,{A+PaneOffset,B+S*.086,.004},{.007,.002,.003});
+				}
 			}
 			Block(2,{-.036,S*.101,.079},{.035,.022,.027});
 			Floods.Emplace(FVector(-.036,S*.112,.084)*L,FVector(-.122,B,.074)*L,.055*L,9.f);

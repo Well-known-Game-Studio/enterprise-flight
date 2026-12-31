@@ -9,6 +9,7 @@
 #include "../ShipSystemsComponent.h"
 #include "../StarshipWeaponsComponent.h"
 #include "../VesselDesign.h"
+#include "../ScienceScannerComponent.h"
 #include "Components/DynamicMeshComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -81,6 +82,44 @@ namespace
 			Us->SetActorLocation(FVector::ZeroVector); return Shot;
 		}
 	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkSectorHoming, "Slonk.Torpedo.SectorHoming", SLONK_TEST_FLAGS)
+bool FSlonkSectorHoming::RunTest(const FString&)
+{
+	FRange Range;
+	auto* Target=Range.S;
+	auto* Guns=Range.Us->Weapons.Get();
+	auto* Scanner=Range.Us->Scanner.Get();
+	Target->bShieldsUp=false;
+	Target->Shields=0.f;
+	Target->SetActorLocationAndRotation(FVector(3.e5,0.,0.),FRotator(0.,-90.,0.));
+	const auto& Sites=Target->Sectors.Sites;
+	const int32 Engine=Sites.IndexOfByPredicate([](const auto& S) { return S.Id==TEXT("Port drive"); });
+	if (!TestTrue(TEXT("D7 port drive"),Engine!=INDEX_NONE)) { return false; }
+	FString Reason;
+	if (!TestTrue(TEXT("scan D7"),Scanner->BeginScan(Target,TEXT("D7"),Reason))) { return false; }
+	Scanner->TickComponent(30.f,LEVELTICK_All,nullptr);
+	Guns->LockedTarget=Target;
+	Guns->TickComponent(.05f,LEVELTICK_All,nullptr);
+	if (!TestTrue(TEXT("fire at port drive"),Guns->SelectSector(Engine+1) && Guns->FireTorpedo() && Range.InFlight())) { return false; }
+	// Change the gunner's aim as the ship starts to roll and cross the bow.
+	Guns->SelectSector(0);
+	const float Before=Target->Health;
+	Range.Follow(*Range.InFlight(),*Target,FVector::ZeroVector,
+		[Target](const FVector&)
+		{
+			Target->AddActorWorldRotation(FRotator(0.,0.,.12));
+			return FVector(0.,22.,0.);
+		},
+		[Target,Before](bool){ return Target->Health<Before; },.025f);
+	TestTrue(TEXT("hit the moving ship"),Target->Health<Before);
+	TestTrue(TEXT("launch sector retained after aim changed"),Sites[Engine].Integrity<1.f);
+	for (int32 I=0; I<Sites.Num(); ++I)
+	{
+		if (I!=Engine) { TestEqual(TEXT("other systems intact"),Sites[I].Integrity,1.f); }
+	}
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTorpedoFinds, "Slonk.Torpedo.Finds", SLONK_TEST_FLAGS)

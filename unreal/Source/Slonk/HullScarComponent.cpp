@@ -89,7 +89,8 @@ void FHullDamage::RepairInYard(float Fraction)
 	const float Before = 1.f - Integrity;
 	if (Before <= 0.f || Fraction <= 0.f || Integrity <= 0.f) { return; }
 	Integrity = FMath::Min(1.f, Integrity + Fraction);
-	if (Integrity >= 1.f) { Wounds.Reset(); return; }
+	if (Integrity >= 1.f) { Wounds.Reset(); SectorIntegrity.Reset(); return; }
+	for (auto& Pair : SectorIntegrity) { Pair.Value = FMath::Lerp(Pair.Value,1.f,Fraction/Before); }
 	for (auto& Wound : Wounds)
 	{
 		Wound.Coverage = AfterRepairs(Wound.Coverage, Before, 1.f - Integrity);
@@ -269,7 +270,7 @@ void UHullScarComponent::PlateAtSea(AActor* Ship, float RepairPoints)
 		if (!Scar->Finish || Scar->Coverage<=SealedPlate) { continue; }
 		Scar->Coverage = FMath::Max(SealedPlate,Scar->Coverage-RepairPoints/5.f);
 		Scar->Finish->SetScalarParameterValue(TEXT("Coverage"),Scar->Coverage);
-		Scar->UpdateDetail();
+		Scar->FitPlates();
 	}
 }
 
@@ -288,6 +289,21 @@ void UHullScarComponent::SizeProjector()
 	MarkRenderStateDirty();
 }
 
+// Only live plate changes run the weld. Restored scars load cold.
+void UHullScarComponent::FitPlates()
+{
+	const int32 Previous = Stage;
+	UpdateDetail();
+	if (Stage<=0 || Stage==Previous || !Detail) { return; }
+	if (!RepairMetal) { RepairMetal = UMaterialInstanceDynamic::Create(Detail->GetMaterial(0),this); }
+	if (RepairMetal)
+	{
+		Detail->SetMaterial(0,RepairMetal);
+		WeldAge = 0.f;
+		RepairMetal->SetScalarParameterValue(TEXT("WeldAge"), WeldAge);
+	}
+}
+
 void UHullScarComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
@@ -301,11 +317,16 @@ void UHullScarComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 		return;
 	}
 	PreviousLoss = Loss;
+	if (RepairMetal && WeldAge<3.f)
+	{
+		WeldAge += DeltaTime;
+		RepairMetal->SetScalarParameterValue(TEXT("WeldAge"), WeldAge);
+	}
 	if (Remaining != Coverage)
 	{
 		Coverage = Remaining;
 		Finish->SetScalarParameterValue(TEXT("Coverage"), Coverage);
-		UpdateDetail();
+		FitPlates();
 	}
 	const AProceduralStarship* Vessel = Cast<AProceduralStarship>(GetOwner());
 	const bool Show = Surface->IsVisible() && (!Vessel || Vessel->GetCloakPhase() <= 0.f);
@@ -413,6 +434,7 @@ void UHullScarComponent::Capture(AActor* Ship, FHullDamage& Data)
 {
 	Data.Wounds.Reset();
 	Data.SystemIntegrity.Reset();
+	Data.SectorIntegrity.Reset();
 	Data.bCrippled = false;
 	if (const auto* Pilot = Cast<AStarshipPawn>(Ship); Pilot && Pilot->Systems)
 	{
@@ -427,6 +449,7 @@ void UHullScarComponent::Capture(AActor* Ship, FHullDamage& Data)
 	const float Loss = MissingHull(Ship);
 	Data.Integrity = Capacity > 0.f ? FMath::Clamp(1.f - Loss / Capacity, 0.f, 1.f) : 1.f;
 	if (Loss <= 0.f || Data.Integrity <= 0.f) { return; }
+	if (Vessel) { Vessel->Sectors.Save(Data.SectorIntegrity); }
 	TInlineComponentArray<UHullScarComponent*> Scars(Ship);
 	Scars.Sort([](const UHullScarComponent& A, const UHullScarComponent& B) { return A.LastStrike < B.LastStrike; });
 	for (auto* Scar : Scars)
@@ -455,6 +478,7 @@ void UHullScarComponent::Restore(AActor* Ship, const FHullDamage& Data)
 	{
 		Hull = Vessel->Hull;
 		Vessel->Health = Vessel->MaxHealth * Data.Integrity;
+		if (Data.Integrity<1.f) { Vessel->Sectors.Restore(Data.SectorIntegrity); Vessel->RefreshSectorPower(); }
 	}
 	else if (auto* Player = Cast<AStarshipPawn>(Ship))
 	{

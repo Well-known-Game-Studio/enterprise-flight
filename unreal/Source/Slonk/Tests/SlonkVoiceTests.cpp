@@ -120,6 +120,15 @@ bool FSlonkVoiceSayingsTest::RunTest(const FString&)
 		const TArray<float> Likely = Clear(P, L.Said); T = FPlatformTime::Seconds(); const SlonkEar::FHeard H = SlonkEar::Listen(S, Likely, P.Its.Num()); const double Took = FPlatformTime::Seconds() - T; Longest = FMath::Max(Longest, Took / FMath::Max(1, H.Steps));
 		TArray<FOrder> Heard, Written; ReadAll(Us, H.Text(), Heard); ReadAll(Us, L.Written, Written); TestEqual(*FString::Printf(TEXT("\"%s\", heard as \"%s\" (off by %.1f)"), L.Said, *H.Text(), H.Off()), Ids(Heard), Ids(Written)); TestEqual(*FString::Printf(TEXT("\"%s\" is an order, or a word to somebody of danger, and none"), L.Said), Written.Num() > 0, !FString(L.Said).StartsWith(TEXT("warn")));
 	}
+	// Grammar and numeric argument both matter. An incorrect number can still
+	// resolve to the same order ID and hit the wrong piece of equipment.
+	for (const auto& Phrase : { TEXT("target sector three"), TEXT("aim at sector six"), TEXT("target center mass") })
+	{
+		const SlonkEar::FHeard H = SlonkEar::Listen(S, Clear(P, Phrase), P.Its.Num());
+		FOrder Spoken, Expected;
+		TestTrue(Phrase, Read(Us, Phrase, Expected) && Expected.Is(TEXT("target.sector")) &&
+			Read(Us, H.Text(), Spoken) && Spoken==Expected);
+	}
 	for (const TCHAR* Same : { TEXT("target her"), TEXT("scan that ship"), TEXT("could you raise the shields"), TEXT("i want you to hail the enemy") }) { const SlonkEar::FHeard H = SlonkEar::Listen(S, Clear(P, Same), P.Its.Num()); TestEqual(*FString::Printf(TEXT("Heard as it was said (off by %.1f)"), H.Off()), H.Text(), FString(Same)); TestTrue(TEXT("and surely enough"), H.Off() < 7.f); }
 	AddInfo(FString::Printf(TEXT("At the most %.2f ms for 40 ms of sound"), Longest * 1000.0));
 	for (const TCHAR* Talk : { TEXT(""), TEXT("good morning captain"), TEXT("what was that") }) { const SlonkEar::FHeard H = SlonkEar::Listen(S, Clear(P, Talk), P.Its.Num()); TestTrue(*FString::Printf(TEXT("\"%s\" is known, and nothing"), Talk), H.Text().IsEmpty() && H.Off() < 3.f); }

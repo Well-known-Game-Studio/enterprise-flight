@@ -118,6 +118,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Starship|Weapons")
 	bool FireTorpedo();
 
+	/** A new contact starts at center mass. Orders on the same ship retain the gunner's aim. */
+	void SetLockedTarget(AActor* NewTarget);
+
 	/** Lock the next closest target in front of the ship (sorted by angle, then distance). */
 	UFUNCTION(BlueprintCallable, Category = "Starship|Weapons")
 	void CycleTarget();
@@ -154,7 +157,16 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Starship|Weapons")
 	FVector GetAimPoint() const;
 
+	/** Zero selects center mass. Sectors are numbered from one on the tactical panel. */
+	bool SelectSector(int32 Number);
+	int32 SectorNumber() const;
+	FString SectorReadout() const;
+	bool CanSelectSector() const;
+
 private:
+	TWeakObjectPtr<AActor> SectorTarget;
+	int32 Selected = 0;
+	uint32 SectorRevision = 0;
 	void UpdatePhasers(float DeltaTime);
 	void DestroyBeams();
 	bool GetViewRay(FVector& OutOrigin, FVector& OutDirection) const;

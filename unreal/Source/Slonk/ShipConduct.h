@@ -43,6 +43,8 @@ public:
 	static void RaiseAlarm(const ASpaceVessel& Victim, AActor* By);
 
 	AActor* GetFoe() const { return Foe.Get(); }
+	/** Something she carries can be fired. */
+	bool HasFire() const;
 	const SlonkMind::FMind& GetMind() const { return Mind; }
 	/** She is about something that is not her own business: warning, fighting, leaving or beaten. */
 	bool IsEngaged() const { return bMinded && Mind.GetMood() != SlonkMind::EMood::Calm; }

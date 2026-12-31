@@ -302,7 +302,7 @@ void UFleetSubsystem::ScanShips()
 			Dirty();
 		}
 		if (!S->Actor.IsValid()) { S->Actor = *It; }
-		if (S->Actor.Get() == *It && S->DamageOwner.Get() != *It && S->HullSeed == It->Seed
+		if (!It->Sectors.Sites.IsEmpty() && S->Actor.Get() == *It && S->DamageOwner.Get() != *It && S->HullSeed == It->Seed
 			&& FMath::IsNearlyEqual(S->HullLengthCm, It->SizeCm, 1.f) && S->ShipClass == SlonkDesign::ClassName(It->GetBuiltClass()))
 		{
 			S->DamageOwner = *It;
@@ -458,7 +458,7 @@ void UFleetSubsystem::LiveHour(FFleetShip& S)
 					FVector::DistSquared(Yard->GetActorLocation(), Hull->GetActorLocation()) <= FMath::Square(2.e7)))
 				{
 					S.Condition = FMath::Min(1.f, S.Condition + 0.04f);
-					Hull->Health = FMath::Min(Hull->MaxHealth, Hull->Health + .04f * Hull->MaxHealth);
+					Hull->ApplyYardRepair(.04f);
 					break;
 				}
 			}

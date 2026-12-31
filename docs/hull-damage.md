@@ -8,6 +8,8 @@ After a fight, take a look along the engineering hull. A phaser can draw a scorc
 
 The clip uses live impacts, a close look at the saved damage and accelerated repairs. In play, the crew needs time and spare parts.
 
+See [ship sectors](ship-sectors.md) for how to scan another ship and aim for a drive, battery or shield grid.
+
 ## What to do under fire
 
 - **Turn a stronger shield toward the attacker.** The four facings carry their own charge. A hit stopped by a shield leaves a ripple on that facing. Only damage that gets through can mark the hull.

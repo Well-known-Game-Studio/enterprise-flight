@@ -820,7 +820,7 @@ void UTacticalPanel::Press(int32 Index)
 		return;
 	}
 	const bool bLocked = S->Weapons->LockedTarget == A;
-	if (bLocked) { S->Weapons->ClearTarget(); } else { S->Weapons->LockedTarget = A; }
+	if (bLocked) { S->Weapons->ClearTarget(); } else { S->Weapons->SetLockedTarget(A); }
 	if (S->Systems) { S->Systems->Report(EStation::Tactical, bLocked ? FString(TEXT("Target released.")) : FString::Printf(TEXT("Target locked: %s."), *NameOf(A))); }
 	if (List) { List->Renew(); }
 }

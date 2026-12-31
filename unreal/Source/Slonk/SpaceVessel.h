@@ -5,6 +5,7 @@
 
 #include "CoreMinimal.h"
 #include "HullHit.h"
+#include "ShipSectors.h"
 #include "GameFramework/Actor.h"
 #include "FarBody.h"
 #include "RunningLightsComponent.h"
@@ -31,6 +32,17 @@ class SLONK_API ASpaceVessel : public AActor, public IFarBody
 
 public:
 	FSlonkHullHit LastPenetration;
+	SlonkSectors::FLayout Sectors;
+	void RefreshSectorPower(bool bRebuilt = false);
+	bool IsRegenerating() const;
+	void ApplyYardRepair(float HullFraction);
+	bool IsUnderRepair() const { return RepairDisplay>0.f; }
+	/** What is left of her thrust. With both engines gone she still has her manoeuvring thrusters. */
+	float DriveOutput() const;
+	/** One of her engines, at least, still runs: without that there is no going to warp. */
+	bool HasDrive() const { return Sectors.Output(SlonkSectors::ESystem::Drive) > 0.f; }
+	float BeamOutput() const { return Sectors.Output(SlonkSectors::ESystem::Beam); }
+	float LauncherOutput() const { return Sectors.Output(SlonkSectors::ESystem::Launcher); }
 	ASpaceVessel();
 
 	// IFarBody
@@ -171,6 +183,9 @@ private:
 	float MeshRadiusCm = 0.f;
 
 protected:
+	virtual void QueueBuild();
+	/** The builder supplies a complete normal overlay on every mesh. */
+	bool bSuppliesNormals = false;
 	virtual void BuildMeshes(UDynamicMesh* HullMesh, UDynamicMesh* GlowMesh, FRandomStream& Rng) {}
 	void ApplyMaterials();
 
@@ -253,6 +268,16 @@ protected:
 	void TickDying(float DeltaTime);
 	/** She was hit by By (whoever fired it), for so much. */
 	virtual void OnStruck(float Applied, AActor* By) {}
+	struct FSecondary
+	{
+		int32 Index;
+		FVector Impact;
+		float Age=0.f;
+	};
+	TArray<FSecondary> Secondaries;
+	void TickSecondaries(float Seconds);
+	float RepairDisplay=0.f;
+	uint64 LastSectorPower = 0;
 	float SinceStruck = 1000.f;
 	float HorizonTimer = 0.f;
 

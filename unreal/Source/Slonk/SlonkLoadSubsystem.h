@@ -13,6 +13,8 @@ struct FSlonkLoadTask
 	FString Label;
 	TWeakObjectPtr<UObject> Owner;
 	TFunction<void()> Work;
+	/** Polled on the game thread. Pending work still counts toward loading. */
+	TFunction<bool()> Ready;
 	/** Weight toward the progress fraction (a Borg cube is many ships' worth). */
 	float Weight = 1.f;
 };
@@ -31,7 +33,7 @@ public:
 
 	/** Queue work to run on the game thread. If Owner dies first the task is dropped. Runs immediately when the
 	 *  queue is not available (no world), so callers never need a fallback. */
-	static void Enqueue(UObject* Owner, const FString& Label, TFunction<void()> Work, float Weight = 1.f);
+	static void Enqueue(UObject* Owner, const FString& Label, TFunction<void()> Work, float Weight = 1.f, TFunction<bool()> Ready = {});
 
 	/** Convenience: the subsystem of the owner's world, if any. */
 	static USlonkLoadSubsystem* Get(const UObject* WorldContext);

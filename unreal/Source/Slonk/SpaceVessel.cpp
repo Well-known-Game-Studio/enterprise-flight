@@ -79,7 +79,7 @@ namespace
 	/** Moves a finished scratch mesh into the component. The hulls are built in detached UDynamicMesh objects:
 	 *  every GeometryScript append on a component's own mesh broadcasts a change and the component rebuilds its
 	 *  render data, which made a few thousand boxes (the Borg cube) take half a minute. */
-	void Finish(UDynamicMeshComponent* C, UDynamicMesh* Scratch, bool HardSurface=false)
+	void Finish(UDynamicMeshComponent* C, UDynamicMesh* Scratch, bool HardSurface=false, bool SuppliedNormals=false)
 	{
 		if (!C || !Scratch) { return; }
 		FGeometryScriptCalculateNormalsOptions NO;
@@ -89,7 +89,7 @@ namespace
 			Split.OpeningAngleDeg=24.f;
 			UGeometryScriptLibrary_MeshNormalsFunctions::ComputeSplitNormals(Scratch,Split,NO);
 		}
-		else { UGeometryScriptLibrary_MeshNormalsFunctions::RecomputeNormals(Scratch, NO); }
+		else if (!SuppliedNormals) { UGeometryScriptLibrary_MeshNormalsFunctions::RecomputeNormals(Scratch, NO); }
 		C->GetDynamicMesh()->SetMesh(MoveTemp(Scratch->GetMeshRef()));
 		C->NotifyMeshUpdated();
 		C->UpdateCollision(false);
@@ -169,9 +169,14 @@ void ASpaceVessel::BeginPlay()
 {
 	Super::BeginPlay();
 	Health = MaxHealth;
+	QueueBuild();
+	SlonkMaterials::KeepDecalsOff(*this);
+}
+
+void ASpaceVessel::QueueBuild()
+{
 	// Built through the load queue so the first seconds of a level show progress instead of one long frame.
 	USlonkLoadSubsystem::Enqueue(this, FString::Printf(TEXT("Building %s"), *GetDisplayName()), [this]() { Rebuild(); }, LoadWeight);
-	SlonkMaterials::KeepDecalsOff(*this);
 }
 
 namespace
@@ -278,14 +283,31 @@ void ASpaceVessel::ApplyMaterials()
 		GlowMID->SetScalarParameterValue(TEXT("Intensity"), GlowIntensity);
 		Glow->ConfigureMaterialSet({ GlowMID.Get() });
 	}
-	if (!WarmMID && GlowMID)
+	const bool Cabins=Native || (Ship && SlonkDesign::UsesPlating(Ship->GetBuiltClass()) &&
+		!SlonkDesign::IsFleetClass(Ship->GetBuiltClass()));
+	if (GlowMID)
 	{
-		WarmMID = UMaterialInstanceDynamic::Create(GlowMID->Parent, this);
+		UMaterialInterface* Parent=GlowMID->Parent;
+		if (Cabins)
+		{
+			if (auto* Glass=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Slonk/Materials/M_CabinGlass.M_CabinGlass")))
+			{
+				Parent=Glass;
+			}
+		}
+		if (!WarmMID || WarmMID->Parent!=Parent) { WarmMID=UMaterialInstanceDynamic::Create(Parent,this); }
 	}
 	if (WarmMID && GlowWarm)
 	{
 		WarmMID->SetVectorParameterValue(TEXT("GlowColor"), WarmGlowColor);
 		WarmMID->SetScalarParameterValue(TEXT("Intensity"), GlowIntensity);
+		if (Cabins)
+		{
+			const uint32 Layout=uint32(Seed)*2654435761u ^ uint32(CivilizationSeed)*2246822519u;
+			WarmMID->SetScalarParameterValue(TEXT("LayoutSeed"),float(Layout%4093u));
+			WarmMID->SetScalarParameterValue(TEXT("Occupancy"),(Station ? .79f : .69f)+float(Layout>>24)*.00055f);
+			WarmMID->SetScalarParameterValue(TEXT("Cycle"),90.f+float((Layout>>16)%37u));
+		}
 		GlowWarm->ConfigureMaterialSet({ WarmMID.Get() });
 	}
 }
@@ -369,9 +391,9 @@ void ASpaceVessel::Rebuild()
 	const auto* Orbital=Cast<ASpaceStation>(this);
 	const bool Crystalline=Orbital && Orbital->GetBuiltStyle()==EStationStyle::NativeOrbital &&
 		SlonkCulture::FamilyIndex(CivilizationSeed)==3;
-	Finish(Hull, HM, IsA<AProceduralStarship>() || Crystalline);
-	Finish(Glow, GM);
-	if (GlowWarm) { Finish(GlowWarm, WarmMesh); }
+	Finish(Hull, HM, IsA<AProceduralStarship>() || Crystalline, bSuppliesNormals);
+	Finish(Glow, GM, false, bSuppliesNormals);
+	if (GlowWarm) { Finish(GlowWarm, WarmMesh, false, bSuppliesNormals); }
 	WarmMesh = nullptr;
 	bBuilt = true;
 	ApplyMaterials();
@@ -379,10 +401,44 @@ void ASpaceVessel::Rebuild()
 	{
 		RunningLights->MaxRadiusCm = SizeCm * 0.012f;
 		RunningLights->MinAngularRadius = 0.002f;
-		RunningLights->SetLights(PendingLights);
+		const auto* Vessel=Cast<AProceduralStarship>(this);
+		if ((Orbital && Orbital->GetBuiltStyle()==EStationStyle::NativeOrbital) ||
+			(Vessel && Vessel->GetBuiltClass()==EStarshipClass::Visitor && CivilizationSeed!=0))
+		{
+			SlonkCulture::Markers(CivilizationSeed,Seed,Orbital!=nullptr,Hull->GetDynamicMesh(),SizeCm,PendingLights);
+			RunningLights->SetHullLights(PendingLights,Hull,SizeCm);
+		}
+		else if (Vessel && SlonkDesign::UsesPlating(Vessel->GetBuiltClass()))
+		{
+			const auto Class = Vessel->GetBuiltClass();
+			if (!SlonkDesign::IsFleetClass(Class))
+			{
+				// A matched port/starboard pair, with each vessel on its own clock.
+				// Keep the authored fitting points and use no layout RNG.
+				const FLinearColor Tint = SlonkDesign::IsKlingon(Class) ? FLinearColor(1.f,.18f,.036f) :
+					SlonkDesign::IsRomulan(Class) ? FLinearColor(.39f,1.f,.45f) :
+					SlonkDesign::IsAndorian(Class) ? FLinearColor(.43f,.81f,1.f) :
+					SlonkDesign::IsVulcan(Class) ? FLinearColor(1.f,.68f,.37f) :
+					SlonkDesign::IsTellarite(Class) ? FLinearColor(1.f,.37f,.084f) : FLinearColor(1.f,.77f,.16f);
+				for (auto& Lamp : PendingLights)
+				{
+					Lamp.Color = Tint;
+					Lamp.Phase = float((uint32(Seed)*2654435761u) >> 16) / 65536.f;
+					if (SlonkDesign::IsKlingon(Class)) { Lamp.Mode = ERunningLightMode::Blink; Lamp.Period = 2.85f; }
+				}
+			}
+			RunningLights->SetHullLights(PendingLights, Hull, SizeCm);
+		}
+		else
+		{
+			RunningLights->SetLights(PendingLights);
+		}
 		RunningLights->SetFloodlights(PendingFloods);
 	}
 	OnMeshesBuilt();
+	Secondaries.Reset();
+	Sectors.Build(*this);
+	RefreshSectorPower(true);
 	if (Shield)
 	{
 		const double Radius = GetBoundingRadiusCm() * 1.15;
@@ -433,8 +489,20 @@ void ASpaceVessel::Tick(float DeltaTime)
 		SetBeyondHorizon(IsLocationBeyondHorizon(GetVisualLocation()));
 	}
 	// (All of it in two minutes and a half, once nothing has struck for eight seconds.)
+	const float Quiet = SinceStruck;
 	SinceStruck += DeltaTime;
-	if (Shields < MaxShields && SinceStruck > 8.f) { Shields = FMath::Min(MaxShields, Shields + MaxShields * DeltaTime / 150.f); }
+	Sectors.Regenerate(FMath::Max(0.f,SinceStruck-FMath::Max(Quiet,8.f)));
+	Sectors.RoutePower(DeltaTime);
+	RepairDisplay=FMath::Max(0.f,RepairDisplay-DeltaTime);
+	if (!Secondaries.IsEmpty()) { TickSecondaries(DeltaTime); }
+	RefreshSectorPower();
+	if (Shields < MaxShields && SinceStruck > 8.f) { Shields = FMath::Min(MaxShields, Shields + Sectors.Output(SlonkSectors::ESystem::Shields) * MaxShields * DeltaTime / 150.f); }
+}
+
+float ASpaceVessel::DriveOutput() const
+{
+	// A scar and its sector describe the same hit. Avoid charging it twice.
+	return FMath::Max(.1f, FMath::Min(UHullScarComponent::Thrust(this), Sectors.Output(SlonkSectors::ESystem::Drive)));
 }
 
 float ASpaceVessel::TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser)
@@ -479,6 +547,22 @@ void ASpaceVessel::TakeHit(float Applied, const FDamageEvent& DamageEvent, AActo
 		LastPenetration.Penetration = Applied - Stopped;
 		LastPenetration.Source = DamageCauser && DamageCauser->IsA<APhotonTorpedo>() ? DamageCauser->GetOwner() : DamageCauser;
 		LastPenetration.Drive = UHullScarComponent::DriveAt(this, LastPenetration.LocalPoint);
+		// Authored engine axes cover the whole nacelle. Map the hit to the
+		// same drive as the existing circuit damage, including either endcap.
+		const int32 DriveIndex = LastPenetration.Drive;
+		const FVector& Contact = Sectors.Sites.IsValidIndex(DriveIndex) ? Sectors.Sites[DriveIndex].Aim : LastHullHit;
+		uint32 Live=0;
+		for (int32 I=0; I<Sectors.Sites.Num(); ++I)
+		{
+			if (Sectors.Sites[I].LocalPower()>0.f) { Live|=1u<<I; }
+		}
+		const int32 Site=Sectors.Strike(Contact, Applied - Stopped, MaxHealth);
+		if (Health>0.f && Site!=INDEX_NONE && (Live & (1u<<Site)) && Sectors.Sites[Site].LocalPower()==0.f)
+		{
+			Secondaries.Add({Site,LastHullHit});
+		}
+		RepairDisplay=0.f;
+		RefreshSectorPower();
 		bHasHullHit = true;
 		// A direct, lethal path through the engineering compartment can
 		// rupture containment. Proximity blasts and unlocated kills cannot.
@@ -898,7 +982,12 @@ namespace
 				CurrentMaterialID()=1;
 				Box(C.HM,At(.997,0,0),FVector(.014,Surface?.042:.061,Surface?.024:.047)*R,Az);
 				CurrentMaterialID()=0;
-				Box(C.GM,At(1.005,0,0),FVector(.004,.024,.009)*R,Az);
+				// The forward and lateral collars carry pulsing navigation lamps.
+				// A steady white strip here would cover the lenses.
+				if (A != 0 && FMath::Abs(A) != 90)
+				{
+					Box(C.GM,At(1.005,0,0),FVector(.004,.024,.009)*R,Az);
+				}
 			}
 			else
 			{
@@ -1131,7 +1220,8 @@ namespace
 		const FVector N=FVector::CrossProduct(U,V);
 		const double Bury=FMath::Min(.9*Thick,.19*Len);
 		const double Heel=RootFwd-RootAft,Toe=TipFwd-TipAft;
-		TGuardValue<int32> Paint(CurrentMaterialID(),0);
+		// A structural foil uses the unglazed light alloy, including the root fillet.
+		TGuardValue<int32> Paint(CurrentMaterialID(),2);
 		// Spanwise sections form rounded root and tip fillets. The local
 		// sweep frame maps Y to fore/aft and Z to the blade thickness.
 		TArray<FTransform> Sections;
@@ -1282,12 +1372,18 @@ namespace
 	{
 		constexpr float Roughness[]={.37f,.51f,.30f,.44f};
 		constexpr float Metal[]={.18f,.42f,.39f,.08f};
+		// The saucer already has grouped physical windows and docking collars.
+		// Only the engineering hull needs the projected cabin layer.
+		Mat->SetScalarParameterValue(TEXT("WindowSaucerRadius"), 0.f);
 		Mat->SetScalarParameterValue(TEXT("PanelScale"),1.f/355.f);
 		Mat->SetScalarParameterValue(TEXT("Roughness"),Roughness[Slot]);
 		Mat->SetScalarParameterValue(TEXT("Metallic"),Metal[Slot]);
 		Mat->SetScalarParameterValue(TEXT("Specular"),Slot==2?.48f:.34f);
 		if (Slot)
 		{
+			// The window mask also adds albedo. Disable the projection itself on fittings.
+			Mat->SetScalarParameterValue(TEXT("WindowHullMinX"),1.e9f);
+			Mat->SetScalarParameterValue(TEXT("WindowHullMaxX"),-1.e9f);
 			Mat->SetScalarParameterValue(TEXT("PlateStrength"),0.f);
 			Mat->SetVectorParameterValue(TEXT("HullColor"),Slot==3?FLinearColor(.38f,.041f,.029f):Slot==1?
 				FLinearColor(.064f,.082f,.10f):FLinearColor(.41f,.466f,.51f));
@@ -2391,7 +2487,7 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 		HullMetallic=.62f;
 		HullRoughness=.355f;
 		GlowColor=FLinearColor(.058f,.61f,1.f);
-		WarmGlowColor=FLinearColor(1.f,.76f,.41f);
+		WarmGlowColor=FLinearColor(.69f,.89f,1.f);
 		GlowIntensity=20.f;
 		SlonkDesign::BuildAndorian(BuiltClass,Seed,L,HM,GM,WarmMesh,PendingLights);
 		return;
@@ -2412,7 +2508,7 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 		HullMetallic=.54f;
 		HullRoughness=Cargo?.52f:.39f;
 		GlowColor=FLinearColor(.47f,.22f,1.f);
-		WarmGlowColor=FLinearColor(1.f,.60f,.18f);
+		WarmGlowColor=FLinearColor(.86f,.49f,.135f);
 		GlowIntensity=22.f;
 		SlonkDesign::BuildOrion(BuiltClass,Seed,L,HM,GM,WarmMesh,PendingLights,PendingFloods);
 		return;
@@ -2483,7 +2579,7 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 		HullRoughness = Refit ? .46f : .53f;
 		GlowIntensity = Refit ? 26.f : 2.5f;
 		GlowColor = Refit ? FLinearColor(1.f,.045f,.013f) : FLinearColor(.27f,.33f,.36f);
-		WarmGlowColor = FLinearColor(1.f,.56f,.22f);
+		WarmGlowColor = Flagship ? FLinearColor(.91f,.62f,.30f) : FLinearColor(.93f,.38f,.115f);
 		SlonkDesign::BuildKlingon(BuiltClass,Seed,L,HM,GM,WarmMesh,PendingLights,PendingFloods,this);
 		return;
 	}
@@ -2539,7 +2635,7 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 		WindowHullMaxX = L * 0.05f;
 	}
 	WindowPitch = L * 0.018f;
-	WindowDeck = L * 0.012f;
+	WindowDeck = 305.f; // Same ship-space datum and spacing as the exposed decks.
 	ShipLights(C, PendingLights, PendingFloods);
 }
 
@@ -3022,7 +3118,7 @@ void AProceduralStarship::Tick(float DeltaTime)
 		Velocity = FVector::ZeroVector;
 		return;
 	}
-	if (bCanWarp && !IsCloakActive() && WarpPhase == EShipWarpPhase::None)
+	if (bCanWarp && HasDrive() && !IsCloakActive() && WarpPhase == EShipWarpPhase::None)
 	{
 		WarpTimer -= SimDt;
 		if (WarpTimer <= 0.f)
@@ -3046,7 +3142,7 @@ void AProceduralStarship::Tick(float DeltaTime)
 	const double TargetSpeed = FMath::Min(CruiseSpeed, FMath::Max(Remaining / 20.0, CruiseSpeed * 0.15));
 	const FVector DesiredV = ToWp * TargetSpeed;
 	const FVector DeltaV = DesiredV - Velocity;
-	const double MaxDv = Acceleration * SimDt * UHullScarComponent::Thrust(this);
+	const double MaxDv = Acceleration * SimDt * DriveOutput();
 	Velocity += DeltaV.Size() > MaxDv ? DeltaV.GetSafeNormal() * MaxDv : DeltaV;
 	SetActorLocation(Here + Velocity * SimDt);
 	if (Root) { Root->ComponentVelocity = Velocity; }

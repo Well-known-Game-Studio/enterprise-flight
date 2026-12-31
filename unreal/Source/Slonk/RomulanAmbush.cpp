@@ -194,10 +194,10 @@ bool AProceduralStarship::TickAmbush(float DeltaTime)
 		return false;
 	}
 	if (VolleyTime<=0.f || GetActorForwardVector().Dot(Toward.GetSafeNormal())<.97) { return true; }
-	// Match the illuminated forward emitters in RomulanHulls.cpp.
-	const double PortZ = ShipClass==EStarshipClass::RomulanBirdOfPrey ? -.006 :
-		ShipClass==EStarshipClass::RomulanStormwing ? -.023 : -.044;
-	const FVector Start = GetActorTransform().TransformPosition(FVector(.5,0.,PortZ)*SizeCm);
+	FVector LocalEmitter(.5*SizeCm,0.,0.);
+	const float Bank=Sectors.BeamSolution(GetActorQuat().UnrotateVector(Toward.GetSafeNormal()),LocalEmitter);
+	if (Bank<=0.f) { return true; }
+	const FVector Start=GetActorTransform().TransformPosition(LocalEmitter);
 	const FVector Dir = (Pilot->GetActorLocation()-Start).GetSafeNormal();
 	FHitResult Hit;
 	if (!GetWorld()->LineTraceSingleByChannel(Hit,Start,Pilot->GetActorLocation(),ECC_Pawn,Params)
@@ -214,7 +214,7 @@ bool AProceduralStarship::TickAmbush(float DeltaTime)
 	}
 	Beam->SetBeam(Start, SlonkImpact::BeamFrom(Start, Pilot, Hit.ImpactPoint, Dir), true);
 	Beam->SetLifeSpan(.09f);
-	UGameplayStatics::ApplyPointDamage(Pilot,12.f*DeltaTime,Dir,Hit,nullptr,this,nullptr);
+	UGameplayStatics::ApplyPointDamage(Pilot,12.f*DeltaTime*Bank,Dir,Hit,nullptr,this,nullptr);
 	return true;
 }
 

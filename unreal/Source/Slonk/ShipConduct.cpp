@@ -59,6 +59,8 @@ UShipConductComponent* UShipConductComponent::AboutUs(const UObject* Context)
 
 bool UShipConductComponent::IsAboutUs() const { const AStarshipPawn* Us = Cast<AStarshipPawn>(Foe.Get()); return IsEngaged() && Us && !Us->IsShuttle(); }
 
+bool UShipConductComponent::HasFire() const { const AProceduralStarship* S = Ship(); return S->BeamOutput() > 0.f || S->LauncherOutput() > 0.f; }
+
 void UShipConductComponent::SetFoe(AActor* InFoe)
 {
 	if (InFoe == Foe.Get() && bMinded) { return; }
@@ -66,7 +68,7 @@ void UShipConductComponent::SetFoe(AActor* InFoe)
 	if (bAbreast && !(InFoe && InFoe->IsA<AStarshipPawn>())) { FallBack(); }
 	// (Where we were when she was last put in her place by us is known.)
 	Foe = InFoe; bFoeSeen = bAbreast; bMinded = InFoe != nullptr; bToldBegan = bToldSpared = bFought = bDefied = false; SaidCount = 0; LowFor = 0.f;
-	Mind.Begin(NatureOf(S->GetBuiltClass(), S->Seed), S->Seed); Helm.Begin(S->Seed);
+	Mind.Begin(NatureOf(S->GetBuiltClass(), S->Seed), S->Seed, HasFire() ? 0.f : Mind.SpentFor()); Helm.Begin(S->Seed);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -120,6 +122,8 @@ FOwn UShipConductComponent::Self() const
 	const AProceduralStarship* S = Ship();
 	FOwn Own;
 	Own.Hull = S->Health / FMath::Max(S->MaxHealth, 1.f); Own.Shields = S->MaxShields > 0.f ? S->Shields / S->MaxShields : 0.f;
+	// (What she has left to fight and to run with is another matter than how much of her is left.)
+	Own.bArmed = HasFire(); Own.bAdrift = !S->HasDrive();
 	// (A ship that is there for the sake of something else keeps to it, and minds nobody till she is hurt.)
 	if (S->bStays || !Cast<AStarshipPawn>(Foe.Get())) { return Own; }
 	const UStandingSubsystem* Standing = UStandingSubsystem::Get(this);
@@ -165,6 +169,12 @@ void UShipConductComponent::Struck(float Share, AActor* By)
 	if (By != Foe.Get() && Foe.IsValid() && (S->HadStruck() || IsSettled()) && UFleetCompanyComponent::SideOf(By).Contains(Foe.Get()))
 	{
 		if (bOurs) { Mind.Struck(Share); RaiseAlarm(*S, By); }
+		return;
+	}
+	// And running from us, she runs from all of us: a parting shot from one who is with us does not begin it all over again.
+	if (By != Foe.Get() && Cast<AStarshipPawn>(Foe.Get()) && Mind.GetMood() == EMood::Leaving && UFleetCompanyComponent::SideOf(By).Contains(Foe.Get()))
+	{
+		Mind.Struck(Share); RaiseAlarm(*S, By);
 		return;
 	}
 	// (Fired on by us, she takes no more orders from us.)
@@ -499,7 +509,7 @@ bool UShipConductComponent::Fly(float Dt)
 	const double Theirs = FV ? FV->GetBoundingRadiusCm() : F->GetComponentsBoundingBox().GetExtent().GetMax(), Keep = S->GetBoundingRadiusCm() + Theirs + 1.0e4;
 	FVector Rel = Here + Carried * Dt - There, Vel = S->Velocity - (bAbreast ? CarriedWas : Carried), Face = FVector::ForwardVector;
 	const FVector Before = Vel;
-	Helm.Fly(Dt, N, Move, Keep, Rel, Vel, Face, UHullScarComponent::Thrust(S));
+	Helm.Fly(Dt, N, Move, Keep, Rel, Vel, Face, S->DriveOutput());
 	FVector To = There + Rel;
 	// Not down into the air of a world, and not through anybody.
 	if (const APlanetBody* World = Over.Get())
@@ -533,8 +543,8 @@ void UShipConductComponent::TickDeparture(float Dt)
 	if (Mind.GetMood() != EMood::Leaving || S->bStays || S->IsTractored() || S->IsCloakActive()) { LeavingFor = 0.f; return; }
 	LeavingFor += Dt;
 	const AActor* F = Foe.Get(); const FVector Off = F ? S->GetActorLocation() - F->GetActorLocation() : S->GetActorForwardVector();
-	// She needs a few seconds and some room; and one hurt as badly as this has no warp to go to.
-	if (LeavingFor < 9.f || Off.Size() < 2.0e6 || S->Health < S->MaxHealth * 0.2f) { return; }
+	// She needs a few seconds and some room; and one hurt as badly as this, or with no engine left, has no warp to go to.
+	if (LeavingFor < 9.f || Off.Size() < 2.0e6 || S->Health < S->MaxHealth * 0.2f || !S->HasDrive()) { return; }
 	LeavingFor = 0.f; bFlying = false;
 	S->GoFrom(Off.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector));
 }
@@ -815,19 +825,34 @@ void UShipConductComponent::Fire(float Dt)
 	if (BeamTimer > N.BeamSeconds + N.BeamPause) { BeamTimer = 0.f; }
 	// (A burst that has nothing to shoot at waits for it.)
 	if (!bBears || Range > N.BeamCm) { if (BeamTimer < N.BeamSeconds) { BeamTimer = 0.f; } StopBeam(); return; }
-	const FVector Bow = N.bGreat ? Here + Dir * S->SizeCm * 0.3 : S->GetActorTransform().TransformPosition(FVector(0.48 * S->SizeCm, 0.0, 0.0));
+	FVector LocalEmitter(.48*S->SizeCm,0.,0.);
+	const float Bank=S->Sectors.BeamSolution(S->GetActorQuat().UnrotateVector(Dir),LocalEmitter);
+	const float Tube=S->LauncherOutput();
+	const FVector Bow=S->GetActorTransform().TransformPosition(LocalEmitter);
+	const FVector Launch= N.bGreat ? Here + Dir * S->SizeCm * 0.55 : S->GetActorTransform().TransformPosition(FVector(0.55 * S->SizeCm, 0.0, 0.0));
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(ShipFire), false, S);
-	const bool bBeam = N.BeamDps > 0.f && BeamTimer < N.BeamSeconds, bTorpedo = N.TorpedoDamage > 0.f && TorpedoTimer <= 0.f && FoeVelocity.Size() < 5.0e5;
+	const bool bBeam = Bank>0.f && N.BeamDps > 0.f && BeamTimer < N.BeamSeconds, bTorpedo = Tube>0.f && N.TorpedoDamage > 0.f && TorpedoTimer <= 0.f && FoeVelocity.Size() < 5.0e5;
 	if (!bBeam) { StopBeam(); }
 	if (!bBeam && !bTorpedo) { return; }
 	// Anything in the way is in the way: a moon, a station, another ship. (Our own hull answers to a pawn's trace.)
 	FHitResult Hit; const bool bUs = F->IsA<AStarshipPawn>();
 	const float Hard = bUs ? 1.f : Stout;
-	const bool bHit = World->LineTraceSingleByChannel(Hit, Bow, F->GetActorLocation(), bUs ? ECC_Pawn : ECC_Visibility, Params);
-	if (bHit ? Hit.GetActor() != F : bUs) { StopBeam(); return; }
-	if (!bHit) { Hit.ImpactPoint = Hit.Location = F->GetActorLocation(); Hit.ImpactNormal = Hit.Normal = -Dir; Hit.HitObjectHandle = FActorInstanceHandle(F); }
-	if (bBeam)
+	auto ClearShot=[&](FVector From)
 	{
+		Hit=FHitResult();
+		if (World->LineTraceSingleByChannel(Hit,From,F->GetActorLocation(),bUs ? ECC_Pawn : ECC_Visibility,Params))
+		{
+			return Hit.GetActor()==F;
+		}
+		if (bUs) { return false; }
+		Hit.ImpactPoint=Hit.Location=F->GetActorLocation();
+		Hit.ImpactNormal=Hit.Normal=-Dir;
+		Hit.HitObjectHandle=FActorInstanceHandle(F);
+		return true;
+	};
+	if (bBeam && ClearShot(Bow))
+	{
+		const FVector Ray=(F->GetActorLocation()-Bow).GetSafeNormal();
 		APhaserBeam* B = Beam.Get();
 		if (!B)
 		{
@@ -836,17 +861,18 @@ void UShipConductComponent::Fire(float Dt)
 			B->BeamColor = N.Weapon; B->BeamThickness = FMath::Clamp(S->SizeCm * 0.015f, 180.f, 700.f);
 			B->FinishSpawning(FTransform(Bow)); Beam = B;
 		}
-		B->SetBeam(Bow, SlonkImpact::BeamFrom(Bow, F, Hit.ImpactPoint, Dir), true);
+		B->SetBeam(Bow, SlonkImpact::BeamFrom(Bow, F, Hit.ImpactPoint, Ray), true);
 		FiredAgo = 0.f;
-		B->ApplyHit(F, N.BeamDps * Hard * Dt, Dir, Hit, nullptr, S);
+		B->ApplyHit(F, N.BeamDps * Hard * Bank * Dt, Ray, Hit, nullptr, S);
 	}
-	if (bTorpedo)
+	else if (bBeam) { StopBeam(); }
+	if (bTorpedo && ClearShot(Launch))
 	{
 		TorpedoTimer = N.TorpedoSeconds; FiredAgo = 0.f;
-		const FTransform At(Dir.Rotation(), N.bGreat ? Here + Dir * S->SizeCm * 0.55 : S->GetActorTransform().TransformPosition(FVector(0.55 * S->SizeCm, 0.0, 0.0)));
+		const FTransform At(Dir.Rotation(),Launch);
 		if (APhotonTorpedo* T = World->SpawnActorDeferred<APhotonTorpedo>(APhotonTorpedo::StaticClass(), At, S, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
 		{
-			T->GlowColor = N.Weapon; T->Damage = N.TorpedoDamage * Hard;
+			T->GlowColor = N.Weapon; T->Damage = N.TorpedoDamage * Hard * Tube;
 			UGameplayStatics::FinishSpawningActor(T, At);
 			T->Launch(Dir, S->Velocity.Size(), F, Dir);
 		}
