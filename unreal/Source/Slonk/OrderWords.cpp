@@ -600,15 +600,15 @@ namespace SlonkOrders
 					// Whom, and then what.
 					FString Who = Text(i + 1, k); int32 At = k; if (W[At] == TEXT("to") || W[At] == TEXT("that")) { ++At; } if (At >= End || Who.IsEmpty()) { continue; }
 					// ("Warn everyone, fire!": there it burns.)
-					const bool bWarns = W[i] == TEXT("warn");
-					if (Among(Who, Departments)) { if (!bWarns && One(At, End, Out)) { return true; } continue; }
+					auto Aboard = [&] { return One(At, End, Out) && !(W[i] == TEXT("warn") && Fires(Out)); };
+					if (Among(Who, Departments)) { if (Aboard()) { return true; } continue; }
 					for (const TCHAR* Of : { TEXT("crew of "), TEXT("captain of ") }) { Who.RemoveFromStart(Of); }
 					UShipConductComponent* C = nullptr;
 					if (IsPronoun(Who) || Among(Who, Peoples)) { C = Lately ? Mind(Lately) : nullptr; if (!C) { C = Line; } if (!C && IsPronoun(Who)) { C = Mind(Her(true)); } }
 					else { const FReader As(Us, Who); Gather(); C = Mind(Named(Key(As.W))); }
 					if (C && Message(*C, At, End, Out)) { return true; }
 					// ("Tell everyone to cease fire", "tell Mr. Sulu to come about". But "the Ulysses" is a ship, whoever has that name aboard.)
-					if (int32 k0 = Skip(i + 1, k); !C && !bWarns && k0 < k && !(W[k0 - 1] == TEXT("the") && !Among(W[k0], Departments) && !Among(W[k0], Titles))) { if (k0 < k - 1 && Among(W[k0], Titles)) { ++k0; } if (k0 == k - 1 && IsCalled(W[k0]) && One(At, End, Out)) { return true; } }
+					if (int32 k0 = Skip(i + 1, k); !C && k0 < k && !(W[k0 - 1] == TEXT("the") && !Among(W[k0], Departments) && !Among(W[k0], Titles) && !Among(W[k0], TEXT("team|people|gentlemen|folks")))) { if (k0 < k - 1 && Among(W[k0], Titles)) { ++k0; } if (k0 == k - 1 && IsCalled(W[k0]) && Aboard()) { return true; } }
 				}
 				// (An order that is only called one: "order all stop".)
 				if (W[i] == TEXT("order") && One(i + 1, End, Out)) { return true; }

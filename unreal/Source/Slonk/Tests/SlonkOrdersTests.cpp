@@ -248,6 +248,12 @@ bool FSlonkOrdersWordsTest::RunTest(const FString& Parameters)
 			FMany{ TEXT("Tell everyone not to fire"), TEXT("weapons.cease"), nullptr },
 			FMany{ TEXT("Tell everyone to hold their fire"), TEXT("weapons.cease"), nullptr },
 			FMany{ TEXT("Tell tactical to hold fire"), TEXT("weapons.cease"), nullptr },
+			FMany{ TEXT("Warn everyone to hold fire"), TEXT("weapons.cease"), nullptr },
+			FMany{ TEXT("Warn all hands to cease fire"), TEXT("weapons.cease"), nullptr },
+			FMany{ TEXT("Warn all hands, red alert!"), TEXT("alert.red"), nullptr },
+			FMany{ TEXT("Warn the crew, shields up"), TEXT("shields.up"), nullptr },
+			FMany{ TEXT("Tell the team to cease fire"), TEXT("weapons.cease"), nullptr },
+			FMany{ TEXT("Tell the crew to cease fire"), TEXT("weapons.cease"), nullptr },
 			FMany{ TEXT("Is the cease fire holding"), TEXT(""), nullptr },
 			FMany{ TEXT("They will not cease fire"), TEXT(""), nullptr },
 			FMany{ TEXT("Klingon, tell your ships to cease fire"), TEXT(""), nullptr },
@@ -299,7 +305,7 @@ bool FSlonkOrdersWordsTest::RunTest(const FString& Parameters)
 	for (const TCHAR* What : { TEXT("Will you stand down?"), TEXT("You stand down!"), TEXT("Stand down, Klingon"), TEXT("Captain, stand down"), TEXT("Well, Captain, stand down"), TEXT("Stand down, Captain, please"), TEXT("I want you to stand down"), TEXT("Could you stand down?"), TEXT("Lower your shields, Klingon"), TEXT("Will you lower shields?"), TEXT("Klingon! Lower your shields!"), TEXT("All right, Klingon, stand down") }) { TestTrue(*FString::Printf(TEXT("\"%s\" is for her"), What), Said(What, SlonkMind::EHail::StandDown)); }
 	for (const TCHAR* What : { TEXT("You raise the shields"), TEXT("Could you go to condition green?"), TEXT("Klingon, raise the shields") }) { TArray<FOrder> All; TestFalse(*FString::Printf(TEXT("\"%s\" is nothing to us"), What), ReadAll(Us, What, All)); }
 	// With somebody on the channel "you" may be she, and so may "Captain" and "Commander": then no shot is fired and no guard let down.
-	for (const TCHAR* What : { TEXT("Order the Klingons to stand down and lower shields"), TEXT("Tell the Klingons to cease fire and stand down"), TEXT("Commander Kang, lower shields"), TEXT("Commander, go to condition green"), TEXT("Captain, go to condition green"), TEXT("Will you fire on the Long Haul?"), TEXT("Can you fire?"), TEXT("I want you to fire"), TEXT("Captain, fire!"), TEXT("Sir, stand down"), TEXT("Sir, lower the shields"), TEXT("Sir, go to condition green") }) { TArray<FOrder> All; ReadAll(Us, What, All); TestFalse(*FString::Printf(TEXT("\"%s\" lays nobody open"), What), All.ContainsByPredicate([](const FOrder& X) { return X.Is(TEXT("alert.green")) || X.Is(TEXT("shields.down")) || X.Is(TEXT("weapons.phasers")) || X.Is(TEXT("weapons.torpedo")); })); }
+	for (const TCHAR* What : { TEXT("Order the Klingons to stand down and lower shields"), TEXT("Tell the Klingons to cease fire and stand down"), TEXT("Commander Kang, lower shields"), TEXT("Commander, go to condition green"), TEXT("Captain, go to condition green"), TEXT("Will you fire on the Long Haul?"), TEXT("Can you fire?"), TEXT("I want you to fire"), TEXT("Captain, fire!"), TEXT("Sir, stand down"), TEXT("Sir stand down"), TEXT("Lower the shields sir"), TEXT("Sir, lower the shields"), TEXT("Sir, go to condition green") }) { TArray<FOrder> All; ReadAll(Us, What, All); TestFalse(*FString::Printf(TEXT("\"%s\" lays nobody open"), What), All.ContainsByPredicate([](const FOrder& X) { return X.Is(TEXT("alert.green")) || X.Is(TEXT("shields.down")) || X.Is(TEXT("weapons.phasers")) || X.Is(TEXT("weapons.torpedo")); })); }
 	for (const TCHAR* What : { TEXT("I want you to hold your fire"), TEXT("Would you stop firing") }) { TArray<FOrder> All; TestTrue(*FString::Printf(TEXT("\"%s\": nobody shoots, whoever it was for"), What), ReadAll(Us, What, All) && All.ContainsByPredicate([](const FOrder& X) { return X.Is(TEXT("weapons.cease")); })); }
 	for (const TCHAR* What : { TEXT("Thank you, Captain. Close the channel."), TEXT("Close the channel, Captain") }) { TestTrue(*FString::Printf(TEXT("\"%s\""), What), Read(Us, What, O) && O.Is(TEXT("hail.close"))); }
 	TestTrue(TEXT("Cried out, whoever is on the channel"), Read(Us, TEXT("Klingons! Red alert!"), O) && O.Is(TEXT("alert.red")));
