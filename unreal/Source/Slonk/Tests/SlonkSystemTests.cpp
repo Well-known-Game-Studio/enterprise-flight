@@ -376,7 +376,7 @@ bool FSlonkCaptainLimitsTest::RunTest(const FString&)
 	R.NoteAdviceAction(ECrewAdvice::CheckCoolant, D.Load);
 	TestTrue(TEXT("mid-burst check is too late"), Bond.Pending == ECrewAdvice::CheckCoolant);
 	R.NoteAdviceAction(ECrewAdvice::CheckCoolant);
-	TestTrue(TEXT("no repeated goodwill"),Bond.Pending==ECrewAdvice::None && Bond.Followed==1 && Chief.Trust==Before);
+	TestTrue(TEXT("no repeated goodwill"),Bond.Pending==ECrewAdvice::None && Bond.Followed==2 && Bond.PeriodEvidence==1 && Chief.Trust==Before);
 	D.Result = EShipOrderResult::SupplyLost;
 	R.NoteDecision(D);
 	R.DiscussDecision(Chief.Id,R.LatestDecision(),Reply);
@@ -389,6 +389,33 @@ bool FSlonkCaptainLimitsTest::RunTest(const FString&)
 	TestTrue(TEXT("change balances displayed points"),Bond.Milestones[0].EndsWith(TEXT("+10.6 (+2.7)")));
 	TestTrue(TEXT("old advice expires without blame, four recent entries"),Bond.Pending==ECrewAdvice::None &&
 		Bond.PassedOver==0 && Bond.Milestones.Num()==4);
+	R.Talk(Chief.Id, TEXT("listen"), Reply);
+	const float Listened = Chief.Trust;
+	R.Talk(Chief.Id, TEXT("listen"), Reply);
+	TestTrue(TEXT("repeating a conversation earns no extra trust"), Listened > .1064f && Chief.Trust == Listened);
+	Chief.bHead = false;
+	Chief.Activity = ECrewActivity::Mess;
+	Bond.Pending = ECrewAdvice::Transfer;
+	Bond.Load = D.Load;
+	D.Result = EShipOrderResult::Secured;
+	R.NoteDecision(D);
+	TestTrue(TEXT("watch change cannot erase a request"), Bond.PassedOver == 1 && Bond.Pending == ECrewAdvice::None);
+	for (int32 i=0; i<40; ++i)
+	{
+		Bond.Pending = ECrewAdvice::Transfer;
+		R.NoteDecision(D);
+		R.RecordMissionTrust(TEXT("Patrol"), TEXT("Complete"));
+	}
+	TestTrue(TEXT("bounded adverse history"), Bond.Pattern >= -1.f && Bond.Pattern < -.95f && Chief.Trust >= -1.f);
+	for (int32 i=0; i<12; ++i)
+	{
+		Bond.LastCredit = -1.;
+		Bond.Pending = ECrewAdvice::Transfer;
+		R.NoteAdviceAction(ECrewAdvice::Transfer, D.Load);
+		R.RecordMissionTrust(TEXT("Patrol"), TEXT("Complete"));
+	}
+	TestTrue(TEXT("sustained follow-through recovers outlook"), Bond.Pattern > .95f && Bond.Pattern <= 1.f &&
+		Chief.Trust > -1.f && Bond.Milestones.Num() == 4);
 	return true;
 }
 

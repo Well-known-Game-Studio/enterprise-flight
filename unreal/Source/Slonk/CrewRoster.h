@@ -195,6 +195,7 @@ struct FCaptainBond
 	UPROPERTY() int32 Followed = 0;
 	UPROPERTY() int32 PassedOver = 0;
 	UPROPERTY() double LastCredit = -1.0;
+	UPROPERTY() double LastListen = -1.0;
 	UPROPERTY() float Pattern = 0.f;
 	UPROPERTY() int32 PeriodEvidence = 0;
 	UPROPERTY() float LastTrust = 0.f;

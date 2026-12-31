@@ -231,13 +231,14 @@ void UCrewRosterSubsystem::NoteDecision(const FCommandDecision& D)
 	for (FCrewMember& M : Roster)
 	{
 		if (!M.IsFit() || M.Rank==ECrewRank::Captain) { continue; }
+		// A private recommendation survives a watch change, just as it does for a transfer.
+		if (!Cable) { ReviewBurst(M, D); }
 		const bool Direct=M.Department==EDept::Engineering || M.Department==ResponsibleFor(D.Load) || M.Department==EDept::Command;
 		const bool Watch=M.Activity==ECrewActivity::OnWatch;
 		if (!M.bHead && !(Watch && (Direct || Severe))) { continue; }
 		auto& View=M.Reaction;
 		// Don't let a captain farm goodwill by disconnecting the same cable.
 		if (Cable && Now-View.LastBypass<.25) { continue; }
-		if (!Cable) { ReviewBurst(M, D); }
 		const FJudgment J=Judge(M,D);
 		const float Weight=Direct ? 1.f : .55f;
 		const float TrustBefore=M.Trust, StressBefore=M.Stress;

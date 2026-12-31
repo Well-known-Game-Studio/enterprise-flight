@@ -309,6 +309,15 @@ void UCrewRosterSubsystem::Validate()
 		if (M.Needs.Num() < (int32)ECrewNeed::Count) { const int32 Was = M.Needs.Num(); M.Needs.SetNum((int32)ECrewNeed::Count); for (int32 i = Was; i < M.Needs.Num(); ++i) { M.Needs[i] = 0.7f; } }
 		for (float& V : M.Needs) { V = FMath::Clamp(V, 0.f, 1.f); }
 		M.Mood = FMath::Clamp(M.Mood, 0.f, 1.f); M.Stress = FMath::Clamp(M.Stress, 0.f, 1.f);
+		auto& Bond = M.Captain;
+		M.Trust = FMath::IsFinite(M.Trust) ? FMath::Clamp(M.Trust, -1.f, 1.f) : 0.f;
+		Bond.Pattern = FMath::IsFinite(Bond.Pattern) ? FMath::Clamp(Bond.Pattern, -1.f, 1.f) : 0.f;
+		Bond.LastTrust = FMath::IsFinite(Bond.LastTrust) ? FMath::Clamp(Bond.LastTrust, -1.f, 1.f) : M.Trust;
+		if (Bond.Load >= EShipSystem::Count || Bond.Pending > ECrewAdvice::CheckPower || Bond.PendingAt > Bond.Checkpoints)
+		{
+			Bond.Pending = ECrewAdvice::None;
+		}
+		if (Bond.Milestones.Num() > 4) { Bond.Milestones.SetNum(4); }
 		if (M.Pronoun.IsEmpty()) { M.Pronoun = TEXT("they"); }
 		// Ship names are "USS X" everywhere now (the fleet keys its records by them); older saves wrote "U.S.S. X".
 		for (FCrewTie& T : M.Ties) { if (T.Kind == ECrewTiePlace::Ship && T.Place.StartsWith(TEXT("U.S.S. "))) { T.Place = TEXT("USS ") + T.Place.Mid(7); } }
@@ -1954,6 +1963,13 @@ bool UCrewRosterSubsystem::Talk(int32 Id, const FString& How, FString& OutReply)
 	M->Needs[(int32)ECrewNeed::Recognition] = FMath::Min(M->Needs[(int32)ECrewNeed::Recognition] + 0.3f, 1.f);
 	if (H == TEXT("listen"))
 	{
+		const double Now = GetExactHours();
+		if (Now - M->Captain.LastListen < .25)
+		{
+			OutReply = TEXT("We just spoke, Captain. Give me a little time.");
+			return true;
+		}
+		M->Captain.LastListen = Now;
 		M->Trust = FMath::Min(M->Trust + 0.04f, 1.f);
 		M->Stress = FMath::Max(M->Stress - 0.15f * (0.5f + M->Facet(ECrewFacet::Empathy) / 200.f), 0.f);
 		Remember(*M, TEXT("The captain listened"), 0.1f);

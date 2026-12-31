@@ -108,7 +108,12 @@ request open. A second phaser burst before the transfer can count against the ca
 A person tracks one request at a time. Reading an account creates no obligation. Hearing another
 recommendation replaces the open one without a penalty. Unresolved requests expire after two active
 mission closures. Under fire or on rescue duty, overriding advice has no extra trust cost. The immediate
-effects of a failure still apply. A 15-minute ship-time limit prevents repeated positive credit.
+effects of a failure still apply. A fit officer still checks a request after going off watch. Finish a
+burst before discussing a new recommendation for that system.
+
+Every followed request appears in the tally. For 15 ship minutes after earning credit, further
+follow-through gives no extra trust or influence on the next mission checkpoint. Casual listening
+has its own 15-minute limit per person. It cannot resolve an outstanding engineering request.
 
 The first active mission to close establishes a baseline. Later entries show the change since the previous
 snapshot, including personal events, losses, commendations and other decisions. Offered jobs and later

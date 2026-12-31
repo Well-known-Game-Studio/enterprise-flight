@@ -33,17 +33,19 @@ void UCrewRosterSubsystem::AssessAdvice(FCrewMember& M, bool bFollowed, const FS
 	const double Now = GetExactHours();
 	const float Discipline = M.Facet(ECrewFacet::Discipline) * .01f;
 	const bool Held = bFollowed && Now - Bond.LastCredit < .25;
+	// Count every resolution, but repeated checks cannot buy more trust or mission influence.
+	if (bFollowed) { ++Bond.Followed; }
+	else { ++Bond.PassedOver; }
 	if (!Held)
 	{
 		const float Delta = bFollowed ? .012f + .008f * Discipline : -.016f - .012f * Discipline;
 		M.Trust = FMath::Clamp(Before + Delta, -1.f, 1.f);
 		Bond.PeriodEvidence += bFollowed ? 1 : -1;
-		if (bFollowed) { ++Bond.Followed; Bond.LastCredit = Now; }
-		else { ++Bond.PassedOver; }
+		if (bFollowed) { Bond.LastCredit = Now; }
 	}
 	const FString System = UShipSystemsComponent::SystemName(Bond.Load);
 	Bond.LastResult = FString::Printf(TEXT("%s   /   %s   /   Trust %+.1f. %s"), *System,
-		Held ? TEXT("Recent credit held") : bFollowed ? TEXT("Followed") : TEXT("Passed over"),
+		Held ? TEXT("Followed (recent credit held)") : bFollowed ? TEXT("Followed") : TEXT("Passed over"),
 		100.f * (M.Trust - Before), *Reason);
 	Bond.Pending = ECrewAdvice::None;
 	Record(M, ECrewEventKind::Moment, Bond.LastResult);
@@ -89,6 +91,7 @@ void UCrewRosterSubsystem::ReviewBurst(FCrewMember& M, const FCommandDecision& D
 	{
 		Bond.LastResult = UShipSystemsComponent::SystemName(D.Load) + TEXT("   /   Emergency override. No change for setting advice aside.");
 		Bond.Pending = ECrewAdvice::None;
+		RequestSave();
 		Record(M, ECrewEventKind::Moment, Bond.LastResult);
 		return;
 	}

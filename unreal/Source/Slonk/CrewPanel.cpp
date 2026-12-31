@@ -91,6 +91,14 @@ bool UCrewPanel::DiscussSelected(FString& Reply)
 		Reply = TEXT("Open a crew reaction first.");
 		return false;
 	}
+	const auto* Officer = R->Find(SelectedId);
+	const auto* S = GetShip();
+	if (Officer && S && S->Systems && Officer->Reaction.Advice != ECrewAdvice::None &&
+		Officer->Reaction.Subject < EShipSystem::Count && S->Systems->PushedSystem() == Officer->Reaction.Subject)
+	{
+		Reply = TEXT("Finish the current burst before discussing this system.");
+		return false;
+	}
 	return R->DiscussDecision(SelectedId, DisplayedDecision, Reply);
 }
 
