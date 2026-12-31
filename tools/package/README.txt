@@ -10,6 +10,9 @@ fast one. The first start works out the worlds and keeps them, so it takes longe
 H lists the controls, Escape opens the main computer, and everything else is typed at the console: the ` key, then
 "ship help". Your saves and logs are kept in Slonk\Saved, in this folder: take that folder along to keep a career.
 
+Orders can be given by voice: choose it in the settings. What is said is made out on your own computer, and nothing of
+it is kept or sent anywhere.
+
 Source, documentation and videos: https://github.com/Well-known-Game-Studio/enterprise-flight
 
 CREDITS
@@ -25,6 +28,9 @@ The way people walk, run and jump is from the clips of Epic Games' Game Animatio
 
 The panels' typeface is Antonio, by Vernon Adams and the Antonio Project Authors, under the SIL Open Font License 1.1
 (Antonio-OFL.txt).
+
+Orders by voice are heard with "stt_en_conformer_ctc_small" by NVIDIA, licensed under Creative Commons Attribution 4.0
+(https://creativecommons.org/licenses/by/4.0/), converted to ONNX and quantized to 8 bits by the sherpa-onnx project.
 
 The game's own code is under the MIT licence (LICENSE.txt).
 

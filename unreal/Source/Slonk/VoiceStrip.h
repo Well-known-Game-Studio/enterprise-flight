@@ -21,12 +21,20 @@ public:
 	virtual bool Initialize() override;
 	virtual void NativeTick(const FGeometry& Geometry, float Dt) override;
 	void Show(const FVoiceReadout& Now);
+	/** What is written for a state of it: less where there is less room, and no key where none is heard. */
+	FString Written(const FVoiceReadout& R) const;
 	void Advance(float Dt);
 	bool IsShown() const;
+	/** What of a window this large it stands on, for the markers to keep off: nothing where it is not shown. */
+	bool Covers(const FVector2D& Window, FSlateRect& Out) const;
+	/** Where it stands in a window that large: in the middle of the foot, or as near to it as what is said and the corner display leave it
+	 *  room; and under a panel at the very edge, below its frame. */
+	void Stand(const FVector2D& Window, bool bUnder);
+	/** How broad it is there, at the least and at the most. */
+	static constexpr float Narrow = 300.f;
 	/** What it says just now, and in what room. */
 	const UTextBlock* WordsText() const { return Is.Is == FVoiceReadout::EIs::Asks ? Question : Words; }
-	const UWidget* WholeWidget() const { return Whole; }
-	/** Its place: as broad as this, in the middle of the foot. */
+	const UWidget* WholeWidget() const;
 	static constexpr float Broad = 470.f;
 	static constexpr float High = 32.f;
 	/** Tests: what it is the strip of, where there is no player. */
@@ -37,9 +45,10 @@ private:
 	UFUNCTION() void Up();
 	UCaptainsVoice* Voice() const;
 	FVoiceReadout Is;
-	float Bar = 0.f;
+	float Bar = 0.f, Mid = 0.f, Wide = Broad, Edge = 28.f;
+	bool bPanel = false;
 	UPROPERTY() TObjectPtr<UCanvasPanel> Root;
-	UPROPERTY() TObjectPtr<UWidget> Whole;
+	UPROPERTY() TObjectPtr<USizeBox> Whole;
 	UPROPERTY() TObjectPtr<UTextBlock> Words;
 	/** A question stands over the row, as many lines as it needs, and its answers have the row to themselves. */
 	UPROPERTY() TObjectPtr<UBorder> Over;

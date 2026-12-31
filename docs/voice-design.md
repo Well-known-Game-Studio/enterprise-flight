@@ -11,10 +11,13 @@ It is off until it is chosen in the settings (*Orders by voice*):
   listens to the next thing that is said.
 - **All the time.** Nothing needs to be held. The button at the foot of the view stops it and starts it again.
 
+The strip with that button is there whenever somebody may be listened to, also under a panel, and says whether it listens.
+
 ## 1. What happens to a sound
 
 1. **The microphone** (`CaptainsVoice`) is the system's own. It is open only while somebody is listened to, and never while
-   another window has the keyboard. Nothing it gives is kept, and nothing leaves the computer.
+   another window has the keyboard: what was half said then is dropped, and not gone on with later. Nothing it gives is kept,
+   and nothing leaves the computer. If it is pulled out the strip says so, and it is looked for again every few seconds.
 2. **A turn** (`VoiceTurn`): what was said at one go, cut out of the sound by how much louder it is than the room, with a
    little before and after. A breath does not end it, and most of a second without a word does. A room that is loud all the
    time is not a voice, and a door is not either.
@@ -47,8 +50,9 @@ and more.
 | more | "Say again, Captain?" if the key was held, or nothing | the same |
 
 What cannot be taken back: a shot, the shields lowered, condition green, words to somebody on the channel, an order to
-another ship. The question is answered with "yes" or "no", said or pressed, and forgotten after ten seconds. A new order
-takes its place.
+another ship or something asked of her. A question about a shot says whom it is at, if that was said. It is answered with
+"yes" or "no", said or pressed, and forgotten after ten seconds; a new order takes its place, and in another ship (the
+shuttle is one) it is not asked any more. A "yes" that is said has to be as clear as the order itself would have had to be.
 
 When it listens all the time, talk in the room is passed over without a word. Now and then somebody will say an order without
 meaning one; that is why the button is there, and why holding a key is the better choice in company.
@@ -71,8 +75,9 @@ Of 240 lines of talk none was done, and one was asked about. (What was done wron
 "stop the scan", and across the room a turn of one degree and one of ten.)
 
 **These are voices made by a computer.** Nobody's own voice has been tried yet, nor an accent, nor a voice that illness has
-changed, and those are the ones that matter. What is wrong with them will be seen in the log: `Voice: "raise shields", off by
-1.2: done`.
+changed, and those are the ones that matter. What was made of them can be had in the log, with `log LogSlonkVoice verbose` in
+the console: `"raise shields", off by 1.2: done`. Without that the log has only the orders that were carried out, as it has
+those that were clicked.
 
 ## 4. Trying it
 
@@ -82,14 +87,19 @@ changed, and those are the ones that matter. What is wrong with them will be see
 - `ship voice off | held | always`, and `ship voice play <file.wav>`: a recording, as if it had just been said.
 - `SLONK_VOICE_TRIAL=<folder>` before the tests: `Slonk.Voice.Net` then hears every recording in it that is named in its
   `trial.txt` (`file.wav|what is said`, or nothing after the bar for talk that is no order) and writes `heard.txt` beside them.
+  Without it no test puts a real voice through the net: run it after any change to the net, its list or the bands.
 - `-NoMicrophone` on the command line keeps it shut, whatever the settings say.
 
 ## 5. The net
 
 `unreal/Content/Slonk/Voice/orders.onnx` (46 MB) and `orders.txt`, its list of pieces. It is `stt_en_conformer_ctc_small` by
 NVIDIA, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), converted to ONNX and quantized to 8 bits by the
-[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) project. It runs on Windows, Linux and the Mac through the engine's
-NNERuntimeORT plugin. (On a Mac the system asks once whether the game may listen. We have not tried it there.)
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) project. The engine's NNERuntimeORT plugin runs it on Windows, Linux and
+the Mac.
+
+Only Windows has been tried. On a Mac a program has to say in its Info.plist why it wants to listen
+(`NSMicrophoneUsageDescription`): the engine's editor does, and a packaged game would have to be given a line of its own. For
+Linux the engine has no microphone at all.
 
 ## 6. Still to come
 

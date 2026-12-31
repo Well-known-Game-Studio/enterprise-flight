@@ -14,6 +14,7 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "FlightDisplay.h"
 #include "LcarsTheme.h"
 #include "LcarsWidgets.h"
 #include "Misc/App.h"
@@ -25,22 +26,24 @@ using EIs = FVoiceReadout::EIs;
 
 namespace VoiceFace
 {
-	static constexpr float Edge = 28.f, ButtonW = 88.f, Seam = 4.f;
-	static FString Line(const FVoiceReadout& R)
+	static constexpr float ButtonW = 88.f, Seam = 4.f;
+}
+
+FString UVoiceStrip::Written(const FVoiceReadout& R) const
+{
+	const bool bLittle = Wide < Broad - 20.f;
+	switch (R.Is)
 	{
-		switch (R.Is)
-		{
-		case EIs::Deaf: return R.Words;
-		case EIs::Early: return TEXT("Getting ready");
-		case EIs::Rests: return TEXT("Hold or touch it, or Left Ctrl, and speak");
-		case EIs::Listens: return TEXT("Listening");
-		case EIs::Speaks: return TEXT("Listening");
-		case EIs::Thinks: return TEXT("...");
-		case EIs::Heard: return FString::Printf(TEXT("\u201c%s\u201d"), *R.Words);
-		case EIs::Asks: return FString::Printf(TEXT("Did you say \u201c%s\u201d?"), *R.Words);
-		case EIs::Muted: return TEXT("Not listening");
-		default: return R.Words;
-		}
+	case EIs::Deaf: return bLittle && R.Words.Contains(TEXT(".")) ? R.Words.Left(R.Words.Find(TEXT("."))) : R.Words;
+	case EIs::Early: return TEXT("Getting ready");
+	case EIs::Rests: return bLittle ? TEXT("Hold it, and speak") : bPanel ? TEXT("Hold or touch it, and speak") : TEXT("Hold or touch it, or Left Ctrl, and speak");
+	case EIs::Listens: return TEXT("Listening");
+	case EIs::Speaks: return TEXT("Listening");
+	case EIs::Thinks: return TEXT("...");
+	case EIs::Heard: return bLittle ? R.Words : FString::Printf(TEXT("\u201c%s\u201d"), *R.Words);
+	case EIs::Asks: return FString::Printf(TEXT("Did you say \u201c%s\u201d?"), *R.Words);
+	case EIs::Muted: return TEXT("Not listening");
+	default: return R.Words;
 	}
 }
 
@@ -86,6 +89,25 @@ bool UVoiceStrip::Initialize()
 void UVoiceStrip::Down() { if (UCaptainsVoice* V = Voice()) { V->Press(true); } }
 void UVoiceStrip::Up() { if (UCaptainsVoice* V = Voice()) { V->Release(); } }
 bool UVoiceStrip::IsShown() const { return Root && Root->GetVisibility() != ESlateVisibility::Collapsed; }
+bool UVoiceStrip::Covers(const FVector2D& Window, FSlateRect& Out) const
+{
+	if (!IsShown() || !Whole) { return false; }
+	const float At = (float)Window.X * 0.5f + Mid, Foot = (float)Window.Y - Edge, Tall = FMath::Max((float)Whole->GetDesiredSize().Y, High);
+	Out = FSlateRect(At - Wide * 0.5f, Foot - Tall, At + Wide * 0.5f, Foot); return true;
+}
+
+const UWidget* UVoiceStrip::WholeWidget() const { return Whole; }
+
+void UVoiceStrip::Stand(const FVector2D& Window, bool bUnder)
+{
+	if (!Whole || Window.X < 1.0) { return; }
+	const float W = (float)Window.X, From = UFlightDisplay::SaidTo + 12.f, To = W - UFlightDisplay::MapEdge - UFlightDisplay::MapW - UFlightDisplay::TabsW - UFlightDisplay::TabsGap - 12.f;
+	// (Under a panel there is neither of those, and the frame of one leaves some forty units at the foot.)
+	const float NewWide = bUnder ? Broad : FMath::Clamp(To - From, Narrow, Broad), NewMid = bUnder ? 0.f : FMath::Max(FMath::Min(W * 0.5f, To - NewWide * 0.5f), From + NewWide * 0.5f) - W * 0.5f, NewEdge = bUnder ? 5.f : 28.f;
+	if (NewWide == Wide && NewMid == Mid && NewEdge == Edge && bUnder == bPanel) { return; }
+	Wide = NewWide; Mid = NewMid; Edge = NewEdge; bPanel = bUnder; Whole->SetWidthOverride(Wide); Question->SetWrapTextAt(Wide - 30.f);
+	if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(Whole->Slot)) { S->SetPosition(FVector2D(Mid, -Edge)); }
+}
 
 void UVoiceStrip::Show(const FVoiceReadout& Now)
 {
@@ -93,7 +115,7 @@ void UVoiceStrip::Show(const FVoiceReadout& Now)
 	Is = Now; const ESlateVisibility Vis = Now.Is == EIs::Away ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible;
 	if (Root->GetVisibility() != Vis) { Root->SetVisibility(Vis); }
 	if (Now.Is == EIs::Away) { return; }
-	const FText Line = FText::FromString(VoiceFace::Line(Now)); UTextBlock* To = Now.Is == EIs::Asks ? Question : Words; if (!To->GetText().EqualTo(Line)) { To->SetText(Line); }
+	const FText Line = FText::FromString(Written(Now)); UTextBlock* To = Now.Is == EIs::Asks ? Question : Words; if (!To->GetText().EqualTo(Line)) { To->SetText(Line); }
 	const bool bAsks = Now.Is == EIs::Asks, bOn = Now.Is == EIs::Listens || Now.Is == EIs::Speaks, bDull = Now.Is == EIs::Deaf || Now.Is == EIs::Early || Now.Is == EIs::Muted;
 	Words->SetColorAndOpacity(FSlateColor(Now.Is == EIs::Heard ? Sky : Now.Is == EIs::Again ? Gold : Now.Is == EIs::Deaf ? Alarm : bOn ? Ink : Dim));
 	Speak->SetBase(Now.Is == EIs::Speaks ? Orange : bDull ? Darker(Lilac, 0.4f) : bOn ? Gold : Peach);
@@ -105,7 +127,7 @@ void UVoiceStrip::Advance(float Dt)
 {
 	if (!IsShown()) { return; }
 	const bool bOn = Is.Is == EIs::Listens || Is.Is == EIs::Speaks; const float To = bOn ? Is.Level : 0.f;
-	Bar = FMath::FInterpTo(Bar, To, Dt, 18.f); Level->SetWidthOverride(FMath::Max(1.f, Bar * (Broad - VoiceFace::ButtonW - VoiceFace::Seam - High))); LevelInk->SetRenderOpacity(bOn ? 1.f : 0.f);
+	Bar = FMath::FInterpTo(Bar, To, Dt, 18.f); Level->SetWidthOverride(FMath::Max(1.f, Bar * (Wide - VoiceFace::ButtonW - VoiceFace::Seam - High))); LevelInk->SetRenderOpacity(bOn ? 1.f : 0.f);
 	AdvanceButtons(Dt);
 }
 
@@ -113,7 +135,7 @@ void UVoiceStrip::NativeTick(const FGeometry& Geometry, float Dt)
 {
 	Super::NativeTick(Geometry, Dt);
 	const AStarshipPlayerController* PC = Player(); const AStarshipHUD* H = Hud(); const USlonkUIRoot* UI = PC ? PC->GetUIRoot() : nullptr; const UCaptainsVoice* V = Voice();
-	// (It stays when the rest of the display is put away: somebody who speaks has to see what was made of it. Under a panel there is no room for it.)
-	if (V) { Show(H && !H->IsLoading() && !(UI && UI->IsMenuOpen()) ? V->Read() : FVoiceReadout()); }
+	// (It stays when the rest of the display is put away, and under a panel: who is listened to has to see it, and what was made of it.)
+	if (V) { Stand(FVector2D(Geometry.GetLocalSize()), UI && UI->IsMenuOpen()); Show(H && !H->IsLoading() ? V->Read() : FVoiceReadout()); }
 	Advance((float)FMath::Min(FApp::GetDeltaTime(), 0.1));
 }

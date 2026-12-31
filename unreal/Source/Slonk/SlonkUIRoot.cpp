@@ -43,7 +43,7 @@ void USlonkUIRoot::MakeStacks()
 	Corner = CreateWidget<UCornerDisplay>(this, UCornerDisplay::StaticClass());
 	Strip = CreateWidget<UVoiceStrip>(this, UVoiceStrip::StaticClass());
 	Orders = CreateWidget<UOrderList>(this, UOrderList::StaticClass());
-	for (UWidget* W : { (UWidget*)Pointer, (UWidget*)Flight, (UWidget*)Corner, (UWidget*)Strip, (UWidget*)Orders })
+	for (UWidget* W : { (UWidget*)Pointer, (UWidget*)Flight, (UWidget*)Corner, (UWidget*)Orders })
 	{
 		if (UOverlaySlot* S = W ? Root->AddChildToOverlay(W) : nullptr) { S->SetHorizontalAlignment(HAlign_Fill); S->SetVerticalAlignment(VAlign_Fill); }
 	}
@@ -56,6 +56,8 @@ void USlonkUIRoot::MakeStacks()
 	{
 		if (UOverlaySlot* S = Root->AddChildToOverlay(W)) { S->SetHorizontalAlignment(HAlign_Fill); S->SetVerticalAlignment(VAlign_Fill); }
 	}
+	// Over them all: while somebody is listened to it is there to be seen.
+	if (UOverlaySlot* S = Strip ? Root->AddChildToOverlay(Strip) : nullptr) { S->SetHorizontalAlignment(HAlign_Fill); S->SetVerticalAlignment(VAlign_Fill); }
 	BuiltFace = (int32)Lcars::GetTypeface(); BuiltCrowd = ULcarsPanel::Crowd();
 }
 

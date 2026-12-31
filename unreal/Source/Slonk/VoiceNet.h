@@ -20,6 +20,9 @@ namespace SlonkEar
 		bool IsReady() const { return bReady; }
 		/** It could not be made ready, and will not be. */
 		bool HasFailed() const { return bFailed; }
+		/** No more of it: what is being done with it is waited for, and what there is of it goes, for when the game ends the runner is gone
+		 *  before the last of the threads that may have it is. */
+		void Finish();
 		/** Waits for it; for tests. */
 		bool Wait(double Seconds = 20.0) const;
 		const FPieces& Pieces() const { return Its; }
@@ -32,6 +35,6 @@ namespace SlonkEar
 		TSharedPtr<UE::NNE::IModelInstanceCPU> Running;
 		TArray<int32> InputOrder;
 		FCriticalSection One;
-		std::atomic<bool> bReady = false, bFailed = false;
+		std::atomic<bool> bReady = false, bFailed = false, bOver = false;
 	};
 }

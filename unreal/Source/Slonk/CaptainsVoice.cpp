@@ -18,6 +18,7 @@
 
 using namespace SlonkEar;
 using EIs = FVoiceReadout::EIs;
+DEFINE_LOG_CATEGORY(LogSlonkVoice);
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The microphone
@@ -26,15 +27,15 @@ using EIs = FVoiceReadout::EIs;
 class UCaptainsVoice::FMicrophone
 {
 public:
-	~FMicrophone() { if (Its.IsStreamOpen()) { Its.AbortStream(); } }
+	~FMicrophone() { Stop(); if (Its.IsStreamOpen()) { Its.CloseStream(); } }
 	bool IsOn() const { return bOn; }
-	/** (One that was pulled out, or is the system's no longer, is looked for once more.) */
+	/** (Where it cannot be begun, or gives nothing any more, for it was pulled out, there has to be another of these: one that has stopped
+	 *  for good says of itself that it goes on.) */
 	bool Start()
 	{
 		if (bOn) { return true; }
 		{ FScopeLock Lock(&Shared->Lock); Shared->Raw.Reset(); }
-		if (Its.IsStreamOpen() && Its.StartStream()) { return bOn = true; }
-		if (Its.IsStreamOpen()) { Its.AbortStream(); }
+		if (Its.IsStreamOpen()) { return bOn = Its.StartStream(); }
 		// (What it gives comes on a thread of its own, which may be there a little longer than we are.)
 		Audio::FOnAudioCaptureFunction Takes = [To = Shared](const void* In, int32 Frames, int32 Channels, int32 SampleRate, double, bool)
 		{
@@ -69,11 +70,20 @@ UCaptainsVoice::UCaptainsVoice()
 	PrimaryComponentTick.bCanEverTick = true;
 }
 
-void UCaptainsVoice::EndPlay(const EEndPlayReason::Type Why) { Microphone.Reset(); Super::EndPlay(Why); }
+void UCaptainsVoice::EndPlay(const EEndPlayReason::Type Why)
+{
+	Microphone.Reset(); Drop(); if (Net) { Net->Finish(); } Super::EndPlay(Why);
+}
 
 AStarshipPawn* UCaptainsVoice::Ship() const { const APlayerController* PC = Cast<APlayerController>(GetOwner()); return StandInShip.IsValid() ? StandInShip.Get() : PC ? Cast<AStarshipPawn>(PC->GetPawn()) : nullptr; }
 
 void UCaptainsVoice::StandIn(AStarshipPawn* Of, EVoiceOrders InHow) { StandInShip = Of; StandInHow = InHow; }
+
+void UCaptainsVoice::Drop() { ++Turn; Turns = FTurns(); bHeld = false; Asked.Reset(); Waiting.Reset(); NextLook = 0.0; ShownTill = 0.0; }
+
+bool UCaptainsVoice::Same() { AStarshipPawn* Us = Ship(); if (Us == Spoken.Get()) { return true; } const bool bFirst = Spoken.IsExplicitlyNull(); Spoken = Us; if (!bFirst) { Drop(); Playing.Reset(); } return bFirst; }
+
+bool UCaptainsVoice::Here() const { return StandInShip.IsValid() ? bStandInHere : FApp::IsUnattended() || FApp::HasFocus(); }
 
 EVoiceOrders UCaptainsVoice::How() const
 {
@@ -85,8 +95,9 @@ EVoiceOrders UCaptainsVoice::How() const
 void UCaptainsVoice::Press(bool bButton)
 {
 	const EVoiceOrders As = How(); if (As == EVoiceOrders::Off || bHeld) { return; }
-	if (bButton && As == EVoiceOrders::Always) { bMuted = !bMuted; Settle(); return; }
-	bHeld = true; HeldSince = FPlatformTime::Seconds(); bMicFailed = false; NextLook = 0.0; Turns.Set(FTurns::EMode::Held);
+	// (Where there was no microphone, to press it is to look again.)
+	MicAgain = 0.0; if (bButton && As == EVoiceOrders::Always) { if (bMicFailed && !bMuted) { return; } bMuted = !bMuted; Drop(); Settle(); return; }
+	bHeld = true; HeldSince = FPlatformTime::Seconds(); NextLook = 0.0; Turns.Set(FTurns::EMode::Held);
 }
 
 void UCaptainsVoice::Release()
@@ -108,8 +119,10 @@ void UCaptainsVoice::TickComponent(float Dt, ELevelTick TickType, FActorComponen
 	AStarshipPawn* Us = Ship(); const AStarshipHUD* Hud = Us ? Us->PlayerHUD() : nullptr;
 	if (How() == EVoiceOrders::Off || !Us || (Hud && Hud->IsLoading()))
 	{
-		if (Turns.Wants()) { bHeld = false; Turns = FTurns(); } if (Microphone) { Microphone->Stop(); } Asked.Reset(); Waiting.Reset(); Playing.Reset(); return;
+		Drop(); if (Microphone) { Microphone->Stop(); } Playing.Reset(); Spoken = Us; return;
 	}
+	// Another ship, or the captain at something else, in another window: what was begun here is not gone on with there, or after that.
+	Same(); const bool bHere = Here(); if (bWasHere && !bHere) { Drop(); } bWasHere = bHere;
 	if (!Net) { Net = FNet::Load(); if (!Net) { bNoNet = true; Net = MakeShared<FNet>(); } }
 	bNoNet |= Net->HasFailed(); if (!Net->IsReady()) { return; }
 	if (bHeld && FPlatformTime::Seconds() - HeldSince > 20.0) { Release(); }
@@ -130,23 +143,24 @@ void UCaptainsVoice::Listen(float Dt)
 	}
 	else
 	{
-		static const bool bNone = FParse::Param(FCommandLine::Get(), TEXT("NoMicrophone")) || FApp::IsUnattended() || GIsAutomationTesting;
+		static const bool bNever = FParse::Param(FCommandLine::Get(), TEXT("NoMicrophone")) || FApp::IsUnattended(); const double Now = FPlatformTime::Seconds();
 		// (Not while the captain is at something else, in another window: what is said then is said to somebody else.)
-		const bool bWants = Turns.Wants() && !bNone && !bMicFailed && FApp::HasFocus();
+		const bool bWants = Turns.Wants() && !bNever && !GIsAutomationTesting && Here() && Now >= MicAgain;
 		if (bWants && !Microphone) { Microphone = MakeShared<FMicrophone>(); }
-		if (bWants && !Microphone->IsOn())
-		{
-			ToRate = FToRate(); if (!Microphone->Start()) { bMicFailed = true; UE_LOG(LogTemp, Warning, TEXT("Voice: there is no microphone that can be opened.")); }
-		}
+		// (Looked for again every few seconds, for there may be nobody who can press anything.)
+		auto Lost = [&](const TCHAR* Why) { if (!bMicFailed) { UE_LOG(LogSlonkVoice, Warning, TEXT("%s"), Why); } bMicFailed = true; MicAgain = Now + 5.0; Microphone.Reset(); };
+		if (bWants && !Microphone->IsOn()) { ToRate = FToRate(); GaveAt = Now; if (!Microphone->Start()) { Lost(TEXT("There is no microphone that can be opened.")); } }
 		else if (!bWants && Microphone && Microphone->IsOn()) { Microphone->Stop(); }
 		if (Microphone && Microphone->IsOn())
 		{
 			int32 Its = 0, Channels = 0; Microphone->Take(Raw, Its, Channels);
-			if (Raw.Num() > 0) { if (!ToRate.IsStarted()) { ToRate.Start(Its, Channels); } ToRate.Add(Raw, At16); }
+			if (Raw.Num() > 0) { bMicFailed = false; GaveAt = Now; if (!ToRate.IsStarted()) { ToRate.Start(Its, Channels); } ToRate.Add(Raw, At16); }
+			// (One that was pulled out says nothing of it, and gives nothing. Some take a second or two to begin.)
+			else if (Now - GaveAt > 4.0) { Lost(TEXT("The microphone gives nothing any more.")); }
 		}
 	}
 	Turns.Add(At16);
-	FSaid One; while (Turns.Take(One.Sound, One.bCalled)) { Waiting.Add(MoveTemp(One)); One = FSaid(); if (Waiting.Num() > 4) { Waiting.RemoveAt(0); } }
+	FSaid One; while (Turns.Take(One.Sound, One.bCalled)) { One.Began = FPlatformTime::Seconds() - (double)One.Sound.Num() / Rate + 0.4; Waiting.Add(MoveTemp(One)); One = FSaid(); if (Waiting.Num() > 4) { Waiting.RemoveAt(0); } }
 }
 
 /** Who and what there is to be spoken of, looked at again now and then; when it has changed the ear is told, aside. */
@@ -169,12 +183,12 @@ void UCaptainsVoice::Next()
 {
 	if (bHearing || bMaking || !Graph || Waiting.Num() == 0) { return; }
 	FSaid One = MoveTemp(Waiting[0]); Waiting.RemoveAt(0); bHearing = true;
-	Async(EAsyncExecution::ThreadPool, [Me = TWeakObjectPtr<UCaptainsVoice>(this), G = Graph.ToSharedRef(), One = MoveTemp(One)]
+	Async(EAsyncExecution::ThreadPool, [Me = TWeakObjectPtr<UCaptainsVoice>(this), Of = Turn, G = Graph.ToSharedRef(), One = MoveTemp(One)]
 	{
 		TArray<float> Likely; const double T = FPlatformTime::Seconds(); FHeard H; if (G->Net->Likely(One.Sound, Likely)) { H = SlonkEar::Listen(G->Its, Likely, G->Net->Pieces().Its.Num()); }
-		AsyncTask(ENamedThreads::GameThread, [Me, H, bCalled = One.bCalled, Long = (float)One.Sound.Num() / Rate, Took = FPlatformTime::Seconds() - T]
+		AsyncTask(ENamedThreads::GameThread, [Me, Of, H, bCalled = One.bCalled, Began = One.Began, Long = (float)One.Sound.Num() / Rate, Took = FPlatformTime::Seconds() - T]
 		{
-			if (UCaptainsVoice* V = Me.Get()) { V->bHearing = false; UE_LOG(LogTemp, Verbose, TEXT("Voice: %.1f s, made out in %.0f ms"), Long, Took * 1000.0); V->Made(H, bCalled); }
+			if (UCaptainsVoice* V = Me.Get()) { V->bHearing = false; UE_LOG(LogSlonkVoice, Verbose, TEXT("%.1f s, made out in %.0f ms"), Long, Took * 1000.0); if (V->Turn == Of) { V->Made(H, bCalled, Began); } }
 		});
 	});
 }
@@ -182,24 +196,32 @@ void UCaptainsVoice::Next()
 // ---------------------------------------------------------------------------------------------------------------------
 // What is done with it
 
-void UCaptainsVoice::Made(const FHeard& H, bool bCalled)
+static bool AnyGrave(const TArray<SlonkOrders::FOrder>& All) { for (const SlonkOrders::FOrder& O : All) { if (SlonkOrders::IsGrave(O)) { return true; } } return false; }
+
+void UCaptainsVoice::Made(const FHeard& H, bool bCalled, double Began)
 {
-	AStarshipPawn* Us = Ship(); if (!Us) { return; }
+	AStarshipPawn* Us = Ship(); if (!Us || !Same() || How() == EVoiceOrders::Off) { return; }
 	const FString Words = H.Text();
-	if (Asked.Num() > 0 && (Words == TEXT("yes") || Words == TEXT("no")) && H.Off() < 9.f) { Answer(Words == TEXT("yes")); return; }
-	TArray<SlonkOrders::FOrder> All; const bool bRead = !Words.IsEmpty() && SlonkOrders::ReadAll(*Us, Words, All); bool bGrave = false; for (const SlonkOrders::FOrder& O : All) { bGrave |= SlonkOrders::IsGrave(O); }
+	if (Asked.Num() > 0 && (Words == TEXT("yes") || Words == TEXT("no")))
+	{
+		// (A yes has to be as sure as the order would have had to be, and to have been said since it was asked. A no costs nothing.)
+		const bool bYes = Words == TEXT("yes"); const EMade Is = Weigh(H.Off(), true, true, bYes && AnyGrave(Asked), bCalled);
+		if (Began >= AskedAt && (Is == EMade::Give || (!bYes && Is == EMade::Ask))) { Answer(bYes); } else if (bCalled) { ShownTill = FMath::Max(ShownTill, FPlatformTime::Seconds() + 5.0); }
+		return;
+	}
+	TArray<SlonkOrders::FOrder> All; const bool bRead = !Words.IsEmpty() && SlonkOrders::ReadAll(*Us, Words, All), bGrave = AnyGrave(All);
 	const EMade Do = Weigh(H.Off(), !Words.IsEmpty(), bRead, bGrave, bCalled); const FString Its = bRead ? SlonkOrders::SayAll(*Us, All) : Words;
-	UE_LOG(LogTemp, Log, TEXT("Voice: \"%s\", off by %.1f: %s"), *Words, H.Off(), Do == EMade::Give ? TEXT("done") : Do == EMade::Ask ? TEXT("asked about") : Do == EMade::Again ? TEXT("asked for again") : TEXT("nothing to us"));
+	UE_LOG(LogSlonkVoice, Verbose, TEXT("\"%s\", off by %.1f: %s"), *Words, H.Off(), Do == EMade::Give ? TEXT("done") : Do == EMade::Ask ? TEXT("asked about") : Do == EMade::Again ? TEXT("asked for again") : TEXT("nothing to us"));
 	if (Do == EMade::Nothing) { return; }
 	if (Asked.Num() > 0) { Asked.Reset(); NextLook = 0.0; }
 	if (Do == EMade::Again) { Show(EIs::Again, TEXT("Say again, Captain?"), 3.f); return; }
-	if (Do == EMade::Ask) { Asked = MoveTemp(All); NextLook = 0.0; Show(EIs::Asks, Its, 10.f); return; }
+	if (Do == EMade::Ask) { Asked = MoveTemp(All); AskedAt = FPlatformTime::Seconds(); NextLook = 0.0; Show(EIs::Asks, Its, AskFor); return; }
 	Show(EIs::Heard, Its, 4.f); SlonkOrders::Hear(*Us, Words);
 }
 
 void UCaptainsVoice::Answer(bool bYes)
 {
-	AStarshipPawn* Us = Ship(); const TArray<SlonkOrders::FOrder> All = MoveTemp(Asked); Asked.Reset(); NextLook = 0.0; if (!Us || All.Num() == 0) { return; }
+	AStarshipPawn* Us = Ship(); if (!Same()) { return; } const TArray<SlonkOrders::FOrder> All = MoveTemp(Asked); Asked.Reset(); NextLook = 0.0; if (!Us || All.Num() == 0) { return; }
 	if (!bYes) { Show(EIs::Again, TEXT("Say again, Captain?"), 3.f); return; }
 	Show(EIs::Heard, SlonkOrders::SayAll(*Us, All), 4.f); for (const SlonkOrders::FOrder& O : All) { SlonkOrders::Give(*Us, O); }
 }

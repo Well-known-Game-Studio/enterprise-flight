@@ -29,7 +29,7 @@ namespace FlightFace
 	static constexpr float EdgeX = 28.f, EdgeY = 24.f, Seam = 5.f;
 	static constexpr float RailW = 78.f, BodyW = 356.f, LabelW = 86.f, BarsW = 118.f, PadX = 12.f;
 	static constexpr float RailR = 62.f, BodyR = 232.f, LabelR = 72.f;
-	static constexpr float MessageW_ = 620.f, MessageRoom = 170.f;
+	static constexpr float MessageW_ = UFlightDisplay::SaidTo - EdgeX, MessageRoom = 170.f;
 	static constexpr int32 Cells = 40, RecentLines = 6;
 	static const FLinearColor Glass = FLinearColor(Lcars::Panel.R, Lcars::Panel.G, Lcars::Panel.B, 0.62f);
 

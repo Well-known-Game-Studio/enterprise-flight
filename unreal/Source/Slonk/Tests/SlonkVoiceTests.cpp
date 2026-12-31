@@ -109,7 +109,7 @@ bool FSlonkVoiceSayingsTest::RunTest(const FString&)
 	double Longest = 0.0; for (const auto& L : All)
 	{
 		const TArray<float> Likely = Clear(P, L.Said); T = FPlatformTime::Seconds(); const SlonkEar::FHeard H = SlonkEar::Listen(S, Likely, P.Its.Num()); const double Took = FPlatformTime::Seconds() - T; Longest = FMath::Max(Longest, Took / FMath::Max(1, H.Steps));
-		TArray<FOrder> Heard, Written; ReadAll(Us, H.Text(), Heard); ReadAll(Us, L.Written, Written); TestEqual(*FString::Printf(TEXT("\"%s\", heard as \"%s\" (off by %.1f)"), L.Said, *H.Text(), H.Off()), Ids(Heard), Ids(Written));
+		TArray<FOrder> Heard, Written; ReadAll(Us, H.Text(), Heard); ReadAll(Us, L.Written, Written); TestEqual(*FString::Printf(TEXT("\"%s\", heard as \"%s\" (off by %.1f)"), L.Said, *H.Text(), H.Off()), Ids(Heard), Ids(Written)); TestEqual(*FString::Printf(TEXT("\"%s\" is an order, or a word to somebody of danger, and none"), L.Said), Written.Num() > 0, !FString(L.Said).StartsWith(TEXT("warn")));
 	}
 	AddInfo(FString::Printf(TEXT("At the most %.2f ms for 40 ms of sound"), Longest * 1000.0));
 	for (const TCHAR* Talk : { TEXT(""), TEXT("good morning captain"), TEXT("what was that") }) { const SlonkEar::FHeard H = SlonkEar::Listen(S, Clear(P, Talk), P.Its.Num()); TestTrue(*FString::Printf(TEXT("\"%s\" is known, and nothing"), Talk), H.Text().IsEmpty() && H.Off() < 3.f); }
@@ -187,6 +187,7 @@ bool FSlonkVoiceTurnsTest::RunTest(const FString&)
 	{ TArray<float> X; Room(X, 12.0, -30.0); FTurns T; T.Set(FTurns::EMode::Open); TestEqual(TEXT("A loud room, and nobody in it"), Run(T, X).Long.Num(), 0); TestTrue(TEXT("It is still listened to"), T.Wants()); TArray<float> Y; Voice(Y, 1.0, -8.0); Room(Y, 1.5, -30.0); TestEqual(TEXT("and somebody loud"), Run(T, Y).Long.Num(), 1); }
 	{ TArray<float> X; Room(X, 3.0, -60.0); Room(X, 9.0, -35.0); FTurns T; T.Set(FTurns::EMode::Open); TestEqual(TEXT("A room that gets loud"), Run(T, X).Long.Num(), 0); }
 	{ TArray<float> X; Room(X, 1.0, -60.0); Voice(X, 1.0, -22.0); Room(X, 1.0, -60.0); Voice(X, 1.0, -22.0); Room(X, 1.0, -60.0); FTurns T; T.Set(FTurns::EMode::Once); const FGot G = Run(T, X); TestTrue(TEXT("The next thing that is said, and no other; it was meant for us"), G.Long.Num() == 1 && G.Called[0]); TestFalse(TEXT("Then it is over"), T.Wants()); }
+	{ TArray<float> X; Room(X, 1.0, -60.0); for (int32 i = 0; i < 24; ++i) { Voice(X, 1.0, -22.0); } FTurns T; T.Set(FTurns::EMode::Once); Run(T, X); TestFalse(TEXT("Only touched, and somebody who never ends: nor does it go on for ever"), T.Wants()); }
 	{ TArray<float> X; Room(X, 7.5, -60.0); FTurns T; T.Set(FTurns::EMode::Once); TestEqual(TEXT("Nobody says anything"), Run(T, X).Long.Num(), 0); TestFalse(TEXT("It does not wait for ever"), T.Wants()); }
 	{
 		TArray<float> X; Voice(X, 1.0, -45.0); FTurns T; T.Set(FTurns::EMode::Held); TestEqual(TEXT("Held: not before it is let go"), Run(T, X).Long.Num(), 0); TestTrue(TEXT("somebody speaks"), T.IsSpeaking()); T.Set(FTurns::EMode::Closed); TestTrue(TEXT("The end of the word is still to come"), T.Wants());
@@ -233,8 +234,23 @@ bool FSlonkVoiceBridgeTest::RunTest(const FString&)
 	V.Made(Heard(TEXT("ahead one half impulse"), 13.f), true); V.Answer(true); TestNearlyEqual(TEXT("The button is as good as the word"), (float)Us.Movement->Throttle, 0.5f, 0.01f); V.Answer(true); V.Made(Heard(TEXT("yes"), 1.f), true); TestNearlyEqual(TEXT("A yes to nothing"), (float)Us.Movement->Throttle, 0.5f, 0.01f);
 	V.Made(Heard(TEXT("ahead one quarter impulse"), 13.f), true); V.Made(Heard(TEXT("all stop"), 1.f), true); TestNearlyEqual(TEXT("Something else instead: that"), (float)Us.Movement->Throttle, 0.f, 0.01f); TestFalse(TEXT("and the other is forgotten"), V.IsAsking());
 	V.Made(Heard(TEXT("ahead one half impulse"), 13.f), true); V.Made(Heard(TEXT("ahead one quarter impulse"), 40.f), false); TestTrue(TEXT("Talk in the room is no answer"), V.IsAsking()); V.Answer(false);
-	// What cannot be taken back wants more.
-	Us.Systems->SetAlert(EAlertState::Red); V.Made(Heard(TEXT("lower the shields"), 6.f), true); TestTrue(TEXT("Not on a guess"), V.IsAsking() && Us.Systems->GetAlert() == EAlertState::Red); V.Answer(false);
+	// What cannot be taken back wants more, and so does the yes to it.
+	Us.Systems->SetAlert(EAlertState::Red); V.Made(Heard(TEXT("lower the shields"), 6.f), true); TestTrue(TEXT("Not on a guess"), V.IsAsking() && Us.Systems->GetAlert() == EAlertState::Red); V.Made(Heard(TEXT("yes"), 6.f), true); TestTrue(TEXT("nor on a yes that may be none"), V.IsAsking() && Us.Systems->GetAlert() == EAlertState::Red);
+	V.Made(Heard(TEXT("yes"), 1.f), true, FPlatformTime::Seconds() - 60.0); TestTrue(TEXT("nor on one that was said before it was asked"), V.IsAsking() && Us.Systems->GetAlert() == EAlertState::Red); V.Made(Heard(TEXT("yes"), 1.f), false); TestTrue(TEXT("but on a yes"), !V.IsAsking() && Us.Systems->GetAlert() == EAlertState::Green);
+	V.Made(Heard(TEXT("fire phasers at the hood"), 10.f), true); TestTrue(TEXT("A shot"), V.IsAsking()); TestTrue(*FString::Printf(TEXT("is asked about with whom it is at: %s"), *V.Read().Words), V.Read().Words.Contains(TEXT("Hood"))); V.Answer(false); TestTrue(TEXT("and with a no nothing is locked"), Us.Weapons->LockedTarget == nullptr);
+	// A question stands for a while, and no longer.
+	V.AskFor = 0.05f; V.Made(Heard(TEXT("ahead one half impulse"), 13.f), true); FPlatformProcess::Sleep(0.1f); M.Goes(); V.Answer(true); TestNearlyEqual(TEXT("A yes that comes too late"), (float)Us.Movement->Throttle, 0.f, 0.01f); V.AskFor = 10.f;
+	// The captain goes to another window: what was half said is not gone on with after that, nor is a question.
+	V.Press(); M.Goes(); FPlatformProcess::Sleep(0.4f); V.Release(); M.Goes(); TestEqual(TEXT("The end of the word is still to come"), Is(), (int32)EIs::Listens); V.bStandInHere = false; M.Goes(); TestEqual(TEXT("Away: no more of it"), Is(), (int32)EIs::Rests); V.bStandInHere = true; M.Goes(); TestEqual(TEXT("nor when the captain is back"), Is(), (int32)EIs::Rests);
+	V.Press(); V.Release(); M.Goes(); TestEqual(TEXT("Touched"), Is(), (int32)EIs::Listens); V.Made(Heard(TEXT("ahead one half impulse"), 13.f), true); V.bStandInHere = false; M.Goes(); V.bStandInHere = true; M.Goes(); TestTrue(TEXT("Away: neither"), Is() == (int32)EIs::Rests && !V.IsAsking());
+	// Into another ship: what was asked in this one is not done by that one.
+	{
+		AStarshipPawn* Other = M.World->SpawnActor<AStarshipPawn>(FVector(0.0, 0.0, 5.0e6), FRotator::ZeroRotator); if (!TestNotNull(TEXT("Another ship"), Other)) { return false; }
+		Other->Movement->SetThrottle(0.0); V.Made(Heard(TEXT("ahead one half impulse"), 13.f), true); TestTrue(TEXT("Asked in this one"), V.IsAsking()); V.StandIn(Other, EVoiceOrders::Held); V.Answer(true); TestNearlyEqual(TEXT("not done by the other"), (float)Other->Movement->Throttle, 0.f, 0.01f); TestFalse(TEXT("and forgotten"), V.IsAsking());
+		V.StandIn(&Us, EVoiceOrders::Held); V.Made(Heard(TEXT("ahead one half impulse"), 1.f), true); TestNearlyEqual(TEXT("nor what was said to the other by this one"), (float)Us.Movement->Throttle, 0.f, 0.01f); M.Goes(); Other->Destroy();
+	}
+	// Switched off while it was being made out.
+	V.StandIn(&Us, EVoiceOrders::Off); V.Made(Heard(TEXT("ahead one half impulse"), 1.f), true); TestNearlyEqual(TEXT("Switched off: nothing"), (float)Us.Movement->Throttle, 0.f, 0.01f); V.StandIn(&Us, EVoiceOrders::Held); M.Goes();
 	// Two at once are asked about together.
 	{ SlonkEar::FHeard H = Heard(TEXT("ahead one half impulse all stop"), 13.f); H.Words[4].bOpens = true; V.Made(H, true); TestEqual(TEXT("Both"), V.Read().Words, FString(TEXT("Ahead half impulse, and all stop"))); V.Answer(false); }
 	V.Made(Heard(TEXT("ahead one half impulse"), 40.f), true); TestEqual(TEXT("Too far off, and meant for us"), Is(), (int32)EIs::Again); TestNearlyEqual(TEXT("nothing is done"), (float)Us.Movement->Throttle, 0.f, 0.01f);
@@ -256,21 +272,24 @@ bool FSlonkVoiceStripTest::RunTest(const FString&)
 {
 	using EIs = FVoiceReadout::EIs; if (!FSlateApplication::IsInitialized()) { return true; }
 	FVoiceStage M(TEXT("SlonkVoiceStrip"), EVoiceOrders::Held); UCaptainsVoice& V = *M.V; M.Till([&] { return V.Read().Is == EIs::Rests; }); const ELcarsTypeface FaceWas = Lcars::GetTypeface();
-	for (const FVector2D& Size : { FVector2D(1920.0, 1080.0), FVector2D(1440.0, 1080.0), FVector2D(2560.0, 1080.0) }) for (const ELcarsTypeface Face : { ELcarsTypeface::Lcars, ELcarsTypeface::Standard })
+	for (const FVector2D& Size : { FVector2D(1920.0, 1080.0), FVector2D(1728.0, 1080.0), FVector2D(1440.0, 1080.0), FVector2D(2560.0, 1080.0) }) for (const ELcarsTypeface Face : { ELcarsTypeface::Lcars, ELcarsTypeface::Standard })
 	{
 		Lcars::SetTypeface(Face); UOrderWidget::StandInShip = M.Us; UVoiceStrip::StandInVoice = nullptr; UVoiceStrip* W = CreateWidget<UVoiceStrip>(M.World, UVoiceStrip::StaticClass()); W->AddToRoot();
 		{
 			const TSharedRef<SVirtualWindow> Window = SNew(SVirtualWindow).Size(Size); Window->SetContent(W->TakeWidget()); FHittestGrid Grid;
 			auto Draw = [&](const FVoiceReadout& R) { for (int32 i = 0; i < 3; ++i) { W->Show(R); W->Advance(0.05f); Window->SlatePrepass(1.f); FSlateWindowElementList Out(Window); Grid.SetHittestArea(FVector2f::ZeroVector, FVector2f(Size)); Grid.Clear(); Window->Paint(FPaintArgs(nullptr, Grid, FVector2f::ZeroVector, 0.0, 0.05f), FGeometry::MakeRoot(Size, FSlateLayoutTransform(1.f)), FSlateRect(FVector2D::ZeroVector, Size), Out, 0, FWidgetStyle(), true); } };
-			const FString On = FString::Printf(TEXT("%.0f wide, %s"), Size.X, Lcars::TypefaceName(Face)); FVoiceReadout R; Draw(R); TestFalse(*(On + TEXT(": not there until it is chosen")), W->IsShown());
+			const FString On = FString::Printf(TEXT("%.0f wide, %s"), Size.X, Lcars::TypefaceName(Face)); FVoiceReadout R; W->Stand(Size, false); Draw(R); TestFalse(*(On + TEXT(": not there until it is chosen")), W->IsShown()); FSlateRect On0; TestFalse(*(On + TEXT(": and takes no room")), W->Covers(Size, On0));
 			for (const EIs As : { EIs::Rests, EIs::Listens, EIs::Speaks, EIs::Thinks, EIs::Heard, EIs::Asks, EIs::Again, EIs::Deaf, EIs::Muted, EIs::Early }) for (const bool bLong : { false, true })
 			{
 				if (bLong && As != EIs::Asks) { continue; }
 				R.Is = As; R.Level = 0.8f; R.Words = As == EIs::Heard || As == EIs::Asks ? (bLong ? TEXT("Reinforce the forward shield, target Contact 2, Klingon D7, and fire phasers") : TEXT("Come to 213 mark 15")) : As == EIs::Deaf ? TEXT("No microphone. Touch it to look again") : TEXT("Say again, Captain?"); Draw(R); TestTrue(*(On + TEXT(": there")), W->IsShown());
-				const FSlateRect Is = W->WholeWidget()->GetCachedGeometry().GetLayoutBoundingRect(); TestNearlyEqual(*(On + TEXT(": in the middle")), (Is.Left + Is.Right) * 0.5f, (float)Size.X * 0.5f, 1.f); TestTrue(*(On + TEXT(": clear of the corner display")), Is.Right < Size.X - UFlightDisplay::MapEdge - UFlightDisplay::MapW - UFlightDisplay::TabsW - UFlightDisplay::TabsGap);
-				const UTextBlock* T = W->WordsText(); TestTrue(*FString::Printf(TEXT("%s: room for \"%s\" (%.0f of %.0f)"), *On, *T->GetText().ToString(), T->GetDesiredSize().X, T->GetCachedGeometry().GetLocalSize().X), T->GetDesiredSize().X <= T->GetCachedGeometry().GetLocalSize().X + 1.f && T->GetDesiredSize().Y <= T->GetCachedGeometry().GetLocalSize().Y + 1.f); if (As == EIs::Asks) { TestEqual(*(On + TEXT(": in as many lines as it needs")), T->GetDesiredSize().Y > 30.f, bLong); }
+				const FSlateRect Is = W->WholeWidget()->GetCachedGeometry().GetLayoutBoundingRect(); FSlateRect Said; TestTrue(*FString::Printf(TEXT("%s: the markers are told of all of it"), *On), W->Covers(Size, Said) && FMath::Abs(Said.Left - Is.Left) < 1.f && FMath::Abs(Said.Right - Is.Right) < 1.f && FMath::Abs(Said.Top - Is.Top) < 1.f && FMath::Abs(Said.Bottom - Is.Bottom) < 1.f); if (Size.X > 1900.0) { TestNearlyEqual(*(On + TEXT(": in the middle")), (Is.Left + Is.Right) * 0.5f, (float)Size.X * 0.5f, 1.f); } TestTrue(*(On + TEXT(": clear of what is said")), Is.Left > UFlightDisplay::SaidTo); TestTrue(*(On + TEXT(": clear of the corner display")), Is.Right < Size.X - UFlightDisplay::MapEdge - UFlightDisplay::MapW - UFlightDisplay::TabsW - UFlightDisplay::TabsGap);
+				const UTextBlock* T = W->WordsText(); TestTrue(*FString::Printf(TEXT("%s: room for \"%s\" (%.0f of %.0f)"), *On, *T->GetText().ToString(), T->GetDesiredSize().X, T->GetCachedGeometry().GetLocalSize().X), T->GetDesiredSize().X <= T->GetCachedGeometry().GetLocalSize().X + 1.f && T->GetDesiredSize().Y <= T->GetCachedGeometry().GetLocalSize().Y + 1.f); if (As == EIs::Asks && Size.X > 1500.0) { TestEqual(*(On + TEXT(": in as many lines as it needs")), T->GetDesiredSize().Y > 30.f, bLong); }
 				int32 Seen = 0; W->EachButton([&](ULcarsButton& B, const FString& Name) { const TSharedPtr<SWidget> S = B.GetCachedWidget(); const FSlateRect At = B.GetCachedGeometry().GetLayoutBoundingRect(); bool bMeets = false; if (S && B.GetParent()->IsVisible()) { for (const FWidgetAndPointer& P : Grid.GetBubblePath(FVector2f((At.Left + At.Right) * 0.5f, (At.Top + At.Bottom) * 0.5f), 0.f, false, INDEX_NONE)) { bMeets |= &P.Widget.Get() == S.Get(); } } Seen += bMeets; }); TestEqual(*(On + TEXT(": buttons to be pressed")), Seen, As == EIs::Asks ? 3 : 1);
 			}
+			// Under a panel: below its frame, which is so high as any of them is, or as much smaller as the window makes it.
+			R.Is = EIs::Rests; W->Stand(Size, true); Draw(R); const FSlateRect Under = W->WholeWidget()->GetCachedGeometry().GetLayoutBoundingRect(); const float Frame = 994.f * (float)FMath::Min(1.0, FMath::Min((Size.X - 24.0) / 1805.0, (Size.Y - 24.0) / 994.0));
+			TestTrue(*FString::Printf(TEXT("%s: under a panel it is below the frame (%.0f, %.0f)"), *On, Under.Top, Under.Bottom), Under.Top > (Size.Y + Frame) * 0.5f && Under.Bottom < Size.Y); TestFalse(*(On + TEXT(": and says nothing of a key that does nothing there")), W->WordsText()->GetText().ToString().Contains(TEXT("Ctrl"))); W->Stand(Size, false);
 			Window->SetContent(SNullWidget::NullWidget);
 		}
 		// What the buttons do.

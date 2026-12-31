@@ -29,6 +29,7 @@ namespace SlonkEar
 			TSharedRef<TArray64<uint8>> Bytes = MakeShared<TArray64<uint8>>(); const bool bThere = FFileHelper::LoadFileToArray(*Bytes, *(Where + TEXT(".onnx")));
 			AsyncTask(ENamedThreads::GameThread, [Net, Runner, Bytes, bThere]
 			{
+				if (Net->bOver) { return; }
 				if (bThere && Runner.IsValid())
 				{
 					TStrongObjectPtr<UNNEModelData> Data(NewObject<UNNEModelData>(GetTransientPackage())); Data->Init(TEXT("onnx"), *Bytes);
@@ -37,6 +38,7 @@ namespace SlonkEar
 				if (!Net->Model) { UE_LOG(LogTemp, Warning, TEXT("No voice orders: the net %s."), bThere ? TEXT("does not run here") : TEXT("is not there")); Net->bFailed = true; return; }
 				Async(EAsyncExecution::ThreadPool, [Net]
 				{
+					FScopeLock Lock(&Net->One); if (Net->bOver) { return; }
 					Net->Running = Net->Model->CreateModelInstanceCPU();
 					if (Net->Running)
 					{
@@ -50,6 +52,8 @@ namespace SlonkEar
 		return Net;
 	}
 
+	void FNet::Finish() { bOver = true; FScopeLock Lock(&One); bReady = false; Running.Reset(); Model.Reset(); }
+
 	bool FNet::Wait(double Seconds) const
 	{
 		const double Till = FPlatformTime::Seconds() + Seconds;
@@ -60,7 +64,7 @@ namespace SlonkEar
 	bool FNet::Likely(TConstArrayView<float> Sound, TArray<float>& Out)
 	{
 		Out.Reset(); if (!bReady) { return false; }
-		TArray<float> In; const int32 Frames = Bands(Sound, In); int64 Long = Frames; FScopeLock Lock(&One);
+		TArray<float> In; const int32 Frames = Bands(Sound, In); int64 Long = Frames; FScopeLock Lock(&One); if (!bReady) { return false; }
 		TArray<FTensorShape, TInlineAllocator<2>> Shapes; TArray<FTensorBindingCPU, TInlineAllocator<2>> Gives;
 		for (int32 i : InputOrder)
 		{
