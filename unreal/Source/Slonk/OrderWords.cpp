@@ -141,15 +141,19 @@ namespace SlonkOrders
 				Add(TEXT("shields.up"), TEXT("raise|activate|hoist [all] shields; shields up|on; [bring|put|get] shields [back] up|on; bring|put|get up shields"));
 				Add(TEXT("shields.down"), TEXT("lower|drop|deactivate [all] shields; shields down|off; bring|put|take shields down; bring|put|take down shields"));
 				Add(TEXT("power.even"), TEXT("balance|even|equalize|equalise [out|up] [all] power; [put|set|return|back] power [back] to normal; normal power"));
+				Add(TEXT("power.port"), TEXT("switch|route|reroute [power to] <sys> to|through|via port [conduit|feed|line]; use port conduit|feed|line for <sys>"));
+				Add(TEXT("power.starboard"), TEXT("switch|route|reroute [power to] <sys> to|through|via starboard [conduit|feed|line]; use starboard conduit|feed|line for <sys>"));
+				Add(TEXT("power.bypass"), TEXT("bypass [damaged|broken] conduits|feeds|lines; reroute [power] around [damaged|broken] conduits|feeds|lines; bypass damage"));
+				Add(TEXT("power.faults"), TEXT("conduit report|status; report [on] conduit damage; report [on] damaged conduits; engineering casualty report"));
 				Add(TEXT("power.route"), TEXT("[divert|transfer|route|reroute|shift|send|put|give] [more|all|full|maximum|extra|all_available|available|main] power from <from> to|into <sys>; reroute|transfer|divert power to <sys> from <from>"));
 				Add(TEXT("power.reserve"), TEXT("[divert|transfer|route|reroute|send|put|give|engage] emergency|auxiliary|reserve power to|into <sys>; put <sys> on emergency|auxiliary|reserve power"));
 				Add(TEXT("power.secure"), TEXT("secure|disengage|disconnect|cancel emergency|auxiliary|reserve power; emergency|auxiliary|reserve power off"));
 				Add(TEXT("power.report"), TEXT("power report; power status; report power [distribution]; report [on] emergency power; battery status"));
 				Add(TEXT("power.to"), TEXT("[divert|transfer|route|reroute|shift|send|put|give] [more|all|full|maximum|extra|all_available|available|main] power to|into <sys>; increase|boost|raise power to|in <sys>; boost <sys>; divert everything to <sys>"));
 				Add(TEXT("repair.auto"), TEXT("automatic repairs; release repair teams; repair as you see fit; repair what|whatever you can|like|see_fit; repair everything"));
-				Add(TEXT("repair.second"), TEXT("[send|assign|dispatch] [repair|damage_control] team two|2 to <sys>; [send|assign|dispatch] second repair team to <sys>"));
+				Add(TEXT("repair.second"), TEXT("[send|assign|dispatch] [repair|damage_control] team two|2 to <sys> [conduit|conduits|feed|feeds]; [send|assign|dispatch] second repair team to <sys>"));
 				Add(TEXT("repair.report"), TEXT("repair report; repair status; report [on] repairs; damage control report"));
-				Add(TEXT("repair.first"), TEXT("[send|assign|dispatch] [repair|damage_control] team one|1 to <sys>; [send|assign|dispatch] repair team to <sys>; repair|fix|mend|see_to <sys> [first]; repair|fix|mend first <sys>; repairs to <sys> [first]; get <sys> [back] working|online|running|up [first|again]"));
+				Add(TEXT("repair.first"), TEXT("[send|assign|dispatch] [repair|damage_control] team one|1 to <sys> [conduit|conduits|feed|feeds]; [send|assign|dispatch] repair team to <sys>; repair|fix|mend|see_to <sys> [conduit|conduits|feed|feeds] [first]; repair|fix|mend first <sys>; repairs to <sys> [first]; get <sys> [back] working|online|running|up [first|again]"));
 				Add(TEXT("report"), TEXT("[damage|status|full|engineering] report; report [in|damage|status]"));
 				Add(TEXT("resupply"), TEXT("resupply; [begin|start] resupply; take on stores|supplies|provisions; take stores|supplies on"));
 

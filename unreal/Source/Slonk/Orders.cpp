@@ -453,6 +453,26 @@ namespace SlonkOrders
 			auto Valid = [](double N) { return N>=0 && N<int32(EShipSystem::Count) && N==FMath::FloorToDouble(N); };
 			return Valid(K.Order.A) && (!K.Order.Is(TEXT("power.route")) || Valid(K.Order.B)) ? FString() : FString(TEXT("Which system, Captain?"));
 		};
+		auto LineOrder = [&](const TCHAR* Id, const TCHAR* Side, int32 Index)
+		{
+			Add(Id,Eng,Side,
+				[Sys,Side](const FAsk& K)
+				{
+					return FString::Printf(TEXT("Switch %s to %s"),*UShipSystemsComponent::SystemName(Sys(K)).ToLower(),*FString(Side).ToLower());
+				},
+				[CheckSystem,Sys,Index](const FAsk& K)
+				{
+					const FString No=CheckSystem(K);
+					return No.IsEmpty() ? K.Us.Systems->CheckConduit(Sys(K),Index) : No;
+				},
+				[Sys,Index](const FAsk& K,FString&) { return K.Us.Systems->SwitchConduit(Sys(K),Index); });
+		};
+		LineOrder(TEXT("power.port"),TEXT("Port"),0);
+		LineOrder(TEXT("power.starboard"),TEXT("Starboard"),1);
+		Add(TEXT("power.bypass"), Eng, TEXT("Bypass"), T(TEXT("Bypass damaged conduits")), Crewed,
+			[](const FAsk& K,FString&) { K.Us.Systems->BypassDamage(); return true; });
+		Add(TEXT("power.faults"), Eng, TEXT("Conduit report"), T(TEXT("Engineering casualty report")), Crewed,
+			[](const FAsk& K,FString&) { K.Us.Systems->Report(EStation::Engineering,K.Us.Systems->ConduitReport()); return true; });
 		Add(TEXT("power.route"), Eng, TEXT("Transfer"),
 			[Sys,Source](const FAsk& K) { return FString::Printf(TEXT("Transfer power from %s to %s"), *UShipSystemsComponent::SystemName(Source(K)).ToLower(), *UShipSystemsComponent::SystemName(Sys(K)).ToLower()); },
 			[CheckSystem,Sys,Source](const FAsk& K)
@@ -486,6 +506,14 @@ namespace SlonkOrders
 					const auto Bus=EShipSystem(I);
 					if (const int32 Team=Systems->WorkingTeam(Bus))
 					{
+						const auto& Pair=Systems->Conduits(Bus);
+						if (Pair.Worst()<Systems->GetSystem(Bus).Integrity)
+						{
+							const int32 Side=Pair.Health[Pair.Active]<1.f ? Pair.Active : 1-Pair.Active;
+							Job[Team-1]=FString::Printf(TEXT("%s %s conduit at %.0f percent"),*UShipSystemsComponent::SystemName(Bus).ToLower(),
+								Side==0 ? TEXT("port") : TEXT("starboard"),Pair.Health[Side]*100.f);
+							continue;
+						}
 						Job[Team-1]=FString::Printf(TEXT("%s at %.0f percent"),*UShipSystemsComponent::SystemName(Bus).ToLower(),Systems->GetSystem(Bus).Integrity*100.f);
 					}
 				}
@@ -497,7 +525,7 @@ namespace SlonkOrders
 			{
 				const FString No=CheckSystem(K);
 				if (!No.IsEmpty()) { return No; }
-				return K.Us.Systems->FeedCapacity(Sys(K))>0.f ? FString() : FString(TEXT("Repair that system first, Captain."));
+				return K.Us.Systems->GetSystem(Sys(K)).Integrity>0.f ? FString() : FString(TEXT("Repair that system first, Captain."));
 			}, [Sys](const FAsk& K, FString&) { K.Us.Systems->DivertPower(Sys(K)); return true; });
 		Add(TEXT("power.even"), Eng, TEXT("Balance the power"), T(TEXT("Balance the power")), Crewed, [](const FAsk& K, FString&) { K.Us.Systems->BalancePower(); return true; });
 		Add(TEXT("repair.first"), Eng, TEXT("Repair"), [Sys](const FAsk& K) { return FString::Printf(TEXT("Repair %s first"), *UShipSystemsComponent::SystemName(Sys(K)).ToLower()); }, CheckSystem, [Sys](const FAsk& K, FString&) { K.Us.Systems->SetRepairPriority(Sys(K)); return true; });

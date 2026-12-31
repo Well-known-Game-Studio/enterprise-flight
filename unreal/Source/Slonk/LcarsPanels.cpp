@@ -36,7 +36,9 @@
 #include "Components/SizeBox.h"
 #include "Components/Border.h"
 #include "Components/BorderSlot.h"
+#include "Components/ButtonSlot.h"
 #include "Components/Button.h"
+#include "Components/RichTextBlock.h"
 #include "Components/TextBlock.h"
 #include "Components/WrapBox.h"
 #include "Components/WrapBoxSlot.h"
@@ -559,12 +561,19 @@ void UScienceLogPanel::FillAside()
 // ---------------------------------------------------------------------------------------------------------------------
 // Engineering
 
+namespace
+{
+	constexpr float EngineeringColumnWidth = 720.f;
+}
+
 void UEngineeringPanel::BuildContent()
 {
 	auto Issue=[this](const TCHAR* Id,int32 To=0,int32 From=0)
 	{
 		if (AStarshipPawn* S=GetShip()) { SlonkOrders::Give(*S,SlonkOrders::FOrder(Id,nullptr,To,From),false); }
 	};
+	AddSidebarButton(TEXT("Bypass damage"), Lcars::Gold, [Issue]() { Issue(TEXT("power.bypass")); });
+	AddSidebarButton(TEXT("Conduit report"), Lcars::Sky, [Issue]() { Issue(TEXT("power.faults")); });
 	AddSidebarButton(TEXT("Balance Power"), Lcars::Tan, [this,Issue]() { PendingSource=INDEX_NONE; Issue(TEXT("power.even")); });
 	AutoRepairButton = AddSidebarButton(TEXT("Auto Repair"), Lcars::Peach, [Issue]() { Issue(TEXT("repair.auto")); });
 	AddSidebarButton(TEXT("Status Report"), Lcars::Lilac, [Issue]() { Issue(TEXT("report")); });
@@ -620,15 +629,60 @@ void UEngineeringPanel::BuildContent()
 				return Team ? Condition+FString::Printf(TEXT("   T%d"),Team) : Condition;
 			}, 133.f, 78.f, Orders);
 	}
-	AddHeading(Left, TEXT("Stores"));
-	auto Store = [&](const TCHAR* Label, TFunction<float(const UShipSystemsComponent&, AStarshipPawn&)> Level, TFunction<FString(const UShipSystemsComponent&, AStarshipPawn&)> Text)
+	// Two horizontal supply rails. Each system has one closed breaker.
+	AddHeading(Left,TEXT("EPS conduits   /   Select a feed"),8.f);
+	const FVector4 Square(0,0,0,0);
+	Put(Left,Sized(Lcars::MakeBlock(WidgetTree,Lcars::Peach,Square),0.f,6.f));
+	auto* Network=WidgetTree->ConstructWidget<UHorizontalBox>();
+	Put(Left,Network);
+	auto* Key=WidgetTree->ConstructWidget<UVerticalBox>();
+	Network->AddChildToHorizontalBox(Sized(Key,100.f));
+	Put(Key,Lcars::MakeText(WidgetTree,TEXT("Port"),16.f,Lcars::Peach),6.f);
+	Put(Key,Lcars::MakeText(WidgetTree,TEXT("Starboard"),16.f,Lcars::Sky),52.f);
+	static const TCHAR* const Labels[]={TEXT("Shields"),TEXT("Phasers"),TEXT("Tubes"),TEXT("Warp"),TEXT("Impulse"),TEXT("Sensors"),TEXT("Life sup.")};
+	static_assert(UE_ARRAY_COUNT(Labels)==int32(EShipSystem::Count));
+	for (int32 I=0; I<Rows.Num(); ++I)
 	{
-		AddGauge(Left, Label, [this, Level](FLinearColor& C) { AStarshipPawn* S = GetShip(); const UShipSystemsComponent* Y = SystemsOf(S); const float F = Y ? Level(*Y, *S) : 0.f; C = F > 0.25f ? Lcars::Periwinkle : Lcars::Gold; return F; },
-			[this, Text]() { AStarshipPawn* S = GetShip(); const UShipSystemsComponent* Y = SystemsOf(S); return Y ? Text(*Y, *S) : FString(); }, 140.f, 130.f);
-	};
-	Store(TEXT("Torpedoes"), [](const UShipSystemsComponent& Y, AStarshipPawn& S) { return S.Weapons && Y.GetStores().TorpedoCapacity > 0 ? (float)S.Weapons->TorpedoesCarried / Y.GetStores().TorpedoCapacity : 0.f; }, [](const UShipSystemsComponent& Y, AStarshipPawn& S) { return FString::Printf(TEXT("%d of %d"), S.Weapons ? S.Weapons->TorpedoesCarried : 0, Y.GetStores().TorpedoCapacity); });
-	Store(TEXT("Spare parts"), [](const UShipSystemsComponent& Y, AStarshipPawn&) { return Y.GetStores().SpareParts; }, [](const UShipSystemsComponent& Y, AStarshipPawn&) { return Percent(Y.GetStores().SpareParts); });
-	Store(TEXT("Medical"), [](const UShipSystemsComponent& Y, AStarshipPawn&) { return Y.GetStores().MedicalSupplies; }, [](const UShipSystemsComponent& Y, AStarshipPawn&) { return Percent(Y.GetStores().MedicalSupplies); });
+		auto* Node=WidgetTree->ConstructWidget<UVerticalBox>();
+		auto* Cell=Network->AddChildToHorizontalBox(Node);
+		Cell->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		Cell->SetPadding(FMargin(4.f,3.f));
+		auto Wire=[&](int32 Side)
+		{
+			auto* Line=Lcars::MakeBlock(WidgetTree,Lcars::Dim,Square);
+			Rows[I].Branch[Side]=Line;
+			Node->AddChildToVerticalBox(Sized(Line,9.f,14.f))->SetHorizontalAlignment(HAlign_Center);
+		};
+		auto Breaker=[&](int32 Side)
+		{
+			auto*& Button=Rows[I].Breakers[Side];
+			auto* Tile=MakePill(TEXT("100%"),FString(),Lcars::Sky,[](){},Square,38.f,0.f,&Button);
+			if (auto* Face=Cast<UButtonSlot>(Button->GetContentSlot())) { Face->SetPadding(FMargin(3.f,0.f,3.f,4.f)); }
+			Button->Label->SetJustification(ETextJustify::Center);
+			const FString Which=Side==0 ? TEXT(" to port") : TEXT(" to starboard");
+			Unbind(Button);
+			Bind(Button,[Issue,I,Side]() { Issue(Side==0 ? TEXT("power.port") : TEXT("power.starboard"),I); },
+				TEXT("Switch ")+UShipSystemsComponent::SystemName(EShipSystem(I))+Which);
+			Put(Node,Tile);
+		};
+		Breaker(0);
+		Wire(0);
+		auto* Name=Lcars::MakeText(WidgetTree,Labels[I],14.f,Lcars::Ink);
+		Name->SetJustification(ETextJustify::Center);
+		Put(Node,Name);
+		Wire(1);
+		Breaker(1);
+	}
+	Put(Left,Sized(Lcars::MakeBlock(WidgetTree,Lcars::Sky,Square),0.f,6.f),0.f,6.f);
+	AddLiveRow(Left,TEXT("Stores"),[this]()
+	{
+		auto* S=GetShip();
+		const auto* Y=SystemsOf(S);
+		if (!Y || !S->Weapons) { return FString(); }
+		const auto& Stores=Y->GetStores();
+		return FString::Printf(TEXT("Torpedoes %d / %d     Parts %s     Medical %s"),S->Weapons->TorpedoesCarried,
+			Stores.TorpedoCapacity,*Percent(Stores.SpareParts),*Percent(Stores.MedicalSupplies));
+	});
 	AddLiveRow(Left, TEXT("Resupply"), [this]()
 	{
 		const UShipSystemsComponent* Y = SystemsOf(GetShip()); if (!Y) { return FString(); }
@@ -636,7 +690,7 @@ void UEngineeringPanel::BuildContent()
 		FString Why; return Y->CanResupply(Why) ? FString(TEXT("A station is alongside")) : Why;
 	});
 
-	UVerticalBox* Right = AddColumn(Columns, 720.f, false);
+	UVerticalBox* Right = AddColumn(Columns, EngineeringColumnWidth, false);
 	AddHeading(Right,TEXT("Power distribution"),0.f);
 	AddLiveRow(Right,TEXT("Route"),[this]()
 	{
@@ -710,6 +764,23 @@ void UEngineeringPanel::Refresh()
 	for (int32 i = 0; i < Rows.Num(); ++i)
 	{
 		const auto Bus=EShipSystem(i);
+		const auto& Pair=Sys->Conduits(Bus);
+		for (int32 Side=0; Side<2; ++Side)
+		{
+			auto* Button=Rows[i].Breakers[Side];
+			const bool bActive=Pair.Active==Side;
+			const float Health=Pair.Health[Side];
+			const auto Rail=Side==0 ? Lcars::Peach : Lcars::Sky;
+			const auto Color=Health<=.25f ? Lcars::Red : Health<1.f ? Lcars::Gold : Rail;
+			Button->SetBase(bActive ? Color : Lcars::Darker(Color,.46f));
+			Rows[i].Branch[Side]->SetBrushColor(bActive ? Color : Lcars::Well);
+			const int32 Value=Health>0.f && Health<1.f ? FMath::Clamp(FMath::RoundToInt(100.f*Health),1,99) : Health>0.f ? 100 : 0;
+			if (Rows[i].Displayed[Side]!=Value)
+			{
+				Rows[i].Displayed[Side]=Value;
+				Button->Label->SetText(FText::FromString(Value==0 ? FString(TEXT("CUT")) : FString::Printf(TEXT("%d%%"),Value)));
+			}
+		}
 		if (Rows[i].PowerButton) { Rows[i].PowerButton->SetBase(Sys->Recipient()==Bus ? Lcars::Orange : PendingSource!=INDEX_NONE ? Lcars::Sky : Quiet); }
 		if (Rows[i].Source) { Rows[i].Source->SetBase(PendingSource==i ? Lcars::Peach : Sys->Donor()==Bus ? Lcars::Orange : Quiet); }
 		if (Rows[i].Reserve) { Rows[i].Reserve->SetBase(Sys->EmergencyLoad()==Bus ? Lcars::Gold : Quiet); }
@@ -719,7 +790,20 @@ void UEngineeringPanel::Refresh()
 	Lcars::SetButtonColor(AutoRepairButton, RepairPriority == EShipSystem::Count && Sys->SecondPriority()==EShipSystem::Count ? Lcars::Orange : Lcars::Peach);
 	FString Why; const bool bCan = Sys->IsResupplying() || Sys->CanResupply(Why);
 	Lcars::SetButtonColor(ResupplyButton, bCan ? Lcars::Periwinkle : Lcars::Darker(Lcars::Periwinkle, 0.55f));
-	if (Sys->GetLogRevision() != LastLogCount) { LastLogCount = Sys->GetLogRevision(); FillBridgeLog(WidgetTree, LogBox, Sys, 40); }
+	if (Sys->GetLogRevision() != LastLogCount)
+	{
+		LastLogCount = Sys->GetLogRevision();
+		FillBridgeLog(WidgetTree, LogBox, Sys, 40);
+		// Newly inserted reports don't have cached geometry until after the
+		// first paint. Reserve the clock, timeline rail and scrollbar now.
+		UWidgetTree::ForWidgetAndChildren(LogBox,[](UWidget* Widget)
+		{
+			if (auto* Body=Cast<URichTextBlock>(Widget))
+			{
+				Body->SetWrapTextAt(EngineeringColumnWidth-88.f-54.f-36.f);
+			}
+		});
+	}
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

@@ -126,6 +126,9 @@ bool FSlonkVoiceSayingsTest::RunTest(const FString&)
 		TEXT("transfer power from phasers to shields"), TEXT("reroute power from shields to phasers"),
 		TEXT("emergency power to life support"), TEXT("secure emergency power"), TEXT("power report"),
 		TEXT("send repair team one to sensors"), TEXT("send repair team two to warp drive"),
+		TEXT("conduit report"), TEXT("engineering casualty report"), TEXT("bypass damaged lines"), TEXT("switch shields to starboard"), TEXT("switch warp drive to port"),
+		TEXT("reroute power around damaged conduits"), TEXT("use starboard feed for sensors"),
+		TEXT("repair shield conduits"), TEXT("send repair team two to warp drive conduits"),
 		TEXT("repair report"), TEXT("automatic repairs") })
 	{
 		const SlonkEar::FHeard H = SlonkEar::Listen(S, Clear(P, Phrase), P.Its.Num());

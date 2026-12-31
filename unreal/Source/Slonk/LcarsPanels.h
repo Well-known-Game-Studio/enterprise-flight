@@ -138,6 +138,9 @@ private:
 		ULcarsButton* Source = nullptr;
 		ULcarsButton* Reserve = nullptr;
 		ULcarsButton* Second = nullptr;
+		ULcarsButton* Breakers[2] = {};
+		UBorder* Branch[2] = {};
+		int32 Displayed[2] = { -1, -1 };
 	};
 	int32 PendingSource = INDEX_NONE;
 	TArray<FSystemRow> Rows;

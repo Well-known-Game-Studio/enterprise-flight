@@ -340,6 +340,12 @@ bool FSlonkUIEngineeringTest::RunTest(const FString&)
 	ULcarsPanel::StandInShip=Us;
 	auto* Panel=S.Open<UEngineeringPanel>();
 	auto* Sys=Us->Systems.Get();
+	Sys->DamageConduit(EShipSystem::Shields,0,.9f);
+	TestTrue(TEXT("operate starboard breaker"),Panel->ClickButton(TEXT("Switch Shields to starboard")) &&
+		Sys->Conduits(EShipSystem::Shields).Active==1);
+	Sys->DamageConduit(EShipSystem::Warp,1,.7f);
+	TestTrue(TEXT("bulk bypass"),Panel->ClickButton(TEXT("Bypass damage")) && Sys->Conduits(EShipSystem::Warp).Active==0);
+	TestTrue(TEXT("report"),Panel->ClickButton(TEXT("Conduit report")) && Sys->GetLog().Last().Text.Contains(TEXT("Warp")));
 	TestTrue(TEXT("select source and load"),Panel->ClickButton(TEXT("Power from Phasers")) &&
 		Panel->ClickButton(TEXT("Power to Shields")) && Sys->Donor()==EShipSystem::Phasers && Sys->Recipient()==EShipSystem::Shields);
 	TestTrue(TEXT("reserve"),Panel->ClickButton(TEXT("Emergency power to Sensors")) && Sys->EmergencyLoad()==EShipSystem::Sensors);

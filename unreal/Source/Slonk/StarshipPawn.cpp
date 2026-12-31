@@ -5170,6 +5170,17 @@ void AStarshipPawn::ProcessDebugCommand()
 		E.HitInfo.ImpactPoint = World;
 		TakeDamage(Arg(4, 60.f), E, nullptr, nullptr);
 	}
+	else if (Op == TEXT("conduithit") && Systems)
+	{
+		// Dev drill: damage a single line without changing the equipment it feeds.
+		EShipSystem Sys;
+		const FString Side=ArgStr(2).ToLower();
+		if (UShipSystemsComponent::ParseSystem(ArgStr(1),Sys) && (Side==TEXT("port") || Side==TEXT("starboard")))
+		{
+			Systems->DamageConduit(Sys,Side==TEXT("port") ? 0 : 1,Arg(3,1.f));
+		}
+		else { ScreenMessage(TEXT("conduithit <system> port|starboard <loss 0..1>"),FColor::Orange); }
+	}
 	else if (Op == TEXT("sysdamage") && Systems)
 	{
 		// Dev: sysdamage <system> <integrity 0..1>

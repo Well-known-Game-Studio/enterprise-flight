@@ -13,18 +13,19 @@ namespace
 	}
 }
 
-// The primary conduit has redundant capacity until half the local hardware
-// is gone. The tie and battery enter downstream of that restriction.
-// Neither restores integrity or allows dead equipment to work.
+// The local regulator still limits damaged hardware. Both the tie
+// and battery connect downstream of the selected distribution line.
 float UShipSystemsComponent::FeedCapacity(EShipSystem System) const
 {
-	return System<NoneAssigned ? FMath::Min(1.f,2.f*GetSystem(System).Integrity) : 0.f;
+	if (System>=NoneAssigned) { return 0.f; }
+	const auto& Pair=Conduits(System);
+	return FMath::Min(Pair.Health[Pair.Active],2.f*GetSystem(System).Integrity);
 }
 
 FString UShipSystemsComponent::CheckTransfer(EShipSystem From, EShipSystem To) const
 {
 	if (From>=NoneAssigned || To>=NoneAssigned || From==To) { return TEXT("Choose two different systems, Captain."); }
-	if (FeedCapacity(To)<=0.f) { return TEXT("Repair the receiving system first, Captain."); }
+	if (GetSystem(To).Integrity<=0.f) { return TEXT("Repair the receiving system first, Captain."); }
 	if (FeedCapacity(From)<=DonorFloor(From)) { return TEXT("That source has no power to spare, Captain."); }
 	return {};
 }
@@ -42,7 +43,7 @@ bool UShipSystemsComponent::TransferPower(EShipSystem From, EShipSystem To)
 
 FString UShipSystemsComponent::CheckReserve(EShipSystem To) const
 {
-	if (To>=NoneAssigned || FeedCapacity(To)<=0.f) { return TEXT("That system needs repairs first, Captain."); }
+	if (To>=NoneAssigned || GetSystem(To).Integrity<=0.f) { return TEXT("That system needs repairs first, Captain."); }
 	if (Battery<=0.f) { return TEXT("The emergency battery is empty, Captain."); }
 	if (To==Auxiliary) { return TEXT("Already on emergency power, Captain."); }
 	if (1.5f-GetSystem(To).Power<.001f) { return TEXT("Already at maximum power, Captain."); }
@@ -72,7 +73,7 @@ void UShipSystemsComponent::UpdatePower(float Seconds)
 	if (FeedTo!=NoneAssigned)
 	{
 		auto& Load=Systems[int32(FeedTo)];
-		if (Load.Power<=0.f || (FeedFrom!=NoneAssigned && FeedCapacity(FeedFrom)<=DonorFloor(FeedFrom)))
+		if (Load.Integrity<=0.f || (FeedFrom!=NoneAssigned && FeedCapacity(FeedFrom)<=DonorFloor(FeedFrom)))
 		{
 			FeedTo=FeedFrom=NoneAssigned;
 			Report(EStation::Engineering,TEXT("Power transfer interrupted. Returning to local feeds."));
@@ -141,4 +142,120 @@ void UShipSystemsComponent::SetSecondPriority(EShipSystem System)
 	TeamTwo=System;
 	AssignTeams();
 	Report(EStation::Engineering,FString::Printf(TEXT("Team two to %s."),*SystemName(System).ToLower()));
+}
+
+namespace
+{
+	const TCHAR* FeedSide(int32 Side) { return Side==0 ? TEXT("port") : TEXT("starboard"); }
+}
+
+void UShipSystemsComponent::RestoreConduits(TConstArrayView<float> Values, uint8 Starboard)
+{
+	// Older saves have no line data. RestoreDamage already initialized normal routing.
+	if (Values.Num()!=2*Systems.Num()) { return; }
+	for (int32 I=0; I<Systems.Num(); ++I)
+	{
+		auto& Pair=Lines[I];
+		for (int32 Side=0; Side<2; ++Side)
+		{
+			const float Value=Values[2*I+Side];
+			Pair.Health[Side]=FMath::IsFinite(Value) ? FMath::Clamp(Value,0.f,1.f) : 0.f;
+		}
+		Pair.Active=(Starboard>>I)&1;
+	}
+	AssignTeams();
+	UpdatePower(0.f);
+}
+
+void UShipSystemsComponent::DamageConduit(EShipSystem System, int32 Side, float Loss)
+{
+	if (System>=NoneAssigned || Side<0 || Side>1 || !FMath::IsFinite(Loss) || Loss<=0.f) { return; }
+	auto& Pair=Lines[int32(System)];
+	float& Line=Pair.Health[Side];
+	const float Before=Line;
+	Line=FMath::Max(0.f,Line-Loss);
+	AssignTeams();
+	UpdatePower(0.f);
+	// Announce threshold crossings, not every pulse in a phaser volley.
+	if ((Before>.75f && Line<=.75f) || (Before>.25f && Line<=.25f) || (Before>0.f && Line==0.f))
+	{
+		const FString Advice=Pair.Active!=Side ? TEXT("Standby line.") :
+			Pair.BestSide()!=Side ? FString::Printf(TEXT("Switch to %s."),FeedSide(1-Side)) :
+			Line==0.f ? TEXT("Both lines severed. Request cross-feed.") : TEXT("In service.");
+		Report(EStation::Engineering,FString::Printf(TEXT("%s %s conduit at %.0f percent. %s"),
+			*SystemName(System),FeedSide(Side),Line*100.f,*Advice),FLinearColor(1.f,.57f,.3f));
+	}
+}
+
+float UShipSystemsComponent::RepairConduits(int32 Index, float Work)
+{
+	auto& Pair=Lines[Index];
+	float Left=Work;
+	for (int32 Pass=0; Pass<2 && Left>0.f; ++Pass)
+	{
+		const int32 Side=Pass==0 ? Pair.Active : 1-Pair.Active;
+		float& Line=Pair.Health[Side];
+		if (Line>=1.f) { continue; }
+		const float Used=FMath::Min(Left,1.f-Line);
+		Line+=Used;
+		Left-=Used;
+		if (Line>=1.f)
+		{
+			Report(EStation::Engineering,FString::Printf(TEXT("%s %s conduit repaired."),*SystemName(EBus(Index)),FeedSide(Side)));
+		}
+	}
+	return Work-Left;
+}
+
+FString UShipSystemsComponent::CheckConduit(EShipSystem System, int32 Side) const
+{
+	if (System>=NoneAssigned || Side<0 || Side>1) { return TEXT("Which conduit, Captain?"); }
+	const auto& Pair=Conduits(System);
+	if (Pair.Health[Side]<=0.f) { return TEXT("That line is severed, Captain."); }
+	if (Pair.Active==Side) { return TEXT("Already on that line, Captain."); }
+	return {};
+}
+
+bool UShipSystemsComponent::SwitchConduit(EShipSystem System, int32 Side)
+{
+	if (!CheckConduit(System,Side).IsEmpty()) { return false; }
+	Lines[int32(System)].Active=Side;
+	UpdatePower(0.f);
+	Report(EStation::Engineering,FString::Printf(TEXT("%s on %s. Receiving %.0f percent."),
+		*SystemName(System),FeedSide(Side),GetSystem(System).Power*100.f));
+	return true;
+}
+
+void UShipSystemsComponent::BypassDamage()
+{
+	// Change all breakers before evaluating the tie or the battery.
+	TArray<FString> Changed;
+	int32 Isolated=0;
+	for (int32 I=0; I<Systems.Num(); ++I)
+	{
+		auto& Pair=Lines[I];
+		const int32 Side=Pair.BestSide();
+		if (Pair.Health[Side]<=0.f) { ++Isolated; }
+		if (Pair.Active==Side) { continue; }
+		Pair.Active=Side;
+		Changed.Add(SystemName(EBus(I)).ToLower()+TEXT(" to ")+FeedSide(Side));
+	}
+	UpdatePower(0.f);
+	FString Result=Changed.IsEmpty() ? FString(TEXT("No better local routes.")) :
+		TEXT("Rerouted ")+FString::Join(Changed,TEXT(", "))+TEXT(".");
+	if (Isolated) { Result+=FString::Printf(TEXT(" Systems without a local feed, %d."),Isolated); }
+	Report(EStation::Engineering,Result);
+}
+
+FString UShipSystemsComponent::ConduitReport() const
+{
+	TArray<FString> Faults;
+	for (int32 I=0; I<Systems.Num(); ++I)
+	{
+		const auto& Pair=Lines[I];
+		if (Pair.Worst()>=1.f) { continue; }
+		Faults.Add(FString::Printf(TEXT("%s on %s, port %.0f, starboard %.0f."),
+			*SystemName(EBus(I)),FeedSide(Pair.Active),100.f*Pair.Health[0],100.f*Pair.Health[1]));
+	}
+	return Faults.IsEmpty() ? FString(TEXT("All fourteen conduits intact.")) : FString::Join(Faults,TEXT(" "));
 }

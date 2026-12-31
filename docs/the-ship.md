@@ -18,7 +18,7 @@ The ship is a crewed machine. Seven systems carry their own integrity and power 
 
 Say “Open engineering board” or press `,` for system integrity, power distribution and the bridge log. Try “Transfer power from phasers to shields” or “Send repair team two to warp drive”. [Engineering](engineering.md) covers the two repair teams, the emergency battery and the equivalent board controls. `.` opens tactical: alert state, shields, phasers, tubes, the locked target and the contacts in range with bearing, kind and hull, and the orders to lock, clear and fire. 5, 6 and 7 are condition green, yellow alert and red alert: at green the shields are down, whatever charge the grid holds, and stop nothing, so a collision marks the hull and not the grid; yellow raises them, which takes two and a half seconds, turns the HUD amber and warms the bridge lighting; red turns both red, pulses the bridge lights, stiffens the shields and gets the crew bracing, so a hit breaks less. Every order has a console form too: `ship order alert red`, `ship order power shields`, `ship order repair warp`, `ship order report`.
 
-![Engineering during a power transfer, with both repair teams assigned and sensors running on auxiliary power](media/engineering_power.jpg)
+![Engineering shows each system’s integrity, its port and starboard feeds and the power reaching it](media/engineering_power.jpg)
 
 [Earlier engineering board and bridge log clip](https://github.com/user-attachments/assets/39a22321-0c0b-4f47-a523-e08d594336e1)
 

@@ -19,6 +19,15 @@ enum class EShipSystem : uint8
 	Count UMETA(Hidden)
 };
 
+// A break on one side does not change the other line or repair the load.
+struct FShipConduits
+{
+	float Health[2] = { 1.f, 1.f }; // port, starboard
+	int32 Active = 0;
+	float Worst() const { return FMath::Min(Health[0], Health[1]); }
+	int32 BestSide() const { return Health[1-Active] > Health[Active] ? 1-Active : Active; }
+};
+
 UENUM(BlueprintType)
 enum class EAlertState : uint8 { Green, Yellow, Red };
 
@@ -43,7 +52,7 @@ struct FShipSystemState
 	UPROPERTY(BlueprintReadOnly) float Integrity = 1.f;
 	/** Power share, 1 = its normal draw. Diverting raises one and lowers the rest. */
 	UPROPERTY(BlueprintReadOnly) float Power = 1.f;
-	/** Set while the damage-control team is on it. */
+	/** A repair team is working on this system or its conduits. */
 	UPROPERTY(BlueprintReadOnly) bool bRepairing = false;
 };
 
@@ -174,6 +183,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Ship|Orders") void DivertPower(EShipSystem To);
 	UFUNCTION(BlueprintCallable, Category = "Ship|Orders") void BalancePower();
 	// One switchable tie between two buses, plus an independent battery.
+	const FShipConduits& Conduits(EShipSystem System) const { return Lines[int32(System)]; }
+	void DamageConduit(EShipSystem System, int32 Side, float Loss);
+	FString CheckConduit(EShipSystem System, int32 Side) const;
+	bool SwitchConduit(EShipSystem System, int32 Side);
+	void BypassDamage();
+	FString ConduitReport() const;
+	void RestoreConduits(TConstArrayView<float> Values, uint8 Starboard);
 	float FeedCapacity(EShipSystem System) const;
 	float ReserveCharge() const { return Battery; }
 	EShipSystem Donor() const { return FeedFrom; }
@@ -320,6 +336,8 @@ private:
 	EShipSystem FeedFrom = EShipSystem::Count, FeedTo = EShipSystem::Count;
 	EShipSystem Auxiliary = EShipSystem::Count;
 	float Battery = 1.f;
+	FShipConduits Lines[int32(EShipSystem::Count)];
+	float RepairConduits(int32 Index, float Work);
 	void UpdatePower(float Seconds);
 	TArray<FBridgeLogEntry> Log;
 	int32 LogRevision = 0;

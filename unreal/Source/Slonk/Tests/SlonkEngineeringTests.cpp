@@ -2,6 +2,8 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "SlonkHelmStage.h"
 #include "../Orders.h"
+#include "../Fleet.h"
+#include "Kismet/GameplayStatics.h"
 #include "../HullScarComponent.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkEngineeringPowerTest,"Slonk.Engineering.Power",
@@ -111,5 +113,104 @@ bool FSlonkTeamsTest::RunTest(const FString&)
 	SlonkOrders::Hear(*M.Us,TEXT("Automatic repairs"));
 	TestTrue(TEXT("chief takes both teams"),Y.GetRepairPriority()==E::Count && Y.SecondPriority()==E::Count);
 	return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkConduitTest,"Slonk.Engineering.Conduits",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FSlonkConduitTest::RunTest(const FString&)
+{
+	using namespace SlonkOrders;
+	using E=EShipSystem;
+	SlonkTest::FHelmStage M(TEXT("SlonkConduits"),1.f);
+	auto& Y=*M.Us->Systems;
+	auto Command=[&](const TCHAR* Words)
+	{
+		FOrder O;
+		return Read(*M.Us,Words,O) && Give(*M.Us,O,false);
+	};
+	for (int32 I=0; I<int32(E::Count); ++I)
+	{
+		for (const TCHAR* Id : {TEXT("power.port"),TEXT("power.starboard")})
+		{
+			FOrder O(Id,nullptr,I), Back;
+			TestTrue(TEXT("side and load survive round trip"),Read(*M.Us,Say(*M.Us,O),Back) && Back==O);
+		}
+	}
+	auto Power=[&]() { return Y.GetSystem(E::Shields).Power; };
+	Y.DamageConduit(E::Shields,0,1.f);
+	TestTrue(TEXT("severed line, sound machinery"),Power()==0.f && Y.GetSystem(E::Shields).Integrity==1.f &&
+		Y.Effectiveness(E::Shields)==0.f && Y.WorkingTeam(E::Shields)!=0);
+	TestTrue(TEXT("reroute by voice"),Command(TEXT("Switch shields to starboard")) && Power()==1.f);
+	TestFalse(TEXT("refuse cut line"),Command(TEXT("Switch shields to port")));
+	TestTrue(TEXT("keep working route"),Power()==1.f && Y.Conduits(E::Shields).Active==1);
+	Y.DamageConduit(E::Shields,1,1.f);
+	TestTrue(TEXT("downstream tie bypasses two breaks"),Command(TEXT("Transfer power from phasers to shields")) && Power()==.5f);
+	TestTrue(TEXT("independent emergency injection"),Command(TEXT("Emergency power to shields")) && Power()==1.f);
+	Y.DamageConduit(E::Phasers,1,1.f);
+	TestTrue(TEXT("broken donor opens tie only"),Power()==.5f && Y.Donor()==E::Count);
+	Y.DamageConduit(E::Warp,1,.8f);
+	Y.DamageConduit(E::Sensors,1,.4f);
+	TestTrue(TEXT("reroute together"),Command(TEXT("Reroute power around damaged conduits")) &&
+		Y.Conduits(E::Warp).Active==0 && Y.Conduits(E::Sensors).Active==0 && Y.Conduits(E::Phasers).Active==0);
+	TestTrue(TEXT("isolated load still on battery"),Power()==.5f && Y.EmergencyLoad()==E::Shields);
+	TestTrue(TEXT("casualties"),Command(TEXT("Conduit report")) && Y.GetLog().Last().Text.Contains(TEXT("Shields")));
+	auto* Save=NewObject<USlonkFleetSaveGame>();
+	UHullScarComponent::Capture(M.Us,Save->FlagshipDamage);
+	TArray<uint8> Bytes;
+	if (!TestTrue(TEXT("serialize fleet"),UGameplayStatics::SaveGameToMemory(Save,Bytes))) { return false; }
+	auto* Loaded=Cast<USlonkFleetSaveGame>(UGameplayStatics::LoadGameFromMemory(Bytes));
+	if (!TestNotNull(TEXT("reload fleet"),Loaded)) { return false; }
+	SlonkTest::FMeeting Reload(TEXT("SlonkConduitsAgain"));
+	UHullScarComponent::Restore(Reload.Us,Loaded->FlagshipDamage);
+	auto& Copy=*Reload.Us->Systems;
+	TestEqual(TEXT("isolated shields without battery"),Copy.GetSystem(E::Shields).Power,0.f);
+	TestTrue(TEXT("emergency feed disconnected"),Copy.EmergencyLoad()==E::Count);
+	for (int32 I=0; I<int32(E::Count); ++I)
+	{
+		const auto& Source=Y.Conduits(E(I));
+		const auto& Restored=Copy.Conduits(E(I));
+		TestEqual(TEXT("saved breaker"),Restored.Active,Source.Active);
+		TestTrue(TEXT("port health unchanged"),Restored.Health[0]==Source.Health[0]);
+		TestTrue(TEXT("starboard health unchanged"),Restored.Health[1]==Source.Health[1]);
+	}
+	Copy.RestoreDamage(false,{});
+	Copy.RestoreConduits({},0);
+	TestTrue(TEXT("old save defaults to both lines intact"),Copy.Conduits(E::Shields).Worst()==1.f &&
+		Copy.Conduits(E::Warp).Active==1);
+	TestTrue(TEXT("dispatch to line by voice"),Command(TEXT("Repair shield conduits")) && Y.WorkingTeam(E::Shields)==1);
+	Y.RepairPerSecond=1.f;
+	Y.TickComponent(.05f,LEVELTICK_All,nullptr);
+	TestTrue(TEXT("crew repairs selected line first, consumes parts"),Y.Conduits(E::Shields).Health[1]>0.f &&
+		Y.Conduits(E::Shields).Health[0]==0.f && Y.GetStores().SpareParts<1.f);
+	for (int32 I=0; I<60; ++I) { Y.TickComponent(.05f,LEVELTICK_All,nullptr); }
+	TestTrue(TEXT("standby line repaired too"),Y.Conduits(E::Shields).Worst()==1.f && !Y.WorkingTeam(E::Shields));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkConduitHitTest,"Slonk.Engineering.ConduitHit",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FSlonkConduitHitTest::RunTest(const FString&)
+{
+	using E=EShipSystem;
+	SlonkTest::FMeeting M(TEXT("SlonkLineHit"));
+	auto& Y=*M.Us->Systems;
+	Y.BuildCompartments();
+	for (const auto& K : Y.GetCompartments())
+	{
+		if (K.System!=E::Warp || K.Center.Y>=0.) { continue; }
+		Y.OnHitAt(10.f,0.f,K.Center,FVector::ZeroVector);
+		TestTrue(TEXT("absorbed hit never crosses shields"),Y.Conduits(E::Warp).Worst()==1.f);
+		Y.OnHitAt(10.f,10.f,K.Center,FVector::ZeroVector);
+		TestTrue(TEXT("port nacelle hit damages port feed"),Y.Conduits(E::Warp).Health[0]<1.f &&
+			Y.Conduits(E::Warp).Health[1]==1.f && Y.GetSystem(E::Warp).Power==1.f);
+		FVector Other=K.Center;
+		Other.Y=-Other.Y;
+		Y.OnHitAt(10.f,10.f,Other,FVector::ZeroVector);
+		TestTrue(TEXT("opposite strike reaches live feed"),Y.Conduits(E::Warp).Health[1]<1.f && Y.GetSystem(E::Warp).Power<1.f);
+		return true;
+	}
+	AddError(TEXT("No port nacelle on the refit map"));
+	return false;
 }
 #endif

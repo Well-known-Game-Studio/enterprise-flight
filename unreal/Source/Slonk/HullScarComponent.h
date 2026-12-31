@@ -32,6 +32,8 @@ struct FHullDamage
 	UPROPERTY() float Integrity = 1.f;
 	UPROPERTY() TArray<FHullWound> Wounds;
 	UPROPERTY() TArray<float> SystemIntegrity;
+	UPROPERTY() TArray<float> ConduitHealth; // port/starboard pairs in system order
+	UPROPERTY() uint8 StarboardFeeds = 0;
 	UPROPERTY() float ReserveCharge = 1.f;
 	UPROPERTY() TMap<FName,float> SectorIntegrity;
 	UPROPERTY() bool bCrippled = false;

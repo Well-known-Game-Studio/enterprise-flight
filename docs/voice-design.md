@@ -13,7 +13,7 @@ It is off until it is chosen in the settings (*Orders by voice*):
 
 The strip with that button is there whenever somebody may be listened to, also under a panel, and says whether it listens.
 
-Try “Transfer power from phasers to shields”, then “Power report”. See [Engineering](engineering.md) for battery and repair team orders.
+Try “Transfer power from phasers to shields”, then “Power report”. See [Engineering](engineering.md) for battery and repair team orders. “Engineering casualty report” identifies damaged lines. “Switch shields to starboard” changes one feed. “Reroute power around damaged lines” selects the healthier side for each system.
 
 ## 1. What happens to a sound
 
