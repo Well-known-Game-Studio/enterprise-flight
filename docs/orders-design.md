@@ -104,6 +104,7 @@ Orders for the helm are the kind given on a bridge, never movements of a stick.
     she was and as fast as the captain has set, but never faster than the ship can turn. One that is under way is run with,
     and is on that side of us all the way; the speed is then the helm's to find.
     A distance that is named is held on every side of us. At rest, she gets under way for it at a quarter, and says so.
+    One that drifts away while we lie still is stayed with as well.
   - "Match course and speed": where we are by her now, on her course and at her speed. "Come alongside": abeam of her, on
     the side that we are on, about a kilometre off. Alongside a station means going there.
   - "Close to five kilometres", "stay ten kilometres off": the same place, nearer or farther.
@@ -128,7 +129,7 @@ hard, and can be left behind by one that is faster. What ends it:
 - We run into something, land, or leave the chair for a shuttle or a spacewalk.
 
 She comes no nearer to anybody than two and a half times their size and her own length. With a world, a star or a
-station between them she waits, and the helm says what is in the way. While a place is kept the clock is held to what the
+station between them she waits, and the helm says what is in the way, though not more than once in twenty seconds. While a place is kept the clock is held to what the
 helm can fly at that distance (`PlaceClock`).
 
 Still to come: manoeuvres in a fight ("evasive", "put that moon between us").
