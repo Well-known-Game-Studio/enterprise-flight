@@ -569,6 +569,7 @@ void UShipConductComponent::GoWithUs(bool bGo)
 	AStarshipPawn* Us = TheEnterprise(this); if (!Us) { return; }
 	// She keeps her place by where we are, so we move first, or at speed she would shake by what we go in a frame; and we, going
 	// further in a frame than she is from us, do not run into where she was in the last one.
+	bAfterUs = bGo; if (bGo) { Us->MovesBefore(Ship()); }
 	if (Us->CollisionBox) { Us->CollisionBox->IgnoreActorWhenMoving(Ship(), bGo); }
 	if (bGo) { Ship()->AddTickPrerequisiteActor(Us); if (Us->Movement) { Ship()->AddTickPrerequisiteComponent(Us->Movement); } }
 	else { Ship()->RemoveTickPrerequisiteActor(Us); if (Us->Movement) { Ship()->RemoveTickPrerequisiteComponent(Us->Movement); } }

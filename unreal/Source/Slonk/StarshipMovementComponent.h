@@ -436,8 +436,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Starship|Movement")
 	FVector GetNormalizedAngularVelocity() const;
 
-private:
+	/** How fast she goes up and down on her lifters, so high over the ground (cm/s). */
 	double GroundVerticalRate(double AltitudeCm) const;
+
+private:
 	/** Evaluate every body against the heading; returns the unit direction to the governing body (zero if none threatens). */
 	FVector UpdateProximity(const FVector& Here, const FVector& Dir, float SimDt);
 	void ApplyTerrainFloor(float DeltaTime);

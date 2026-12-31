@@ -40,7 +40,7 @@ The autopilot drives the clock on a warp leg: it picks a cruise (the drive's set
 
 In flight the mouse is a pointer.
 
-- **Click a thing**, in the view or on the map: a ship, a world, a station, or its name. A short list opens beside it with what can be ordered of it now: hail her, scan her, lock weapons on, tractor beam, take us there, lay in a course, hold orbit, put our nose on it.
+- **Click a thing**, in the view or on the map: a ship, a world, a station, or its name. A short list opens beside it with what can be ordered of it now: hail her, scan her, lock weapons on, tractor beam, take us there, lay in a course, hold orbit, put our nose on it, follow her, circle her, match her course and speed. On the world under you it has "follow the ground".
 - **Click the empty view** and the helm turns there. In a held orbit or under the autopilot it asks first.
 - **Hold the right button** and the mouse steers; the left button is then the trigger for the phasers. **Hold the middle button** to look round, with the wheel for zoom. Otherwise the wheel is the throttle.
 - **The corner display** at the bottom right has a tab for the map and one for each station: tactical, systems, comms, science and the mission. What stands on them can be clicked: a contact to lock on, a shield to reinforce, a system to repair or to give power to, an answer to a ship that hails us. It turns to tactical in a fight and to comms when somebody waits for an answer, and back after; a tab you have just picked stays. If you would rather read than look, the settings have it in words only.
@@ -77,7 +77,7 @@ The nav target is the pulsing ring with four ticks (white to blue), the weapons 
 
 ## By voice
 
-Say it as you would on the bridge: "twenty degrees to port", "come to 213 mark 15", "ahead one quarter", "put our nose on the station", "hail the Long Haul", "red alert, raise shields", "target her port nacelle and fire", "belay that". Choose it first in the settings (The flight display, Orders by voice): *while held* listens while Left Ctrl or the Voice button at the foot of the view is held, or to the next thing said after either is touched; *all the time* needs no hands at all.
+Say it as you would on the bridge: "twenty degrees to port", "come to 213 mark 15", "ahead one quarter", "put our nose on the station", "follow her at ten kilometres", "keep her to starboard", "take us down to 300 metres and follow the ground", "hail the Long Haul", "red alert, raise shields", "target her port nacelle and fire", "belay that". Choose it first in the settings (The flight display, Orders by voice): *while held* listens while Left Ctrl or the Voice button at the foot of the view is held, or to the next thing said after either is touched; *all the time* needs no hands at all.
 
 What was heard stands beside the button. If the bridge is not sure it asks "Did you say...?", which is answered with "yes" or "no", said or pressed. For a shot, or to lower the shields, it wants to be surer, and if you named a target it asks with that name. All of it is made out on your own computer, and nothing is kept or sent anywhere. [How it works](voice-design.md).
 

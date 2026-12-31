@@ -7,6 +7,7 @@
 #include "../SpaceVessel.h"
 #include "../StarshipPawn.h"
 #include "../VesselDesign.h"
+#include "../PhotonTorpedo.h"
 #include "Engine/DamageEvents.h"
 #include "Engine/World.h"
 
@@ -24,6 +25,8 @@ namespace SlonkTest
 		{
 			World = UWorld::CreateWorld(EWorldType::Game, false, Name); World->AddToRoot();
 			Us = World->SpawnActor<AStarshipPawn>(FVector::ZeroVector, FRotator::ZeroRotator); Us->Systems->bCrewModel = false;
+			// (Torpedoes are counted for the whole game, and in a world like this nobody tells them that it is over: those of the last test would hold the clock at x1 in this one.)
+			APhotonTorpedo::NoneInFlightForTest();
 		}
 		~FMeeting() { World->RemoveFromRoot(); World->DestroyWorld(false); }
 		AProceduralStarship* Add(EStarshipClass Class, const TCHAR* Name, const FVector& Km, int32 Seed = 7)

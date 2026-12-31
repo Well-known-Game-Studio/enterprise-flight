@@ -344,7 +344,7 @@ public:
 	void ReportAs(const FString& Speaker, const FString& Text, const FLinearColor& Color = FLinearColor(0.75f, 0.9f, 1.f));
 	/** The crew roster behind the counts and the officers' names (null on craft without the crew model). */
 	UCrewRosterSubsystem* GetRoster() const { return Roster.Get(); }
-	void UseRosterForTest(UCrewRosterSubsystem* R) { Roster = R; bCrewModel = R != nullptr; }
+	void UseRosterForTest(UCrewRosterSubsystem* R);
 	/** The ship was hit within the last few seconds. */
 	bool IsUnderFire() const;
 	/** Names and ranks of the officer list from the roster's heads and seconds. */

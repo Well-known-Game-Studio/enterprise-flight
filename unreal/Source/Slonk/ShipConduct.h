@@ -103,6 +103,12 @@ public:
 	/** Lying by us and going as we go, friend or not: her way is ours, and none of her own. */
 	bool GoesWithUs() const { return IsBeside() || bAbreast; }
 	bool IsCompany() const { return bCompany; }
+	/** So much of her way is ours, taken up to fight us as we go. */
+	FVector CarriedOf(const AActor* Whom) const { return Whom && bFlying && Foe.Get() == Whom ? Carried : FVector::ZeroVector; }
+	/** She is at Whom, and goes as they go: whatever way she has on her is theirs, and what she does by them. */
+	bool FliesBy(const AActor* Whom) const { return Whom && bFlying && Foe.Get() == Whom && Mind.GetMove() == SlonkMind::EMove::Attack; }
+	/** She moves in a frame when we have. */
+	bool MovesAfterUs() const { return bAfterUs; }
 	SlonkAid::EOrder GetOrder() const { return Order; }
 	/** The place she keeps, as seen from the Enterprise (cm). */
 	static FVector PlaceOf(int32 Place);
@@ -166,6 +172,7 @@ private:
 	bool bDefied = false;
 	/** She asked us to go: it was not that we had our weapons on her. */
 	bool bAsked = false;
+	bool bAfterUs = false;
 	bool bCompany = false, bOnOrders = false;
 	SlonkAid::EOrder Order = SlonkAid::EOrder::WithUs;
 	TWeakObjectPtr<AActor> Mark;

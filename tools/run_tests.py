@@ -146,7 +146,8 @@ class Editor:
         self.names, self.index = names, index
         self.log = os.path.join(UNREAL, "Saved", "Logs", f"{label}_{index}.log")
         run = "+".join(f"^{n}$" for n in names)
-        cmd = [exe, os.path.join(UNREAL, "Slonk.uproject"), f"-ExecCmds=slonk.Land.Keep {LAND_KEEP},Automation RunTests {run}; Quit", "-unattended", "-nopause", "-nullrhi", "-nosplash",
+        # (EditorPerformance reads every old report in Saved/Crashes on a background thread at each start, and has brought editors down at it before the first test.)
+        cmd = [exe, os.path.join(UNREAL, "Slonk.uproject"), f"-ExecCmds=slonk.Land.Keep {LAND_KEEP},Automation RunTests {run}; Quit", "-unattended", "-nopause", "-nullrhi", "-nosplash", "-DisablePlugins=EditorPerformance",
                "-nosound", "-NoAssetRegistryCacheWrite",    # (each writes that file anew as it starts, and two at once fail the test they are in)
                f"-ModelContextProtocolPort={FIRST_PORT + index}", f"-abslog={self.log}"]
         env = dict(os.environ)

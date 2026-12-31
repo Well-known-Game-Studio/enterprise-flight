@@ -484,7 +484,7 @@ void AStarshipHUD::ReadShip(const AStarshipPawn& Ship, FFlightReadout& Out)
 		else if (Movement->Harbour.IsValid()) { Speed.With(FString::Printf(TEXT("the drive is held to %s/s in harbour. The arrow keys move her sideways and back."), *FormatDistance(Movement->HarbourMaxSpeed))); }
 		const double Throttle = Movement->Throttle;
 		const FString Says = Warp && Warp->IsWarpEngaged() ? FString(Warp->WarpFactor > Warp->TranswarpStart + 0.001f ? TEXT("TRANSWARP") : TEXT("WARP"))
-			: FMath::IsNearlyZero(Throttle, 0.01) ? FString(TEXT("ALL STOP")) : Throttle < 0.0 ? FString(TEXT("REVERSE")) : Throttle >= 0.99 ? FString(TEXT("FULL IMPULSE")) : FString::Printf(TEXT("IMPULSE %d%%"), FMath::RoundToInt(Throttle * 100.0));
+			: FMath::IsNearlyZero(Throttle, 0.01) ? FString(Throttle == 0.0 ? TEXT("ALL STOP") : Throttle > 0.0 ? TEXT("DEAD SLOW") : TEXT("DEAD SLOW ASTERN")) : Throttle < 0.0 ? FString(TEXT("REVERSE")) : Throttle >= 0.99 ? FString(TEXT("FULL IMPULSE")) : FString::Printf(TEXT("IMPULSE %d%%"), FMath::RoundToInt(Throttle * 100.0));
 		Helm.Add(TEXT("Throttle"), Says).Bar((float)FMath::Abs(Throttle), Throttle < 0 ? Salmon : Peach);
 		if (!FMath::IsNearlyZero(Movement->LastVerticalInput)) { Helm.Add(TEXT("Vertical"), Movement->LastVerticalInput > 0.f ? TEXT("UP") : TEXT("DOWN"), 1); }
 		if (Movement->bOrbitHold)
@@ -501,6 +501,13 @@ void AStarshipHUD::ReadShip(const AStarshipPawn& Ship, FFlightReadout& Out)
 				Helm.Add(TEXT("Orbit"), FString::Printf(TEXT("%s, %s up"), *Movement->OrbitBodyName.ToUpper(), *FormatDistance(Movement->OrbitRadius - Movement->OrbitBodyRadius)), 0, Sky).With(Its + TEXT(". O releases, PgUp and PgDn the height."));
 			}
 		}
+		// A place that the helm keeps by somebody.
+		if (const AStarshipPawn::FHelmPlace& Place = Ship.GetPlace(); Place.Kind != AStarshipPawn::EHelmPlace::None && Ship.GetNoseOn())
+		{
+			const AActor* By = Ship.GetNoseOn(); const FString Who = UContactWatchComponent::Label(&Ship, By).ToUpper(); const bool bBehind = Place.Kind == AStarshipPawn::EHelmPlace::Behind, bSide = Place.Kind == AStarshipPawn::EHelmPlace::Side;
+			Helm.Add(bBehind ? TEXT("Following") : bSide ? TEXT("Keeping") : TEXT("Alongside"), bSide ? FString::Printf(TEXT("%s %s"), *Who, *AStarshipPawn::SayPlace(Place.Bearing)) : Who, 0, Sky)
+				.With(FString::Printf(TEXT("%s off%s. The stick takes the helm back."), *FormatDistance(FVector::Dist(By->GetActorLocation(), Ship.GetActorLocation()) - AStarshipPawn::PlaceBaseCm(By)), Place.bWaits ? TEXT(", with something in the way") : bSide && !Place.bRuns && Place.bMost && Place.bThere ? TEXT(", as fast as we can go round") : Place.bThere ? TEXT("") : *FString::Printf(TEXT(", making it %s"), *FormatDistance(Place.RangeCm - AStarshipPawn::PlaceBaseCm(By)))));
+		}
 		if (const AShuttlecraftPawn* Shuttle = Cast<AShuttlecraftPawn>(&Ship))
 		{
 			const AStarshipPawn* Home = Shuttle->Mothership.Get();
@@ -514,6 +521,7 @@ void AStarshipHUD::ReadShip(const AStarshipPawn& Ship, FFlightReadout& Out)
 			const FString Name = World ? World->GetDisplayName() : Movement->GroundBody->GetActorNameOrLabel();
 			const FString Sea = FString::Printf(TEXT("%s; the ground %s above the sea."), *Name, *FormatDistance(Movement->GroundHeightCm));
 			if (Movement->bLanded) { Helm.Add(TEXT("Landed"), Name.ToUpper(), 0, Sky).With(FString::Printf(TEXT("The ground %s above the sea. Throttle or PgUp lifts off."), *FormatDistance(Movement->GroundHeightCm))); }
+			else if (Ship.KeepsHeight() && !Ship.IsAtHeight()) { Helm.Add(TEXT("Altitude"), FString::Printf(TEXT("%s, going %s to %s"), *FormatDistance(Movement->AltitudeAGLCm), Ship.GetHeightCm() < Movement->AltitudeAGLCm ? TEXT("down") : TEXT("up"), *FormatDistance(Ship.GetHeightCm())), 0, Sky).With(Sea); }
 			else if (Movement->bTerrainFollow) { Helm.Add(TEXT("Following"), FString::Printf(TEXT("THE GROUND, %s up"), *FormatDistance(Movement->HoverAltitudeCm)), 0, Sky).With(Sea + TEXT(" PgUp and PgDn the height.")); }
 			else if (World && World->IsGiant() && Movement->AltitudeAGLCm < 1.0e8)
 			{

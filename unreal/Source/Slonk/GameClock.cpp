@@ -58,6 +58,7 @@ FString UGameClockSubsystem::Format(float Scale)
 
 void UGameClockSubsystem::SetRequested(float Scale)
 {
+	bStarted = true;   // (asked for before the first frame it stands all the same)
 	Requested = FMath::Clamp(Scale, 1.f, MaxScale);
 }
 
