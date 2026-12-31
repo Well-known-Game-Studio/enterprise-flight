@@ -47,7 +47,7 @@ class TestBridgeRenderer(unittest.TestCase):
 
         self.assertEqual(synth(), synth())
         self.assertEqual(len({synth(take=i) for i in range(4)}), 4)
-        self.assertEqual(len({synth(tone=t) for t in kokoro.READINGS}), 6)
+        self.assertEqual(len({synth(tone=t) for t in kokoro.READINGS}), len(kokoro.READINGS))
         self.assertEqual(len({synth(species=s) for s in kokoro.SPECIES}), 8)
         self.assertEqual(synth(), synth(species='Unlisted'))
         self.assertEqual(len({b[:2] for b in blends}), 1)

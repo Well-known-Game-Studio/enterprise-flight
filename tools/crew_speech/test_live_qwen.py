@@ -158,14 +158,14 @@ class LiveSpeech(unittest.TestCase):
             for act in ('report', 'acknowledgement'):
                 for take in range(4):
                     lines = [plan(dict(row, act=act, tone=tone, take=take))
-                             for tone in ('tense', 'anxious')]
+                             for tone in ('tense', 'anxious', 'worried')]
                     self.assertEqual(lines[0].voice, lines[1].voice)
                     self.assertEqual(lines[0].spoken, lines[1].spoken)
-                    self.assertNotEqual(direction(lines[0]), direction(lines[1]))
+                    self.assertEqual(len({direction(line) for line in lines}), 3)
                     for line in lines:
                         instruction, temperature = projected_delivery(line)
                         self.assertEqual(direction(line), instruction)
-                        self.assertLessEqual(temperature, .73)
+                        self.assertLessEqual(temperature, .75)
                         self.assertNotRegex(instruction.lower(), 'whisper|breath|sigh|quiet')
                         self.assertEqual(line.text, row['text'])
 
@@ -173,7 +173,7 @@ class LiveSpeech(unittest.TestCase):
         for seed in (3402795419, 2291139593):
             row = dict(seed=seed, bank='f', species='Human', style='steady', tone='anxious',
                        text="Captain, she's still coming. We're losing steering!")
-            seeds = set()
+            seeds, keys, settings = set(), set(), set()
             for take in range(4):
                 auto = plan(dict(row, take=take))
                 direct = plan(dict(row, take=take, act='report'))
@@ -181,7 +181,11 @@ class LiveSpeech(unittest.TestCase):
                 self.assertNotEqual(auto.key, direct.key)
                 self.assertEqual(performance_seed(auto), performance_seed(direct))
                 seeds.add(performance_seed(auto))
-            self.assertEqual(len(seeds), 4)
+                keys.add(auto.key)
+                settings.add(projected_delivery(auto))
+            self.assertEqual(len(seeds), 1)
+            self.assertEqual(len(keys), 4)
+            self.assertEqual(len(settings), 4)
 
     def test_projection_preserves_specialized_cues(self):
         for seed in (3402795419, 2291139593):

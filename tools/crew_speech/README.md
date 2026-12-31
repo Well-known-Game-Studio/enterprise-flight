@@ -1,6 +1,6 @@
 # Local bridge speech
 
-R163 is an opt-in source-build experiment for a trusted checkout. It uses the game's existing crew and bridge messages. It does not replace the captain's speech recognition, send dialogue to a service or bundle Python or model weights with the game. Shipping, dedicated servers, commandlets and runs with `-NoSound` skip the worker.
+R164 is an opt-in source-build experiment for a trusted checkout. It uses the game's existing crew and bridge messages. It does not replace the captain's speech recognition, send dialogue to a service or bundle Python or model weights with the game. Shipping, dedicated servers, commandlets and runs with `-NoSound` skip the worker.
 
 ## Set up
 
@@ -19,6 +19,32 @@ cp SHA256SUMS "$root/"
 ```
 
 Add `-CrewVoiceRoot="$HOME/SlonkVoices"` to the Development editor's `-game` command. This runs the environment's interpreter with the repository worker. Use only a directory you trust. To disable it, remove the flag. Windows uses `.venv/Scripts/python.exe` and still needs native validation. Check frontend, voice and model distribution rights before packaging.
+
+## R164 rehearsals and degrees of fear
+
+An officer under increasing stress now moves through tense, worried and anxious delivery. Resolve shifts both escalation thresholds. Worry begins at `0.52 + 0.23 × resolve` and panic at `0.77 + 0.12 × resolve`, with both inputs normalized to 0–1. Emergency orders still take precedence. The speech mixer gives worried officers the same short handoff as tense officers. Kokoro has a new contour for this level. Qwen uses speaker-specific direction.
+
+Qwen revision 7 keeps the same sampling seed across repeated takes of projected reports for a particular officer, line and mood. Small temperature changes vary expression. Projected recovery reports keep temperature fixed and vary clause spacing and pace instead. This reduces changes in accent and avoids losing the last words of some all-clears. The four cache keys remain distinct. Other reports still use independent draws. A different officer, wording or stress level can produce a different performance.
+
+### Prepare a watch outside gameplay
+
+Use the Apple Silicon setup below and a development build. This opt-in workflow uses local speech data and the existing Python installation for any live fallback. Keep the same crew save in separate rehearsal and playback directories. The example scripts change alert and power settings. Use disposable copies for testing.
+
+1. Launch with `-game -CrewVoiceRoot=<absolute root> -CrewVoiceModel=qwen -CrewVoiceCollect -SlonkScript=<absolute path to rehearsal.txt>` and reports set to All. The game writes exact requests, including predictions, to `Saved/CrewSpeech/qwen/7/requests` in the rehearsal directory. It suppresses crew audio and starts no model. This flag also works during a custom rehearsal. Each request contains text, seed, voice pool, species, style, tone, take and optional speech act. These files can include private dialogue. Keep them local and omit the flag during normal play.
+2. After exiting, set `requests` to that directory. Run the command below in this tools directory. The builder verifies each file against its runtime key. The result goes under `$root/Banks/Watch/qwen/7`. A second run skips valid clips and loads no model if everything is ready. Use `--replace` to deliberately regenerate selected clips.
+
+```sh
+"$root/mlx/bin/python" -B bank.py qwen "$root" "$requests" --bank Watch
+```
+
+3. Start another copy of the same save with `-CrewVoiceRoot=<absolute root> -CrewVoiceModel=qwen -CrewVoiceBank=Watch -SlonkScript=<absolute path to listening.txt>`. For the rendered Mac recording use the device setup below, 110% pace and `-CrewMixTest=69`. Check for `source=bank` on all 22 calls and no `CrewSpeech started synthesis worker`. The script includes two takes for each officer at the worried and frightened levels. The collection script uses shorter waits but keeps the same sequence.
+4. Use a fresh copy with `bank-fallback.txt` and `-CrewMixTest=16` to hear a prepared call, an unfamiliar all-clear, then a prepared call. A miss first checks the regular cache and then starts the selected local model. The first uncached line can be slow. An explicitly selected bank suppresses speculative work, except preparation of a missing red alert. Removing the bank flag restores normal prediction.
+
+The bank is finite. It covers only collected takes, roster assignments, wording and delivery. New saves, watch changes and new reports can need live synthesis. This development workflow does not package models or audio for distribution.
+
+To extend the watch, collect `watch-orders.txt` in another disposable copy and repeat step 2 with its request directory and the same bank name. This covers alert changes, engineering advice, balancing power and transfers to seven systems. On the test roster, 6 of 24 requests reused the first rehearsal and 18 were new. Listen before using the new clips. To retake specific lines, supply a JSON list of just those requests with a positive integer `retry` on each and use `--bank Watch --replace`. Qwen changes its sampling seed while retaining the lookup key. Keep a local copy of that list for rebuilds.
+
+The rendered Mac test played all 22 prepared lines without starting the model. Median delay for the 19 calls that did not wait for another speaker was 88 ms. A separate test took about 6 seconds to play the first unprepared line, then resumed bank playback. These timings depend on the machine and game load.
 
 ## R163 projected speech and rendering load
 
@@ -193,7 +219,7 @@ Kokoro maps the plan to syllable timing, stressed vowels and the final pitch cur
 
 1. Create a Python module beside `worker.py`. Implement `load(root: Path) -> Adapter`. Load the model once and return a callable taking a `Performance`. Map the stable `voice` to a speaker, map `delivery` to supported controls and render `spoken`. Keep provider-specific changes here. Use `sample_seed` for repeatability when available.
 2. Yield one or more nonempty blocks of signed 16-bit little-endian mono PCM at 24 kHz. Resample inside the adapter if necessary. The whole performance must be audible and between 0.2 and 24 seconds. Raise on failure. Clean up generators when interrupted. The worker owns queuing, cancellation, validation, partial-file publication and the bounded cache.
-3. Register a lower-case model ID in `models.ini` with `Adapter` (module name), `Environment` (virtual environment directory under the voice root), and `Revision` (integer). Use `MacOnly=yes` where required. Enable `Banks=yes` only when prepared banks are appropriate. The virtual environment needs NumPy and the model's dependencies. Run trusted adapters only. Bump the revision after changing weights, speaker mapping or delivery rules. Old cache directories remain separate.
+3. Register a lower-case model ID in `models.ini` with `Adapter` (module name), `Environment` (virtual environment directory under the voice root), and `Revision` (integer). Use `MacOnly=yes` where required. Use `Banks=versioned` to isolate prepared clips by model and revision. The legacy `Banks=yes` layout shares a flat directory. The virtual environment needs NumPy and the model's dependencies. Run trusted adapters only. Bump the revision after changing weights, speaker mapping or delivery rules. Old cache directories remain separate.
 4. Run `python -B -m unittest discover` in the Kokoro environment. `test_speech.py` includes an example third adapter with no model weights. Build a bank with `bank.py <model ID> <voice root> drill.json <output>`. Listen before enabling it. Then run the game with the new ID. New adapters using the existing contract require no changes to the Unreal mixer or gameplay.
 
 ### Comparing deliveries
@@ -230,20 +256,20 @@ python3.12 -m venv "$root/mlx"
 "$root/mlx/bin/python" -m pip install -r requirements-mlx.txt
 "$root/mlx/bin/hf" download mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-4bit --revision f35faf19b0cc2160865af64ecf0f22f83d335135 --local-dir "$root/qwen" --include '*.json' '*.safetensors' '*.txt'
 "$root/.venv/bin/python" bank.py kokoro "$root" drill.json "$root/Banks/Local"
-HF_HUB_OFFLINE=1 "$root/mlx/bin/python" bank.py qwen "$root" drill.json "$root/Banks/Directed"
+HF_HUB_OFFLINE=1 "$root/mlx/bin/python" bank.py qwen "$root" drill.json --bank Directed
 ```
 
-The bank builder prints row index, key, render seconds, audio seconds and delivery. Use `--only 21 24` to regenerate specific rows. Review every take before enabling it. A retry changes the sampling seed. The manifest records expected Qwen speaker assignments as test data. The adapter chooses the voice from each officer’s seed and voice pool. The optional bank must be a trusted subfolder of `Banks` containing 24 kHz mono signed 16-bit little-endian PCM. The filename matches the full runtime request including the stable officer seed, style, species, mood, take and original text. A missing, empty, odd-sized or oversized entry falls back to the local worker. A different save can have different officers or home worlds, so a new campaign may not hit these entries. A partial bank can change the apparent speaker between lines. Use the bank for scripted comparisons only.
+The bank builder prints row index, key, render seconds, audio seconds and delivery. Use `--only 21 24 --replace` to regenerate specific rows. Review every take before enabling it. A retry changes the sampling seed. The manifest records expected Qwen speaker assignments as test data. The adapter chooses the voice from each officer’s seed and voice pool. The optional bank must be a trusted subfolder of `Banks` containing 24 kHz mono signed 16-bit little-endian PCM. The filename matches the full runtime request including the stable officer seed, style, species, mood, take and original text. A missing, empty, odd-sized or oversized entry falls back to the local worker. A different save can have different officers or home worlds, so a new campaign may not hit these entries. A partial bank can change the apparent speaker between lines. Use the bank for scripted comparisons only.
 
 ### Replaying the ensemble
 
-Use the same isolated crew save for both runs. Select `-CrewVoiceBank=Local` with `ensemble.txt` and `-CrewMixTest=53 -FPS=32`, or `-CrewVoiceBank=Directed` with `ensemble-directed.txt` and `-CrewMixTest=68 -FPS=32`. Use the absolute path to the script. Include `-CrewVoiceRoot` as above and `-game -nullrhi -DeterministicAudio -DisablePython -NoMicrophone -UseFixedTimeStep`. The scripts have the same words and three overlapping responses. The cues differ to fit the performances. Inspect `CrewSpeech play` for `source=bank` and `lane=aside`. A fixed time step is for reviewing cached performances only. Allow the normal worker real time on a cache miss. The synthetic clock does not measure live model latency. The non-realtime mixer can drift from the script clock as frame rate and machine load change. Verify the actual audio as well as the log. Expect 16 direct reports, three asides and one interruption as tactical cuts off helm. An early warning can truncate the end of a report and the mixer may drop an aside when another report is queued.
+Use the same isolated crew save for both runs. Select `-CrewVoiceBank=Local` with `ensemble.txt` and `-CrewMixTest=53 -FPS=32`, or `-CrewVoiceModel=qwen -CrewVoiceBank=Directed` with `ensemble-directed.txt` and `-CrewMixTest=68 -FPS=32`. Use the absolute path to the script. Include `-CrewVoiceRoot` as above and `-game -nullrhi -DeterministicAudio -DisablePython -NoMicrophone -UseFixedTimeStep`. The scripts have the same words and three overlapping responses. The cues differ to fit the performances. Inspect `CrewSpeech play` for `source=bank` and `lane=aside`. A fixed time step is for reviewing cached performances only. Allow the normal worker real time on a cache miss. The synthetic clock does not measure live model latency. The non-realtime mixer can drift from the script clock as frame rate and machine load change. Verify the actual audio as well as the log. Expect 16 direct reports, three asides and one interruption as tactical cuts off helm. An early warning can truncate the end of a report and the mixer may drop an aside when another report is queued.
 
 For the six-delivery comparison, listen to rows 20 through 25 in manifest order. Each uses the same engineer and sentence within that model. On the development Mac, median render times for rows 0 through 15 after model load were about 0.90 s for Kokoro and 3.00 s for Qwen. This was a local audition with varying machine load and different utterance lengths. It measures generation of a whole clip, not time to first audio. Two Qwen comparison takes needed retries for clarity. Keep the bank optional until matching voice identity across spontaneous and prepared dialogue is solved.
 
 ## R156 live Qwen on Apple Silicon
 
-Use the separate MLX environment and model from the offline comparison above. Run the Development game with `-CrewVoiceRoot=<absolute root> -CrewQwen`. Qwen needs only `mlx/bin/python`, the packages in `requirements-mlx.txt` and the local `qwen` model folder. The worker runs offline. Leave off `-CrewQwen` for the Kokoro worker. A game using Qwen ignores `-CrewVoiceBank` to avoid mixing casts. If Qwen fails, the bridge log stays available. The experiment has no Shipping or Windows backend.
+Use the separate MLX environment and model from the offline comparison above. Run the Development game with `-CrewVoiceRoot=<absolute root> -CrewQwen`. Qwen needs only `mlx/bin/python`, the packages in `requirements-mlx.txt` and the local `qwen` model folder. The worker runs offline. Leave off `-CrewQwen` for the Kokoro worker. Since R164, Qwen accepts a named bank in its own revision directory. If Qwen fails, the bridge log stays available. The experiment has no Shipping or Windows backend.
 
 The officer seed and voice bank choose one of six stock speakers. Reassignment and promotion keep that speaker. Stress, phrasing and take number can change delivery or sampling. The drill’s four officers have distinct voices. Other rosters can share speakers. These are model presets with no actor recordings. Qwen has its own intonation and does not apply Kokoro’s species filters.
 

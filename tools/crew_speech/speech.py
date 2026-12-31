@@ -8,7 +8,7 @@ import re
 from typing import Iterable, Protocol
 
 RATE = 24000
-TONES = {'calm', 'tense', 'anxious', 'urgent', 'frustrated', 'relieved'}
+TONES = {'calm', 'tense', 'worried', 'anxious', 'urgent', 'frustrated', 'relieved'}
 STYLES = {'steady', 'warm', 'precise', 'brisk'}
 ACTS = {'report', 'warning', 'order', 'question', 'readout', 'recovery', 'acknowledgement'}
 
@@ -150,7 +150,7 @@ def plan(row) -> Performance:
     # Emotional state colours the report. A technical readout still needs clear digits.
     tempo, intensity, pause = {
         'calm': (1., .35, 1.), 'tense': (1.07, .55, .88),
-        'anxious': (1.09, .68, .94), 'urgent': (1.16, .86, .73),
+        'worried': (1.08, .62, .91), 'anxious': (1.09, .68, .94), 'urgent': (1.16, .86, .73),
         'frustrated': (1.02, .71, .92), 'relieved': (.97, .38, 1.08)
     }[tone]
     ending = 'fall'

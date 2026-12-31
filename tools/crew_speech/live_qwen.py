@@ -15,6 +15,7 @@ DIRECTION = {
     'calm': 'Calm and matter of fact. Give a concise routine status report.',
     'tense': 'You sense danger. Speak more quickly, guarded and alert, keeping your voice controlled.',
     'frustrated': 'Angry and impatient. Stress the demand sharply, through clenched teeth. Firm falling finish.',
+    'worried': 'Concerned but in control. Project clearly, keep the report moving and stress the problem.',
     'anxious': 'Alarmed. Call out the danger quickly and clearly. Project your voice.',
     'urgent': 'Shout an urgent warning over a battle. Loud, fast, clear clipped commands. Lives are at risk!',
     'relieved': 'The danger just passed. Audible relief. Speak clearly at normal volume.',
@@ -58,9 +59,10 @@ def performance_seed(line: Performance) -> int:
     if not projected_delivery(line):
         return line.sample_seed
     # A scripted and an inferred act can have different wire keys. Keep the
-    # cache contract and explicit retry offset while using the same performance.
+    # cache contract and retry offset. Anchor projected takes to the same
+    # draw so a second call doesn't suddenly change the officer's accent.
     directed = key_for(dict(seed=voice.seed, bank=voice.bank, species=voice.species,
-                            tone=d.tone, style=d.style, take=line.take,
+                            tone=d.tone, style=d.style, take=0,
                             text=line.text, act=d.act))
     seed = int(directed[:7], 16) + line.sample_seed - int(line.key[:7], 16)
     if speaker(voice.seed, voice.bank) == 'Sohee':
@@ -105,6 +107,18 @@ def reassurance(line: Performance) -> bool:
 
 
 def projected_delivery(line: Performance):
+    base = projection(line)
+    if base is None:
+        return None
+    instruction, temperature = base
+    # Stay near the tested delivery. Multi-clause all-clears can lose the
+    # second clause when the temperature changes, so vary only their timing.
+    if line.delivery.act != 'recovery':
+        temperature += (0., -.025, .015, -.045)[line.take]
+    return instruction, temperature
+
+
+def projection(line: Performance):
     """Return the tested instruction and sampling temperature together."""
     d = line.delivery
     actor = speaker(line.voice.seed, line.voice.bank)
@@ -114,11 +128,20 @@ def projected_delivery(line: Performance):
     if actor not in ('Sohee', 'Vivian'):
         return None
     if d.act == 'recovery':
+        if actor == 'Sohee' and '. ' in line.spoken:
+            return ('Speak in English. A professional pilot. Reassure the captain with a confident, '
+                    'clear report in a natural conversational voice.'), .48
         return (CRISP_REPORT if actor == 'Sohee' else FULL_VOICE), .48
     # Leave questions, digit groups, alerts and explicit commands to their
     # own directors. A stressed officer still has to pronounce every bearing.
     if d.act not in ('report', 'acknowledgement'):
         return None
+    if d.tone == 'worried':
+        if actor == 'Sohee':
+            return ('Speak in English. Sound worried. Give a quick, clear report at normal volume. '
+                    'Emphasize the last word.'), .48
+        return ('Speak in English. Rising urgency. A professional officer calling out a problem. '
+                'Speak quickly and clearly.'), .65
     if actor == 'Sohee':
         if d.tone == 'tense':
             if d.act == 'acknowledgement':
@@ -161,6 +184,8 @@ def general_direction(line: Performance):
         if reassurance(line):
             return ('Speak in English. Calm reassurance. A quick approving word, '
                     'then a clear, firm instruction at normal speaking volume.')
+        if d.tone == 'worried':
+            return 'Speak in English. ' + DIRECTION['worried']
         if d.tone == 'anxious' and asking_for_help(line):
             return ('Speak in English. Your voice is strained. Shout back a short, desperate reply '
                     'across the room. You need help now.')
@@ -334,5 +359,8 @@ def load(root):
         elif line.delivery.act == 'recovery' and speaker(line.voice.seed, line.voice.bank) == 'Sohee':
             # Shorten long silences between clauses in the all-clear.
             habit = replace(habit, spacing=.56)
+        if line.delivery.act == 'recovery' and line.take and projection(line):
+            habit = replace(habit, pace=habit.pace * (1., 1.012, .985, 1.019)[line.take],
+                            spacing=habit.spacing * (1., .90, 1.13, 1.05)[line.take])
         return shape(parts, habit)
     return synth

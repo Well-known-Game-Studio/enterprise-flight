@@ -96,7 +96,12 @@ bool FBridgeDeliveryTest::RunTest(const FString&)
 	M.Facets.Init(50.f, int32(ECrewFacet::Count));
 	M.Stress = .62f;
 	M.Facets[int32(ECrewFacet::Resolve)] = 10.f;
-	TestEqual(TEXT("pressure and low resolve"), Tone(), FString(TEXT("anxious")));
+	TestEqual(TEXT("pressure and low resolve"), Tone(), FString(TEXT("worried")));
+	M.Stress = .81f;
+	TestEqual(TEXT("panic at low resolve"), Tone(), FString(TEXT("anxious")));
+	M.Facets[int32(ECrewFacet::Resolve)] = 95.f;
+	TestEqual(TEXT("controlled fear at high resolve"), Tone(), FString(TEXT("worried")));
+	M.Stress = .62f;
 	TestEqual(TEXT("emergency wins"), FString(UCrewSpeech::Delivery(M,UCrewSpeech::RedAlert(),true)), FString(TEXT("urgent")));
 	M.Facets[int32(ECrewFacet::Resolve)] = 95.f;
 	TestEqual(TEXT("high resolve"), Tone(), FString(TEXT("frustrated")));
@@ -274,7 +279,9 @@ void RunBridgeCue(UShipSystemsComponent* Systems, int32 Index)
 		{ D::Helm, .92f, .4f, false, TEXT("We're losing the signal."), false, ECrewSpeechAct::Report },
 		{ D::Science, .92f, .4f, false, TEXT("We're losing the signal."), false, ECrewSpeechAct::Report },
 		{ D::Science, .3f, .7f, false, TEXT("The signal is steady again."), false, ECrewSpeechAct::Recovery },
-		{ D::Helm, .3f, .7f, false, TEXT("The signal is steady again."), false, ECrewSpeechAct::Recovery }
+		{ D::Helm, .3f, .7f, false, TEXT("The signal is steady again."), false, ECrewSpeechAct::Recovery },
+		{ D::Helm, .76f, .5f, false, TEXT("We're losing the signal."), false, ECrewSpeechAct::Report },
+		{ D::Science, .76f, .5f, false, TEXT("We're losing the signal."), false, ECrewSpeechAct::Report }
 	};
 	if (Index < 0 || Index >= int32(UE_ARRAY_COUNT(Cues))) { return; }
 	const auto& Cue = Cues[Index];

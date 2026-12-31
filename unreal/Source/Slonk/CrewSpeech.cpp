@@ -49,7 +49,7 @@ namespace BridgeSpeech
 struct FBridgeSpeechState
 {
 	FProcHandle Worker;
-	FString Queue, Cache, Bank;
+	FString Queue, Cache, Bank, Collect;
 	FString Interpreter, Arguments, WorkingDirectory;
 	bool bLaunchFailed = false;
 
@@ -111,7 +111,7 @@ float UCrewSpeech::Handoff(const FString& Tone, bool bSameSpeaker, bool bEmergen
 	if (bEmergency) { return 0.f; }
 	if (bSameSpeaker) { return .18f; }
 	if (bReply) { return Tone == TEXT("calm") ? .08f : .035f; }
-	if (Tone == TEXT("anxious") || Tone == TEXT("tense") || Tone == TEXT("frustrated")) { return .045f; }
+	if (Tone == TEXT("anxious") || Tone == TEXT("worried") || Tone == TEXT("tense") || Tone == TEXT("frustrated")) { return .045f; }
 	return Tone == TEXT("relieved") ? .26f : .12f;
 }
 
@@ -185,7 +185,8 @@ const TCHAR* UCrewSpeech::Delivery(const FCrewMember& Member, const FString& Tex
 	const float Resolve = .01f * Member.Facet(ECrewFacet::Resolve);
 	// An all-clear after a scare sounds different from the next incoming hit.
 	if (Text.StartsWith(TEXT("Standing down.")) || Text.Contains(TEXT("Safety limits restored."))) { return TEXT("relieved"); }
-	if (Member.Stress >= .52f + .23f * Resolve) { return TEXT("anxious"); }
+	if (Member.Stress >= .77f + .12f * Resolve) { return TEXT("anxious"); }
+	if (Member.Stress >= .52f + .23f * Resolve) { return TEXT("worried"); }
 	if (Member.Mood < .3f || (Member.Trust < -.2f && Member.Stress > .32f)) { return TEXT("frustrated"); }
 	if (Text.Contains(TEXT("restored")) || Text.Contains(TEXT("standing down")) ||
 		Text.Contains(TEXT("back online")) || Text.Contains(TEXT("ended safely"))) { return TEXT("relieved"); }
@@ -250,10 +251,21 @@ void UCrewSpeech::Initialize(FSubsystemCollectionBase& Collection)
 	// A bank is an optional, explicitly selected set of offline performances. The
 	// normal cache remains independent so disabling it never changes anyone's voice.
 	FString Bank;
-	if (Banks == TEXT("yes") && FParse::Value(FCommandLine::Get(), TEXT("CrewVoiceBank="), Bank) && !Bank.IsEmpty() &&
+	if ((Banks == TEXT("yes") || Banks == TEXT("versioned")) && FParse::Value(FCommandLine::Get(), TEXT("CrewVoiceBank="), Bank) && !Bank.IsEmpty() &&
 		Bank.Len() <= 48 && !Bank.GetCharArray().ContainsByPredicate([](TCHAR C) { return C && !FChar::IsAlnum(C) && C != '-' && C != '_'; }))
 	{
 		State->Bank = Root / TEXT("Banks") / Bank;
+		if (Banks == TEXT("versioned")) { State->Bank = State->Bank / Model / Revision; }
+	}
+	// Explicit development rehearsal. Save exact payloads locally, without starting inference.
+	if (FParse::Param(FCommandLine::Get(), TEXT("CrewVoiceCollect")))
+	{
+		State->Collect = Base / TEXT("requests");
+		if (!IFileManager::Get().MakeDirectory(*State->Collect, true))
+		{
+			UE_LOG(LogTemp, Error, TEXT("CrewSpeech could not create rehearsal directory"));
+		}
+		UE_LOG(LogTemp, Log, TEXT("CrewSpeech silent rehearsal %s"), *State->Collect);
 	}
 	State->Interpreter = Python;
 	State->Arguments = Args;
@@ -331,7 +343,7 @@ uint64 UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool b
 	const TCHAR* Direction = Acts[int32(Act)];
 	const FString Id = BridgeSpeech::Digest(Profile + Phrase + Direction);
 #if WITH_DEV_AUTOMATION_TESTS
-	if (!bWarm && S.LastLine.IsEmpty())
+	if (!bWarm && S.Collect.IsEmpty() && S.LastLine.IsEmpty())
 	{
 		extern void StartBridgeMixTest(UWorld*);
 		StartBridgeMixTest(GetWorld());
@@ -367,6 +379,25 @@ uint64 UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool b
 	Line.bAside = bAside && !bEmergency;
 	if (Line.bAside && (!AllowAside(Playing && S.bPlayingAlert, Aside != nullptr,
 		Playing && S.ForegroundActor == Line.Actor, 0.) || !S.Pending.IsEmpty())) { return 0; }
+	if (!S.Collect.IsEmpty())
+	{
+		const FString Request = S.Collect / (Line.Key + TEXT(".request"));
+		if (!FFileHelper::SaveStringToFile(Payload, *Request, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+		{
+			UE_LOG(LogTemp, Error, TEXT("CrewSpeech failed to collect %s"), *Line.Key);
+			return 0;
+		}
+		if (!bWarm)
+		{
+			S.LastLine = Id;
+			S.LastAt = Now;
+			if (!bEmergency) { S.NextTake.Add(Id, (Take + 1) % 4); }
+			// Preserve the reply check even though this rehearsal has no audio queue.
+			if (!Line.bAside) { S.ForegroundTurn = Line.Turn; S.ForegroundActor = Line.Actor; }
+		}
+		UE_LOG(LogTemp, Log, TEXT("CrewSpeech collected %s %s"), *Line.Key, *Tone);
+		return Line.Turn;
+	}
 	const FString Leaf = Line.Key + TEXT(".pcm");
 	Line.bBank = !S.Bank.IsEmpty() && BridgeSpeech::HasClip(S.Bank / Leaf);
 	Line.File = (Line.bBank ? S.Bank : S.Cache) / Leaf;
@@ -402,6 +433,9 @@ uint64 UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool b
 		S.LastAt = Now;
 		if (!bEmergency) { S.NextTake.Add(Id, (Take + 1) % 4); }
 	}
+	// With a selected bank, leave the GPU idle until a genuine miss.
+	// Keep missing red alert preparation at its existing priority.
+	if (bWarm && !S.Bank.IsEmpty() && (Line.bCached || !bEmergency)) { return 0; }
 	// Even when the alert is cached, load the model during bridge setup so
 	// a new order will not wait for the Python interpreter and Metal weights.
 	if (bWarm && Line.bCached && !S.Worker.IsValid() && !FParse::Param(FCommandLine::Get(), TEXT("CrewVoiceOnDemand")))
