@@ -1,6 +1,6 @@
 # Local bridge speech
 
-R159 is an opt-in source-build experiment for a trusted checkout. It uses the game's existing crew and bridge messages. It does not replace the captain's speech recognition, send dialogue to a service or bundle Python or model weights with the game. Shipping, dedicated servers, commandlets and runs with `-NoSound` skip the worker.
+R160 is an opt-in source-build experiment for a trusted checkout. It uses the game's existing crew and bridge messages. It does not replace the captain's speech recognition, send dialogue to a service or bundle Python or model weights with the game. Shipping, dedicated servers, commandlets and runs with `-NoSound` skip the worker.
 
 ## Set up
 
@@ -19,6 +19,29 @@ cp SHA256SUMS "$root/"
 ```
 
 Add `-CrewVoiceRoot="$HOME/SlonkVoices"` to the Development editor's `-game` command. This runs the environment's interpreter with the repository worker. Use only a directory you trust. To disable it, remove the flag. Windows uses `.venv/Scripts/python.exe` and still needs native validation. Check frontend, voice and model distribution rights before packaging.
+
+## R160 player preferences
+
+Open **Settings → Bridge audio**. The game saves choices on this computer. Existing saves start with **All** at **110%**. The separate **Orders by voice** control still governs the microphone. Spoken reports need the local voice setup above.
+
+| Spoken reports | What you hear |
+| --- | --- |
+| Off | No crew speech. The bridge log and ordinary game sounds continue. |
+| Emergencies | Only lines the game flags as emergencies, including red alert. Routine acknowledgements and stand-down remain in the log. |
+| Direct | Station reports, direct replies and emergency calls. Background watch remarks are silent. |
+| All | Direct speech and eligible background remarks. An emergency can still interrupt a routine exchange. |
+
+Changing the filter drops newly excluded queued lines and stops excluded voices. Changing **Crew pace** takes effect on the next line. Choose 85%, 100%, 110%, 120% or 130%. At 100% the samples pass through unchanged. At 120% a three-second call takes 2.5 seconds. The control changes delivery within each line. It leaves order timing and turn-taking rules intact.
+
+The speech worker stores original 24 kHz mono clips. Unreal applies waveform similarity overlap-add in `CrewTempo.h` after reading a cache hit, a performance bank or a live stream. The voice model, pitch and cache key stay independent of pace. Each live utterance keeps its own input cursor and overlap history. The mixer deadline counts output samples. Faster playback can use up a slow worker's head start sooner.
+
+For calm Qwen acknowledgements with a short lead-in and a single finding, the adapter groups the two parts into one breath. Direction for the Vivian preset moves emphasis toward the finding. This is a spoken-only change. Captions, urgent warnings, tense replies, and readouts retain their own boundaries. Qwen cache revision 3 regenerates these performances separately from older clips. No film audio or speaker samples are used by the game.
+
+### Check the preferences
+
+Run `Slonk.Crew.BridgePreferences` to test filtering, timing, tone frequency and byte equality between streamed and whole clips. In a development game with automation tests enabled, use `crewprefs <mode> <percent>` in a Slonk script with an isolated user directory. Modes 0 through 3 follow the table in order. This command writes the same settings as the panel. Restart with the same directory to check persistence. Use `bridgecue 19` for a two-officer exchange, `bridgecue 14` for a background remark and `bridgecue 7` for the same urgent take at each pace. Leave a few seconds between triggers. Compare the bridge log against `CrewSpeech play` and listen to the mix.
+
+On a development Mac, the rendered R160 exercise used the R159 script with a fresh Qwen cache, 110% pace and a 30 FPS cap for the test only. All fourteen lines started, eleven by streaming. Median audible gap across five replies was 266 ms. The first cold call took 2.23 s to start. The prepared red alert interrupted the routine report and started in 49 ms. The speech queue never ran dry, but the mixer logged one underrun warning and captured 48.73 seconds of the requested 49. The render averaged 13.5 FPS, so frame time and device stability still need work. A cached two-second warning played in 2.353, 2.000, 1.818, 1.667 and 1.538 seconds across the five settings. Background remarks keep their existing two-second age limit and can be skipped if synthesis is slow.
 
 ## R159 bridge conversations
 
@@ -141,7 +164,7 @@ The officer seed and voice bank choose one of six stock speakers. Reassignment a
 - The worker estimates one gain from the first 960 ms of speech. It processes that prefix and appends later audio from 480 ms model chunks while Unreal plays. Short lines and background remarks can use completed clips. A chunk is a transport unit, never a new utterance.
 - A private job ID keeps an interrupted take separate from a later request. Unreal reads only new samples from the active file and continues at the same byte offset when the worker publishes the completed clip. A cancelled or failed generation leaves no partial cache entry.
 - Startup prepares the head of tactical’s red alert. Calling red alert predicts the same officer’s next all-clear. Predictions do not change captions, issue orders or advance take rotation. Unrelated speech can preempt a prediction between chunks. Different duty officers or changes in delivery can miss the prediction.
-- Completed clips occupy up to 96 MiB under `Saved/CrewSpeech/qwen/2/clips`. They contain dialogue and survive restarts. Clear this folder with the game closed after changing models or voice settings. Change the cache namespace when changing the render recipe.
+- Completed clips occupy up to 96 MiB under `Saved/CrewSpeech/qwen/3/clips`. They contain dialogue and survive restarts. Clear this folder with the game closed after changing models or voice settings. Change the cache namespace when changing the render recipe.
 
 ### Reproducing the live and restart comparison
 

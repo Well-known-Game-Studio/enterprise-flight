@@ -1,4 +1,6 @@
 #include "CrewSpeech.h"
+#include "CrewTempo.h"
+#include "SlonkSettings.h"
 #include "CrewRoster.h"
 #include "Async/Async.h"
 #include "Components/AudioComponent.h"
@@ -50,7 +52,9 @@ struct FBridgeSpeechState
 	FString Model;
 	bool bReadLive = false;
 	BridgeSpeech::FLine Stream;
-	int32 Sent = 0;
+	int32 Sent = 0; // raw input bytes, independent of playback speed
+	FCrewTempo Tempo;
+	int32 SpokenBytes = 0;
 	TFuture<TArray<uint8>> Tail;
 	double StreamStart = 0.;
 
@@ -216,6 +220,10 @@ void UCrewSpeech::Initialize(FSubsystemCollectionBase& Collection)
 	State = MakeShared<FBridgeSpeechState>();
 	State->Queue = Queue;
 	State->Model = Model;
+	if (const auto* Prefs = GetGameInstance()->GetSubsystem<USlonkSettingsSubsystem>())
+	{
+		UE_LOG(LogTemp, Log, TEXT("CrewPrefs loaded reports=%d pace=%d"), int32(Prefs->GetReports()), Prefs->GetSpeechPercent());
+	}
 	State->Cache = Base / TEXT("clips");
 	// A bank is an optional, explicitly selected set of offline performances. The
 	// normal cache remains independent so disabling it never changes anyone's voice.
@@ -271,6 +279,13 @@ uint64 UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool b
 	if (!State || Text.IsEmpty() || !Member.IsFit()) { return 0; }
 	auto& S = *State;
 	const double Now = FApp::GetCurrentTime();
+	const auto* Prefs = GetGameInstance()->GetSubsystem<USlonkSettingsSubsystem>();
+	// Keep immediate captions and the receiving station's text confirmation.
+	// Muted lines never create jobs or advance the spoken take counter.
+	if (Prefs && !USlonkSettingsSubsystem::AllowsSpeech(Prefs->GetReports(), bEmergency, bAside))
+	{
+		return bWarm ? 0 : S.NextTurn++;
+	}
 	const FString Tone = Delivery(Member, Text, bEmergency);
 	const TCHAR* Bank = Member.Pronoun == TEXT("he") ? TEXT("m") : Member.Pronoun == TEXT("she") ? TEXT("f") : TEXT("x");
 	FString Phrase = Text.Replace(TEXT("\n"), TEXT(" ")).Replace(TEXT("\r"), TEXT(" ")).TrimStartAndEnd();
@@ -400,6 +415,18 @@ static bool FeedBridgeStream(FBridgeSpeechState& S, UAudioComponent* Component, 
 {
 	auto* Wave = IsValid(Component) ? Cast<USoundWaveProcedural>(Component->GetSound()) : nullptr;
 	if (!Wave || Now - S.StreamStart > 30. || FPaths::FileExists(S.Stream.Failure)) { return false; }
+	auto Append = [&](TArray<uint8>& Samples, bool bFlush)
+	{
+		S.Tempo.Process(Samples, bFlush);
+		if (Samples.IsEmpty()) { return; }
+		if (Wave->GetAvailableAudioByteCount() == 0)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("CrewSpeech stream buffer empty %s"), *S.Stream.Key);
+		}
+		Wave->QueueAudio(Samples.GetData(), Samples.Num());
+		S.SpokenBytes += Samples.Num();
+		S.End = FMath::Max(S.End, Now) + double(Samples.Num()) / (2 * BridgeSpeech::Rate);
+	};
 	if (S.Tail.IsValid())
 	{
 		if (!S.Tail.IsReady()) { return true; }
@@ -408,13 +435,8 @@ static bool FeedBridgeStream(FBridgeSpeechState& S, UAudioComponent* Component, 
 		if (Samples.Num() > 0)
 		{
 			if (S.Sent + Samples.Num() > BridgeSpeech::MaxBytes || Samples.Num() % 2) { return false; }
-			if (Wave->GetAvailableAudioByteCount() == 0)
-			{
-				UE_LOG(LogTemp, Warning, TEXT("CrewSpeech stream buffer empty %s"), *S.Stream.Key);
-			}
-			Wave->QueueAudio(Samples.GetData(), Samples.Num());
 			S.Sent += Samples.Num();
-			S.End = FMath::Max(S.End, Now) + double(Samples.Num()) / (2 * BridgeSpeech::Rate);
+			Append(Samples, false);
 		}
 	}
 	const bool bFinal = BridgeSpeech::HasClip(S.Stream.File);
@@ -423,8 +445,10 @@ static bool FeedBridgeStream(FBridgeSpeechState& S, UAudioComponent* Component, 
 	if (Size > BridgeSpeech::MaxBytes || (bFinal && Size < S.Sent)) { return false; }
 	if (bFinal && Size == S.Sent)
 	{
+		TArray<uint8> Remainder;
+		Append(Remainder, true);
 		UE_LOG(LogTemp, Log, TEXT("CrewSpeech complete %s duration=%.3f"), *S.Stream.Key,
-			double(S.Sent) / (2 * BridgeSpeech::Rate));
+			double(S.SpokenBytes) / (2 * BridgeSpeech::Rate));
 		S.EndStream();
 	}
 	else if (Size > S.Sent && Size % 2 == 0)
@@ -465,7 +489,20 @@ bool UCrewSpeech::Pump(float DeltaTime)
 		FFileHelper::SaveStringToFile(TEXT("1"), *(S.Queue / TEXT("alive")));
 		S.Pulse = Now + 10.;
 	}
-	if (Aside && Now >= S.AsideEnd) { StopAside(0.f); }
+	const auto* Prefs = GetGameInstance()->GetSubsystem<USlonkSettingsSubsystem>();
+	const ECrewReports Mode = Prefs ? Prefs->GetReports() : ECrewReports::All;
+	if (Aside && (Now >= S.AsideEnd || Mode != ECrewReports::All)) { StopAside(0.f); }
+	if (Playing && !USlonkSettingsSubsystem::AllowsSpeech(Mode, S.bPlayingAlert, false))
+	{
+		StopVoice();
+		S.ForegroundTurn = 0;
+		S.Finished = Now;
+	}
+	for (int32 I = S.Pending.Num() - 1; I >= 0; --I)
+	{
+		const auto& Waiting = S.Pending[I];
+		if (!USlonkSettingsSubsystem::AllowsSpeech(Mode, Waiting.bEmergency, Waiting.bAside)) { S.Cancel(I); }
+	}
 	if (!S.Stream.Live.IsEmpty() && !FeedBridgeStream(S, Playing, Now))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("CrewSpeech stream stopped %s. Keeping text."), *S.Stream.Key);
@@ -534,6 +571,13 @@ bool UCrewSpeech::Pump(float DeltaTime)
 	if (S.bReadLive && PCM.IsEmpty()) { return true; }
 	if (PCM.Num() > 0 && PCM.Num() <= BridgeSpeech::MaxBytes && PCM.Num() % 2 == 0)
 	{
+		// An aside can overlap a live report. Never reset that report's stretch state.
+		FCrewTempo Local;
+		auto& Tempo = S.bReadLive ? S.Tempo : Local;
+		const int32 RawBytes = PCM.Num();
+		Tempo.Begin(Prefs ? Prefs->GetSpeechPercent() : 100);
+		Tempo.Process(PCM, !S.bReadLive);
+		if (PCM.IsEmpty()) { S.Cancel(0); return true; }
 		auto* Wave = NewObject<USoundWaveProcedural>(this);
 		Wave->SetSampleRate(BridgeSpeech::Rate);
 		Wave->NumChannels = 1;
@@ -564,7 +608,8 @@ bool UCrewSpeech::Pump(float DeltaTime)
 				{
 					S.Stream = Line;
 					S.StreamStart = Now;
-					S.Sent = PCM.Num();
+					S.Sent = RawBytes;
+					S.SpokenBytes = PCM.Num();
 				}
 				S.bPlayingAlert = Line.bEmergency;
 			}

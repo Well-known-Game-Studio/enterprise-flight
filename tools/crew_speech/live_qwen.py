@@ -1,6 +1,7 @@
 """Apple Silicon CustomVoice adapter. Only this module knows MLX or Qwen speaker IDs."""
 from dataclasses import replace
 import os
+import re
 
 import numpy as np
 
@@ -28,6 +29,22 @@ def speaker(seed, bank):
     return pair[(seed >> 1) & 1]
 
 
+def linked_reply(line: Performance):
+    """A short pickup and its finding can share one breath. Preserve the caption."""
+    d = line.delivery
+    if d.act != 'acknowledgement' or d.tone != 'calm':
+        return None
+    lead, sep, body = line.spoken.partition('. ')
+    if not sep or lead.lower() not in ('yes', 'confirmed', 'understood', 'aye', "i've got it"):
+        return None
+    if not re.fullmatch(r"[^.!?]{1,80}\.", body) or len(body.split()) > 10:
+        return None
+    # Lowercase known sentence openers only. Preserve names, I and acronyms.
+    body = re.sub(r"^(It|We|The|They|Impulse|Sensor|Shield|Shields|Power|Engines)\b",
+                  lambda m: m[0].lower(), body)
+    return lead + ', ' + body
+
+
 def direction(line: Performance):
     d = line.delivery
     actor = speaker(line.voice.seed, line.voice.bank)
@@ -38,6 +55,12 @@ def direction(line: Performance):
             return 'Speak in English. Answer your colleague quickly, under pressure. Short of breath but clear.'
         if actor == 'Sohee':
             return 'Speak in English. Alert, firm and professional. Speak quickly, giving a short status update to your team.'
+        if actor == 'Vivian' and linked_reply(line):
+            if line.spoken.startswith('Yes. '):
+                return ('Speak in English. Report to the captain in one smooth sentence. '
+                        'Calm and conversational, with a firm falling finish.')
+            return ('Speak in English. Clear American English. A crisp and confident reply, '
+                    'in one breath. Emphasize the new information and finish low.')
         if actor == 'Vivian':
             return ('Speak in English. A professional officer giving a concise, matter-of-fact '
                     'report to the captain. Natural conversational pace.')
@@ -161,7 +184,7 @@ def load(root):
     model = load_model(str(folder.resolve()))
 
     def chunks(line):
-        text = line.spoken.replace('Khitomer', 'Kitomer')
+        text = (linked_reply(line) or line.spoken).replace('Khitomer', 'Kitomer')
         mx.random.seed(line.sample_seed)
         parts = model.generate_custom_voice(text=text, language='English',
                     speaker=speaker(line.voice.seed, line.voice.bank), instruct=direction(line),

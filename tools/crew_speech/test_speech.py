@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from live_qwen import direction
+from live_qwen import direction, linked_reply
 from prosody import controls
 from speech import Performance, load_adapter, plan, unpack
 
@@ -55,6 +55,29 @@ class TestDelivery(unittest.TestCase):
         stressed = self.line(words, act='acknowledgement', tone='anxious')
         self.assertNotEqual(direction(reply), direction(stressed))
         self.assertLess(stressed.delivery.intensity, self.line(tone='urgent', act='warning').delivery.intensity)
+
+    def test_calm_reply_groups_only_the_spoken_pickup(self):
+        def reply(words, **kw):
+            return self.line(words, seed=0, bank='f', act='acknowledgement', **kw)
+        cue = reply("Yes. It's coming from the freighter.")
+        self.assertEqual(linked_reply(cue), "Yes, it's coming from the freighter.")
+        self.assertEqual(cue.spoken, cue.text)
+        self.assertIn('falling finish', direction(cue))
+        status = reply("Confirmed. Sensor power is up.")
+        self.assertEqual(linked_reply(status), "Confirmed, sensor power is up.")
+        self.assertIn('new information', direction(status))
+        self.assertEqual(linked_reply(reply("Aye. I have control.")), "Aye, I have control.")
+        self.assertEqual(linked_reply(reply("Confirmed. Vulcan is hailing.")), "Confirmed, Vulcan is hailing.")
+
+    def test_keep_urgent_and_multi_clause_boundaries(self):
+        words = "Yes. It's coming from the freighter."
+        for act in ('warning', 'order', 'readout', 'question', 'report', 'recovery'):
+            self.assertIsNone(linked_reply(self.line(words, act=act)))
+        for tone in ('anxious', 'urgent', 'tense', 'frustrated', 'relieved'):
+            self.assertIsNone(linked_reply(self.line(words, act='acknowledgement', tone=tone)))
+        for text in ('Yes. Hold on!', 'Yes. One. Two.', 'Negative. Still no contact.',
+                     'Confirmed. We have an object on our port side just beyond the inner marker.'):
+            self.assertIsNone(linked_reply(self.line(text, act='acknowledgement')))
 
     def test_readout_is_precise_even_under_pressure(self):
         line = self.line('Bearing 014. Shields 53%.', tone='anxious')

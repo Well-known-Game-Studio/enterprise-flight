@@ -5202,6 +5202,20 @@ void AStarshipPawn::ProcessDebugCommand()
 		if (const FString No = PC ? PC->PointerCommand(Args) : FString(TEXT("pointer: there is nobody to hold it")); !No.IsEmpty()) { ScreenMessage(No, FColor::Orange); }
 	}
 #if WITH_DEV_AUTOMATION_TESTS
+	else if (Op == TEXT("crewprefs") && Args.Num() == 3)
+	{
+		if (auto* Prefs = GetGameInstance()->GetSubsystem<USlonkSettingsSubsystem>())
+		{
+			const int32 Mode = FCString::Atoi(*Args[1]);
+			const int32 Percent = FCString::Atoi(*Args[2]);
+			if (Args[1].IsNumeric() && Mode >= 0 && Mode <= 3 && Percent >= 85 && Percent <= 130)
+			{
+				Prefs->SetReports(ECrewReports(Mode));
+				Prefs->SetSpeechPercent(Percent);
+				UE_LOG(LogTemp, Log, TEXT("CrewPrefs reports=%d pace=%d"), Mode, Percent);
+			}
+		}
+	}
 	else if (Op == TEXT("bridgecue") && Systems && Args.Num() == 2)
 	{
 		extern void RunBridgeCue(UShipSystemsComponent*, int32);

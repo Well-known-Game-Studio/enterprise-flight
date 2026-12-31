@@ -1,8 +1,56 @@
 #include "Misc/AutomationTest.h"
 #include "../CrewRoster.h"
 #include "../CrewSpeech.h"
+#include "../CrewTempo.h"
+#include "../SlonkSettings.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBridgePrefsTest, "Slonk.Crew.BridgePreferences",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FBridgePrefsTest::RunTest(const FString&)
+{
+	using Mode = ECrewReports;
+	for (Mode M : { Mode::Off, Mode::Emergencies, Mode::Direct, Mode::All })
+	{
+		TestEqual(TEXT("alarm"), USlonkSettingsSubsystem::AllowsSpeech(M, true, false), M != Mode::Off);
+		TestEqual(TEXT("status"), USlonkSettingsSubsystem::AllowsSpeech(M, false, false), M >= Mode::Direct);
+		TestEqual(TEXT("aside"), USlonkSettingsSubsystem::AllowsSpeech(M, false, true), M == Mode::All);
+	}
+	TArray<uint8> Original;
+	for (int32 I = 0; I < 24000; ++I)
+	{
+		const int16 Sample = int16(12000. * FMath::Sin(2. * UE_DOUBLE_PI * I / 120.));
+		Original.Append(reinterpret_cast<const uint8*>(&Sample), 2);
+	}
+	for (int32 Rate : { 85, 100, 110, 120, 130 })
+	{
+		FCrewTempo Tempo;
+		Tempo.Begin(Rate);
+		TArray<uint8> Full = Original;
+		Tempo.Process(Full, true);
+		TestEqual(TEXT("length"), Full.Num(), 2 * (2400000 / Rate));
+		if (Rate == 100) { TestTrue(TEXT("original"), Original == Full); }
+		const int16* Samples = reinterpret_cast<const int16*>(Full.GetData());
+		int32 Rising = 0;
+		for (int32 I = 1; I < Full.Num() / 2; ++I) { if (Samples[I-1] <= 0 && Samples[I] > 0) { ++Rising; } }
+		TestTrue(TEXT("preserves pitch"), FMath::Abs(48000.f * Rising / Full.Num() - 200.f) < 3.f);
+		Tempo.Begin(Rate);
+		TArray<uint8> Stream, Part;
+		for (int32 I = 0; I < Original.Num(); I += 1234)
+		{
+			Part.Reset();
+			Part.Append(Original.GetData() + I, FMath::Min(1234, Original.Num() - I));
+			Tempo.Process(Part, false);
+			Stream.Append(Part);
+		}
+		Part.Reset();
+		Tempo.Process(Part, true);
+		Stream.Append(Part);
+		TestTrue(TEXT("stream matches cache"), Full == Stream);
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBridgeDeliveryTest, "Slonk.Crew.BridgeDelivery",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FBridgeDeliveryTest::RunTest(const FString&)
