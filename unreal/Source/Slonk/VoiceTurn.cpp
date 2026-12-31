@@ -27,8 +27,8 @@ namespace SlonkEar
 		const int32 n = Interleaved.Num() / Channels; Had.Reserve(Had.Num() + n);
 		for (int32 i = 0; i < n; ++i) { float Sum = 0.f; for (int32 c = 0; c < Channels; ++c) { Sum += Interleaved[i * Channels + c]; } Had.Add(Sum / Channels); }
 		if (From == Rate) { Out.Append(Had.GetData() + Half, Had.Num() - Half); Had.SetNum(Half); return; }
-		const double Step = (double)From / Rate;
-		for (; At + Half < Had.Num(); At += Step)
+		const double Stride = (double)From / Rate;
+		for (; At + Half < Had.Num(); At += Stride)
 		{
 			const int32 A = FMath::CeilToInt32(At - Half), B = FMath::FloorToInt32(At + Half); float Sum = 0.f;
 			for (int32 k = FMath::Max(A, 0); k <= B; ++k) { const float X = (float)(FMath::Abs(At - k) * HillFine); const int32 i = FMath::Min((int32)X, Hill.Num() - 2); Sum += Had[k] * FMath::Lerp(Hill[i], Hill[i + 1], X - i); }
