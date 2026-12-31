@@ -11,6 +11,10 @@ class UAudioComponent;
 // What the officer is doing is independent of mood and mixer priority.
 enum class ECrewSpeechAct : uint8 { Auto, Report, Warning, Order, Question, Readout, Recovery, Acknowledgement };
 
+/** What the captain is at, for the crew to wait for or give way to: nothing; saying something where the microphone is always open, or
+ *  about to answer a question; or holding the key, which cuts the crew short. */
+enum class ECaptainTalk : uint8 { Silent, Speaks, Calls };
+
 /** Optional development voice output. The regular bridge log is always immediate. */
 UCLASS()
 class SLONK_API UCrewSpeech : public UGameInstanceSubsystem
@@ -22,7 +26,7 @@ public:
 
 	// Only pass actual roster members, never names inferred from incoming transmissions.
 	uint64 Speak(const FCrewMember& Member, const FString& Text, bool bEmergency, bool bWarm = false, FString* Caption = nullptr,
-		bool bAside = false, ECrewSpeechAct Act = ECrewSpeechAct::Auto, uint64 ReplyTo = 0);
+		bool bAside = false, ECrewSpeechAct Act = ECrewSpeechAct::Auto, uint64 ReplyTo = 0, bool bWarning = false);
 	// Resolve predictions synchronously. Only serialized requests survive a watch change.
 	void PrepareWatch(TFunctionRef<void()> Gather);
 	static float Handoff(const FString& Tone, bool bSameSpeaker, bool bEmergency, bool bReply = false);
@@ -31,8 +35,19 @@ public:
 	static FString Response(const FCrewMember& Member, const FString& Text, int32 Take);
 	static const TCHAR* Delivery(const FCrewMember& Member, const FString& Text, bool bEmergency);
 	static uint32 VoiceSeed(const FCrewMember& Member);
-	// A live microphone must not route crew replies back through the command interpreter.
-	bool GateMicrophone(bool bCaptainSpeaking);
+	// A live microphone must not route crew replies back through the command interpreter. True while a crew
+	// member speaks. Nobody begins to while the captain does.
+	bool GateMicrophone(ECaptainTalk Captain);
+	// Whether a waiting line may begin. Held is how long the captain has kept the crew waiting, or negative.
+	// An emergency breaks in after a few seconds: a noisy room must not keep an attack from the captain.
+	static bool MayBegin(bool bEmergency, double Held);
+	// Which of the waiting lines (by weight, oldest first) goes when there is no room for one of weight New:
+	// the oldest of the lightest. INDEX_NONE if all of them matter more.
+	static int32 GiveWay(TConstArrayView<uint8> Waiting, uint8 New);
+	// What a worker said last before it ended, which for Python is the error itself.
+	static FString LastWords(const FString& Log);
+	// For the Settings page: whether the voices run here, and why not.
+	FString Status() const;
 	static const TCHAR* RedAlert();
 
 private:
@@ -42,5 +57,6 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> Aside;
 	FTSTicker::FDelegateHandle Ticker;
 	TSharedPtr<FBridgeSpeechState> State;
+	FString Fault; // why the voices never got as far as a state
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> Playing;
 };

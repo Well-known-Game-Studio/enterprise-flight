@@ -7,6 +7,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "CrewSpeech.h"
 #include "Orders.h"
 #include "SlonkSettings.h"
 #include "VoiceTurn.h"
@@ -20,7 +21,7 @@ DECLARE_LOG_CATEGORY_EXTERN(LogSlonkVoice, Log, All);
 /** What the strip at the foot of the view shows of it. */
 struct FVoiceReadout
 {
-	enum class EIs : uint8 { Away, Deaf, Early, Rests, Listens, Speaks, Thinks, Heard, Asks, Again, Muted };
+	enum class EIs : uint8 { Away, Deaf, Early, Rests, Listens, Speaks, Thinks, Heard, Asks, Again, Muted, Hushed };
 	EIs Is = EIs::Away;
 	FString Words;
 	float Level = 0.f;
@@ -63,6 +64,8 @@ public:
 	/** Tests: whether this window has the keyboard. */
 	bool bStandInHere = true;
 	TSharedPtr<FStandInMicrophone> StandInMicrophone;
+	/** Tests: the crew, as UCrewSpeech::GateMicrophone has them. */
+	TFunction<bool(ECaptainTalk)> StandInCrew;
 	/** For how long a question stands; how long a microphone may give nothing at all; and after how long another is looked for. */
 	float AskFor = 10.f, MicPatience = 4.f, MicEvery = 5.f;
 	/** Tests: how many things were said, from beginning to end, and when the last of them was begun. */
@@ -90,7 +93,7 @@ private:
 	/** Everything that may be said, as it was when it was last looked for; and whether it is being made anew. */
 	TSharedPtr<const FGraph> Graph;
 	SlonkOrders::FAround Around;
-	bool bMaking = false, bHearing = false, bMuted = false, bHeld = false, bMicFailed = false, bNoNet = false, bWasHere = true;
+	bool bMaking = false, bHearing = false, bMuted = false, bHeld = false, bMicFailed = false, bNoNet = false, bWasHere = true, bHushed = false;
 	double NextLook = 0.0, HeldSince = 0.0;
 	/** The microphone: when it last gave anything, and when one that failed is tried again. */
 	double GaveAt = 0.0, MicAgain = 0.0;

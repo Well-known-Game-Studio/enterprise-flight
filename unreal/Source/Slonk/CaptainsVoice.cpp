@@ -138,7 +138,7 @@ void UCaptainsVoice::TickComponent(float Dt, ELevelTick TickType, FActorComponen
 /** What the microphone gave since the last frame, cut into what was said. */
 void UCaptainsVoice::Listen(float Dt)
 {
-	TArray<float> Raw, At16;
+	TArray<float> Raw, At16; bHushed = false;
 	if (Playing.Num() > 0)
 	{
 		// (A recording comes as fast as it was spoken, with a second of nothing behind it.)
@@ -162,16 +162,13 @@ void UCaptainsVoice::Listen(float Dt)
 			if (Raw.Num() > 0) { bMicFailed = false; GaveAt = Now; if (!ToRate.IsStarted()) { ToRate.Start(Its, Channels); } ToRate.Add(Raw, At16); }
 			// (One that was pulled out says nothing of it, and gives nothing. Some take a second or two to begin.)
 			else if (Now - GaveAt > MicPatience) { Lost(TEXT("The microphone gives nothing any more.")); }
-			// Drain live input but feed silence during replies. Deliberate push-to-talk interrupts
-			// playback instead. Recorded test input above is independent of the speakers.
-			if (auto* GI = GetWorld() ? GetWorld()->GetGameInstance() : nullptr)
-			{
-				auto* Speech = GI->GetSubsystem<UCrewSpeech>();
-				if (Speech && Speech->GateMicrophone(bHeld || Turns.Mode() == FTurns::EMode::Once))
-				{
-					for (float& Sample : At16) { Sample = 0.f; }
-				}
-			}
+			// A key or the button cuts the crew short. Where it listens all the time the crew wait for the end of what is said, and of a question; while
+			// one of them speaks the microphone hears only that, so nothing counts, nor any order that was begun meanwhile: half of one may be another
+			// ("hold your fire"). A recording, above, has no loudspeaker beside it.
+			const ECaptainTalk Is = bHeld || Turns.IsCalled() ? ECaptainTalk::Calls : Turns.IsSpeaking() || Asked.Num() > 0 ? ECaptainTalk::Speaks : ECaptainTalk::Silent;
+			const UGameInstance* GI = GetWorld() ? GetWorld()->GetGameInstance() : nullptr; UCrewSpeech* Crew = GI ? GI->GetSubsystem<UCrewSpeech>() : nullptr;
+			bHushed = StandInCrew ? StandInCrew(Is) : Crew && Crew->GateMicrophone(Is);
+			if (bHushed) { Turns.Deafen(); At16.Reset(); }
 		}
 	}
 	Turns.Add(At16);
@@ -253,7 +250,7 @@ FVoiceReadout UCaptainsVoice::Read() const
 	if (Turns.IsSpeaking()) { R.Is = EIs::Speaks; return R; }
 	if (bHearing || Waiting.Num() > 0) { R.Is = EIs::Thinks; return R; }
 	if (bFresh && Shown != EIs::Asks) { R.Is = Shown; R.Words = ShownWords; return R; }
-	R.Is = As == EVoiceOrders::Always && bMuted ? EIs::Muted : Turns.Wants() ? EIs::Listens : EIs::Rests; return R;
+	R.Is = As == EVoiceOrders::Always && bMuted ? EIs::Muted : bHushed || Turns.IsDeaf() ? EIs::Hushed : Turns.Wants() ? EIs::Listens : EIs::Rests; return R;
 }
 
 bool UCaptainsVoice::Play(const FString& File)

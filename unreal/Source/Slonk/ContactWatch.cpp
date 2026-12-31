@@ -546,5 +546,5 @@ void UContactWatchComponent::Look(float Dt)
 	if (bRaise) { Systems->SetAlert(EAlertState::Yellow, true); }
 	if (bStandDown) { Systems->SetAlert(EAlertState::Green, true); }
 	// (With the captain out of the chair, whoever has the conn does the telling.)
-	for (const FLine& L : Lines) { Systems->Report(Us.bCaptainAway && L.Grade > 0 ? Systems->ConnStation() : L.From, L.Text, Colors[FMath::Clamp(L.Grade, 0, 2)]); }
+	for (const FLine& L : Lines) { Systems->Report(Us.bCaptainAway && L.Grade > 0 ? Systems->ConnStation() : L.From, L.Text, Colors[FMath::Clamp(L.Grade, 0, 2)], EReportGrade(FMath::Clamp(L.Grade, 0, 2))); }
 }

@@ -43,6 +43,8 @@ namespace SlonkEar
 	// Fifty frames a second.
 	static constexpr int32 FrameN = Rate / 50;
 	static constexpr int32 Before = 20, After = 15, Ends = 35, Late = 12, Most = 15 * 50, Waits = 7 * 50, Fewest = 8;
+	/** So long is it quiet between two that speak, and never inside an order. (In those of the trial, 80 ms at the longest.) */
+	static constexpr int32 Clears = 12;
 	/** How much louder than the room (dB) a voice is when it begins, and while it goes on. */
 	static constexpr float Begins = 10.f, GoesOn = 7.f;
 	static constexpr float Nothing = 1.0e6f;
@@ -58,7 +60,7 @@ namespace SlonkEar
 	void FTurns::Set(EMode To)
 	{
 		if (To == Now) { return; }
-		const EMode Was = Now; Now = To;
+		const EMode Was = Now; Now = To; Deaf = 0;
 		if (Was == EMode::Closed && Tail == 0) { Since = Quiet = 0; Recent = 0; bSpeaks = false; Kept.Reset(); Part.Reset(); for (float& L : Least) { L = Nothing; } }
 		if (Was == EMode::Held && To != EMode::Once) { Tail = Late; return; }
 		if (To == EMode::Held) { Tail = 0; Begun = Since; }
@@ -72,6 +74,12 @@ namespace SlonkEar
 		// (What is quiet at its end is not all wanted.)
 		const int32 Off = FMath::Max(Still - After, 0) * FrameN; if (Kept.Num() > Off + FrameN * 5) { Kept.SetNum(Kept.Num() - Off); Done.Add({ MoveTemp(Kept), Now != EMode::Open || Tail > 0, (float)(Since - Begun) * FrameN / Rate }); }
 		Forget();
+	}
+
+	void FTurns::Deafen()
+	{
+		if (Now != EMode::Open || Tail > 0) { return; }
+		Forget(); Part.Reset(); Loud = 0.f; Deaf = Clears;
 	}
 
 	void FTurns::Forget() { Kept.Reset(); bSpeaks = false; Quiet = 0; Recent = 0; }
@@ -91,6 +99,12 @@ namespace SlonkEar
 			bSpeaks = Now == EMode::Held;
 			if (Kept.Num() > Most * FrameN) { Kept.RemoveAt(0, FrameN, EAllowShrinking::No); }
 			if (Now != EMode::Held && --Tail == 0) { ++Tail; Give(0); Tail = 0; if (Now == EMode::Closed) { Loud = 0.f; } }
+			return;
+		}
+		// (Whoever is in the middle of a word goes on with it. What was quiet is kept: the next one may begin in it.)
+		if (Deaf > 0)
+		{
+			Recent = 0; if (Over > GoesOn) { Deaf = Clears; Kept.Reset(); } else { --Deaf; }
 			return;
 		}
 		if (!bSpeaks)

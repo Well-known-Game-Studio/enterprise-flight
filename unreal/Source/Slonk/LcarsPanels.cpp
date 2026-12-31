@@ -8,6 +8,7 @@
 #include "CloakContact.h"
 #include "ContactWatch.h"
 #include "CrewPanel.h"
+#include "CrewSpeech.h"
 #include "MissionPanel.h"
 #include "SlonkUIRoot.h"
 #include "StarChartPanel.h"
@@ -397,7 +398,8 @@ void USettingsPanel::BuildContent()
 
 	USlonkSettingsSubsystem* Settings = System<USlonkSettingsSubsystem>();
 	AddHeading(All, TEXT("Bridge audio"), 0.f);
-	AddChoiceRow(All, TEXT("Spoken reports"), TEXT("Direct includes station reports and replies, without background remarks. Emergencies keeps urgent calls only. The bridge log stays on. Requires local crew voices."),
+	const UCrewSpeech* Speech = System<UCrewSpeech>();
+	AddChoiceRow(All, TEXT("Spoken reports"), TEXT("Direct includes station reports and replies, without background remarks. Emergencies keeps urgent calls only. The bridge log stays on. ") + (Speech ? Speech->Status() : FString()),
 		{ TEXT("Off"), TEXT("Emergencies"), TEXT("Direct"), TEXT("All") },
 		Settings ? int32(Settings->GetReports()) : 3, [Settings](int32 Pick)
 		{

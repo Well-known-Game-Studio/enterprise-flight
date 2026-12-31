@@ -18,7 +18,19 @@ cp SHA256SUMS "$root/"
 (cd "$root" && shasum -a 256 -c SHA256SUMS)
 ```
 
-Add `-CrewVoiceRoot="$HOME/SlonkVoices"` to the Development editor's `-game` command. This runs the environment's interpreter with the repository worker. Use only a directory you trust. To disable it, remove the flag. Windows uses `.venv/Scripts/python.exe` and still needs native validation. Check frontend, voice and model distribution rights before packaging.
+On Windows, in PowerShell from the same directory:
+
+```powershell
+$root = "$HOME\SlonkVoices"
+python -m venv "$root\.venv"
+& "$root\.venv\Scripts\python.exe" -m pip install -r requirements.txt
+$base = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
+Invoke-WebRequest "$base/kokoro-v1.0.int8.onnx" -OutFile "$root\kokoro.onnx"
+Invoke-WebRequest "$base/voices-v1.0.bin" -OutFile "$root\voices.bin"
+Get-FileHash "$root\kokoro.onnx", "$root\voices.bin"   # compare with SHA256SUMS
+```
+
+Add `-CrewVoiceRoot="$HOME/SlonkVoices"` to the Development editor's `-game` command. This runs the environment's interpreter with the repository worker. Use only a directory you trust. To disable it, remove the flag. Windows uses `.venv/Scripts/python.exe`. Check frontend, voice and model distribution rights before packaging.
 
 ## R165 playtest
 
@@ -40,6 +52,10 @@ For a device recording in a Mac Development editor run, add `-CrewMixDeviceTest 
 - Qwen revision 8 and Kokoro revision 5 spell out navigational marks, fractional warp factors, NX registries and common abbreviations only for speech. Captions keep the original technical notation. Rebuild older Qwen banks for the new revision. A legacy flat Kokoro bank must be regenerated explicitly to pick up changed readings.
 - When a routine reply takes more than 690 ms to produce its first audio block, the worker buffers up to one extra block before playback. This trades a little start latency for continuity. Emergency calls keep the short buffer.
 - The game never infers that a weapon is ready or shields are raised from a power transfer. It only adds a confirmation if the system actually gained power and is intact. Live synthesis can still miss a deadline. The bridge log remains available.
+
+### When nobody speaks
+
+**Settings → Bridge audio → Spoken reports** says whether the voices run and, if not, why. The game's log has the same reason on a `CrewSpeech` line. The worker's own output, with the whole Python traceback, is in `Saved/CrewSpeech/<model>/<revision>/worker.log` and is replaced each time it starts. A missing package or model file is named there. After a failure the session goes on with prepared clips and text until the game is restarted. A worker that ended by itself, for instance because the computer slept, starts again with the next new line.
 
 ### Failure checks with a disposable save
 
@@ -169,9 +185,11 @@ Open **Settings → Bridge audio**. The game saves choices on this computer. Exi
 | Spoken reports | What you hear |
 | --- | --- |
 | Off | No crew speech. The bridge log and ordinary game sounds continue. |
-| Emergencies | Only lines the game flags as emergencies, including red alert. Routine acknowledgements and stand-down remain in the log. |
+| Emergencies | Only what is urgent: a ship charging weapons or firing, hits, a lost shield, a system knocked out, an overload, failing life support and red alert. Routine acknowledgements and stand-down remain in the log. |
 | Direct | Station reports, direct replies and emergency calls. Background watch remarks are silent. |
 | All | Direct speech and eligible background remarks. An emergency can still interrupt a routine exchange. |
+
+How urgent a report is, is given with it (`EReportGrade` in `ShipSystemsComponent.h`), never read from its color or wording. A new report that has to be heard at once needs `EReportGrade::Urgent`. When three lines already wait, the least urgent gives way, and the oldest among equals.
 
 Changing the filter drops newly excluded queued lines and stops excluded voices. Changing **Crew pace** takes effect on the next line. Choose 85%, 100%, 110%, 120% or 130%. At 100% the samples pass through unchanged. At 120% a three-second call takes 2.5 seconds. The control changes delivery within each line. It leaves order timing and turn-taking rules intact.
 
@@ -248,7 +266,7 @@ Kokoro maps the plan to syllable timing, stressed vowels and the final pitch cur
 ### Adding a local model
 
 1. Create a Python module beside `worker.py`. Implement `load(root: Path) -> Adapter`. Load the model once and return a callable taking a `Performance`. Map the stable `voice` to a speaker, map `delivery` to supported controls and render `spoken`. Keep provider-specific changes here. Use `sample_seed` for repeatability when available.
-2. Yield one or more nonempty blocks of signed 16-bit little-endian mono PCM at 24 kHz. Resample inside the adapter if necessary. The whole performance must be audible and between 0.2 and 24 seconds. Raise on failure. Clean up generators when interrupted. The worker owns queuing, cancellation, validation, partial-file publication and the bounded cache.
+2. Yield one or more nonempty blocks of signed 16-bit little-endian mono PCM at 24 kHz. Resample inside the adapter if necessary. The whole performance must be audible and between 0.2 and 24 seconds. Raise on failure: the text of the exception is what the player and the log are told. If the first block is the whole line, set `whole_line = True` on the callable. Its work is done by then, so the worker keeps the clip even when the game has dropped the request meanwhile. Clean up generators when interrupted. The worker owns queuing, cancellation, validation, partial-file publication and the bounded cache.
 3. Register a lower-case model ID in `models.ini` with `Adapter` (module name), `Environment` (virtual environment directory under the voice root), and `Revision` (integer). Use `MacOnly=yes` where required. Use `Banks=versioned` to isolate prepared clips by model and revision. The legacy `Banks=yes` layout shares a flat directory. The virtual environment needs NumPy and the model's dependencies. Run trusted adapters only. Bump the revision after changing weights, speaker mapping or delivery rules. Old cache directories remain separate.
 4. Run `python -B -m unittest discover` in the Kokoro environment. `test_speech.py` includes an example third adapter with no model weights. Build a bank with `bank.py <model ID> <voice root> drill.json <output>`. Listen before enabling it. Then run the game with the new ID. New adapters using the existing contract require no changes to the Unreal mixer or gameplay.
 
@@ -266,7 +284,7 @@ Use the editor recording setup below with `delivery.txt`, `-CrewMixTest=49` and 
 - The speech-only pronunciation pass expands rank abbreviations, reads three-digit bearings and registry numbers digit by digit, and applies an editable phonetic lexicon to names and equipment. Edit `PRONUNCIATION` in `prosody.py` for alternate readings. Keep a clean copy of the original report for the bridge log.
 - Human, Vulcan, Klingon, Andorian, Tellarite, Orion, Romulan and Caitian profiles alter resonance, pace or articulation. Unlisted species use the neutral treatment. Presets do not change roster generation or assign an accent to a species.
 - Each routine line rotates through four takes per person and mood. The sequence restarts on launch. A single urgent reading permits preparing the tactical officer's red alert at startup. Priority stops routine playback and removes stale requests. An inference already running may finish before an uncached warning can be rendered.
-- A local process writes 24 kHz mono PCM atomically. Unreal reads audio on a background thread and plays it through the game mixer. The queue holds up to three lines. Stale replies expire after eight seconds, alerts after twelve. Push-to-talk has priority over playback. During automatic listening, microphone input is silenced while crew speak. This is half duplex and has no acoustic echo cancellation.
+- A local process writes 24 kHz mono PCM atomically. Unreal reads audio on a background thread and plays it through the game mixer. The queue holds up to three lines. Stale replies expire after eight seconds, alerts after twelve. Push-to-talk has priority over playback. During automatic listening the crew wait for the captain to finish, and for the answer to a question the ship has asked. An emergency breaks in after three seconds. While a crew member speaks nothing is recognized, and an order begun meanwhile is dropped whole, since the rest of it could be a different order. The strip says so. Listening resumes after 240 ms of quiet. This is half duplex and has no acoustic echo cancellation.
 - Local request files contain dialogue. The persistent clip cache under `Saved/CrewSpeech/kokoro/5/clips` is bounded to 96 MiB by creation time. Delete the cache with the game closed to forget the audio. Bump the cache version when replacing weights or changing the render recipe.
 
 ## R155 crew timing and a second voice model
@@ -306,7 +324,7 @@ The officer seed and voice bank choose one of six stock speakers. Reassignment a
 - The worker estimates one gain from the first 800 ms of speech. It processes that prefix and appends later audio from 800 ms model chunks while Unreal plays. Short lines and background remarks can use completed clips. A chunk is a transport unit, never a new utterance.
 - A private job ID keeps an interrupted take separate from a later request. Unreal reads only new samples from the active file and continues at the same byte offset when the worker publishes the completed clip. A cancelled or failed generation leaves no partial cache entry.
 - Startup prepares the head of tactical’s red alert. Calling red alert predicts the same officer’s next all-clear. Predictions do not change captions, issue orders or advance take rotation. Unrelated speech can preempt a prediction between chunks. Different duty officers or changes in delivery can miss the prediction.
-- Completed clips occupy up to 96 MiB under `Saved/CrewSpeech/qwen/5/clips`. They contain dialogue and survive restarts. Clear this folder with the game closed after changing models or voice settings. Change the cache namespace when changing the render recipe.
+- Completed clips occupy up to 96 MiB under `Saved/CrewSpeech/qwen/8/clips`. They contain dialogue and survive restarts. Clear this folder with the game closed after changing models or voice settings. Change the cache namespace when changing the render recipe.
 
 ### Reproducing the live and restart comparison
 

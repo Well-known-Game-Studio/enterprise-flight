@@ -272,6 +272,18 @@ bool FSlonkVoiceTurnsTest::RunTest(const FString&)
 	}
 	{ TArray<float> X, Y; Room(X, 0.2, -60.0); Room(Y, 0.8, -60.0); Voice(Y, 1.0, -22.0); Room(Y, 1.0, -60.0); FTurns T; T.Set(FTurns::EMode::Held); Run(T, X); T.Set(FTurns::EMode::Once); const FGot G = Run(T, Y); TestTrue(TEXT("Only touched: the next thing that is said"), G.Long.Num() == 1 && G.Called[0]); }
 
+		// One of the crew speaks out of the loudspeakers: what was begun before that, or during it, is no order any more, and what is said after it is.
+		for (const double Quiet : { -62.0, -48.0, -120.0 })
+		{
+			const FString On = FString::Printf(TEXT("The crew speak, in a room of %.0f dB"), Quiet); auto Hears = [&](FTurns& T, double Before, double Pause, double Rest, double Behind) { TArray<float> X, Y; Room(X, 1.5, Quiet); if (Before > 0.0) { Voice(X, Before, -22.0); } Run(T, X); T.Deafen(); if (Pause > 0.0) { Room(Y, Pause, Quiet); } if (Rest > 0.0) { Voice(Y, Rest, -22.0); } Room(Y, 1.2, Quiet); if (Behind > 0.0) { Voice(Y, Behind, -22.0); Room(Y, 1.2, Quiet); } return Run(T, Y); };
+			{ FTurns T; T.Set(FTurns::EMode::Open); TestEqual(*(On + TEXT(": the beginning of an order")), Hears(T, 0.6, 0.5, 0.0, 0.0).Long.Num(), 0); TestFalse(TEXT("and then it listens"), T.IsDeaf()); }
+			{ FTurns T; T.Set(FTurns::EMode::Open); TestEqual(*(On + TEXT(": the end of one")), Hears(T, 0.0, 0.0, 0.8, 0.0).Long.Num(), 0); }
+			{ FTurns T; T.Set(FTurns::EMode::Open); TestEqual(*(On + TEXT(": the end of one, after the gap between two words")), Hears(T, 0.0, 0.1, 0.8, 0.0).Long.Num(), 0); }
+			{ FTurns T; T.Set(FTurns::EMode::Open); const FGot G = Hears(T, 0.0, 0.3, 1.25, 0.0); TestTrue(*FString::Printf(TEXT("%s: an answer that comes at once, and all of it (%.2f s)"), *On, G.Long.Num() ? G.Long[0] : 0.f), G.Long.Num() == 1 && G.Long[0] > 1.5f); }
+			{ FTurns T; T.Set(FTurns::EMode::Open); TestEqual(*(On + TEXT(": not the end of one, but the next")), Hears(T, 0.0, 0.0, 0.8, 1.0).Long.Num(), 1); }
+		}
+		{ TArray<float> X, Y; Room(X, 1.0, -60.0); Voice(Y, 1.0, -22.0); FTurns T; T.Set(FTurns::EMode::Open); Run(T, X); T.Deafen(); TestFalse(TEXT("Not meant for anybody"), T.IsCalled()); T.Set(FTurns::EMode::Held); TestTrue(TEXT("The key: it listens at once"), T.IsCalled() && !T.IsDeaf()); Run(T, Y); T.Deafen(); TestTrue(TEXT("and nobody interrupts that"), T.IsSpeaking() && !T.IsDeaf()); T.Set(FTurns::EMode::Open); TestTrue(TEXT("nor the end of the word"), T.IsCalled()); T.Deafen(); TestEqual(TEXT("All of it"), Run(T, X).Long.Num(), 1); }
+
 	// What is done with it.
 	const struct { float Off; bool bWords, bRead, bGrave, bCalled; EMade Is; const TCHAR* What; } Cases[] = {
 		{ 1.f, true, true, false, false, EMade::Give, TEXT("sure") }, { 6.f, true, true, false, false, EMade::Give, TEXT("sure enough") }, { 6.f, true, true, true, false, EMade::Ask, TEXT("not sure enough to fire") }, { 1.f, true, true, true, false, EMade::Give, TEXT("sure enough to fire") },
@@ -379,6 +391,15 @@ bool FSlonkVoiceMicrophoneTest::RunTest(const FString&)
 		// (However long that takes: the microphone gives nothing in the meantime, and is not to be taken for one that was pulled out.)
 		V.MicPatience = 1000.f; TestTrue(TEXT("and it was made out"), M.Till([&] { return Is() != (int32)EIs::Thinks; }) && Is() != (int32)EIs::Deaf);
 	}
+	// The crew speak: they wait for the captain, and while one of them does speak it is not listened to, and says so.
+	{
+		bool bOne = false; ECaptainTalk Last = ECaptainTalk::Silent; V.StandInCrew = [&](ECaptainTalk Is) { Last = Is; return bOne && Is != ECaptainTalk::Calls; }; V.MicPatience = 1000.f; Goes(1.5f); const int32 Yet = V.Whole;
+		TestTrue(TEXT("Nobody says anything"), Last == ECaptainTalk::Silent && Is() == (int32)EIs::Listens); Goes(0.6f, 0.3f); TestTrue(TEXT("The captain does: they are told"), Last == ECaptainTalk::Speaks && Is() == (int32)EIs::Speaks);
+		bOne = true; Goes(0.3f, 0.3f); TestEqual(TEXT("One of them breaks in"), Is(), (int32)EIs::Hushed); bOne = false; Goes(0.5f, 0.3f); TestEqual(TEXT("and the captain goes on: not half of it"), Is(), (int32)EIs::Hushed); Goes(1.5f); TestEqual(TEXT("It listens again"), Is(), (int32)EIs::Listens); TestEqual(TEXT("and nothing was said"), V.Whole, Yet);
+		Goes(0.6f, 0.3f); Goes(1.5f); TestEqual(TEXT("and now something was"), V.Whole, Yet + 1); M.Till([&] { return Is() != (int32)EIs::Thinks; });
+		bOne = true; Goes(0.3f); V.Press(); Goes(0.5f, 0.3f); TestTrue(TEXT("The key cuts them short"), Last == ECaptainTalk::Calls && Is() == (int32)EIs::Speaks); FPlatformProcess::Sleep(0.4f); V.Release(); Goes(0.15f); TestTrue(TEXT("and they wait for the end of the word"), Last == ECaptainTalk::Calls); bOne = false; Goes(1.f); TestEqual(TEXT("All of it"), V.Whole, Yet + 2); M.Till([&] { return Is() != (int32)EIs::Thinks; });
+		V.AskFor = 0.3f; V.Made(Heard(TEXT("ahead one half impulse"), 13.f), false); Goes(0.1f); TestTrue(TEXT("A question: they wait for the answer"), V.IsAsking() && Last == ECaptainTalk::Speaks); FPlatformProcess::Sleep(0.35f); Goes(0.1f); TestTrue(TEXT("and no longer than it stands"), !V.IsAsking() && Last == ECaptainTalk::Silent); V.AskFor = 10.f; V.StandInCrew = nullptr;
+	}
 	V.MicEvery = 1000.f; V.MicPatience = 0.05f; Mic->bThere = false; FPlatformProcess::Sleep(0.1f); Goes(0.2f, 0.f, false); V.MicPatience = 4.f; Mic->bThere = true; Goes(0.3f); TestFalse(TEXT("Not yet"), Mic->bOn); V.Press(true); V.Release(); Goes(0.3f); TestTrue(TEXT("The button: look now"), Mic->bOn && Is() == (int32)EIs::Listens);
 	V.Press(true); V.Release(); Goes(0.2f); TestTrue(TEXT("The button again: no more"), !Mic->bOn && Is() == (int32)EIs::Muted); V.StandIn(M.Us, EVoiceOrders::Off); Goes(0.2f); TestFalse(TEXT("Off"), Mic->bOn);
 	return true;
@@ -396,7 +417,7 @@ bool FSlonkVoiceStripTest::RunTest(const FString&)
 			const TSharedRef<SVirtualWindow> Window = SNew(SVirtualWindow).Size(Size); Window->SetContent(W->TakeWidget()); FHittestGrid Grid;
 			auto Draw = [&](const FVoiceReadout& R) { for (int32 i = 0; i < 3; ++i) { W->Show(R); W->Advance(0.05f); Window->SlatePrepass(1.f); FSlateWindowElementList Out(Window); Grid.SetHittestArea(FVector2f::ZeroVector, FVector2f(Size)); Grid.Clear(); Window->Paint(FPaintArgs(nullptr, Grid, FVector2f::ZeroVector, 0.0, 0.05f), FGeometry::MakeRoot(Size, FSlateLayoutTransform(1.f)), FSlateRect(FVector2D::ZeroVector, Size), Out, 0, FWidgetStyle(), true); } };
 			const FString On = FString::Printf(TEXT("%.0f wide, %s"), Size.X, Lcars::TypefaceName(Face)); FVoiceReadout R; W->Stand(Size, false); Draw(R); TestFalse(*(On + TEXT(": not there until it is chosen")), W->IsShown()); FSlateRect On0; TestFalse(*(On + TEXT(": and takes no room")), W->Covers(Size, On0));
-			for (const EIs As : { EIs::Rests, EIs::Listens, EIs::Speaks, EIs::Thinks, EIs::Heard, EIs::Asks, EIs::Again, EIs::Deaf, EIs::Muted, EIs::Early }) for (const bool bLong : { false, true })
+			for (const EIs As : { EIs::Rests, EIs::Listens, EIs::Speaks, EIs::Thinks, EIs::Heard, EIs::Asks, EIs::Again, EIs::Deaf, EIs::Muted, EIs::Hushed, EIs::Early }) for (const bool bLong : { false, true })
 			{
 				if (bLong && As != EIs::Asks && As != EIs::Deaf) { continue; }
 				R.Is = As; R.Level = 0.8f; R.Words = As == EIs::Heard || As == EIs::Asks ? (bLong ? TEXT("Reinforce the forward shield, target Contact 2, Klingon D7, and fire phasers") : TEXT("Come to 213 mark 15")) : As == EIs::Deaf ? (bLong ? TEXT("No voice. It does not run here") : TEXT("No microphone. Touch it to look again")) : TEXT("Say again, Captain?"); Draw(R); TestTrue(*(On + TEXT(": there")), W->IsShown());

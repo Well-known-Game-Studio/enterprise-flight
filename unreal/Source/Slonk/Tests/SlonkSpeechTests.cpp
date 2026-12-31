@@ -209,6 +209,32 @@ bool FBridgePersonalityTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBridgeQueueTest, "Slonk.Crew.SpeechQueue",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FBridgeQueueTest::RunTest(const FString&)
+{
+	// Who gives way when three wait and another line comes. 0 is routine, 1 a warning, 2 an emergency.
+	const struct { uint8 Waiting[3]; uint8 New; int32 Out; const TCHAR* What; } Cases[] = {
+		{ { 0, 0, 0 }, 0, 0, TEXT("the oldest routine line") }, { { 1, 0, 0 }, 0, 1, TEXT("never a warning for a routine line") },
+		{ { 1, 0, 1 }, 1, 1, TEXT("the routine line for a warning") }, { { 1, 1, 1 }, 0, INDEX_NONE, TEXT("a routine line has no claim") },
+		{ { 1, 1, 1 }, 1, 0, TEXT("the oldest warning") }, { { 2, 2, 2 }, 1, INDEX_NONE, TEXT("nor a warning before emergencies") },
+		{ { 2, 2, 2 }, 2, 0, TEXT("the newest emergency is the one that is true now") }, { { 2, 1, 2 }, 2, 1, TEXT("a warning for an emergency") } };
+	for (const auto& C : Cases) { TestEqual(C.What, UCrewSpeech::GiveWay(C.Waiting, C.New), C.Out); }
+	TestEqual(TEXT("nobody waits"), UCrewSpeech::GiveWay({}, 0), int32(INDEX_NONE));
+
+	TestTrue(TEXT("the captain says nothing"), UCrewSpeech::MayBegin(false, -1.) && UCrewSpeech::MayBegin(true, -1.));
+	TestFalse(TEXT("the captain speaks"), UCrewSpeech::MayBegin(false, 1.) || UCrewSpeech::MayBegin(true, 1.));
+	TestFalse(TEXT("and goes on"), UCrewSpeech::MayBegin(false, 9.));
+	TestTrue(TEXT("an attack does not wait for ever"), UCrewSpeech::MayBegin(true, 3.5));
+
+	TestEqual(TEXT("the error is the last line"), UCrewSpeech::LastWords(TEXT("Traceback (most recent call last):\r\n  File \"worker.py\", line 17\r\nModuleNotFoundError: No module named 'numpy'\r\n\r\n")),
+		FString(TEXT("ModuleNotFoundError: No module named 'numpy'")));
+	TestTrue(TEXT("nothing said"), UCrewSpeech::LastWords(TEXT(" \n\n")).IsEmpty());
+	TestEqual(TEXT("and not at length"), UCrewSpeech::LastWords(FString::ChrN(900, TEXT('x'))).Len(), 160);
+	TestTrue(TEXT("no voices here"), GetDefault<UCrewSpeech>()->Status().Contains(TEXT("No crew voices are set up")));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBridgeTimingTest, "Slonk.Crew.BridgeTiming",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FBridgeTimingTest::RunTest(const FString&)
