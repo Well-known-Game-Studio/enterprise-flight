@@ -271,7 +271,7 @@ void UShipSystemsComponent::TickRoster(float DeltaTime, float RealDeltaTime)
 	{
 		if (auto* Voice = UGameInstance::GetSubsystem<UCrewSpeech>(R->GetTypedOuter<UGameInstance>()))
 		{
-			Voice->Speak(*Speaker, Speaker->Reaction.WatchLine, false);
+			Voice->Speak(*Speaker, Speaker->Reaction.WatchLine, false, false, nullptr, true);
 		}
 		ReportAs(Speaker->Styled(), Speaker->Reaction.WatchLine);
 	}

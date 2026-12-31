@@ -46,7 +46,7 @@ void StartBridgeMixTest(UWorld* World)
 {
 	int32 Seconds = 0;
 	if (!World || !FParse::Param(FCommandLine::Get(), TEXT("DeterministicAudio")) ||
-		!FParse::Value(FCommandLine::Get(), TEXT("CrewMixTest="), Seconds) || Seconds < 1 || Seconds > 60) { return; }
+		!FParse::Value(FCommandLine::Get(), TEXT("CrewMixTest="), Seconds) || Seconds < 1 || Seconds > 90) { return; }
 	FAudioDeviceHandle Device = World->GetAudioDevice();
 	if (!Device.IsValid()) { return; }
 	Device->StartRecording(nullptr, float(Seconds + 1));
@@ -94,6 +94,21 @@ bool FBridgePersonalityTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBridgeTimingTest, "Slonk.Crew.BridgeTiming",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FBridgeTimingTest::RunTest(const FString&)
+{
+	TestTrue(TEXT("overlap with another officer"), UCrewSpeech::AllowAside(false, false, false, .4));
+	TestFalse(TEXT("no competing alert"), UCrewSpeech::AllowAside(true, false, false, .4));
+	TestFalse(TEXT("no double voice"), UCrewSpeech::AllowAside(false, false, true, .4));
+	TestFalse(TEXT("one background voice"), UCrewSpeech::AllowAside(false, true, false, .4));
+	TestFalse(TEXT("no stale chatter"), UCrewSpeech::AllowAside(false, false, false, 2.1));
+	TestEqual(TEXT("warning does not wait"), UCrewSpeech::Handoff(TEXT("urgent"), true, true), 0.f);
+	TestTrue(TEXT("pressure shortens response"), UCrewSpeech::Handoff(TEXT("tense"), false, false) <
+		UCrewSpeech::Handoff(TEXT("relieved"), false, false));
+	return true;
+}
+
 // Scripted casualty exercise. The chief, pilot and science officer are the ship's actual
 // officers. The incident is fictional and changes only the copies used for delivery.
 void RunBridgeCue(UShipSystemsComponent* Systems, int32 Index)
@@ -106,6 +121,7 @@ void RunBridgeCue(UShipSystemsComponent* Systems, int32 Index)
 		float Mood;
 		bool bAlarm;
 		const TCHAR* Words;
+		bool bAside = false;
 	};
 	static const FCue Cues[] = {
 		{ D::Helm, .1f, .7f, false, TEXT("Khitomer dead ahead. Holding at one quarter impulse.") },
@@ -121,7 +137,10 @@ void RunBridgeCue(UShipSystemsComponent* Systems, int32 Index)
 		{ D::Engineering, .82f, .2f, true, TEXT("Reserve feed connected! Try it now!") },
 		{ D::Helm, .38f, .7f, false, TEXT("Steering restored. We're clear, Captain.") },
 		{ D::Engineering, .26f, .68f, false, TEXT("Port shields back online. The repair team made it out.") },
-		{ D::Science, .15f, .65f, false, TEXT("Khitomer is hailing us, Captain.") }
+		{ D::Science, .15f, .65f, false, TEXT("Khitomer is hailing us, Captain.") },
+		{ D::Science, .1f, .65f, false, TEXT("Channel open."), true },
+		{ D::Helm, .42f, .6f, false, TEXT("Standing by."), true },
+		{ D::Tactical, .15f, .58f, false, TEXT("Scanning aft."), true }
 	};
 	if (Index < 0 || Index >= int32(UE_ARRAY_COUNT(Cues))) { return; }
 	const auto& Cue = Cues[Index];
@@ -137,6 +156,6 @@ void RunBridgeCue(UShipSystemsComponent* Systems, int32 Index)
 	Officer.Trust = .25f;
 	UE_LOG(LogTemp, Log, TEXT("BridgeCue %d %s %s"), Index, *Officer.FullName(), *UCrewSpeech::Style(Officer));
 	Systems->ReportAs(Officer.Styled(), Cue.Words, FLinearColor::White);
-	Speech->Speak(Officer, Cue.Words, Cue.bAlarm);
+	Speech->Speak(Officer, Cue.Words, Cue.bAlarm, false, nullptr, Cue.bAside);
 }
 #endif

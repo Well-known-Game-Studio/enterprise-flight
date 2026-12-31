@@ -18,7 +18,10 @@ public:
 	virtual void Deinitialize() override;
 
 	// Only pass actual roster members, never names inferred from incoming transmissions.
-	void Speak(const FCrewMember& Member, const FString& Text, bool bEmergency, bool bWarm = false, FString* Caption = nullptr);
+	void Speak(const FCrewMember& Member, const FString& Text, bool bEmergency, bool bWarm = false, FString* Caption = nullptr,
+		bool bAside = false);
+	static float Handoff(const FString& Tone, bool bSameSpeaker, bool bEmergency);
+	static bool AllowAside(bool bAlarm, bool bOccupied, bool bSameSpeaker, double Age);
 	static FString Style(const FCrewMember& Member);
 	static FString Response(const FCrewMember& Member, const FString& Text, int32 Take);
 	static const TCHAR* Delivery(const FCrewMember& Member, const FString& Text, bool bEmergency);
@@ -30,6 +33,8 @@ public:
 private:
 	bool Pump(float DeltaTime);
 	void StopVoice();
+	void StopAside(float Fade);
+	UPROPERTY(Transient) TObjectPtr<UAudioComponent> Aside;
 	FTSTicker::FDelegateHandle Ticker;
 	TSharedPtr<FBridgeSpeechState> State;
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> Playing;

@@ -1,4 +1,4 @@
-"""Local R154 voice renderer. Only runs when explicitly enabled in a development game."""
+"""Local R155 voice renderer. Only runs when explicitly enabled in a development game."""
 from pathlib import Path
 import os
 import re
@@ -9,6 +9,7 @@ import numpy as np
 # The game runs with -I. Import only the module beside this trusted script.
 if __name__ == '__main__':
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+from breathing import breathe
 from prosody import READINGS, STYLES, performance_model, synthesize
 import onnxruntime
 
@@ -80,7 +81,8 @@ def render(model, seed, bank, species, tone, take, text, style='steady'):
         y *= np.linspace(1.16, .73, len(y))
     if tone == 'frustrated':
         y *= 1 + .09 * np.sin(np.arange(len(y)) * 2 * np.pi * 32 / RATE)
-    return (.89 * 32767 * np.tanh(y * (level / rms))).astype('<i2')
+    pcm = (.89 * 32767 * np.tanh(y * (level / rms))).astype('<i2')
+    return breathe(pcm, seed, text, tone, take)
 
 
 def prune(cache):

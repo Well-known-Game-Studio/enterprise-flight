@@ -1,6 +1,6 @@
 # Local bridge speech
 
-R154 is an opt-in source-build experiment for a trusted checkout. It uses the game's existing crew and bridge messages. It does not replace the captain's speech recognition, send dialogue to a service or bundle Python or model weights with the game. Shipping, dedicated servers, commandlets and runs with `-NoSound` skip the worker.
+R155 is an opt-in source-build experiment for a trusted checkout. It uses the game's existing crew and bridge messages. It does not replace the captain's speech recognition, send dialogue to a service or bundle Python or model weights with the game. Shipping, dedicated servers, commandlets and runs with `-NoSound` skip the worker.
 
 ## Set up
 
@@ -31,7 +31,35 @@ Add `-CrewVoiceRoot="$HOME/SlonkVoices"` to the Development editor's `-game` com
 - Human, Vulcan, Klingon, Andorian, Tellarite, Orion, Romulan and Caitian profiles alter resonance, pace or articulation. Unlisted species use the neutral treatment. Presets do not change roster generation or assign an accent to a species.
 - Each routine line rotates through four takes per person and mood. The sequence restarts on launch. A single urgent reading permits preparing the tactical officer's red alert at startup. Priority stops routine playback and removes stale requests. An inference already running may finish before an uncached warning can be rendered.
 - A local process writes 24 kHz mono PCM atomically. Unreal reads audio on a background thread and plays it through the game mixer. The queue holds up to three lines. Stale replies expire after eight seconds, alerts after twelve. Push-to-talk has priority over playback. During automatic listening, microphone input is silenced while crew speak. This is half duplex and has no acoustic echo cancellation.
-- Local request files contain dialogue. The persistent clip cache under `Saved/CrewSpeech/v2/clips` is bounded to 96 MiB by creation time. Delete the cache with the game closed to forget the audio. Bump the cache version when replacing weights or changing the render recipe.
+- Local request files contain dialogue. The persistent clip cache under `Saved/CrewSpeech/v3/clips` is bounded to 96 MiB by creation time. Delete the cache with the game closed to forget the audio. Bump the cache version when replacing weights or changing the render recipe.
+
+## R155 crew timing and a second voice model
+
+Direct reports have priority. A second, quieter channel allows one short watch remark under a different officer's report. It uses a low-pass filter and a lower playback level. It cannot speak over an alert, duplicate the foreground officer or start more than two seconds late. Warnings clear routine requests and fade both conversations rapidly. A second warning waits for the first. The next clip is loaded while the current one plays. Tense responses have shorter pauses than a relieved response. Push-to-talk stops both channels.
+
+For Kokoro, a deterministic aspiration sound fits into a quiet interior interval of at least 140 ms. The effect adds no samples and never delays an alarm. Qwen uses its own synthesized breaths.
+
+### Offline bank comparison on Apple Silicon
+
+The normal game worker uses Kokoro. A separate development tool can prepare exact performances for a finite script. This keeps the larger model off the game thread and out of the running game. A bank is never populated by remote calls during play. The optional [MLX conversion](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-4bit) uses the [Qwen3-TTS CustomVoice model](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice). The stock speakers differ from Kokoro. Compare performances within one cast as well as between casts.
+
+From this directory after the Kokoro setup, use a separate Python 3.12 environment on an Apple Silicon Mac.
+
+```sh
+python3.12 -m venv "$root/mlx"
+"$root/mlx/bin/python" -m pip install -r requirements-mlx.txt
+"$root/mlx/bin/hf" download mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-4bit --revision f35faf19b0cc2160865af64ecf0f22f83d335135 --local-dir "$root/qwen" --include '*.json' '*.safetensors' '*.txt'
+"$root/.venv/bin/python" bank.py kokoro "$root" drill.json "$root/Banks/Local"
+HF_HUB_OFFLINE=1 "$root/mlx/bin/python" bank.py qwen "$root/qwen" drill.json "$root/Banks/Directed"
+```
+
+The bank builder prints row index, key, render seconds, audio seconds and delivery. Use `--only 21 24` to regenerate specific rows. Review every take before enabling it. A retry changes the sampling seed. The manifest contains authored dialogue, built-in speaker choices and the roster fingerprints of the drill, with no actor recordings in the manifest. The optional bank must be a trusted subfolder of `Banks` containing 24 kHz mono signed 16-bit little-endian PCM. The filename matches the full runtime request including the stable officer seed, style, species, mood, take and original text. A missing, empty, odd-sized or oversized entry falls back to the local worker. A different save can have different officers or home worlds, so a new campaign may not hit these entries. A partial bank can change the apparent speaker between lines. Use the bank for scripted comparisons only.
+
+### Replaying the ensemble
+
+Use the same isolated crew save for both runs. Select `-CrewVoiceBank=Local` with `ensemble.txt` and `-CrewMixTest=53 -FPS=32`, or `-CrewVoiceBank=Directed` with `ensemble-directed.txt` and `-CrewMixTest=68 -FPS=32`. Use the absolute path to the script. Include `-CrewVoiceRoot` as above and `-game -nullrhi -DeterministicAudio -DisablePython -NoMicrophone -UseFixedTimeStep`. The scripts have the same words and three overlapping responses. The cues differ to fit the performances. Inspect `CrewSpeech play` for `source=bank` and `lane=aside`. A fixed time step is for reviewing cached performances only. Allow the normal worker real time on a cache miss. The synthetic clock does not measure live model latency. The non-realtime mixer can drift from the script clock as frame rate and machine load change. Verify the actual audio as well as the log. Expect 16 direct reports, three asides and one interruption as tactical cuts off helm. An early warning can truncate the end of a report and the mixer may drop an aside when another report is queued.
+
+For the six-delivery comparison, listen to rows 20 through 25 in manifest order. Each uses the same engineer and sentence within that model. On the development Mac, median render times for rows 0 through 15 after model load were about 0.90 s for Kokoro and 3.00 s for Qwen. This was a local audition with varying machine load and different utterance lengths. It measures generation of a whole clip, not time to first audio. Two Qwen comparison takes needed retries for clarity. Keep the bank optional until matching voice identity across spontaneous and prepared dialogue is solved.
 
 ## Extended bridge exercise
 
@@ -39,7 +67,7 @@ Rerun the requirements install when upgrading from R153. The worker now needs th
 
 Run `Slonk.Crew.BridgePersonality` and `Slonk.Crew.BridgeDelivery` in automation. Use an isolated save with `-game -nullrhi -DeterministicAudio -DisablePython -NoMicrophone -CrewMixTest=59 -ExecCmds="t.MaxFPS 47" -SlonkScript=<absolute path to emergency.txt>` and the voice flag above. The editor's own Python plugin is independent of the voice process.
 
-The exercise uses 14 development-only `bridgecue` calls interleaved with real red alert and stand-down orders. The cues read the actual roster, copy each officer and set mood and stress on the copy only. The dialogue describes a simulated collision and repair. It does not cause a hull strike or simulate the repair machinery. The drill tests queueing, interruption, the effect of stress on the same pilot and engineer, and the return to routine speech. Repeat on the same save for a warm-cache run. Add `-UseFixedTimeStep -FPS=40` and use `-CrewMixTest=56` for the recorded replay after the cache is populated. The first run needs real time for the background process.
+The exercise uses 14 development-only `bridgecue` calls interleaved with real red alert and stand-down orders. The cues read the actual roster, copy each officer and set mood and stress on the copy only. The dialogue describes a simulated collision and repair. It does not cause a hull strike or simulate the repair machinery. The drill tests queueing, interruption, the effect of stress on the same pilot and engineer, and the return to routine speech. Repeat on the same save for a warm-cache run. Add `-UseFixedTimeStep` and use `-CrewMixTest=56` for the recorded replay after the cache is populated. The first run needs real time for the background process.
 
 ## Reproduce the bridge test
 

@@ -7,6 +7,8 @@ from unittest.mock import patch
 import numpy as np
 
 import worker
+from bank import key_for
+from breathing import breathe
 from prosody import controls, normalize, READINGS
 from audition import officer
 
@@ -76,6 +78,25 @@ class TestBridgeRenderer(unittest.TestCase):
             self.assertTrue(np.all(timing > 0) and np.all(pitch < 1.45))
         self.assertGreater(controls(text, 'urgent', 0, 'brisk')[0],
                            controls(text, 'relieved', 0, 'warm')[0])
+
+    def test_breath_only_in_a_real_gap(self):
+        audio = np.full(72000, 9000, dtype='<i2')
+        self.assertIs(breathe(audio, 13, 'Test', 'anxious', 0), audio)
+        audio[32000:38500] = 0
+        result = breathe(audio, 13, 'Test', 'anxious', 0)
+        np.testing.assert_array_equal(result, breathe(audio, 13, 'Test', 'anxious', 0))
+        self.assertGreater(np.std(result[32000:38500]), 30.)
+        np.testing.assert_array_equal(result[audio != 0], audio[audio != 0])
+        self.assertIs(breathe(audio, 13, 'Test', 'urgent', 0), audio)
+        short = audio[:32000]
+        self.assertIs(breathe(short, 13, 'Test', 'relieved', 0), short)
+
+    def test_bank_uses_unreal_cache_identity(self):
+        row = dict(seed=3856566712, bank='m', species='Vulcan', tone='urgent',
+                   style='precise', text='Torpedoes! Port side!')
+        self.assertEqual(key_for(row), 'D9EA3686953BFE0ADE37541F9683239C')
+        for change in (dict(take=1), dict(seed=17), dict(style='brisk'), dict(text='Torpedoes!')):
+            self.assertNotEqual(key_for(row), key_for({**row, **change}))
 
     def test_prune_oldest_first(self):
         with TemporaryDirectory() as directory, patch.object(worker, 'LIMIT', 10):
