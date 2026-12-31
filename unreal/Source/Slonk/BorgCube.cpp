@@ -960,7 +960,7 @@ void ABorgCube::Tick(float DeltaTime)
 	// Turn a face onto the player and close to the hold range.
 	const FQuat Want = FRotationMatrix::MakeFromXZ(Dir, FVector::UpVector).ToQuat();
 	SetActorRotation(FQuat::Slerp(GetActorQuat(), Want, FMath::Clamp(TurnRate * DeltaTime, 0.f, 1.f)));
-	const double WantSpeed = Dist > HoldRangeCm ? ApproachSpeed * DriveOutput() : 0.0;
+	const double WantSpeed = Dist > HoldRangeCm && HasDrive() ? ApproachSpeed * DriveOutput() : 0.0;   // (She has no thrusters.)
 	const FVector DesiredV = Dir * WantSpeed;
 	Velocity += (DesiredV - Velocity).GetClampedToMaxSize(ApproachSpeed * 0.5 * DeltaTime);
 	SetActorLocation(Here + Velocity * DeltaTime);

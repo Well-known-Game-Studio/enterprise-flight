@@ -66,7 +66,8 @@ void UShipConductComponent::SetFoe(AActor* InFoe)
 	if (bAbreast && !(InFoe && InFoe->IsA<AStarshipPawn>())) { FallBack(); }
 	// (Where we were when she was last put in her place by us is known.)
 	Foe = InFoe; bFoeSeen = bAbreast; bMinded = InFoe != nullptr; bToldBegan = bToldSpared = bFought = bDefied = false; SaidCount = 0; LowFor = 0.f;
-	Mind.Begin(NatureOf(S->GetBuiltClass(), S->Seed), S->Seed); Helm.Begin(S->Seed);
+	const bool bArmed = S->BeamOutput() > 0.f || S->LauncherOutput() > 0.f;
+	Mind.Begin(NatureOf(S->GetBuiltClass(), S->Seed), S->Seed, bArmed ? 0.f : Mind.SpentFor()); Helm.Begin(S->Seed);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -167,6 +168,12 @@ void UShipConductComponent::Struck(float Share, AActor* By)
 	if (By != Foe.Get() && Foe.IsValid() && (S->HadStruck() || IsSettled()) && UFleetCompanyComponent::SideOf(By).Contains(Foe.Get()))
 	{
 		if (bOurs) { Mind.Struck(Share); RaiseAlarm(*S, By); }
+		return;
+	}
+	// And running from us, she runs from all of us: a parting shot from one who is with us does not begin it all over again.
+	if (By != Foe.Get() && Cast<AStarshipPawn>(Foe.Get()) && Mind.GetMood() == EMood::Leaving && UFleetCompanyComponent::SideOf(By).Contains(Foe.Get()))
+	{
+		Mind.Struck(Share); RaiseAlarm(*S, By);
 		return;
 	}
 	// (Fired on by us, she takes no more orders from us.)

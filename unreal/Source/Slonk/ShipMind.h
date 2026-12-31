@@ -82,7 +82,8 @@ namespace SlonkMind
 	class SLONK_API FMind
 	{
 	public:
-		void Begin(const FNature& InNature, int32 Seed);
+		// (InSpent: how long there has been nothing aboard to fire, which is so whoever she is up against.)
+		void Begin(const FNature& InNature, int32 Seed, float InSpent = 0.f);
 		/** She was hit by the other: Share is what it took of all she can take. */
 		void Struck(float Share);
 		void Think(float Dt, const FOther& Other, const FOwn& Own);
@@ -115,6 +116,7 @@ namespace SlonkMind
 
 		const FNature& GetNature() const { return Nature; }
 		EMood GetMood() const { return Mood; }
+		float SpentFor() const { return Spent; }
 		EMove GetMove() const { return Move; }
 		bool ShieldsUp() const { return bShields; }
 		/** Her weapons are up and she means to use them. */

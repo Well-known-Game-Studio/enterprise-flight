@@ -8,9 +8,14 @@
 #include "../PhotonTorpedo.h"
 #include "../BorgCube.h"
 #include "../CornerDisplay.h"
+#include "../FleetCompany.h"
+#include "../GameClock.h"
 #include "../HullScarComponent.h"
 #include "../Orders.h"
 #include "../SectorSchematic.h"
+#include "../ShipConduct.h"
+#include "../SpaceTraffic.h"
+#include "../Visitors.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "../ScienceScannerComponent.h"
 #include "../StarshipWeaponsComponent.h"
@@ -399,6 +404,45 @@ bool FSlonkDisabledShipTest::RunTest(const FString&)
 		Break(Ship,ESystem::Launcher);
 		M.Run(8.f);
 		TestTrue(TEXT("Without it she leaves, with her engines whole"),M.Mood(Ship)==EMood::Leaving && Ship->DriveOutput()==1.f);
+		// Whoever fires on her next, she has as little to answer with.
+		auto* Friend=M.Add(EStarshipClass::Miranda,TEXT("USS Hood"),FVector(0.,4.,0.));
+		M.Us->Company->Ask(*Friend);
+		TestTrue(TEXT("The Hood is with us"),UFleetCompanyComponent::SideOf(Friend).Contains(M.Us));
+		M.Hit(Ship,5.f,Friend);
+		M.Run(1.f);
+		TestTrue(TEXT("Hit by one who is with us, it is still us she runs from"),M.Mood(Ship)==EMood::Leaving && Ship->Conduct->GetFoe()==M.Us);
+		auto* Other=M.Add(EStarshipClass::OrionPirate,TEXT("Other"),FVector(0.,-9.,0.));
+		M.Hit(Ship,5.f,Other);
+		M.Run(1.f);
+		TestTrue(TEXT("and hit by somebody else, she does not turn on them"),M.Mood(Ship)==EMood::Leaving && Ship->Conduct->GetFoe()==Other);
+		GEngine->DestroyWorldContext(M.World);
+	}
+	{
+		SlonkTest::FMeeting M(TEXT("StrandedDrill"));
+		GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(M.World);
+		auto* Traffic=M.World->SpawnActor<ASpaceTraffic>();
+		FRandomStream Rng(5);
+		auto* Guest=Traffic->CallVisitor(*M.Us,Rng,nullptr,EStarshipClass::OrionPirate);
+		if (!TestNotNull(TEXT("Somebody comes"),Guest)) { GEngine->DestroyWorldContext(M.World); return false; }
+		Guest->FitOut();
+		Guest->RecallTo(FVector(3.e6,0.,0.),1.e7);
+		Ready(Guest);
+		Break(Guest,ESystem::Drive);
+		M.Hit(Guest,5.f);
+		auto Run=[&](float Seconds)
+		{
+			for (float T=0.f; T<Seconds && IsValid(Guest) && !Guest->IsInWarp(); T+=.1f)
+			{
+				UGameClockSubsystem::Get(M.World)->PassForTest(.1);
+				Guest->Tick(.1f);
+				Traffic->TickVisitors(.1f);
+			}
+		};
+		Run(1200.f);
+		TestTrue(TEXT("With no engine a visitor goes nowhere"),IsValid(Guest) && !Guest->IsInWarp() && Traffic->NumVisitors()==1);
+		Guest->Sectors.Repair(1.f);
+		Run(300.f);
+		TestTrue(TEXT("and with one again it does"),!IsValid(Guest) || Guest->IsInWarp());
 		GEngine->DestroyWorldContext(M.World);
 	}
 	SlonkTest::FMeeting M(TEXT("Disabled"));

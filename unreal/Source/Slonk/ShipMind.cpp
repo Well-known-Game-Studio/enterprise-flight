@@ -106,10 +106,10 @@ FNature NatureOf(EStarshipClass Class, int32 Seed)
 // ---------------------------------------------------------------------------------------------------------------------
 // The mind
 
-void FMind::Begin(const FNature& InNature, int32 Seed)
+void FMind::Begin(const FNature& InNature, int32 Seed, float InSpent)
 {
 	*this = FMind();
-	Nature = InNature;
+	Nature = InNature; Spent = InSpent;
 }
 
 void FMind::Struck(float Share)

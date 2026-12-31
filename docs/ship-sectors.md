@@ -20,7 +20,7 @@ Shields absorb damage first. Only penetrating point hits and explosions can woun
 
 | Equipment | Effect |
 | --- | --- |
-| Drives and coils | Reduces acceleration under normal flight and combat helm control. Two equal drives share the load. The stronger of sector loss and existing engine circuit damage applies. With both offline a ship has a tenth of its thrust, from its thrusters, and cannot go to warp. |
+| Drives and coils | Reduces acceleration under normal flight and combat helm control. Two equal drives share the load. The stronger of sector loss and existing engine circuit damage applies. With both offline a ship has a tenth of its thrust, from its thrusters, and does not go to warp by itself. A visitor in that state stays until you leave. (A companion or a ship under fleet orders still goes where it is sent.) A Borg cube without power feeds stops. |
 | Port and starboard banks | Both banks contribute to a forward burst. If one fails, the surviving bank fires at half the combined output. A broadside uses only the bank on the facing side. |
 | Fore tube | Reduces the damage of new torpedoes. An offline tube prevents launches. Photons already in flight continue on their previous course. |
 | Shield grid | Reduces shield recharge after the normal delay. Stored shield charge remains available. |
@@ -28,7 +28,7 @@ Shields absorb damage first. Only penetrating point hits and explosions can woun
 
 A local breaker trips below 15% integrity. A site at 10% still has repairable hardware, but supplies no power. An ordinary sector takes 16% of the ship’s maximum hull strength in penetrating damage to reach zero integrity. A Borg feed takes 4.5%. Equipment condition follows registered fleet hulls through the existing damage save and yard repair system. Transient contacts use the lifetime of the actor. The Enterprise retains its existing player ship systems.
 
-A captain knows what is left. A ship with nothing fit to fire for six seconds stops fighting and runs for it, whatever is left of its hull. If its drives are gone as well it surrenders, unless it belongs to people who never do, such as the Klingons. Six seconds is longer than an emergency power transfer takes, so a bank that is only waiting for power does not end a fight.
+A captain knows what is left. A ship with nothing fit to fire for six seconds stops fighting and runs for it, whatever is left of its hull. If its drives are gone as well it surrenders, unless it belongs to people who never do, such as the Klingons. Six seconds is longer than an emergency power transfer takes, so a bank that is only waiting for power does not end a fight. A new attacker does not make a captain forget what has been lost, and a ship running from you does not turn back because one of your companions hits it.
 
 ## Reading the schematic
 
@@ -80,7 +80,7 @@ As plates cover a deep wound, blue weld points trace their edges and fade to amb
 
 [The tactical display](../unreal/Source/Slonk/SectorSchematic.cpp) rasterizes the generated hull mesh once per view of the current layout. Moving trim and other cosmetic components are omitted. A change of target or layout invalidates the old selection. The numbered rows, schematic and spoken commands all use the same order checks.
 
-`Slonk.Mind.Spent` and `Slonk.Conduct.Disabled` check what captains do without weapons or drives, thrust, shield recharge and the damage a fleet ship keeps.
+`Slonk.Mind.Spent` and `Slonk.Conduct.Disabled` check what captains and visitors do without weapons or drives, thrust, shield recharge and the damage a fleet ship keeps. `Slonk.Vessel.WindowsFaceOut` checks that every flat window looks out of the hull it is set in.
 
 Run `Slonk.Vessel.Sectors` to check Starfleet, Klingon, Romulan, Orion, Andorian, Vulcan, Tellarite, unknown and Borg targets. Check an unscanned lock, a completed scan, the tactical rows, rotation, intercepted damage, power loss and repair. For a visual check, use the four ships pictured above and watch the selected row as each beam hits.
 

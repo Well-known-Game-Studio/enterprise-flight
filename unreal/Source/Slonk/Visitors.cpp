@@ -206,7 +206,8 @@ void ASpaceTraffic::TickVisitors(float Dt)
 		if (S->IsInWarp()) { continue; }
 		V.StaysFor -= Dt;
 		if (Off > 4.0e10) { V.bGoing = true; }
-		else if (V.StaysFor <= 0.f && !bBusy && !S->IsTractored()) { V.bGoing = true; S->GoFrom((S->GetActorLocation() - Here).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector)); }
+		// (Without an engine she stays where she is, until we have gone.)
+		else if (V.StaysFor <= 0.f && !bBusy && !S->IsTractored() && S->HasDrive()) { V.bGoing = true; S->GoFrom((S->GetActorLocation() - Here).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector)); }
 	}
 	// One at a time and then another, when there is nothing else going on: not at warp or between the stars, nor with the ship on the ground.
 	const AStarSystem* In = AStarSystem::Nearest(GetWorld(), Here);
