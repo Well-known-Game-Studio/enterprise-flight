@@ -1,6 +1,6 @@
 # Local bridge speech
 
-R158 is an opt-in source-build experiment for a trusted checkout. It uses the game's existing crew and bridge messages. It does not replace the captain's speech recognition, send dialogue to a service or bundle Python or model weights with the game. Shipping, dedicated servers, commandlets and runs with `-NoSound` skip the worker.
+R159 is an opt-in source-build experiment for a trusted checkout. It uses the game's existing crew and bridge messages. It does not replace the captain's speech recognition, send dialogue to a service or bundle Python or model weights with the game. Shipping, dedicated servers, commandlets and runs with `-NoSound` skip the worker.
 
 ## Set up
 
@@ -19,6 +19,22 @@ cp SHA256SUMS "$root/"
 ```
 
 Add `-CrewVoiceRoot="$HOME/SlonkVoices"` to the Development editor's `-game` command. This runs the environment's interpreter with the repository worker. Use only a directory you trust. To disable it, remove the flag. Windows uses `.venv/Scripts/python.exe` and still needs native validation. Check frontend, voice and model distribution rights before packaging.
+
+## R159 bridge conversations
+
+A successful power change can now prompt two officers to speak. Engineering reports the order. The receiving station confirms the feed only when the system has integrity and power actually increased. The reply never claims the shields are raised or a weapon is ready. A diversion, a named transfer and emergency battery power share this path. Tactical handles shields and weapons, helm handles engines, science handles sensors and operations handles life support. The existing station lookup resolves the current officer or acting relief.
+
+Each accepted line has a local turn number. An answer names its parent turn and must come from a different officer. The worker prefers emergencies, then direct speech, then predictions. Within a priority it uses file modification time so generating a reply normally starts after generating the question. Unreal can read ahead while the first officer talks. It checks the parent again before playing an answer and drops an orphan if the question failed, expired or was cut off. Alerts can clear the whole exchange. The log remains immediate, so a canceled spoken confirmation can still be visible.
+
+The new `acknowledgement` act has its own cache identity. Turn numbers never affect the speaker, take or cache. Kokoro gets a short clause interval and a slightly quicker tempo. Qwen gets speaker-specific direction and shorter gaps between clauses. Existing acts retain their prior keys and controls.
+
+### Exercise on the Mac audio device
+
+Use the R158 rendered setup below with an isolated user directory and `exchanges.txt`. Keep `-NoMicrophone`. Replace `-DeterministicAudio -CrewMixClock -CrewMixTest=48 -ini:Engine:[Audio]:UseAudioThread=false` with `-CrewMixDeviceTest -CrewMixTest=49`. Remove `au.nrt.RenderEveryTick 0`. This plays game audio through the normal output device. The opt-in test records only the game's master mix, starting with the first queued line. Read channel count, sample rate and actual sample count from the BridgeMix log entry. The test does not measure physical speaker latency or record other applications.
+
+Cues 19, 21 and 23 queue pairs of lines using copies of the current officers. The signal and steering incident are scripted. The `say` commands pass through the actual order handler and change ship state. On the reference crew, expect five completed exchanges, one interrupted power report, red alert, the impact warning and stand-down. The shield acknowledgement should never play after red alert. Timing can vary with the roster, cache and machine load. Check both mixer underruns and speech buffer warnings before judging a run.
+
+In isolated Mac editor runs at 1280 × 720, the five audible reply gaps had a median of 167 ms with a fresh cache and 210 ms on replay. Frame rates averaged 19.3 and 26.6 FPS respectively. All 14 lines played in each run and red alert interrupted the power report earlier in the fresh run. The speech stream never ran dry. CoreAudio still reported a sample-rate query warning at startup and mixer underruns during both recordings. The fresh mix captured 47.27 seconds out of a requested 49 and the cached mix captured 48.92. These measurements describe the engine mix and do not certify glitch-free device output.
 
 ## R158 voices and speaking habits
 

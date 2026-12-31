@@ -10,7 +10,7 @@ from typing import Iterable, Protocol
 RATE = 24000
 TONES = {'calm', 'tense', 'anxious', 'urgent', 'frustrated', 'relieved'}
 STYLES = {'steady', 'warm', 'precise', 'brisk'}
-ACTS = {'report', 'warning', 'order', 'question', 'readout', 'recovery'}
+ACTS = {'report', 'warning', 'order', 'question', 'readout', 'recovery', 'acknowledgement'}
 
 
 @dataclass(frozen=True)
@@ -154,6 +154,9 @@ def plan(row) -> Performance:
         ending, tempo, intensity, pause = 'level', .97, min(.48, intensity), 1.06
     elif act == 'warning':
         intensity = 1. if tone == 'urgent' else max(.65, intensity)
+    elif act == 'acknowledgement':
+        # Retain the speaker's state but finish a reply in a single short beat.
+        tempo, intensity, pause = min(1.13, tempo*1.055), min(.7, intensity), .74
     elif act == 'recovery':
         intensity = min(intensity, .45)
     elif act == 'report' and tone == 'calm':

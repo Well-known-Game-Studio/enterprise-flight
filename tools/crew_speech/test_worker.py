@@ -53,6 +53,23 @@ class TestBridgeRenderer(unittest.TestCase):
         self.assertEqual(len({b[:2] for b in blends}), 1)
         self.assertGreater(len({b[2] for b in blends}), 1)
 
+    def test_answers_wait_for_questions_and_yield_to_alerts(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            def queue(name, timestamp):
+                p = root / (name + '.job')
+                p.touch()
+                worker.os.utime(p, (timestamp, timestamp))
+                return p
+            warm = queue('2-1', 100)
+            question = queue('1-F', 101)
+            answer = queue('1-0', 102)
+            alert = queue('0-Z', 103)
+            for expected in (alert, question, answer, warm):
+                self.assertEqual(worker.next_job(root), expected)
+                expected.unlink()
+            self.assertIsNone(worker.next_job(root))
+
     def test_emergency_first_and_no_duplicate_inference(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)

@@ -1,4 +1,5 @@
 """Apple Silicon CustomVoice adapter. Only this module knows MLX or Qwen speaker IDs."""
+from dataclasses import replace
 import os
 
 import numpy as np
@@ -30,6 +31,17 @@ def speaker(seed, bank):
 def direction(line: Performance):
     d = line.delivery
     actor = speaker(line.voice.seed, line.voice.bank)
+    if d.act == 'acknowledgement':
+        if d.tone == 'anxious':
+            return 'Speak in English. Urgent and afraid. You are losing control. Fast but clear.'
+        if d.tone in ('tense', 'urgent'):
+            return 'Speak in English. Answer your colleague quickly, under pressure. Short of breath but clear.'
+        if actor == 'Sohee':
+            return 'Speak in English. Alert, firm and professional. Speak quickly, giving a short status update to your team.'
+        if actor == 'Vivian':
+            return ('Speak in English. A professional officer giving a concise, matter-of-fact '
+                    'report to the captain. Natural conversational pace.')
+        return 'Speak in English. Answer a colleague beside you. Brief and natural, in one breath with a confident falling finish.'
     if d.act == 'question':
         if d.ending == 'rise':
             return 'Speak in English. A genuine question. Check what you heard, with a small upward inflection at the end.'
@@ -164,5 +176,8 @@ def load(root):
 
     def synth(line):
         parts = level(chunks(line), line.delivery.tone)
-        return shape(parts, line.voice.cadence(line.delivery.act))
+        habit = line.voice.cadence(line.delivery.act)
+        if line.delivery.act == 'acknowledgement':
+            habit = replace(habit, spacing=max(.68, min(.9, line.delivery.pause)))
+        return shape(parts, habit)
     return synth

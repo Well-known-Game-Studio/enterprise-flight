@@ -106,6 +106,12 @@ const FOfficer* UShipSystemsComponent::OfficerAt(EStation Station) const
 
 void UShipSystemsComponent::Report(EStation From, const FString& ReportText, const FLinearColor& Color)
 {
+	ReportLine(From, ReportText, Color, 0);
+}
+
+uint64 UShipSystemsComponent::ReportLine(EStation From, const FString& ReportText, const FLinearColor& Color, uint64 ReplyTo)
+{
+	uint64 Turn = 0;
 	FString Text = ReportText;
 	const FOfficer* O = OfficerAt(From);
 	if (O && Roster.IsValid())
@@ -119,10 +125,12 @@ void UShipSystemsComponent::Report(EStation From, const FString& ReportText, con
 			{
 				const bool Emergency = Text.StartsWith(TEXT("Red alert")) || Text.Contains(TEXT("overload!")) ||
 					Text.StartsWith(TEXT("Feed compromised")) || (Color.R > .85f && Color.G < .42f);
-				Voice->Speak(*Member, ReportText, Emergency, false, &Text);
+				Turn = Voice->Speak(*Member, ReportText, Emergency, false, &Text, false,
+					ReplyTo ? ECrewSpeechAct::Acknowledgement : ECrewSpeechAct::Auto, ReplyTo);
 			}
 		}
 	}
+	if (ReplyTo && !Turn) { return 0; }
 	const FString Speaker = O ? O->Speaker() : StationName(From);
 	FBridgeLogEntry E; E.Time = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f; E.Station = From; E.Speaker = Speaker; E.Text = Text; E.Color = Color;
 	Log.Add(E);
@@ -130,6 +138,7 @@ void UShipSystemsComponent::Report(EStation From, const FString& ReportText, con
 	UE_LOG(LogTemp, Log, TEXT("Bridge log: %s: %s"), *Speaker, *Text);
 	if (Log.Num() > 200) { Log.RemoveAt(0, Log.Num() - 200); }
 	USlonkUIRoot::Message(this, Text, Color.ToFColor(true), 5.f, Speaker);
+	return Turn;
 }
 
 void UShipSystemsComponent::ReportAs(const FString& Speaker, const FString& Text, const FLinearColor& Color)
@@ -1158,6 +1167,26 @@ float UShipSystemsComponent::WitsOf(const FCrewMember* Head, const FCrewMember* 
 	return M ? FMath::Clamp((UCrewRosterSubsystem::Able(*M, UCrewRosterSubsystem::SkillOf(UCrewRosterSubsystem::DepartmentOf(Station))) - 20.f) / 60.f, 0.f, 1.f) : 0.f;
 }
 
+void UShipSystemsComponent::ReportPower(EShipSystem Load, float Before, const FString& Words)
+{
+	const FLinearColor Color(.75f, .9f, 1.f);
+	const uint64 Turn = ReportLine(EStation::Engineering, Words, Color, 0);
+	const auto& After = GetSystem(Load);
+	if (!Turn || After.Integrity <= 0.f || After.Power <= Before + .001f) { return; }
+	// Confirm the actual feed. This says nothing about weapons readiness or shield state.
+	switch (Load)
+	{
+	case EShipSystem::Shields: ReportLine(EStation::Tactical, TEXT("Shield power confirmed."), Color, Turn); break;
+	case EShipSystem::Phasers: ReportLine(EStation::Tactical, TEXT("I've got the extra power to phasers."), Color, Turn); break;
+	case EShipSystem::Torpedoes: ReportLine(EStation::Tactical, TEXT("Launcher power confirmed."), Color, Turn); break;
+	case EShipSystem::Impulse: ReportLine(EStation::Helm, TEXT("I've got it. Impulse power is up."), Color, Turn); break;
+	case EShipSystem::Warp: ReportLine(EStation::Helm, TEXT("Warp power confirmed."), Color, Turn); break;
+	case EShipSystem::Sensors: ReportLine(EStation::Science, TEXT("Confirmed. Sensor power is up."), Color, Turn); break;
+	case EShipSystem::LifeSupport: ReportLine(EStation::Operations, TEXT("Life support has the extra power."), Color, Turn); break;
+	default: break;
+	}
+}
+
 void UShipSystemsComponent::DivertPower(EShipSystem To)
 {
 	if (To>=EShipSystem::Count) { return; }
@@ -1167,7 +1196,7 @@ void UShipSystemsComponent::DivertPower(EShipSystem To)
 	FeedTo = To;
 	UpdatePower(0.f);
 	CreditTransfer(To,Before);
-	Report(EStation::Engineering, FString::Printf(TEXT("Diverting power to %s."), *SystemName(To).ToLower()));
+	ReportPower(To, Before, FString::Printf(TEXT("Diverting power to %s."), *SystemName(To).ToLower()));
 }
 
 void UShipSystemsComponent::BalancePower()

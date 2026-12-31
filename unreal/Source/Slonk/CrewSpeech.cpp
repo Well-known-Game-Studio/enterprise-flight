@@ -18,6 +18,7 @@ namespace BridgeSpeech
 	{
 		FString Key, Label, Tone, Job, Failure, File, Live;
 		uint32 Actor = 0;
+		uint64 Turn = 0, ReplyTo = 0;
 		bool bAside = false;
 		bool bBank = false;
 		double Start = 0.;
@@ -61,6 +62,7 @@ struct FBridgeSpeechState
 		Sent = 0;
 	}
 	double AsideEnd = 0., Finished = -1.;
+	uint64 NextTurn = 1, ForegroundTurn = 0;
 	uint32 ForegroundActor = 0, AsideActor = 0;
 	TArray<BridgeSpeech::FLine> Pending;
 	TMap<FString, int32> NextTake;
@@ -79,10 +81,11 @@ struct FBridgeSpeechState
 
 // Response gaps are measured from the end of the previous line, including any
 // breathing already in its audio. A warning never waits for a conversational pause.
-float UCrewSpeech::Handoff(const FString& Tone, bool bSameSpeaker, bool bEmergency)
+float UCrewSpeech::Handoff(const FString& Tone, bool bSameSpeaker, bool bEmergency, bool bReply)
 {
 	if (bEmergency) { return 0.f; }
 	if (bSameSpeaker) { return .18f; }
+	if (bReply) { return Tone == TEXT("calm") ? .08f : .035f; }
 	if (Tone == TEXT("anxious") || Tone == TEXT("tense") || Tone == TEXT("frustrated")) { return .045f; }
 	return Tone == TEXT("relieved") ? .26f : .12f;
 }
@@ -263,28 +266,28 @@ void UCrewSpeech::Deinitialize()
 	Super::Deinitialize();
 }
 
-void UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool bEmergency, bool bWarm, FString* Caption, bool bAside, ECrewSpeechAct Act)
+uint64 UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool bEmergency, bool bWarm, FString* Caption, bool bAside, ECrewSpeechAct Act, uint64 ReplyTo)
 {
-	if (!State || Text.IsEmpty() || !Member.IsFit()) { return; }
+	if (!State || Text.IsEmpty() || !Member.IsFit()) { return 0; }
 	auto& S = *State;
 	const double Now = FApp::GetCurrentTime();
 	const FString Tone = Delivery(Member, Text, bEmergency);
 	const TCHAR* Bank = Member.Pronoun == TEXT("he") ? TEXT("m") : Member.Pronoun == TEXT("she") ? TEXT("f") : TEXT("x");
 	FString Phrase = Text.Replace(TEXT("\n"), TEXT(" ")).Replace(TEXT("\r"), TEXT(" ")).TrimStartAndEnd();
-	if (Phrase.IsEmpty()) { return; }
+	if (Phrase.IsEmpty()) { return 0; }
 	// Keep one sentence of a long readout. All details remain visible in the log.
 	if (Phrase.Len() > (bEmergency ? 240 : 170))
 	{
 		const int32 Break = Phrase.Find(TEXT(". "));
-		if (Break == INDEX_NONE || Break >= 170) { return; }
+		if (Break == INDEX_NONE || Break >= 170) { return 0; }
 		Phrase.LeftInline(Break + 1);
 	}
 	const FString Profile = FString::Printf(TEXT("%u\n%s\n%s\n%s\n%s\n"), VoiceSeed(Member), Bank,
 		*Member.Species.Replace(TEXT("\n"),TEXT(" ")).Replace(TEXT("\r"),TEXT(" ")), *Tone, *Style(Member));
 	// Automatic delivery retains the seven-field bank key and the original take seed.
 	static const TCHAR* const Acts[] = { TEXT(""), TEXT("\nreport"), TEXT("\nwarning"), TEXT("\norder"),
-		TEXT("\nquestion"), TEXT("\nreadout"), TEXT("\nrecovery") };
-	if (int32(Act) >= int32(UE_ARRAY_COUNT(Acts))) { return; }
+		TEXT("\nquestion"), TEXT("\nreadout"), TEXT("\nrecovery"), TEXT("\nacknowledgement") };
+	if (int32(Act) >= int32(UE_ARRAY_COUNT(Acts))) { return 0; }
 	const TCHAR* Direction = Acts[int32(Act)];
 	const FString Id = BridgeSpeech::Digest(Profile + Phrase + Direction);
 #if WITH_DEV_AUTOMATION_TESTS
@@ -294,7 +297,7 @@ void UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool bEm
 		StartBridgeMixTest(GetWorld());
 	}
 #endif
-	if (!bWarm && Id == S.LastLine && Now - S.LastAt < 1.2) { return; }
+	if (!bWarm && Id == S.LastLine && Now - S.LastAt < 1.2) { return 0; }
 	if (S.NextTake.Num() >= 256) { S.NextTake.Reset(); }
 	int32& Take = S.NextTake.FindOrAdd(Id);
 	if (!bEmergency && Phrase == Text)
@@ -311,9 +314,19 @@ void UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool bEm
 	Line.Start = Now;
 	Line.bEmergency = bEmergency;
 	Line.Actor = VoiceSeed(Member);
+	Line.Turn = S.NextTurn++;
+	Line.ReplyTo = ReplyTo;
+	if (ReplyTo)
+	{
+		// Only the immediately preceding direct turn can invite an answer.
+		const bool bQueued = !S.Pending.IsEmpty();
+		const uint64 Parent = bQueued ? S.Pending.Last().Turn : S.ForegroundTurn;
+		const uint32 Speaker = bQueued ? S.Pending.Last().Actor : S.ForegroundActor;
+		if (ReplyTo != Parent || Speaker == Line.Actor || S.Pending.Num() >= 3) { return 0; }
+	}
 	Line.bAside = bAside && !bEmergency;
 	if (Line.bAside && (!AllowAside(Playing && S.bPlayingAlert, Aside != nullptr,
-		Playing && S.ForegroundActor == Line.Actor, 0.) || !S.Pending.IsEmpty())) { return; }
+		Playing && S.ForegroundActor == Line.Actor, 0.) || !S.Pending.IsEmpty())) { return 0; }
 	const FString Leaf = Line.Key + TEXT(".pcm");
 	Line.bBank = !S.Bank.IsEmpty() && BridgeSpeech::HasClip(S.Bank / Leaf);
 	Line.File = (Line.bBank ? S.Bank : S.Cache) / Leaf;
@@ -342,7 +355,7 @@ void UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool bEm
 		if (S.Pending.Num() >= 3)
 		{
 			const int32 Routine = S.Pending.IndexOfByPredicate([](const auto& L){ return !L.bEmergency; });
-			if (Routine == INDEX_NONE) { return; }
+			if (Routine == INDEX_NONE) { return 0; }
 			S.Cancel(Routine);
 		}
 		S.LastLine = Id;
@@ -359,9 +372,12 @@ void UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool bEm
 		Line.Job = Stem + TEXT(".job");
 		const FString Temp = Stem + TEXT(".tmp");
 		if (!FFileHelper::SaveStringToFile(Payload, *Temp, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM) ||
-			!IFileManager::Get().Move(*Line.Job, *Temp)) { return; }
+			!IFileManager::Get().Move(*Line.Job, *Temp)) { return 0; }
 	}
-	if (!bWarm) { S.Pending.Add(MoveTemp(Line)); }
+	if (bWarm) { return 0; }
+	const uint64 Turn = Line.Turn;
+	S.Pending.Add(MoveTemp(Line));
+	return Turn;
 }
 
 bool UCrewSpeech::GateMicrophone(bool bCaptainSpeaking)
@@ -371,6 +387,7 @@ bool UCrewSpeech::GateMicrophone(bool bCaptainSpeaking)
 	{
 		StopVoice();
 		StopAside(0.f);
+		State->ForegroundTurn = 0;
 		State->Resume = FApp::GetCurrentTime() + .18;
 		return false;
 	}
@@ -453,6 +470,7 @@ bool UCrewSpeech::Pump(float DeltaTime)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("CrewSpeech stream stopped %s. Keeping text."), *S.Stream.Key);
 		StopVoice();
+		S.ForegroundTurn = 0;
 		S.Finished = Now;
 	}
 	if (Playing && S.Stream.Live.IsEmpty() && Now >= S.End)
@@ -469,6 +487,12 @@ bool UCrewSpeech::Pump(float DeltaTime)
 	}
 	if (Now < S.Resume || S.Pending.IsEmpty()) { return true; }
 	const auto& Line = S.Pending[0];
+	// If the parent expired, failed, or was interrupted, discard its answer.
+	if (Line.ReplyTo && Line.ReplyTo != S.ForegroundTurn)
+	{
+		S.Cancel(0);
+		return true;
+	}
 	const bool Same = S.ForegroundActor == Line.Actor;
 	if (Line.bAside && !AllowAside(Playing && S.bPlayingAlert, Aside != nullptr, Playing && Same, Now - Line.Start))
 	{
@@ -501,7 +525,7 @@ bool UCrewSpeech::Pump(float DeltaTime)
 	if (!S.Read.IsReady()) { return true; }
 	const FString& Request = Line.Job.IsEmpty() ? Line.Key : Line.Job;
 	if (!Line.bAside && S.Reading == Request &&
-		(Playing || Now < S.Finished + Handoff(Line.Tone, Same, Line.bEmergency))) { return true; }
+		(Playing || Now < S.Finished + Handoff(Line.Tone, Same, Line.bEmergency, Line.ReplyTo != 0))) { return true; }
 	TArray<uint8> PCM = S.Read.Get();
 	S.Read.Reset();
 	// An alert may have replaced the pending line while a cache read was in flight.
@@ -534,6 +558,7 @@ bool UCrewSpeech::Pump(float DeltaTime)
 			{
 				Playing = Component;
 				S.ForegroundActor = Line.Actor;
+				S.ForegroundTurn = Line.Turn;
 				S.End = Now + Buffered;
 				if (S.bReadLive)
 				{

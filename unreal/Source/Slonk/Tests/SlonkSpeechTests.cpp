@@ -36,7 +36,7 @@ bool FBridgeDeliveryTest::RunTest(const FString&)
 	return true;
 }
 
-// Opt-in integration test. Record only the game's own output from the non-realtime mixer.
+// Opt-in integration test. Record only the game's own mix. Device tests disable microphone input.
 #include "AudioDevice.h"
 #include "AudioDeviceHandle.h"
 #include "Engine/World.h"
@@ -50,7 +50,9 @@ bool FBridgeDeliveryTest::RunTest(const FString&)
 void StartBridgeMixTest(UWorld* World)
 {
 	int32 Seconds = 0;
-	if (!World || !FParse::Param(FCommandLine::Get(), TEXT("DeterministicAudio")) ||
+	const bool bDeviceTest = FParse::Param(FCommandLine::Get(), TEXT("CrewMixDeviceTest")) &&
+		FParse::Param(FCommandLine::Get(), TEXT("NoMicrophone"));
+	if (!World || (!bDeviceTest && !FParse::Param(FCommandLine::Get(), TEXT("DeterministicAudio"))) ||
 		!FParse::Value(FCommandLine::Get(), TEXT("CrewMixTest="), Seconds) || Seconds < 1 || Seconds > 90) { return; }
 	FAudioDeviceHandle Device = World->GetAudioDevice();
 	if (!Device.IsValid()) { return; }
@@ -135,6 +137,9 @@ bool FBridgeTimingTest::RunTest(const FString&)
 	TestFalse(TEXT("one background voice"), UCrewSpeech::AllowAside(false, true, false, .4));
 	TestFalse(TEXT("no stale chatter"), UCrewSpeech::AllowAside(false, false, false, 2.1));
 	TestEqual(TEXT("warning does not wait"), UCrewSpeech::Handoff(TEXT("urgent"), true, true), 0.f);
+	TestTrue(TEXT("quick confirmation"), UCrewSpeech::Handoff(TEXT("calm"), false, false, true) <
+		UCrewSpeech::Handoff(TEXT("calm"), false, false));
+	TestEqual(TEXT("same officer needs a breath"), UCrewSpeech::Handoff(TEXT("calm"), true, false, true), .18f);
 	TestTrue(TEXT("pressure shortens response"), UCrewSpeech::Handoff(TEXT("tense"), false, false) <
 		UCrewSpeech::Handoff(TEXT("relieved"), false, false));
 	return true;
@@ -174,7 +179,13 @@ void RunBridgeCue(UShipSystemsComponent* Systems, int32 Index)
 		{ D::Helm, .42f, .6f, false, TEXT("Standing by."), true },
 		{ D::Tactical, .15f, .58f, false, TEXT("Scanning aft."), true },
 		{ D::Engineering, .2f, .65f, false, TEXT("The shields are holding"), false, ECrewSpeechAct::Report },
-		{ D::Engineering, .2f, .65f, false, TEXT("The shields are holding"), false, ECrewSpeechAct::Question }
+		{ D::Engineering, .2f, .65f, false, TEXT("The shields are holding"), false, ECrewSpeechAct::Question },
+		{ D::Helm, .22f, .65f, false, TEXT("Can you get a fix on that signal?"), false, ECrewSpeechAct::Question },
+		{ D::Science, .18f, .63f, false, TEXT("Yes. It's coming from the freighter."), false, ECrewSpeechAct::Acknowledgement },
+		{ D::Engineering, .50f, .55f, false, TEXT("Helm, do you still have steering?"), false, ECrewSpeechAct::Question },
+		{ D::Helm, .75f, .4f, false, TEXT("Barely. She's pulling hard to port."), false, ECrewSpeechAct::Acknowledgement },
+		{ D::Tactical, .48f, .53f, false, TEXT("Can you hold that course?"), false, ECrewSpeechAct::Question },
+		{ D::Helm, .34f, .6f, false, TEXT("I can hold it."), false, ECrewSpeechAct::Acknowledgement }
 	};
 	if (Index < 0 || Index >= int32(UE_ARRAY_COUNT(Cues))) { return; }
 	const auto& Cue = Cues[Index];
@@ -190,6 +201,21 @@ void RunBridgeCue(UShipSystemsComponent* Systems, int32 Index)
 	Officer.Trust = .25f;
 	UE_LOG(LogTemp, Log, TEXT("BridgeCue %d %s %s"), Index, *Officer.FullName(), *UCrewSpeech::Style(Officer));
 	Systems->ReportAs(Officer.Styled(), Cue.Words, FLinearColor::White);
-	Speech->Speak(Officer, Cue.Words, Cue.bAlarm, false, nullptr, Cue.bAside, Cue.Act);
+	const uint64 Turn = Speech->Speak(Officer, Cue.Words, Cue.bAlarm, false, nullptr, Cue.bAside, Cue.Act);
+	if (Turn && Index >= 19 && Cue.Act == ECrewSpeechAct::Question && Index + 1 < int32(UE_ARRAY_COUNT(Cues)))
+	{
+		const auto& Answer = Cues[Index + 1];
+		if (const auto* Respondent = Roster->Head(Answer.Post))
+		{
+			FCrewMember Reply = *Respondent;
+			Reply.Stress = Answer.Stress;
+			Reply.Mood = Answer.Mood;
+			Reply.Trust = .25f;
+			if (Speech->Speak(Reply, Answer.Words, false, false, nullptr, false, Answer.Act, Turn))
+			{
+				Systems->ReportAs(Reply.Styled(), Answer.Words, FLinearColor::White);
+			}
+		}
+	}
 }
 #endif

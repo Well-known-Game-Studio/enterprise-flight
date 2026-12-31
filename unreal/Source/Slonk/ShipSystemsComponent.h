@@ -431,6 +431,8 @@ private:
 	float StressRate() const;
 	float Exposure(float Seconds) const;
 	float PushRoom(EShipSystem System) const;
+	void ReportPower(EShipSystem Load, float Before, const FString& Words);
+	uint64 ReportLine(EStation From, const FString& Words, const FLinearColor& Color, uint64 ReplyTo);
 	void UpdateBasePower(float Seconds);
 	void UpdatePower(float Seconds);
 	TArray<FBridgeLogEntry> Log;

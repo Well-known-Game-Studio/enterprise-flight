@@ -41,6 +41,21 @@ class TestDelivery(unittest.TestCase):
         self.assertIn('Shout', direction(warning))
         self.assertNotIn('Shout', direction(update))
 
+    def test_acknowledgement_has_its_own_timing_and_identity(self):
+        words = 'Shield power confirmed.'
+        reply = self.line(words, act='acknowledgement')
+        report = self.line(words)
+        self.assertEqual(reply.spoken, report.spoken)
+        self.assertEqual(reply.voice, report.voice)
+        self.assertEqual(reply.delivery.ending, 'fall')
+        self.assertLess(reply.delivery.pause, report.delivery.pause)
+        self.assertNotEqual(reply.key, report.key)
+        self.assertNotEqual(direction(reply), direction(report))
+        self.assertEqual(reply, plan(unpack('1001\nm\nHuman\ncalm\nsteady\n0\n' + words + '\nacknowledgement')))
+        stressed = self.line(words, act='acknowledgement', tone='anxious')
+        self.assertNotEqual(direction(reply), direction(stressed))
+        self.assertLess(stressed.delivery.intensity, self.line(tone='urgent', act='warning').delivery.intensity)
+
     def test_readout_is_precise_even_under_pressure(self):
         line = self.line('Bearing 014. Shields 53%.', tone='anxious')
         self.assertEqual(line.spoken, 'Bearing zero one four. Shields 53 percent.')

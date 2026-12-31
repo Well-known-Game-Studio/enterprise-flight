@@ -72,16 +72,27 @@ def process(job, cache, render):
         temp.unlink(missing_ok=True)
 
 
+def next_job(queue):
+    # The cache key is a digest. Lexical order can put an answer before
+    # its question, wasting an entire synthesis step before anyone speaks.
+    jobs = []
+    for job in queue.glob('*.job'):
+        try:
+            jobs.append((job.name[0], job.stat().st_mtime_ns, job))
+        except FileNotFoundError:
+            continue  # Unreal cancelled the request during enumeration.
+    return min(jobs)[2] if jobs else None
+
+
 def serve(root, queue, model):
     cache = queue.parent / 'clips'
     cache.mkdir(exist_ok=True)
     render = load_adapter(model, root)
     while queue.exists() and time.time() - (queue / 'alive').stat().st_mtime < 90:
-        jobs = sorted(queue.glob('*.job'))
-        if not jobs:
+        job = next_job(queue)
+        if job is None:
             time.sleep(.025)
             continue
-        job = jobs[0]
         deferred = False
         try:
             if not re.fullmatch(r'[012]-[0-9A-F]{32}-[0-9A-F]{32}', job.stem):

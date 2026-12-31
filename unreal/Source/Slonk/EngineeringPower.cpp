@@ -53,7 +53,7 @@ bool UShipSystemsComponent::TransferPower(EShipSystem From, EShipSystem To)
 	FeedTo=To;
 	UpdatePower(0.f);
 	CreditTransfer(To,BeforeTransfer);
-	Report(EStation::Engineering,FString::Printf(TEXT("Transferring power from %s to %s. Receiving %.0f percent."),
+	ReportPower(To, BeforeTransfer, FString::Printf(TEXT("Transferring power from %s to %s. Receiving %.0f percent."),
 		*SystemName(From).ToLower(),*SystemName(To).ToLower(),100.f*GetSystem(To).Power));
 	return true;
 }
@@ -70,9 +70,10 @@ FString UShipSystemsComponent::CheckReserve(EShipSystem To) const
 bool UShipSystemsComponent::UseReserve(EShipSystem To)
 {
 	if (!CheckReserve(To).IsEmpty()) { return false; }
+	const float Before = GetSystem(To).Power;
 	Auxiliary=To;
 	UpdatePower(0.f);
-	Report(EStation::Engineering, FString::Printf(TEXT("Emergency power to %s. %.0f seconds at full draw."),
+	ReportPower(To, Before, FString::Printf(TEXT("Emergency power to %s. %.0f seconds at full draw."),
 		*SystemName(To).ToLower(),Battery*ReserveSeconds));
 	return true;
 }
