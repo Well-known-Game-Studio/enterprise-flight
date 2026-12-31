@@ -41,6 +41,11 @@ For a device recording in a Mac Development editor run, add `-CrewMixDeviceTest 
 - When a routine reply takes more than 690 ms to produce its first audio block, the worker buffers up to one extra block before playback. This trades a little start latency for continuity. Emergency calls keep the short buffer.
 - The game never infers that a weapon is ready or shields are raised from a power transfer. It only adds a confirmation if the system actually gained power and is intact. Live synthesis can still miss a deadline. The bridge log remains available.
 
+### Failure checks with a disposable save
+
+- **Truncated audio.** After the preparation run, replace a routine response in a copy of the game cache with a two-byte file. With no named bank selected, repeat preparation. Check that the file is regenerated and the response plays. Unreal, the worker and the offline builder accept only whole 16-bit samples between 200 ms and 24 seconds inclusive. The size check cannot detect all corrupt audio.
+- **Worker unavailable.** Use the same roster with a copy of just the prepared watch clips in a named bank. Use a separate voice root with the Python environment and no weights. Run `-CrewVoiceBank=Review -SlonkScript=<absolute path to watch-fallback.txt>` with that bank named Review. The yellow alert should play. The unprepared bearing should still appear in the bridge log. If the worker exits, the shield transfer, receiving officer's confirmation, red alert and stand-down should all play from the bank. The session stays in prepared playback mode until restart. This drill changes power and alert settings.
+
 ### Mac playtest result
 
 With a clean cache for the test crew, the preparation run with rendering disabled filled 18 clips in about 28 seconds. After a restart the rendered game reused 12 prepared lines, synthesized six new lines and played both alerts from cache. At 110% pace, median start delay for standalone or opening lines was 90 ms cached and 1.54 seconds live. All six handoffs were between 131 and 324 ms in the mix. All 18 lines were present. The speech stream had no underruns, though the audio device logged six. These are measurements for one roster and machine. Sustained low frame rates can leave a watch partly prepared during ordinary gameplay.
@@ -232,7 +237,7 @@ The profiler averaged 17.3 FPS on the first run and 19.8 FPS on replay at 1280 �
 
 ## R157 speech and intonation interface
 
-Use `-CrewVoiceRoot=<absolute root>` and choose `-CrewVoiceModel=kokoro` (default) or `-CrewVoiceModel=qwen` on an Apple Silicon Mac. The existing `-CrewQwen` flag still works. The explicit model flag wins. Install only the chosen model's environment for live play. If a selected worker cannot run, the crew log stays available. No silent change of speaker or model is attempted.
+Use `-CrewVoiceRoot=<absolute root>` and choose `-CrewVoiceModel=kokoro` (default) or `-CrewVoiceModel=qwen` on an Apple Silicon Mac. The existing `-CrewQwen` flag still works. The explicit model flag wins. Install only the chosen model's environment for live play. If the worker exits or its interpreter is missing, existing cache and bank entries remain playable. Unavailable lines stay in the crew log. No silent change of speaker or model is attempted.
 
 `UCrewSpeech::Speak` still owns scheduling, speaker identity, take rotation and emergency priority. Its final optional `ECrewSpeechAct` argument describes intent. Gameplay may specify a report, question, warning, order, readout or recovery, or leave it on automatic. A warning can interrupt because of its scheduling priority. Changing the delivery by itself never issues an order or changes gameplay.
 
@@ -284,7 +289,7 @@ python3.12 -m venv "$root/mlx"
 HF_HUB_OFFLINE=1 "$root/mlx/bin/python" bank.py qwen "$root" drill.json --bank Directed
 ```
 
-The bank builder prints row index, key, render seconds, audio seconds and delivery. Use `--only 21 24 --replace` to regenerate specific rows. Review every take before enabling it. A retry changes the sampling seed. The manifest records expected Qwen speaker assignments as test data. The adapter chooses the voice from each officer’s seed and voice pool. The optional bank must be a trusted subfolder of `Banks` containing 24 kHz mono signed 16-bit little-endian PCM. The filename matches the full runtime request including the stable officer seed, style, species, mood, take and original text. A missing, empty, odd-sized or oversized entry falls back to the local worker. A different save can have different officers or home worlds, so a new campaign may not hit these entries. A partial bank can change the apparent speaker between lines. Use the bank for scripted comparisons only.
+The bank builder prints row index, key, render seconds, audio seconds and delivery. Use `--only 21 24 --replace` to regenerate specific rows. Review every take before enabling it. A retry changes the sampling seed. The manifest records expected Qwen speaker assignments as test data. The adapter chooses the voice from each officer’s seed and voice pool. The optional bank must be a trusted subfolder of `Banks` containing 24 kHz mono signed 16-bit little-endian PCM. The filename matches the full runtime request including the stable officer seed, style, species, mood, take and original text. If a clip is missing, has an odd number of bytes or falls outside the 200 ms to 24 second range, the game uses the local worker when available. A different save can have different officers or home worlds, so a new campaign may not hit these entries. A partial bank can change the apparent speaker between lines. Use the bank for scripted comparisons only.
 
 ### Replaying the ensemble
 

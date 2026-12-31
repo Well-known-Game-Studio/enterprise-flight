@@ -1,0 +1,16 @@
+clock 1
+mission dev quiet
+bridge mesh
+camera bridge
+wait 4
+say yellow alert
+wait 3.5
+bridgecue 46
+wait 8
+say divert power to shields
+wait 5.5
+say red alert
+wait 6
+say stand down
+wait 7
+quit
