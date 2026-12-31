@@ -30,22 +30,23 @@ void UCrewRosterSubsystem::AssessAdvice(FCrewMember& M, bool bFollowed, const FS
 {
 	auto& Bond = M.Captain;
 	const float Before = M.Trust;
-	const double Now = GetExactHours();
+	const double Now = GetCaptainHours();
 	const float Discipline = M.Facet(ECrewFacet::Discipline) * .01f;
-	const bool Held = bFollowed && Now - Bond.LastCredit < .25;
-	// Count every resolution, but repeated checks cannot buy more trust or mission influence.
+	const bool Held = Now - (bFollowed ? Bond.LastCredit : Bond.LastBlame) < .25;
+	// Count every resolution, but repeated checks cannot buy more trust or mission influence. Advice that is
+	// passed over again costs no more trust either, though it is remembered at the next checkpoint.
 	if (bFollowed) { ++Bond.Followed; }
 	else { ++Bond.PassedOver; }
+	if (!Held || !bFollowed) { Bond.PeriodEvidence += bFollowed ? 1 : -1; }
 	if (!Held)
 	{
 		const float Delta = bFollowed ? .012f + .008f * Discipline : -.016f - .012f * Discipline;
 		M.Trust = FMath::Clamp(Before + Delta, -1.f, 1.f);
-		Bond.PeriodEvidence += bFollowed ? 1 : -1;
-		if (bFollowed) { Bond.LastCredit = Now; }
+		(bFollowed ? Bond.LastCredit : Bond.LastBlame) = Now;
 	}
 	const FString System = UShipSystemsComponent::SystemName(Bond.Load);
 	Bond.LastResult = FString::Printf(TEXT("%s   /   %s   /   Trust %+.1f. %s"), *System,
-		Held ? TEXT("Followed (recent credit held)") : bFollowed ? TEXT("Followed") : TEXT("Passed over"),
+		bFollowed ? (Held ? TEXT("Followed (recent credit held)") : TEXT("Followed")) : Held ? TEXT("Passed over again") : TEXT("Passed over"),
 		100.f * (M.Trust - Before), *Reason);
 	Bond.Pending = ECrewAdvice::None;
 	Record(M, ECrewEventKind::Moment, Bond.LastResult);

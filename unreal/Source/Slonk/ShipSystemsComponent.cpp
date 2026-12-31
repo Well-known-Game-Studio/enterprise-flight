@@ -664,6 +664,7 @@ void UShipSystemsComponent::FinishResupply()
 	{
 		const ASpaceVessel* V = Cast<ASpaceVessel>(ResupplyStation.Get());
 		TArray<FString> ServiceReports;
+		for (int32 I=0; I<Systems.Num(); ++I) { R->NoteMended(EShipSystem(I)); }
 		R->NoteResupplyDone(V ? V->GetDisplayName() : TEXT("the station"), ServiceReports);
 		for (const FString& L : ServiceReports) { Report(EStation::Operations, L, FLinearColor(0.6f, 1.f, 0.6f)); }
 	}

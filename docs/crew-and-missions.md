@@ -45,9 +45,10 @@ Smaller shifts show in blue on the list and count as neutral. The personnel file
   At the destination it can justify nonweapon systems. Raising alert alone gives no credit.
 - An uneventful burst under two seconds is ignored. A flush is judged at the heat reached before cooling.
   A bypass has to restore more than five points of power. Each person can gain trust from a burst and
-  benefit from a bypass once each per 15 minutes of ship time. Bursts that you stop at or below the heat
+  benefit from a bypass once each per 15 minutes. Bursts that you stop at or below the heat
   warning can cost trust and nerves as well, and several within 15 minutes cost no more than the worst
-  of them. Trips, cutoffs, lost feeds and every run past the warning count in full each time.
+  of them. Trips, cutoffs, lost feeds and every run past the warning count in full each time. These are
+  your own minutes, like the heat and the cooling. They do not run faster with the ship's clock.
 - A strong impression goes into memory. Memories fade and color later judgments about overdrive.
   Significant changes and faults also enter the service history. The crew save keeps those records, the
   latest account and the time limits. Stress and trust already affect skill checks.
@@ -113,8 +114,9 @@ mission closures. Under fire or on rescue duty, overriding advice has no extra t
 effects of a failure still apply. A fit officer still checks a request after going off watch. Finish a
 burst before discussing a new recommendation for that system.
 
-Every followed request appears in the tally. For 15 ship minutes after earning credit, further
-follow-through gives no extra trust or influence on the next mission checkpoint. Casual listening
+Every followed request appears in the tally. For 15 minutes after earning credit, further
+follow-through gives no extra trust or influence on the next mission checkpoint. Advice passed over again
+within 15 minutes costs no more trust, but it does weigh on the next checkpoint. Casual listening
 has its own 15-minute limit per person. It cannot resolve an outstanding engineering request.
 
 The first active mission to close establishes a baseline. Later entries show the change since the previous

@@ -196,6 +196,7 @@ struct FCaptainBond
 	UPROPERTY() int32 PassedOver = 0;
 	UPROPERTY() double LastCredit = -1.0;
 	UPROPERTY() double LastListen = -1.0;
+	UPROPERTY() double LastBlame = -1.0;
 	UPROPERTY() float Pattern = 0.f;
 	UPROPERTY() int32 PeriodEvidence = 0;
 	UPROPERTY() float LastTrust = 0.f;
@@ -358,6 +359,7 @@ public:
 	UPROPERTY() FString ShipName;
 	UPROPERTY() int32 MourningDays = 0;
 	UPROPERTY() double HourAccumulator = 0.0;
+	UPROPERTY() double CaptainHours = 0.0;
 	UPROPERTY() TMap<int32, int32> PeerHours;
 	UPROPERTY() TArray<int32> Targets;
 	UPROPERTY() TArray<FCrewIncident> Incidents;
@@ -388,6 +390,9 @@ public:
 	double GetHours() const { return Hours; }
 	/** The same with the part of the hour that has passed (GetHours counts whole ones). */
 	double GetExactHours() const { return Hours + FMath::Clamp(HourAccumulator, 0.0, 1.0); }
+	/** Hours as the captain lives them, however fast the ship's clock is running. What may count only once in a while is
+	 *  timed by these: heat and cooling are, and at x60 a quarter of an hour aboard is over before the grid is cool. */
+	double GetCaptainHours() const { return CaptainHours; }
 
 	// ---- driven by the ship ----
 	/** Real seconds pass: the clock advances, and every full ship's hour the crew live an hour. */
@@ -616,6 +621,7 @@ private:
 	int32 RecruitDay = -1;
 	double Hours = 0.0;
 	double HourAccumulator = 0.0;
+	double CaptainHours = 0.0;
 	double StardateBase = 8305.0;
 	int32 Seed = 0;
 	int32 NextId = 0;

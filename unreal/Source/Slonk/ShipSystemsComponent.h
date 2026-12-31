@@ -251,6 +251,8 @@ public:
 	int32 WorkingTeam(EShipSystem System) const;
 	/** The equipment or one of its lines can still be mended out here. */
 	bool NeedsRepair(EShipSystem System) const;
+	/** A team is on it, or there is nothing left to do. */
+	bool RepairInHand(EShipSystem System) const { return WorkingTeam(System) || !NeedsRepair(System); }
 	/** Count releases both assignments to the chief engineer. */
 	UFUNCTION(BlueprintCallable, Category = "Ship|Orders") void SetRepairPriority(EShipSystem System);
 	/** Sickbay works the critical first (default) or returns the walking wounded to duty first. */

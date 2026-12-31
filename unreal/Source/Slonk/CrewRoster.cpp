@@ -283,7 +283,7 @@ void UCrewRosterSubsystem::Load()
 		if (const USlonkCrewSaveGame* Save = Cast<USlonkCrewSaveGame>(UGameplayStatics::LoadGameFromSlot(SlotName, 0)))
 		{
 			Roster = Save->Roster; Lost = Save->Lost; Hours = Save->Hours; Seed = Save->Seed; NextId = Save->NextId; ShipName = Save->ShipName;
-			MourningDays = Save->MourningDays; HourAccumulator = Save->HourAccumulator; PeerHours = Save->PeerHours; Targets = Save->Targets; Incidents = Save->Incidents;
+			MourningDays = Save->MourningDays; HourAccumulator = Save->HourAccumulator; CaptainHours = FMath::IsFinite(Save->CaptainHours) ? FMath::Max(Save->CaptainHours, 0.0) : 0.0; PeerHours = Save->PeerHours; Targets = Save->Targets; Incidents = Save->Incidents;
 			// The dead are kept in Lost; a relaunch must not count them as members again.
 			Roster.RemoveAll([](const FCrewMember& M) { return M.Condition == ECrewCondition::Dead; });
 			Validate();
@@ -321,8 +321,9 @@ void UCrewRosterSubsystem::Validate()
 		auto& View = M.Reaction;
 		if (View.Subject >= EShipSystem::Count || View.Advice > ECrewAdvice::CheckPower) { View.Advice = ECrewAdvice::None; View.Subject = EShipSystem::Count; }
 		for (float* Points : { &View.TrustChange, &View.StressChange, &View.EasyTrust, &View.EasyStress }) { if (!FMath::IsFinite(*Points)) { *Points = 0.f; } }
+		View.EasyTrust = FMath::Max(View.EasyTrust, 0.f); View.EasyStress = FMath::Max(View.EasyStress, 0.f);
 		// A time that has not come yet would hold back credit, or a conversation, till it does.
-		for (double* At : { &Bond.LastCredit, &Bond.LastListen, &View.LastCredit, &View.LastBypass, &View.LastEasy }) { if (!FMath::IsFinite(*At) || *At > GetExactHours()) { *At = -1.0; } }
+		for (double* At : { &Bond.LastCredit, &Bond.LastBlame, &Bond.LastListen, &View.LastCredit, &View.LastBypass, &View.LastEasy }) { if (!FMath::IsFinite(*At) || *At > GetCaptainHours()) { *At = -1.0; } }
 		if (M.Pronoun.IsEmpty()) { M.Pronoun = TEXT("they"); }
 		// Ship names are "USS X" everywhere now (the fleet keys its records by them); older saves wrote "U.S.S. X".
 		for (FCrewTie& T : M.Ties) { if (T.Kind == ECrewTiePlace::Ship && T.Place.StartsWith(TEXT("U.S.S. "))) { T.Place = TEXT("USS ") + T.Place.Mid(7); } }
@@ -357,7 +358,7 @@ void UCrewRosterSubsystem::Save()
 	USlonkCrewSaveGame* Save = Cast<USlonkCrewSaveGame>(UGameplayStatics::CreateSaveGameObject(USlonkCrewSaveGame::StaticClass()));
 	if (!Save) { return; }
 	Save->Roster = Roster; Save->Lost = Lost; Save->Hours = Hours; Save->Seed = Seed; Save->NextId = NextId; Save->ShipName = ShipName;
-	Save->MourningDays = MourningDays; Save->HourAccumulator = HourAccumulator; Save->PeerHours = PeerHours; Save->Targets = Targets; Save->Incidents = Incidents;
+	Save->MourningDays = MourningDays; Save->HourAccumulator = HourAccumulator; Save->CaptainHours = CaptainHours; Save->PeerHours = PeerHours; Save->Targets = Targets; Save->Incidents = Incidents;
 	UGameplayStatics::SaveGameToSlot(Save, SlotName, 0);
 	bSaveWanted = false;
 }
@@ -622,7 +623,7 @@ void UCrewRosterSubsystem::NewComplement(int32 InSeed, int32 Complement)
 	Rng.Initialize(Seed);
 	RemarkFrom = INDEX_NONE;
 	RemarkCooldown = 0.f;
-	Roster.Reset(); Lost.Reset(); Recruits.Reset(); NextId = 0; Hours = 0.0; HourAccumulator = 0.0; DeadBase = 0; MourningDays = 0; PeerHours.Reset(); UsedNames.Reset();
+	Roster.Reset(); Lost.Reset(); Recruits.Reset(); NextId = 0; Hours = 0.0; HourAccumulator = 0.0; CaptainHours = 0.0; DeadBase = 0; MourningDays = 0; PeerHours.Reset(); UsedNames.Reset();
 	Incidents.Reset(); IncidentsToday = 0; RequestsToday = 0; RiftsReported = -100; Reports.Reset();
 	Targets.SetNum((int32)ECrewDepartment::Count);
 	// Department strengths for a refit's 502.
@@ -963,6 +964,7 @@ void UCrewRosterSubsystem::AdvanceSeconds(float Seconds, const FCrewShipState& S
 	bAlongside = Ship.bAlongside; AlongsideStation = Ship.StationName; LastShip = Ship;
 	if (bSaveWanted) { SaveDelaySeconds -= RealSeconds; if (SaveDelaySeconds <= 0.f) { Save(); } }
 	HourAccumulator += Seconds / FMath::Max(SecondsPerShipHour, 1.f);
+	CaptainHours += RealSeconds / 3600.0;
 	int32 Guard = 0;
 	while (HourAccumulator >= 1.0 && Guard++ < 48)
 	{
@@ -975,6 +977,7 @@ void UCrewRosterSubsystem::AdvanceSeconds(float Seconds, const FCrewShipState& S
 
 void UCrewRosterSubsystem::LiveHours(int32 HoursToLive)
 {
+	CaptainHours += FMath::Max(HoursToLive, 0);
 	for (int32 h = 0; h < HoursToLive; ++h)
 	{
 		Hours += 1.0;
@@ -988,7 +991,7 @@ void UCrewRosterSubsystem::SkipDays(int32 Days)
 {
 	// Whole days, so the hour of the ship's day is the one it was: nobody's watch changes under them.
 	if (Days <= 0) { return; }
-	Hours += 24.0 * Days;
+	Hours += 24.0 * Days; CaptainHours += 24.0 * Days;
 	// (What the crew count in days of their own does not run on: a promise is no nearer broken for days nobody lived.)
 	for (FCrewMember& M : Roster) { for (FCrewWant& W : M.Wants) { if (W.bPromised) { W.PromisedDay += Days; } } }
 	Save();
@@ -1011,6 +1014,7 @@ void UCrewRosterSubsystem::LiveApart(int32 Id, int32 Months, const FString& Wher
 
 void UCrewRosterSubsystem::DevAdvanceHours(int32 HoursToLive, const FCrewShipState& Ship)
 {
+	CaptainHours += FMath::Max(HoursToLive, 0);
 	for (int32 h = 0; h < HoursToLive; ++h)
 	{
 		Hours += 1.0;
@@ -1967,7 +1971,7 @@ bool UCrewRosterSubsystem::Talk(int32 Id, const FString& How, FString& OutReply)
 	const FCrewWant* Want = nullptr; for (const FCrewWant& W : M->Wants) { if (!W.bFear && !W.bGranted) { Want = &W; break; } }
 	if (H == TEXT("listen"))
 	{
-		const double Now = GetExactHours();
+		const double Now = GetCaptainHours();
 		if (Now - M->Captain.LastListen < .25)
 		{
 			OutReply = TEXT("We just spoke, Captain. Give me a little time.");

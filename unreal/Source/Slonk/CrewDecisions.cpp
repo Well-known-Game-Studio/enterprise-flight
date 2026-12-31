@@ -226,7 +226,7 @@ void UCrewRosterSubsystem::NoteDecision(const FCommandDecision& D)
 	if (D.Load>=EShipSystem::Count || (!Cable && !Severe && D.Seconds<2.f)) { return; }
 	const int32 Sequence=LatestDecision()+1;
 	const FString Order=OrderDescription(D);
-	const double Now=GetExactHours();
+	const double Now=GetCaptainHours();
 	int32 Reached=0;
 	const FCrewMember* Speaker = nullptr;
 	float Best = -1.f;
