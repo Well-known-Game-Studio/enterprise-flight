@@ -87,6 +87,7 @@
 #include "WarpDriveComponent.h"
 #include "WarpStreaksComponent.h"
 #include "BridgeInteriorComponent.h"
+#include "ConsoleScreens.h"
 #include "ShipInterior.h"
 #include "CrewWalkers.h"
 #include "TransporterEffect.h"
@@ -1784,6 +1785,7 @@ void AStarshipPawn::Tick(float DeltaTime)
 		const bool bRed = Systems && Systems->GetAlert() == EAlertState::Red;
 		BridgeInterior->SetLiveReadouts(GetShieldFraction() * ShieldUp, GetHullFraction(), Movement ? (float)Movement->Throttle : 0.f, WarpFrac, bRed || (ShieldsOrdered() && ShieldStrength < MaxShieldStrength * 0.25f));
 		BridgeInterior->SetAlertLighting(Systems ? (int32)Systems->GetAlert() : 0, GetWorld()->GetTimeSeconds());
+		if (const APlayerController* PC = GetWorld()->GetFirstPlayerController(); PC && PC->PlayerCameraManager) { BridgeInterior->TickConsoles(*this, PC->PlayerCameraManager->GetCameraLocation(), PC->PlayerCameraManager->GetCameraRotation().Vector()); }
 	}
 	UpdateCameras(DeltaTime);
 
@@ -5329,6 +5331,17 @@ bool AStarshipPawn::HandleCraftCommand(const FString& Op, const TArray<FString>&
 	if (Op == TEXT("stand")) { StandUp(); return true; }
 	if (Op == TEXT("sit")) { if (APersonPawn* P = ActivePerson.Get()) { if (P->IsAboard()) { SitDown(P); } } return true; }
 	if (Op == TEXT("use")) { if (APersonPawn* P = ActivePerson.Get()) { P->Use(); } return true; }
+	if (Op == TEXT("consoles"))
+	{
+		// consoles [save | <0-15>]: how often the bridge's consoles have been drawn and what one costs; save puts all of them as pictures into Saved/Consoles; a number puts whoever is on foot on the bridge before that one.
+		if (UConsoleScreens* C = BridgeInterior ? BridgeInterior->GetConsoles() : nullptr)
+		{
+			if (Args.Num() > 1 && Args[1].IsNumeric()) { APersonPawn* P = ActivePerson.Get(); if (P && P->IsAboard() && P->GetRoom() == EShipRoom::Bridge) { P->PlaceAboard(this, EShipRoom::Bridge, BridgeInterior->BeforeConsole(FCString::Atoi(*Args[1]))); } return true; }
+			const int32 N = Args.Num() > 1 && Args[1].ToLower() == TEXT("save") ? C->Save(*this, FPaths::ProjectSavedDir() / TEXT("Consoles")) : 0;
+			UE_LOG(LogTemp, Log, TEXT("Consoles: drawn %d times, %.3f ms each, %d saved"), C->TimesDrawn(), C->MillisecondsEach(), N);
+		}
+		return true;
+	}
 	if (Op == TEXT("crewpose") && Args.Num() > 5)
 	{
 		// crewpose <thigh> <calf> <upperarm> <forearm> <lean>: re-pose the seated bridge crew (degrees), for tuning.
@@ -6659,6 +6672,7 @@ TConstArrayView<const TCHAR*> AStarshipPawn::ConsoleHelp()
 		TEXT("ship say <an order in plain words>  (hail the Long Haul; twenty degrees to port; come to 213 mark 15; ahead one quarter; raise shields)"),
 		TEXT("ship voice off | held | always  (orders by voice: not at all, while Left Ctrl or the button is held, or all the time) | ship voice play <file.wav>  (a recording, as if it had just been said)"),
 		TEXT("ship pointer on|off | click <x> <y> [right|middle] | pick <name> | drag <x> <y> <dx> <dy> [right|middle]  (the mouse, at a place in the window from 0 to 1)"),
+		TEXT("ship consoles [save | <0-15>]  (the bridge's live screens: what they cost; all of them as pictures into Saved/Consoles; on foot on the bridge, to stand before one)"),
 		TEXT("ship order alert red|yellow|green | power <system>|balance | repair <system>|auto | shields fore|aft|port|starboard|even | triage critical|walking | resupply | report"),
 		TEXT("ship mission [list|log|inbox|read <n>|show <id>|accept <id>|act [<id>] <option>|party <id> <names>|abandon <id>|here <id>|reset]  (the missions, as their panel has them)"),
 		TEXT("ship fleet [list|show <ship>|transfer <name> <ship>|request <ship> <name>|reset] | fleet trouble <ship> [<kind>] | fleet work|mission|summon <ship>  (Starfleet's other ships; the last four for testing)"),

@@ -247,7 +247,16 @@ bool FOkudaInk::Name(const FString& Text, const FVector2f& At, float Off, float 
 		float Over = 0.f; for (const FSlateRect& K : Kept) { Over += FMath::Max(FMath::Min(R.Right, K.Right) - FMath::Max(R.Left, K.Left), 0.f) * FMath::Max(FMath::Min(R.Bottom, K.Bottom) - FMath::Max(R.Top, K.Top), 0.f); } const float Lies = Over; if (RimR > 0.f) { const float X = FMath::Max(FMath::Abs(R.Left - RimAt.X), FMath::Abs(R.Right - RimAt.X)), Y = FMath::Max(FMath::Abs(R.Top - RimAt.Y), FMath::Abs(R.Bottom - RimAt.Y)); if (X * X + Y * Y > RimR * RimR) { Over += 0.01f; } }
 		if (Over < Least) { Least = Over; Clash = Lies; Pick = i; }
 	}
-	if ((Pick == INDEX_NONE || Clash > 0.f) && !bMust) { return false; } Pick = FMath::Max(Pick, 0);
+	if (Pick == INDEX_NONE || Clash > 0.f)
+	{
+		if (!bMust) { return false; }
+		// A long one that lies over something in any place has one without its last words, if that is enough: "Kesh'dar..." of the House of Mogh.
+		TArray<FString> Parts; Text.ParseIntoArray(Parts, TEXT(" ")); while (Parts.Num() > 1)
+		{
+			Parts.Pop(); if (Parts.Num() > 1 && Parts.Last().Len() < 4) { continue; } if (Name(FString::Join(Parts, TEXT(" ")) + TEXT("\u2026"), At, Off, Size, C, Within, false, Below, BelowColor)) { return true; }
+		}
+	}
+	Pick = FMath::Max(Pick, 0);
 	const FVector2f To(FMath::Clamp(Try[Pick].X, Within.Left, FMath::Max(Within.Right - W, Within.Left)), FMath::Clamp(Try[Pick].Y, Within.Top, FMath::Max(Within.Bottom - H, Within.Top))); Kept.Add(FSlateRect(To.X, To.Y, To.X + W, To.Y + H));
 	static const ESide Sides[8] = { ESide::Left, ESide::Right, ESide::Middle, ESide::Middle, ESide::Left, ESide::Right, ESide::Left, ESide::Right }; const ESide Side = Sides[Pick]; const float X = Side == ESide::Left ? To.X : Side == ESide::Right ? To.X + W : To.X + W * 0.5f;
 	Say(Text, X, To.Y + High * 0.5f, Size, C, Side); if (!Below.IsEmpty()) { Say(Below, X, To.Y + High * 1.5f, Size * 0.9f, BelowColor, Side, 0.f, false, false); }
@@ -334,7 +343,7 @@ void FOkudaInk::Shields(const FHullDrawing& Hull, const FVector2f& At, float Len
 			// (Along a line through her, the first of her and the last.)
 			FVector2f Its(1.0e9f, -1.0e9f); for (const TArray<FVector2f>& R : Hull.Outline) { for (int32 i = 0, j = R.Num() - 1; i < R.Num(); j = i++) { const float Ai = bAlong ? R[i].Y : R[i].X, Aj = bAlong ? R[j].Y : R[j].X; if ((Ai > Where) != (Aj > Where)) { const float Bi = bAlong ? R[i].X : R[i].Y, Bj = bAlong ? R[j].X : R[j].Y, Is = Bi + (Bj - Bi) * (Where - Ai) / (Aj - Ai); Its.X = FMath::Min(Its.X, Is); Its.Y = FMath::Max(Its.Y, Is); } } } return Its;
 		};
-		if (Known.Num() > 7) { Known.RemoveAt(0); } D = &Known.AddDefaulted_GetRef(); D->Of = &Hull; D->Key = Key; const int32 N = FMath::CeilToInt32((0.5f + From + Deep) * Long / Pitch);
+		if (Known.Num() > 23) { Known.RemoveAt(0); } D = &Known.AddDefaulted_GetRef(); D->Of = &Hull; D->Key = Key; const int32 N = FMath::CeilToInt32((0.5f + From + Deep) * Long / Pitch);
 		// (X and Y as it is drawn, in pixels; Z how far out it is, 0 to 1.)
 		TArray<FVector2f> Across_; for (int32 x = -N; x <= N; ++x) { Across_.Add(Reach((float)(x * Pitch) / Long, true)); }
 		for (int32 y = -N; y <= N; ++y) { const FVector2f Row = Reach((float)(-y * Pitch) / Long, false); for (int32 x = -N; x <= N; ++x) { const FVector2f P((float)(-y * Pitch) / Long, (float)(x * Pitch) / Long); if (FMath::Abs(P.Y) > Hull.Half + From + Deep) { continue; } const FVector2f& Col = Across_[x + N]; if ((P.X > Col.X && P.X < Col.Y) || (P.Y > Row.X && P.Y < Row.Y)) { continue; } const float Off = (Hull.Outside(P) - From) / Deep; if (Off > 0.f && Off < 1.f) { D->At.Add(FVector3f((float)(x * Pitch), (float)(y * Pitch), Off)); } } }

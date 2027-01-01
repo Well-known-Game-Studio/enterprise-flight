@@ -115,6 +115,8 @@ public:
 	TOptional<bool> CornerDrawnForTest;
 	/** The map as it was last laid out, in the display's units; none, when it is not up. */
 	const struct FCornerMap* GetMap() const { return GFrameCounter <= MapAt + 2 ? Map.Get() : nullptr; }
+	/** The map from where somebody is, for a screen of its own: what the pointer finds in the view stays as it is. */
+	TSharedRef<const struct FCornerMap> MapFor(const AActor* From);
 	void LayMapForTest() { GatherNavObjects(true); LayMap(CornerFrom(), FVector2D::ZeroVector, 1.f); }
 	/** What of all this the course is laid for: how far off, and to its surface. */
 	double RangeOfTarget(const AActor* From);
@@ -216,6 +218,7 @@ private:
 	void DrawMinimap(const AActor* Ship, float UIScale);
 	/** Where everything on it is; and the marks of what can be pointed at, for a map whose corner is there in the view. */
 	const FCornerMap& LayMap(const AActor* From, const FVector2D& At, float UIScale);
+	void MakeMap(const AActor* From, FCornerMap& M) const;
 	const AActor* CornerFrom() const;
 	TSharedPtr<FCornerMap> Map; uint64 MapAt = 0;
 	/** Whether a nav object is in the science log already. */

@@ -55,4 +55,26 @@ It is drawn like the ship's own screens; the settings have it in words only. Poi
 
 "..." beside a thing opens the list of everything that can be ordered of that ship or place, and "6 more" the board that has the rest. Tactical comes up by itself when somebody means us harm, and Comms when somebody waits for an answer; that, and whether the mouse is a pointer or flies the ship, is in the settings.
 
+### The consoles of the bridge
+
+The screens of the bridge show the same things as the corner display, and some that it has no room for. They are live: what a console says is what the ship has to say at that moment, and at red alert every one of them is headed in red. Get out of the chair to read them close up. Under each picture is who has the station, and what they said last.
+
+| To starboard, from the front | Shows |
+|---|---|
+| Weapons | the phaser banks, each torpedo tube, a lamp for every torpedo in the magazine, and how far off everybody is, with the reach of the phasers |
+| Tactical | the corner's Tactical |
+| Science | the corner's Science |
+| Engineering | the reactor, the two trunks, and the line that feeds each system, with the reserve, the heat and the coolant |
+
+| To port, from the front | Shows |
+|---|---|
+| Environment | damage between the decks, a lamp for everybody aboard (blue fit, yellow hurt, red critical, dark lost), the air, and the beds of sickbay |
+| Navigation | the map |
+| Sensors | everything around the ship by its bearing, ahead in the middle and astern at the edges |
+| Communications | the corner's Comms |
+
+Aft are broad ones for science, tactical, engineering and operations, with the master situation display between them. In front of the captain's chair is the tactical plot, and at the helm are the compass, the throttle and the course.
+
+They are for reading: orders are given in the corner display, in the lists and by voice. The strips of keys under them are painted.
+
 How all this was designed is in [ui-design.md](ui-design.md).

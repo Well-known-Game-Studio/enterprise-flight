@@ -65,6 +65,15 @@ inventory of the torpedo bay display), **Deflector** (the shield status: the shi
 envelope, the power bar) and **DeckConfig** (the red dot-matrix profile with the deck access readout) for the
 corridor's panel, the torpedo bay's consoles and the cargo bay's gantry.
 
+The screens of the bridge's stations are not textures any more but live pictures, drawn by the pen of the corner display
+(`OkudaInk`). `ConsolePictures` says what is on each of them, in units; `ConsoleScreens` draws that into a render
+target for each (960 x 960 for a station, 1800 x 960 for the broad ones aft), with mips, and the material of the
+`Screen_` slot shows it. Drawing one takes about half a millisecond, so at most two are drawn in a frame: the most
+overdue first, each as often as its size in the view asks for (5 to 30 times a second), and none that is out of it.
+`slonk.Bridge.LiveConsoles 0` stops them as they are, `ship consoles` says what they cost, and `ship consoles save`
+writes them all to `Saved/Consoles`. The keys below them, the helm's two pads and the screens of the other rooms are
+still the painted textures, and so are all of them where nothing can be drawn.
+
 ## 6. Console
 
 `ship lift <bridge|airlock|mess|quarters|crew|sick|trans|rec|torp|eng|bay|cargo>` or `ship lift deck <letter>`

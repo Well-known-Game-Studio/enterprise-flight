@@ -134,6 +134,11 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Bridge")
 	void SetLiveReadouts(float ShieldFraction, float HullFraction, float Throttle, float WarpFraction, bool bAlert);
+	/** The consoles, seen from there. Call every frame while the bridge is in view. */
+	void TickConsoles(class AStarshipPawn& Us, const FVector& Eye, const FVector& Look);
+	class UConsoleScreens* GetConsoles() const { return Consoles; }
+	/** Before one of them, as somebody stands there who reads it (the feet, in the world). */
+	FTransform BeforeConsole(int32 Which) const;
 	/** The bridge lighting for the alert state: 0 green (as built), 1 yellow (warm, a touch dimmer), 2 red (red, pulsing). */
 	void SetAlertLighting(int32 Level, float Time);
 
@@ -165,6 +170,8 @@ private:
 	void RefitChair(const FVector& FloorPos, float YawDeg, bool bCrew, UMaterialInterface* UniformMat);
 	/** Refit perimeter station: light-grey cabinet with three light bars at its foot, a black desk and a large raked display bank. */
 	void RefitStation(float AngleDeg, float Chord, float& Seed, bool bConsole);
+	/** The consoles that show what the ship has to say; only the modelled bridge has them. */
+	UPROPERTY(Transient) TObjectPtr<class UConsoleScreens> Consoles;
 	/** An Okudagram screen instance showing the named texture (/Game/Slonk/Bridge/T_Okuda_<Name>); null when the texture or material is missing. */
 	UMaterialInstanceDynamic* MakeOkuda(const TCHAR* TextureName, float Intensity);
 	/** A teal-on-black display instance with the refit palette and sparse cells. */

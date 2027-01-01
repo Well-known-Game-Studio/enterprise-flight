@@ -1455,7 +1455,19 @@ FVector2D AStarshipHUD::MinimapProject(const FVector& Relative, double Scale, co
 const FCornerMap& AStarshipHUD::LayMap(const AActor* From, const FVector2D& At, float UIScale)
 {
 	if (!Map) { Map = MakeShared<FCornerMap>(); }
-	FCornerMap& M = *Map; M = FCornerMap(); MapAt = GFrameCounter; if (!From) { return M; }
+	MapAt = GFrameCounter; MakeMap(From, *Map);
+	for (const FCornerMap::FBody& B : Map->Bodies) { Marks.Add({ B.Of, At + FVector2D(B.At) * UIScale, 9.f * UIScale }); }
+	return *Map;
+}
+
+TSharedRef<const FCornerMap> AStarshipHUD::MapFor(const AActor* From)
+{
+	GatherNavObjects(); const TSharedRef<FCornerMap> M = MakeShared<FCornerMap>(); MakeMap(From, *M); return M;
+}
+
+void AStarshipHUD::MakeMap(const AActor* From, FCornerMap& M) const
+{
+	M = FCornerMap(); if (!From) { return; }
 	constexpr double W = UFlightDisplay::MapW, H = UFlightDisplay::MapH; const FVector2D Mid(W * 0.5, H * 0.52); const double MaxR = MapReachCm(From), Scale = (W * 0.46) / MaxR; const float Yaw = bMinimapHeadingUp ? From->GetActorRotation().Yaw : 0.f;
 	M.Mid = FVector2f(Mid); M.Flat = FMath::Cos(FMath::DegreesToRadians(MinimapTilt)); M.Belt = (float)(BeltRadiusCm * Scale);
 	// Orbit rings: one for each distinct radius of a world's orbit.
@@ -1463,7 +1475,7 @@ const FCornerMap& AStarshipHUD::LayMap(const AActor* From, const FVector2D& At, 
 	auto Put = [&](const FVector& Where, FVector2f& P, FVector2f& Foot) { const FVector Rel = Where - StarLocation; P = FVector2f(MinimapProject(Rel, Scale, Mid, Yaw)); Foot = FVector2f(MinimapProject(FVector(Rel.X, Rel.Y, 0.0), Scale, Mid, Yaw)); };
 	for (const FNavObject& O : NavObjects)
 	{
-		if (O.Kind == ENavObjectKind::Belt) { continue; }
+		if (O.Kind == ENavObjectKind::Belt || O.Actor == From) { continue; }   // (the ship has a mark of her own)
 		FCornerMap::FBody B; Put(O.Location, B.At, B.Foot); if (B.At.X < 0.f || B.At.X > W || B.At.Y < 0.f || B.At.Y > H) { continue; }   // off the map (another system's sun)
 		B.bTo = NavTarget.IsValid() && O.Actor == NavTarget.Get(); B.bPointed = Pointed.IsValid() && O.Actor == Pointed.Get();
 		// The filter applies here too; the suns stay as the map's frame.
@@ -1471,10 +1483,9 @@ const FCornerMap& AStarshipHUD::LayMap(const AActor* From, const FVector2D& At, 
 		// An uncharted sun of the catalogue is a fainter thing on the display until the ship has been there.
 		B.Of = O.Actor; B.Kind = O.Kind; B.Name = O.Label; B.Color = KindColor(O.Kind); if (IsUnchartedStar(O)) { B.bFaint = true; B.Color = FLinearColor(B.Color.R * 0.6f, B.Color.G * 0.6f, B.Color.B * 0.6f, B.Color.A * 0.75f); }
 		B.Orbit = O.Kind == ENavObjectKind::Planet ? (float)(FVector::Dist2D(O.Location, StarLocation) * Scale) : 0.f; B.bScanned = IsScanned(O);
-		Marks.Add({ O.Actor, At + FVector2D(B.At) * UIScale, 9.f * UIScale }); M.Bodies.Add(MoveTemp(B));
+		M.Bodies.Add(MoveTemp(B));
 	}
 	Put(From->GetActorLocation(), M.Ship, M.Foot); M.Tip = FVector2f(MinimapProject(From->GetActorLocation() - StarLocation + From->GetActorForwardVector() * (MaxR * 0.08), Scale, Mid, Yaw)); M.bThere = true;
-	return M;
 }
 
 void AStarshipHUD::DrawMinimap(const AActor* Ship, float UIScale)

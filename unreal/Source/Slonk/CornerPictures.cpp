@@ -1,7 +1,6 @@
 // Slonk - the corner display's tabs as drawings (OkudaInk.h). Every line and every light on them is a figure of the ship's, and
 // whatever can be done on the rows (CornerRows.cpp) can be done here. All in the display's own units, 344 by 240.
-#include "CornerParts.h"
-#include "CloakContact.h"
+#include "PictureParts.h"
 #include "ContactWatch.h"
 #include "FlightDisplay.h"
 #include "MissionPanel.h"
@@ -13,7 +12,6 @@
 #include "ShipSystemsComponent.h"
 #include "SpaceVessel.h"
 #include "SpaceTarget.h"
-#include "SpaceVessel.h"
 #include "StarBody.h"
 #include "StarshipHUD.h"
 #include "StarshipMovementComponent.h"
@@ -27,43 +25,6 @@
 // Keep the drawing helpers and their short layout names private to this implementation.
 namespace SlonkCorner::PictureDetail
 {
-	using SlonkOrders::FOrder;
-	using ESide = FOkudaInk::ESide;
-	using V2 = FVector2f;
-	using namespace Lcars;
-
-	namespace Pictures
-	{
-		constexpr float W = UFlightDisplay::MapW, H = UFlightDisplay::MapH;
-		/** Sizes of type on the drawings: a name, a line of it, a small word beside a figure. */
-		constexpr float Big = 10.5f, Mid = 9.f, Small = 8.f;
-		static FLinearColor Clear(const FLinearColor& C, float A) { return FLinearColor(C.R, C.G, C.B, C.A * A); }
-		static const FLinearColor Blue = Hex(0x2F7FE0), Teal = Hex(0x5FE0D0), Navy = Hex(0x12305C);
-		/** What cannot be ordered just now is dull, as the rows have it. */
-		static FCornerCell Can(AStarshipPawn& Us, const FString& Text, const FOrder& O, const FLinearColor& C, const FString& Value = FString()) { return FCornerCell(Text, Value, C).Does(O).Dull(!SlonkOrders::Why(Us, O).IsEmpty()); }
-		/** The ship that we are in, or the shuttle. */
-		static FString CraftOf(const AStarshipPawn& S) { return S.IsShuttle() ? FString(TEXT("Shuttle")) : FString(TEXT("Enterprise")); }
-		/** Whether a ship can be followed at this moment. (One that has cloaked since the reading is not drawn where she is: the reading may be as old as a button has been held down.) */
-		static bool StillSeen(const AStarshipPawn& S, const AActor& A) { return SlonkCloak::Observe(&A, &S) == SlonkCloak::EContact::Track; }
-		/** What she is called where there is little room: without what every ship of ours has before her name, or what kind a contact is. */
-		static FString Brief(const FString& Name) { FString Is = Name, Kind; if (Name.StartsWith(TEXT("Contact "))) { Name.Split(TEXT(","), &Is, &Kind); } return Is.StartsWith(TEXT("USS ")) ? Is.Mid(4) : Is; }
-		/** Where a thing is from the bridge: its bearing, and how far over us (degrees). */
-		static float BearingOf(const AStarshipPawn& Us, const AActor& A, float* Over = nullptr)
-		{
-			const FVector L = Us.GetActorTransform().InverseTransformPositionNoScale(A.GetActorLocation()); if (Over) { *Over = (float)FMath::RadiansToDegrees(FMath::Atan2(L.Z, L.Size2D())); }
-			return (float)FMath::RadiansToDegrees(FMath::Atan2(L.Y, L.X));
-		}
-		/** And which way it points, seen from above our deck. */
-		static float HeadingOf(const AStarshipPawn& Us, const AActor& A) { const FVector F = Us.GetActorTransform().InverseTransformVectorNoScale(A.GetActorForwardVector()); return (float)FMath::RadiansToDegrees(FMath::Atan2(F.Y, F.X)); }
-		/** How long at the factor that is set; nothing, for a way that is not one for the warp drive. */
-		static FString WarpTime(const AStarshipPawn& Us, double Cm)
-		{
-			const UWarpDriveComponent* Warp = Us.WarpDrive; if (!Warp || Cm < 1.0e11) { return FString(); } const double Hours = UWarpDriveComponent::HoursFor(Cm, Warp->WarpFactor);
-			return Hours * 60.0 < 1.0 ? FString::Printf(TEXT("%.0f s"), Hours * 3600.0) : Hours < 1.0 ? FString::Printf(TEXT("%.0f min"), Hours * 60.0) : Hours < 48.0 ? FString::Printf(TEXT("%.0f h %.0f min"), FMath::FloorToDouble(Hours), FMath::FloorToDouble(FMath::Frac(Hours) * 60.0)) : FString::Printf(TEXT("%.1f days"), Hours / 24.0);
-		}
-		/** How far out on a scope something so far off is: each ring ten times as far as the one within it. */
-		static float FarOut(double Cm, double From, double To, float R0, float R1) { return FMath::Lerp(R0, R1, (float)FMath::Clamp(FMath::Loge(FMath::Max(Cm, From) / From) / FMath::Loge(FMath::Max(To / From, 1.01)), 0.0, 1.0)); }
-	}
 	using namespace Pictures;
 
 	// ---- Tactical
@@ -126,7 +87,7 @@ namespace SlonkCorner::PictureDetail
 		else
 		{
 			TArray<FCornerPlaces::FWho> All; for (const FSeen& S : Seen) { All.Add({ S.A, S.Rank, S.Far }); } constexpr int32 Room = 4; const int32 Shown = All.Num() > Room ? Room - 1 : All.Num(); float Y = 118.f;
-			for (const AActor* A : Settle(Us, ECornerTab::Tactical, All, Shown))
+			for (const AActor* A : Settle(Us, ECornerTab::Tactical, All, Shown, Out.Places))
 			{
 				const FSeen& S = *Seen.FindByPredicate([A](const FSeen& Q) { return Q.A == A; }); const FOrder Lock(TEXT("target.this"), S.A);
 				if (S.bTrace) { Out.Put(FCornerCell(TEXT("Distortion"), TEXT("bearing only"), Gold), X, Y, Wide, 21.f, ECornerLook::Bare, 8.f); } else { Out.Put(Can(Us, Brief(First(UContactWatchComponent::Label(&Us, S.A))), Lock, S.bFoe ? Alarm : S.Color, SlonkWatch::SayRange(S.Far)), X, Y, Wide - 17.f, 21.f, ECornerLook::Edge, 8.f); Out.Put(FCornerCell(TEXT("..."), FString(), Ink).Opens(S.A), W - 17.f, Y, 14.f, 21.f, ECornerLook::Edge, 8.f); }
@@ -260,7 +221,7 @@ namespace SlonkCorner::PictureDetail
 	static void Comms(AStarshipPawn& Us, FCornerReadout& Out)
 	{
 		// What can be said, and to whom, is what the rows have; over it stands the one who is on the channel.
-		FCornerReadout Text; Read(Us, ECornerTab::Comms, Text); const UShipConductComponent* With = Channel(Us);
+		FCornerReadout Text; Text.Places = Out.Places; Read(Us, ECornerTab::Comms, Text); const UShipConductComponent* With = Channel(Us);
 		struct FNow { TWeakObjectPtr<const UShipConductComponent> With; FString Name, About, Said; FLinearColor Color = Sky; float Most = 25.f, High = 0.f; int32 Lines = 0; };
 		const TSharedRef<FNow> N = MakeShared<FNow>(); N->With = With; constexpr float Row = 24.f, Space = 3.f;
 		TArray<const FCornerRow*> Rows_; for (const FCornerRow& R : Text.Rows) { if (R.bProse) { N->Said = R.Cells[0].Text; N->Color = R.Cells[0].Color; } else { Rows_.Add(&R); } }
@@ -353,7 +314,7 @@ namespace SlonkCorner::PictureDetail
 		// we stand on, or the likeliest of what is about.
 		// (The scanners forget what they were on as soon as they are done with it.)
 		AActor* Of = N->bBusy ? Scan->GetTarget() : nullptr; const double Time = Us.GetWorld()->GetTimeSeconds(); if (N->bBusy) { H_->LastRead = Of; H_->LastReadAt = Time; } else if (AActor* Last = H_->LastRead.Get(); Last && Time - H_->LastReadAt < 15.0 && StillSeen(Us, *Last)) { Of = Last; }
-		TArray<FCornerPlaces::FWho> All; for (const FThing& X : Things) { All.Add({ X.A, X.Rank, X.Far }); } const TArray<AActor*> Next = Settle(Us, ECornerTab::Science, All, 1);
+		TArray<FCornerPlaces::FWho> All; for (const FThing& X : Things) { All.Add({ X.A, X.Rank, X.Far }); } const TArray<AActor*> Next = Settle(Us, ECornerTab::Science, All, 1, Out.Places);
 		const bool bJust = Of != nullptr; AActor* const Ground = bDown ? Us.Movement->GroundBody.Get() : nullptr; if (!Of && !N->bBusy) { Of = Ground ? Ground : Next.Num() ? Next[0] : nullptr; }
 		double Near = 1.0e13, Far = 1.0e8; for (const FThing& T : Things) { Near = FMath::Min(Near, T.Far); Far = FMath::Max(Far, T.Far); } N->From = FMath::Max(Near * 0.5, 1.0e5); N->To = FMath::Max(Far * 1.3, N->From * 10.0);
 		for (int32 i = 0; i < FMath::Min(Things.Num(), 24); ++i)
@@ -468,36 +429,20 @@ namespace SlonkCorner::PictureDetail
 			if (!N->Time.IsEmpty() && Pen.Under == INDEX_NONE) { Pen.Say(N->Time, W * 0.46f, Py + 9.f, Small, Dim, ESide::Middle, 150.f, false, false); }
 		};
 	}
-
-	// ---- The map
-
-	namespace Pictures
-	{
-		/** What a world looks like from far off. */
-		static FLinearColor LookOf(const APlanetBody& P)
-		{
-			if (P.IsMoon()) { return P.ResolvedMoonKind == EMoonKind::Icy ? Hex(0xD6E6F2) : P.ResolvedMoonKind == EMoonKind::Lava ? Hex(0xD9683A) : Hex(0xA8A49C); }
-			switch (P.ResolvedArchetype)
-			{
-			case EPlanetArchetype::Terrestrial: return Hex(0x72C488); case EPlanetArchetype::Ocean: return Hex(0x5B9EF0); case EPlanetArchetype::Desert: return Hex(0xD9A566); case EPlanetArchetype::Ice: return Hex(0xBFE2F5);
-			case EPlanetArchetype::Lava: return Hex(0xE8663A); case EPlanetArchetype::GasGiant: return Hex(0xDDB184); case EPlanetArchetype::Venus: return Hex(0xF0DE9C); case EPlanetArchetype::Mars: return Hex(0xD07A55); case EPlanetArchetype::IceGiant: return Hex(0x7FA8FF); default: return Hex(0xA8A49C);
-			}
-		}
-	}
 }
 
 namespace SlonkCorner
 {
-	void DrawMap(AStarshipHUD& Hud, AStarshipPawn* Us, FCornerReadout& Out)
+	void DrawMap(AStarshipHUD& Hud, AStarshipPawn* Us, FCornerReadout& Out, TSharedPtr<const FCornerMap> Own)
 	{
 		using namespace PictureDetail;
-		struct FNow { TWeakObjectPtr<AStarshipHUD> Hud; FString System, Count, To, Name; bool bShip = false; }; const TSharedRef<FNow> N = MakeShared<FNow>(); N->Hud = &Hud; N->bShip = Us != nullptr; N->Name = Us ? CraftOf(*Us) : FString(TEXT("You")); Out.bDrawn = true;
+		struct FNow { TWeakObjectPtr<AStarshipHUD> Hud; TSharedPtr<const FCornerMap> Own; FString System, Count, To, Name; bool bShip = false; }; const TSharedRef<FNow> N = MakeShared<FNow>(); N->Hud = &Hud; N->Own = Own; N->bShip = Us != nullptr; N->Name = Us ? CraftOf(*Us) : FString(TEXT("You")); Out.bDrawn = true;
 		if (Us) { FString System; int32 Done = 0, All = 0; if (Survey(*Us, System, Done, All)) { N->System = System; N->Count = FString::Printf(TEXT("%d of %d in the log"), Done, All); } }
 		FNavObject To; if (Us && Hud.GetNavTargetInfo(To)) { const double Far = Hud.RangeOfTarget(Us); const FString Time = WarpTime(*Us, Far); N->To = To.Label + TEXT(", ") + Hud.FormatDistance(Far) + (Time.IsEmpty() ? TEXT("") : TEXT(", ")) + Time; }
 
 		Out.Picture = [N](FOkudaInk& Pen, const TArray<FCornerCell>&)
 		{
-			Pen.Box(0.f, 0.f, W, H, FLinearColor(0.001f, 0.003f, 0.012f, 0.8f)); const FCornerMap* M = N->Hud.IsValid() ? N->Hud->GetMap() : nullptr; if (!M || !M->bThere) { return; }
+			Pen.Box(0.f, 0.f, W, H, FLinearColor(0.001f, 0.003f, 0.012f, 0.8f)); const FCornerMap* M = N->Own ? N->Own.Get() : N->Hud.IsValid() ? N->Hud->GetMap() : nullptr; if (!M || !M->bThere) { return; }
 			Pen.Glow(M->Mid, 118.f, FLinearColor(0.02f, 0.045f, 0.12f, 0.75f)); const float Flat = M->Flat; const FLinearColor Way_ = Clear(Sky, 0.34f);
 			for (const float R : M->Orbits) { Pen.Ring(M->Mid, R, Way_, 0.7f, Flat); }
 			if (M->Belt > 0.f) { TArray<V2> Belt; for (int32 i = 0; i <= 120; ++i) { const V2 P = FOkudaInk::Way(i * 3.f); Belt.Add(M->Mid + V2(P.X, P.Y * Flat) * M->Belt); } Pen.Dashed(Belt, 2.f, 4.f, Clear(Tan, 0.65f), 1.6f); }

@@ -1,5 +1,6 @@
 #include "BridgeInteriorComponent.h"
 #include "CrewFigure.h"
+#include "ConsoleScreens.h"
 #include "CrewWalkers.h"
 #include "CrewRoster.h"
 #include "StarshipPawn.h"
@@ -889,8 +890,11 @@ void UBridgeInteriorComponent::BuildRefitMesh()
 			if (UMaterialInstanceDynamic* Screen = MakeOkuda(*Tex, DisplayIntensity * 2.35f))
 			{
 				C->SetMaterial(i, Screen);
-				if (Tex == TEXT("Tactical")) { TacticalScreens.Add(Screen); }
-				if (Tex == TEXT("Helm")) { HelmScreens.Add(Screen); }
+				// (Live, the whole of it; else as it was painted, with two bars.)
+				if (bMovingSet && !Consoles) { Consoles = NewObject<UConsoleScreens>(this); }
+				if (UTexture* Glass = bMovingSet ? Consoles->GlassOf(Tex) : nullptr) { Screen->SetTextureParameterValue(TEXT("Screen"), Glass); }
+				else if (Tex == TEXT("Tactical")) { TacticalScreens.Add(Screen); }
+				else if (Tex == TEXT("Helm")) { HelmScreens.Add(Screen); }
 			}
 		}
 		else if (Name == TEXT("LightStrip") && Strip) { C->SetMaterial(i, Strip); }
@@ -1125,6 +1129,19 @@ UMaterialInstanceDynamic* UBridgeInteriorComponent::MakeOkuda(const TCHAR* Textu
 	M->SetScalarParameterValue(TEXT("UVMode"), ScreenUVMode);
 	Materials.Add(M);
 	return M;
+}
+
+void UBridgeInteriorComponent::TickConsoles(AStarshipPawn& Us, const FVector& Eye, const FVector& Look)
+{
+	if (Consoles && SetFrame) { Consoles->Tick(Us, SetFrame->GetComponentTransform(), Eye, Look); }
+}
+
+FTransform UBridgeInteriorComponent::BeforeConsole(int32 Which) const
+{
+	const TConstArrayView<UConsoleScreens::FPlace> All = UConsoleScreens::Places(); if (!SetFrame || !All.IsValidIndex(Which)) { return GetComponentTransform(); }
+	// (The stations are round the upper deck; the last three are in the middle, and looked at from the chair.)
+	const FVector At = All[Which].At; const bool bMiddle = At.Z < 150.0; const FVector In = bMiddle ? FVector(-1.0, 0.0, 0.0) : -At.GetSafeNormal2D(), Feet = FVector(At.X, At.Y, bMiddle ? 0.0 : 60.0) + In * (bMiddle ? 90.0 : All[Which].Broad > 150.f ? 185.0 : 135.0);
+	return FTransform((-In).Rotation(), Feet) * SetFrame->GetComponentTransform();
 }
 
 void UBridgeInteriorComponent::SetLiveReadouts(float ShieldFraction, float HullFraction, float Throttle, float WarpFraction, bool bAlert)
