@@ -79,7 +79,7 @@ public:
 	float PlantWindDistanceCm = 30000.f;
 
 	/** Set the field, material and radius; clears any built chunks. */
-	void Configure(const FPlanetTerrainParams& InParams, UMaterialInterface* InMaterial);
+	void Configure(const FPlanetTerrainParams& InParams, UMaterialInterface* InMaterial, bool bKeepSurface = false);
 
 	/** The rocks and plants on the ground (TerrainScatter.h): on or off, how many, whether there are towns to keep
 	 *  clear, and how much grows. A change rebuilds the chunks fine enough to carry any, in place. */
@@ -356,9 +356,10 @@ private:
 		uint32 HiddenStamp = 0;
 	};
 
-	void ResetTree();
+	void ResetTree(bool bKeepSurface);
+	void ReleasePreviousSurface();
 	void FreeSubtree(FNode& N);
-	void ReleaseSubtree(FNode& N);
+	void ReleaseSubtree(FNode& N, bool bKeepSurface);
 	void EvictParked();
 	void ReleaseMesh(FNode& N);
 	bool AllChildrenReady(const FNode& N) const;
@@ -428,6 +429,9 @@ private:
 	TSharedPtr<const struct FLandLiquids, ESPMode::ThreadSafe> Liquids;
 	UPROPERTY() TArray<TObjectPtr<UDynamicMeshComponent>> Pool;
 	TArray<UDynamicMeshComponent*> FreeMeshes;
+	// Still owned by Pool, excluded from reuse until the incoming land has coverage.
+	TArray<UDynamicMeshComponent*> PreviousSurface;
+	TArray<FNode*> PendingShow; // valid only during Select in the current update
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> RockMID;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> FoliageMID;
 	/** Each flora slot's own material, where its species is not drawn as the Earth's are (none: the shared one), and

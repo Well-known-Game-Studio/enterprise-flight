@@ -1,0 +1,32 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from summarize import csv_figure, load_csv
+
+
+class CsvCaptureTest(unittest.TestCase):
+    def parse(self, tail):
+        with tempfile.TemporaryDirectory() as folder:
+            p = Path(folder) / "flight.csv"
+            p.write_text("EVENTS,FrameTime\nRegion: Flight - Begin,1\n,12\n"
+                         "Region: Flight - End,15,9\n" + tail, encoding="utf-8")
+            return load_csv(p)["Flight"]
+
+    def test_late_cloud_stat(self):
+        result = self.parse("EVENTS,FrameTime,GPU/VolumetricCloud\n[HasHeaderRowAtEnd],1\n")
+        self.assertEqual(result, {"FrameTime": [12, 15], "GPU/VolumetricCloud": [9]})
+
+    def test_hitches_and_pipeline_misses(self):
+        caps = [{"Flight": {"FrameTime": [33.1, 100, 250, 1000, 1200], "PSO/PSOMisses": [1, 2, 0]}}]
+        for stat, expected in (("over33", 4), ("over100", 3), ("over250", 2), ("over1000", 1)):
+            self.assertEqual(csv_figure(caps, "Flight", "FrameTime", stat), expected)
+        self.assertEqual(csv_figure(caps, "Flight", "PSO/PSOMisses", "sum"), 3)
+        self.assertIsNone(csv_figure(caps, "Flight", "PSO/PSOComputeMisses", "sum"))
+
+    def test_capture_without_final_header(self):
+        self.assertEqual(self.parse(""), {"FrameTime": [12, 15]})
+
+
+if __name__ == "__main__":
+    unittest.main()

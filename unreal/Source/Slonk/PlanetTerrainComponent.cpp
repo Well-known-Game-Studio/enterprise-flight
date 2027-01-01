@@ -412,7 +412,7 @@ bool UPlanetTerrainComponent::FindPlant(int32 Slot, const FVector& FromDir, doub
 	return bFound;
 }
 
-void UPlanetTerrainComponent::Configure(const FPlanetTerrainParams& InParams, UMaterialInterface* InMaterial)
+void UPlanetTerrainComponent::Configure(const FPlanetTerrainParams& InParams, UMaterialInterface* InMaterial, bool bKeepSurface)
 {
 	// (Every chunk is built again after this: the benchmark flights count it, and the log says why it came.)
 	if (bConfigured)
@@ -422,7 +422,7 @@ void UPlanetTerrainComponent::Configure(const FPlanetTerrainParams& InParams, UM
 		// (The first configuring rebuilds nothing: only these count.)
 		SlonkPerf::Sample(TEXT("Terrain.Resets"), 1.0);
 	}
-	ResetTree();
+	ResetTree(bKeepSurface && bTerrainVisible);
 	Params = InParams;
 	Material = InMaterial;
 	Scatter.MaxFarLevels = FMath::Clamp(CVarScatterFarLevels.GetValueOnGameThread(), 0, 8);
@@ -720,27 +720,41 @@ void UPlanetTerrainComponent::SetTowns(UTexture2D* Map, float NearCm)
 	MID->SetScalarParameterValue(TEXT("TownsNear"), Map ? NearCm : 0.f);
 }
 
-void UPlanetTerrainComponent::ResetTree()
+void UPlanetTerrainComponent::ReleasePreviousSurface()
 {
-	for (FNode* N : InFlight)
+	for (UDynamicMeshComponent* C : PreviousSurface)
 	{
-		if (N && N->Task.IsValid()) { N->Task.Wait(); }
+		C->SetVisibility(false);
+		FreeMeshes.Add(C);
 	}
+	PreviousSurface.Reset();
+}
+
+void UPlanetTerrainComponent::ResetTree(bool bKeepSurface)
+{
+	ReleasePreviousSurface();
+	// LaunchBuilds captures the parameters by value and owns a shared result. No worker
+	// refers to a node or component, so discarded builds can finish without blocking the swap.
 	InFlight.Reset();
 	Requests.Reset();
 	for (int32 F = 0; F < 6; ++F)
 	{
-		if (Roots[F]) { ReleaseSubtree(*Roots[F]); Roots[F].Reset(); }
+		if (Roots[F]) { ReleaseSubtree(*Roots[F], bKeepSurface); Roots[F].Reset(); }
 	}
 	ClearSolidRocks();
 	VisibleChunks = BuiltChunks = PendingBuilds = DeepestVisible = ParkedChunks = VisibleRocks = VisiblePlants = 0;
 }
 
-void UPlanetTerrainComponent::ReleaseSubtree(FNode& N)
+void UPlanetTerrainComponent::ReleaseSubtree(FNode& N, bool bKeepSurface)
 {
 	for (int32 i = 0; i < 4; ++i)
 	{
-		if (N.Children[i]) { ReleaseSubtree(*N.Children[i]); N.Children[i].Reset(); }
+		if (N.Children[i]) { ReleaseSubtree(*N.Children[i], bKeepSurface); N.Children[i].Reset(); }
+	}
+	if (bKeepSurface && N.Mesh && N.Mesh->IsVisible())
+	{
+		PreviousSurface.Add(N.Mesh);
+		N.Mesh = nullptr;
 	}
 	ReleaseMesh(N);
 	N.bBuilding = false;
@@ -906,7 +920,8 @@ void UPlanetTerrainComponent::ShowNode(FNode& N, bool bShow)
 	if (N.Mesh)
 	{
 		const bool bWant = bShow && bTerrainVisible;
-		SetChunkVisible(N, bWant);
+		if (bWant && !PreviousSurface.IsEmpty()) { PendingShow.Add(&N); }
+		else { SetChunkVisible(N, bWant); }
 		if (bWant)
 		{
 			++VisibleChunks; VisibleRocks += N.RockCount; VisiblePlants += N.PlantCount; VisibleMotes += N.MoteCount; DeepestVisible = FMath::Max(DeepestVisible, N.Depth);
@@ -1020,6 +1035,7 @@ void UPlanetTerrainComponent::SetTerrainVisible(bool bShow)
 	bTerrainVisible = bShow;
 	if (!bShow)
 	{
+		ReleasePreviousSurface();
 		for (UDynamicMeshComponent* C : Pool) { if (C) { C->SetVisibility(false); } }
 		for (UStaticMeshComponent* R : SetPool) { if (R) { R->SetVisibility(false); } }
 		for (UStaticMeshComponent* R : MoteSetPool) { if (R) { R->SetVisibility(false); } }
@@ -1875,6 +1891,14 @@ void UPlanetTerrainComponent::UpdateView(const FVector& ViewLocationWorld, const
 			if (Roots[F]) { Select(*Roots[F], CamLocal, CamDist, CamDir, HorizonCos); }
 		}
 	}
+	// Publish the whole replacement in one frame. Never draw overlapping terrain generations.
+	if (!PreviousSurface.IsEmpty() && Uncovered == 0 && !PendingShow.IsEmpty())
+	{
+		SlonkPerf::Sample(TEXT("Terrain.HandoffChunks"), PreviousSurface.Num());
+		ReleasePreviousSurface();
+		for (FNode* Node : PendingShow) { SetChunkVisible(*Node, true); }
+	}
+	PendingShow.Reset();
 	// Every level of the ground about the view and the pawn asked for at once, while any of it is drawn coarser than wanted: by Select
 	// alone a level is asked for only once the one over it has landed, and the ground underfoot, ten levels and more down, came
 	// among the last.

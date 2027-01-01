@@ -213,6 +213,7 @@ struct FLandTook
 	double LakeShare = 0.0;
 	/** Read from the disk rather than made (and kept there, once made). */
 	bool bFromDisk = false;
+	bool bOnWorker = false;
 	bool bKept = false;
 };
 
@@ -1276,8 +1277,6 @@ private:
 	 *  and lets it go of far off. */
 	void UpdateLandModel();
 	void DropLandModel();
-	/** Reads a world's worn land from the disk where it is kept, if the player is near (before its first chunks). */
-	void ReadLandFromDisk();
 	/** What its lakes and rivers carry (LandLiquids.h), and so their colours: worked out on a pool thread for the land model it has, and
 	 *  drawn by the ground's material from a texture of it. LiquidsOf: the model and the look they were asked for. */
 	TSharedPtr<const FLandLiquids, ESPMode::ThreadSafe> Liquids;

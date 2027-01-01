@@ -15,7 +15,7 @@ import os
 import statistics
 import sys
 
-PHASES = ["Arrive", "Orbit", "Descent", "LowFlight", "FastFlight", "Ground"]
+PHASES = ["Spawn", "Arrive", "Orbit", "Descent", "LowFlight", "FastFlight", "Beam", "Ground"]
 
 # (label, key, statistic, unit): the rows of each phase's table from the recorder.
 ROWS = [
@@ -24,8 +24,10 @@ ROWS = [
     ("Frame max", "Frame.ms", "max", "ms"),
     ("Game thread", "Frame.Game.ms", "median", "ms"),
     ("Game thread p95", "Frame.Game.ms", "p95", "ms"),
+    ("Game thread max", "Frame.Game.ms", "max", "ms"),
     ("Render thread", "Frame.Render.ms", "median", "ms"),
     ("Render thread p95", "Frame.Render.ms", "p95", "ms"),
+    ("Render thread max", "Frame.Render.ms", "max", "ms"),
     ("RHI thread", "Frame.RHI.ms", "median", "ms"),
     ("GPU", "Frame.GPU.ms", "median", "ms"),
     ("GPU p95", "Frame.GPU.ms", "p95", "ms"),
@@ -63,6 +65,10 @@ STAGES = ["Structure", "Slope", "Refine", "Scatter", "Motes", "Cover", "Mesh"]
 CSV_ROWS = [
     ("Frames over 33 ms", "FrameTime", "over33", ""),
     ("Frames over 100 ms", "FrameTime", "over100", ""),
+    ("Frames over 250 ms", "FrameTime", "over250", ""),
+    ("Frames over 1 s", "FrameTime", "over1000", ""),
+    ("Graphics pipeline misses", "PSO/PSOMisses", "sum", ""),
+    ("Compute pipeline misses", "PSO/PSOComputeMisses", "sum", ""),
     ("GPU memory in use max", "GPUMem/LocalUsedMB", "max", "MB"),
 ]
 
@@ -158,7 +164,10 @@ def load_csv(path):
         rows = list(csv.reader(f))
     if not rows:
         return {}
-    hdr = rows[0]
+    # Unreal may append stats during capture (e.g. the first cloud pass after
+    # leaving space). The final header names those columns. Early frames
+    # remain shorter and add_frame only reads the fields they contain.
+    hdr = next((r for r in reversed(rows) if r and r[0] == "EVENTS"), rows[0])
     frames = [r for r in rows[1:] if r and not r[0].startswith("[") and r[0] != "EVENTS"]
     out = {}
     current, pending = None, []
@@ -208,8 +217,11 @@ def csv_figure(caps, phase, col, stat):
             vals.append(max(xs))
         elif stat == "over33":
             vals.append(sum(1 for x in xs if x > 33.3))
-        elif stat == "over100":
-            vals.append(sum(1 for x in xs if x > 100.0))
+        elif stat == "sum":
+            vals.append(sum(xs))
+        elif stat.startswith("over"):
+            threshold = float(stat[4:])
+            vals.append(sum(1 for x in xs if x > threshold))
     return statistics.median(vals) if vals else None
 
 
@@ -294,6 +306,12 @@ def main():
                 v = rate_of(runs, ph, key)
                 b = rate_of(bruns, ph, key) if base else None
             row(label, b, v, unit, base)
+        for label, key, unit in (("Adopt land max", "Terrain.AdoptLand.ms", "ms"),
+                                 ("Provisional chunks retired", "Terrain.HandoffChunks", "")):
+            v = figure(runs, ph, key, "max")
+            b = figure(bruns, ph, key, "max") if base else None
+            if v is not None or b is not None:
+                row(label, b, v, unit, base)
         for label, col, stat, unit in CSV_ROWS:
             row(label, csv_figure(bcaps, ph, col, stat) if base else None, csv_figure(caps, ph, col, stat), unit, base)
         # A build's stages: the mean build's time in each, and the stage's share of all the builds' time.
