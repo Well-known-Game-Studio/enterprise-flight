@@ -7,6 +7,7 @@
 #include "../LcarsTheme.h"
 #include "../PersonPawn.h"
 #include "../PlanetBody.h"
+#include "../ScienceScannerComponent.h"
 #include "../ShipSystemsComponent.h"
 #include "../StarshipWeaponsComponent.h"
 #include "Engine/StaticMesh.h"
@@ -90,7 +91,7 @@ bool FSlonkConsolesWordsTest::RunTest(const FString& Parameters)
 		C.Set(); for (ELcarsTypeface Face : { ELcarsTypeface::Lcars, ELcarsTypeface::Condensed, ELcarsTypeface::Standard }) { Lcars::SetTypeface(Face); Whole(*this, Us, FString::Printf(TEXT("%s, %s"), C.Name, Lcars::TypefaceName(Face)), Names); } Lcars::SetTypeface(Was);
 		if (Kesh && Us.Weapons->LockedTarget == Kesh) { TestTrue(*FString::Printf(TEXT("%s: whoever is locked is on the weapons console"), C.Name), Says(Us, EConsole::Weapons, TEXT("Kesh'dar"))); TestTrue(*FString::Printf(TEXT("%s: and the sensors have her"), C.Name), Says(Us, EConsole::Sensors, TEXT("KESH'DAR"))); }
 	}
-	TestTrue(TEXT("Three torpedoes are three"), Says(Us, EConsole::Weapons, TEXT("3 torpedoes of"))); TestTrue(TEXT("Red alert is on all of them"), Says(Us, EConsole::Science, TEXT("RED ALERT")) && Says(Us, EConsole::Situation, TEXT("RED ALERT"))); TestTrue(TEXT("Nobody is fit"), Says(Us, EConsole::Environment, TEXT("0 fit for duty")));
+	TestTrue(TEXT("Three torpedoes are three"), Says(Us, EConsole::Weapons, TEXT("3 of "))); for (int32 c = 0; c < (int32)EConsole::Plot; ++c) { TestTrue(*FString::Printf(TEXT("Red alert is on %s (%d)"), SlonkConsole::Name((EConsole)c), c), Says(Us, (EConsole)c, TEXT("RED ALERT"))); } TestTrue(TEXT("Nobody is fit"), Says(Us, EConsole::Environment, TEXT("0 fit for duty")));
 	// With the captain out of the chair the ship is one of the things about them, and not one of those about herself.
 	{
 		FHelmStage K(TEXT("SlonkConsolesAfoot"), 1.f); K.Add(EStarshipClass::Freighter, TEXT("Long Haul"), FVector(20.0, 3.0, 0.0)); APersonPawn* Afoot = K.World->SpawnActor<APersonPawn>(); K.Us->ActivePerson = Afoot; K.Captain->Possess(Afoot); if (!K.World->GetFirstPlayerController()) { K.World->AddController(K.Captain); } K.Hud->GetNavObjects(true); for (int32 i = 0; i < 40; ++i) { K.Us->Watch->TickComponent(0.05f, LEVELTICK_All, nullptr); }
@@ -99,7 +100,25 @@ bool FSlonkConsolesWordsTest::RunTest(const FString& Parameters)
 	}
 	// What is not in sight any more is not on them, though the lock is held.
 	Kesh->SetActorLocation(FVector(4.0e12, 0.0, 0.0)); for (int32 i = 0; i < 400 && UContactWatchComponent::KnownOf(&Us, Kesh) != EContactKnown::Nothing; ++i) { Us.Watch->TickComponent(0.05f, LEVELTICK_All, nullptr); }
-	TestTrue(TEXT("Gone from sight, and still locked"), UContactWatchComponent::KnownOf(&Us, Kesh) == EContactKnown::Nothing && Us.Weapons->LockedTarget == Kesh); TestFalse(TEXT("How far off she is is not told"), Says(Us, EConsole::Weapons, TEXT("Kesh'dar,"))); TestFalse(TEXT("Nor where she is"), Says(Us, EConsole::Sensors, TEXT("KESH'DAR")));
+	TestTrue(TEXT("Gone from sight, and still locked"), UContactWatchComponent::KnownOf(&Us, Kesh) == EContactKnown::Nothing && Us.Weapons->LockedTarget == Kesh); TestFalse(TEXT("How far off she is is not told"), Says(Us, EConsole::Weapons, TEXT("Kesh'dar,")) || Says(Us, EConsole::Weapons, TEXT("nknown contact,"))); { FCornerPlaces Rows; int32 Off = 0; for (const EConsole C : { EConsole::Tactical, EConsole::TacticalAft }) { const TArray<FOnGlass> All = Words(Us, C, Rows, Off); TestTrue(TEXT("nor on the tactical consoles"), All.ContainsByPredicate([](const FOnGlass& W) { return W.Full.Contains(TEXT("out of sight")); }) && !All.ContainsByPredicate([](const FOnGlass& W) { return W.Full.Contains(TEXT("million km")) || W.Full.Contains(TEXT("000,000 km")) || W.Full.Contains(TEXT("dead ahead")); })); } } TestFalse(TEXT("Nor where she is"), Says(Us, EConsole::Sensors, TEXT("KESH'DAR")));
+	// Who says what: another's words are not put into the mouth of whoever has the station. The beds are counted as they are everywhere else.
+	{
+		FHelmStage K(TEXT("SlonkConsolesSaid"), 1.f); UShipSystemsComponent& Y = *K.Us->Systems; Y.Report(EStation::Operations, TEXT("Nobody answers.")); Y.Report(EStation::Medical, TEXT("All is well.")); const FOfficer* O = Y.OfficerAt(EStation::Operations); const FOfficer* Dr = Y.OfficerAt(EStation::Medical);
+		if (TestTrue(TEXT("Both are there"), O && Dr)) { TestTrue(TEXT("Operations said it, not the doctor"), Says(*K.Us, EConsole::Environment, *(O->Speaker() + TEXT(": Nobody answers.")))); TestFalse(TEXT("The doctor needs no name before what is the doctor's own"), Says(*K.Us, EConsole::Environment, *(Dr->Speaker() + TEXT(": ")))); }
+		Y.Crew.Injured = 10.f; Y.Crew.Critical = 2.f; TestTrue(*FString::Printf(TEXT("%d beds are taken"), Y.SickbayInUse()), Y.SickbayInUse() == 5 && Says(*K.Us, EConsole::Environment, TEXT("Sickbay, 5 of ")));
+		// What the helm is doing when nobody holds it.
+		UStarshipMovementComponent& Move = *K.Us->Movement; TestTrue(TEXT("By hand"), Says(*K.Us, EConsole::Helm, TEXT("BY HAND")) && Says(*K.Us, EConsole::Helm, TEXT("ALL STOP"))); Move.Throttle = 0.005; TestTrue(TEXT("Dead slow is not stopped"), Says(*K.Us, EConsole::Helm, TEXT("DEAD SLOW"))); Move.Throttle = 0.0;
+		Move.bOrbitHold = true; TestTrue(TEXT("In orbit"), Says(*K.Us, EConsole::Helm, TEXT("IN ORBIT")) && !Says(*K.Us, EConsole::Helm, TEXT("BY HAND"))); Move.bFollowingVessel = true; TestTrue(TEXT("In formation"), Says(*K.Us, EConsole::Helm, TEXT("IN FORMATION"))); Move.bOrbitHold = Move.bFollowingVessel = false; Move.bTerrainFollow = true; TestTrue(TEXT("Over the ground"), Says(*K.Us, EConsole::Helm, TEXT("OVER THE GROUND"))); Move.bTerrainFollow = false;
+		// What a console has read is its own affair: the corner display goes on as if it were not there.
+		APlanetBody* World = K.World->SpawnActor<APlanetBody>(FVector(6.0e9, 1.5e9, 0.0), FRotator::ZeroRotator); World->RadiusKm = 6000.f; K.Hud->GetNavObjects(true); Move.bLanded = true; Move.GroundBody = World; TestTrue(TEXT("Landed"), Says(*K.Us, EConsole::Helm, TEXT("LANDED"))); FString Why;
+		if (TestTrue(TEXT("The survey is begun"), K.Us->Scanner->BeginSurfaceSurvey(World, Why))) { FCornerPlaces Rows; int32 Off = 0; Words(*K.Us, EConsole::Science, Rows, Off); TestTrue(TEXT("The console has it, and the display has not"), Rows.Read == World && !K.Hud->LastRead.IsValid()); }
+	}
+	// A long name that is in the way is cut short; one that is told from others by its last word is not.
+	for (const TPair<const TCHAR*, const TCHAR*>& N : { TPair<const TCHAR*, const TCHAR*>(TEXT("Kesh'dar of the House of Mogh"), TEXT("KESH'DAR\u2026")), TPair<const TCHAR*, const TCHAR*>(TEXT("Alpha Centauri II"), TEXT("ALPHA CENTAURI II")), TPair<const TCHAR*, const TCHAR*>(TEXT("Starbase 12"), TEXT("STARBASE 12")) })
+	{
+		FOkudaInk Pen(2.f, 0.0); Pen.Keep(FSlateRect(0.f, 0.f, 98.f, 200.f)); Pen.Keep(FSlateRect(0.f, 0.f, 200.f, 92.f)); Pen.Keep(FSlateRect(0.f, 108.f, 200.f, 200.f)); const float Room = Pen.Measure(TEXT("KESH'DAR\u2026"), 8.f).X + 2.f; Pen.Keep(FSlateRect(105.f + Room, 0.f, 200.f, 200.f)); Pen.Name(N.Key, FVector2f(100.f, 100.f), 5.f, 8.f, FLinearColor::White, FSlateRect(0.f, 0.f, 200.f, 200.f), true);
+		TestEqual(*FString::Printf(TEXT("%s, with little room"), N.Key), Pen.Words.Num() ? Pen.Words[0].Full : FString(), FString(N.Value));
+	}
 	// What one of them costs, with forty ships about.
 	for (int32 c = 0; c < (int32)EConsole::Count; ++c) { FCornerPlaces Rows; int32 Off = 0; const double From = FPlatformTime::Seconds(); for (int32 i = 0; i < 20; ++i) { FConsoleSheet Sheet; SlonkConsole::Compose(Us, (EConsole)c, Rows, Sheet); for (const FConsoleSheet::FPart& P : Sheet.Parts) { FOkudaInk Pen(2.8f * P.Scale, 1.0); P.Draw(Pen); } } AddInfo(FString::Printf(TEXT("%s: %.2f ms"), SlonkConsole::Name((EConsole)c), (FPlatformTime::Seconds() - From) * 50.0)); }
 	return true;
@@ -157,7 +176,7 @@ bool FSlonkConsolesDueTest::RunTest(const FString& Parameters)
 		for (const double Dt : { 1.0 / 30.0, 1.0 / 60.0, 1.0 / 144.0 })
 		{
 			const FVector Eye = Bridge.TransformPosition(Chair), Look = Bridge.TransformVectorNoScale(FRotator(0.f, Yaw, 0.f).Vector()); TArray<double> Since; Since.Init(1.0e9, All.Num()); TArray<int32> Times; Times.SetNumZeroed(All.Num()); TArray<double> Longest; Longest.SetNumZeroed(All.Num()); TArray<TPair<int32, double>> Late; double T = 0.0; int32 Sum = 0;
-			for (; T < 10.0; T += Dt) { for (double& S : Since) { S += Dt; } UConsoleScreens::Due(Bridge, Eye, Look, Since, Late); for (int32 i = 0; i < FMath::Min(Late.Num(), UConsoleScreens::AtOnce); ++i) { const int32 k = Late[i].Key; if (T > 1.0) { Longest[k] = FMath::Max(Longest[k], Since[k]); } Since[k] = 0.0; ++Times[k]; ++Sum; } }
+			for (; T < 10.0; T += Dt) { for (double& S : Since) { S += Dt; } UConsoleScreens::Due(Bridge, Eye, Look, UConsoleScreens::HalfOf(92.0, 16.0 / 9.0), Since, Late); for (int32 i = 0; i < FMath::Min(Late.Num(), UConsoleScreens::AtOnce); ++i) { const int32 k = Late[i].Key; if (T > 1.0) { Longest[k] = FMath::Max(Longest[k], Since[k]); } Since[k] = 0.0; ++Times[k]; ++Sum; } }
 			for (int32 i = 0; i < All.Num(); ++i)
 			{
 				const double Off = FMath::RadiansToDegrees(FMath::Acos(FVector::DotProduct((All[i].At - Chair).GetSafeNormal(), FRotator(0.f, Yaw, 0.f).Vector()))); const FString On = FString::Printf(TEXT("Looking %.0f, %.0f frames a second, %s %.0f degrees off: %d times in ten seconds"), Yaw, 1.0 / Dt, All[i].Slot, Off, Times[i]);
@@ -166,6 +185,20 @@ bool FSlonkConsolesDueTest::RunTest(const FString& Parameters)
 			AddInfo(FString::Printf(TEXT("Looking %.0f at %.0f frames a second: %.1f drawn a second"), Yaw, 1.0 / Dt, Sum / 10.0));
 		}
 	}
+	// Under way, turning, and across her own nose: the eye that the ship has in a frame is that of the frame before, and the same consoles are due as at rest.
+	for (const double Speed : { 0.0, 7.8e5, 3.0e9 }) { for (const float Yaw : { 0.f, 90.f, 180.f })
+	{
+		UConsoleScreens* C = NewObject<UConsoleScreens>(); TArray<double> Since; Since.Init(1.0e9, All.Num()); TArray<TPair<int32, double>> Late; TSet<int32> Rest, Way; UConsoleScreens::Due(Bridge, Bridge.TransformPosition(Chair), Bridge.TransformVectorNoScale(FRotator(0.f, Yaw, 0.f).Vector()), 0.9, Since, Late); for (const TPair<int32, double>& L : Late) { Rest.Add(L.Key); }
+		FTransform Was = Bridge; int32 Wrong = 0; for (uint64 f = 1; f <= 60; ++f)
+		{
+			const FTransform Now(FRotator(12.f, 140.f + 0.4f * f, -7.f), Bridge.GetLocation() + Bridge.TransformVectorNoScale(FVector(0.3, 0.9, 0.3).GetSafeNormal()) * Speed * (f / 60.0)); const FTransform Then = C->Stood(Now, 1000 + f); if (f > 1) { UConsoleScreens::Due(Then, Was.TransformPosition(Chair), Was.TransformVectorNoScale(FRotator(0.f, Yaw, 0.f).Vector()), 0.9, Since, Late); Way.Reset(); for (const TPair<int32, double>& L : Late) { Way.Add(L.Key); } Wrong += Way.Num() != Rest.Num() || Way.Difference(Rest).Num() ? 1 : 0; } Was = Now;
+		}
+		TestTrue(*FString::Printf(TEXT("Looking %.0f at %.1f km/s: the %d that are due at rest are due in every frame (not in %d)"), Yaw, Speed / 1.0e5, Rest.Num(), Wrong), Rest.Num() > 2 && Rest.Num() < All.Num() && Wrong == 0);
+		// (And after a while away from the bridge it is where it is.)
+		TestTrue(TEXT("Come back to it, the bridge is where it is"), C->Stood(Bridge, 5000).Equals(Bridge));
+	} }
+	// How far a view reaches: into the corners of a window of 16 to 9, and further in a broad one.
+	TestTrue(TEXT("The corners of a view"), FMath::IsNearlyEqual(FMath::RadiansToDegrees(UConsoleScreens::HalfOf(90.0, 16.0 / 9.0)), 48.9, 0.2) && UConsoleScreens::HalfOf(90.0, 32.0 / 9.0) > UConsoleScreens::HalfOf(90.0, 16.0 / 9.0) + 0.2 && UConsoleScreens::HalfOf(90.0, 1.0) > UConsoleScreens::HalfOf(90.0, 16.0 / 9.0));
 	return true;
 }
 

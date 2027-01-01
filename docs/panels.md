@@ -57,7 +57,7 @@ It is drawn like the ship's own screens; the settings have it in words only. Poi
 
 ### The consoles of the bridge
 
-The screens of the bridge show the same things as the corner display, and some that it has no room for. They are live: what a console says is what the ship has to say at that moment, and at red alert every one of them is headed in red. Get out of the chair to read them close up. Under each picture is who has the station, and what they said last.
+The screens of the bridge show the same things as the corner display, and some that it has no room for. They are live: what a console says is what the ship has to say at that moment, and at red alert the stations are headed in red. Get out of the chair to read them close up. Under the picture of a station is who has it, and what they said last.
 
 | To starboard, from the front | Shows |
 |---|---|
@@ -73,7 +73,7 @@ The screens of the bridge show the same things as the corner display, and some t
 | Sensors | everything around the ship by its bearing, ahead in the middle and astern at the edges |
 | Communications | the corner's Comms |
 
-Aft are broad ones for science, tactical, engineering and operations, with the master situation display between them. In front of the captain's chair is the tactical plot, and at the helm are the compass, the throttle and the course.
+Aft are broad ones for science, tactical, engineering and operations, with the master situation display between them; under that and operations is what anybody has said last. In front of the captain's chair is the tactical plot, and at the helm are the compass, the throttle and the course.
 
 They are for reading: orders are given in the corner display, in the lists and by voice. The strips of keys under them are painted.
 

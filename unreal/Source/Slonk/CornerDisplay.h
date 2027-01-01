@@ -56,6 +56,9 @@ struct FCornerPlaces
 	SLONK_API TArray<AActor*> Settle(ECornerTab For, const TArray<FWho>& Likeliest, int32 Room);
 	/** This tab is up now. */
 	void Turn(ECornerTab To) { if (Tab != To) { Tab = To; In.Reset(); } }
+	/** What the scanners were on last, and when (a console's; the display has the HUD's). */
+	TWeakObjectPtr<AActor> Read;
+	double ReadAt = -1.0e9;
 private:
 	ECornerTab Tab = ECornerTab::Count;
 	TArray<TWeakObjectPtr<AActor>> In;

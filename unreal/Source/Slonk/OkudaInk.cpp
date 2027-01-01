@@ -251,7 +251,8 @@ bool FOkudaInk::Name(const FString& Text, const FVector2f& At, float Off, float 
 	{
 		if (!bMust) { return false; }
 		// A long one that lies over something in any place has one without its last words, if that is enough: "Kesh'dar..." of the House of Mogh.
-		TArray<FString> Parts; Text.ParseIntoArray(Parts, TEXT(" ")); while (Parts.Num() > 1)
+		// (Not one whose last word is what tells it from others: "Alpha Centauri II", "Deep Space 12".)
+		TArray<FString> Parts; Text.ParseIntoArray(Parts, TEXT(" ")); if (Parts.Num() < 3 || Parts.Last().Len() < 4 || Parts.Last().IsNumeric()) { Parts.Reset(); } while (Parts.Num() > 1)
 		{
 			Parts.Pop(); if (Parts.Num() > 1 && Parts.Last().Len() < 4) { continue; } if (Name(FString::Join(Parts, TEXT(" ")) + TEXT("\u2026"), At, Off, Size, C, Within, false, Below, BelowColor)) { return true; }
 		}

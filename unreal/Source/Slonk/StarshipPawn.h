@@ -974,6 +974,8 @@ public:
 private:
 	/** Hull, running lights, the bridge set and the rooms, for the camera mode and whoever is inside. */
 	void ApplyViewVisibility();
+	/** The player sees the bridge from within: seated at her controls, or on foot there. */
+	bool SeesBridge() const;
 	/** A room's lift and use spots in the ship's own frame (feet transforms), and the word for the use; null when
 	 *  the room has none. Near, also in the ship's frame, picks the nearer of two lifts. */
 	const FShipRoom* RoomSpots(EShipRoom Room, FTransform& Lift, FTransform& Use, FString& Label, const FVector* Near = nullptr) const;

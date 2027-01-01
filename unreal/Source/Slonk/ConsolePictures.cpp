@@ -49,7 +49,7 @@ namespace SlonkConsole::Draws
 		for (int32 i = Log.Num() - 1; i >= 0 && At < Y + High; --i)
 		{
 			const FBridgeLogEntry& E = Log[i]; if (Stations != MAX_uint32 && !(Stations & (1u << (uint32)E.Station))) { continue; }
-			const FString Said = E.Station == EStation::Count || Whose < 0 ? E.Speaker + TEXT(": ") + E.Text : E.Text;   // (somebody else's words, or anybody's)
+			const FString Said = (int32)E.Station != Whose || E.Station == EStation::Count ? E.Speaker + TEXT(": ") + E.Text : E.Text;   // (somebody else's words)
 			TArray<FString> Lines; Wrap(Pen, Said, Small, Wide - 34.f, FMath::Clamp(FMath::FloorToInt32((Y + High - At) / Step) + 1, 1, 3), Lines); const float Age = FMath::Max(Time - E.Time, 0.f); const float A = Age < 8.f ? 1.f : bAny ? 0.55f : 0.8f; bAny = true;
 			Pen.Say(Age < 10.f ? FString(TEXT("now")) : Age < 60.f ? FString::Printf(TEXT("%d s"), FMath::FloorToInt32(Age / 10.f) * 10) : Age < 3600.f ? FString::Printf(TEXT("%.0f min"), FMath::FloorToFloat(Age / 60.f)) : FString::Printf(TEXT("%.0f h"), FMath::FloorToFloat(Age / 3600.f)), X, At, 7.f, Clear(Dim, A), ESide::Left, 30.f, false, false);
 			for (const FString& L : Lines) { if (At >= Y + High) { break; } Pen.Say(L, X + 34.f, At, Small, Clear(E.Color, A), ESide::Left, Wide - 34.f, false, false); At += Step; } At += 2.f;
@@ -80,7 +80,7 @@ namespace SlonkConsole::Draws
 		if (!Arms->bUnlimitedTorpedoes && Us.Systems)
 		{
 			const int32 Most = FMath::Clamp(Us.Systems->GetStores().TorpedoCapacity, 0, 192), Has = FMath::Clamp(Arms->TorpedoesCarried, 0, Most); const int32 Across = 48; const float P = 328.f / Across;
-			const TPair<int32, FLinearColor> Of[2] = { { Has, Has * 4 < Most ? Gold : Sky }, { Most - Has, Hex(0x14233F) } }; Lamps(Pen, 8.f, 116.f, Across, P, Of); Pen.Say(FString::Printf(TEXT("%d torpedoes of %d"), Has, Us.Systems->GetStores().TorpedoCapacity), 8.f, 116.f + FMath::DivideAndRoundUp(Most, Across) * P + 7.f, Small, Dim, ESide::Left, 0.f, false, false);
+			const TPair<int32, FLinearColor> Of[2] = { { Has, Has * 4 < Most ? Gold : Sky }, { Most - Has, Hex(0x14233F) } }; Lamps(Pen, 8.f, 116.f, Across, P, Of); Pen.Say(FString::Printf(TEXT("%d of %d torpedoes"), Has, Us.Systems->GetStores().TorpedoCapacity), 8.f, 116.f + FMath::DivideAndRoundUp(Most, Across) * P + 7.f, Small, Dim, ESide::Left, 0.f, false, false);
 		}
 		// How far off they are, each mark ten times as far as the last, and how far the beams reach.
 		const float X0 = 8.f, X1 = 336.f, Y = 200.f; const double From = 1.0e5, To = 1.0e9; auto Along = [&](double Cm) { return FarOut(Cm, From, To, X0, X1); };
@@ -88,7 +88,7 @@ namespace SlonkConsole::Draws
 		Pen.Box(X0, Y + 14.f, X1 - X0, 1.f, Clear(Sky, 0.8f)); int32 k = 0; for (double Km = 1.0; Km <= 10000.0; Km *= 10.0, ++k) { const float X = Along(Km * 1.0e5); Pen.Box(FMath::Min(X, X1 - 1.f), Y + 11.f, 1.f, 7.f, Clear(Sky, 0.8f)); Pen.Say(SlonkWatch::SayRange(Km * 1.0e5), X, Y + 25.f, 7.f, Dim, k == 0 ? ESide::Left : Km >= 10000.0 ? ESide::Right : ESide::Middle, 0.f, false, false); }
 		const AActor* On = Arms->LockedTarget.Get();
 		for (const FSeen& Who : SeenAbout(Us)) { if (Who.bTrace || Who.A == On) { continue; } const float X = Along(Who.Far); Pen.Box(X - 1.5f, Y - 2.f, 3.f, 14.f, Who.bFoe ? Alarm : Periwinkle); }
-		if (On && StillSeen(Us, *On)) { const double Far = FarFrom(Us, On); const float X = Along(Far); Pen.Head(V2(X, Y + 6.f), 180.f, Orange, 7.f); const FString Who = Brief(First(UContactWatchComponent::Label(&Us, On))) + TEXT(", ") + SlonkWatch::SayRange(Far); const float Half = Pen.Measure(Who, Mid, true, false).X * 0.5f + 2.f; Pen.Say(Who, FMath::Clamp(X, X0 + Half, FMath::Max(X1 - Half, X0 + Half)), Y - 28.f, Mid, Orange, ESide::Middle, X1 - X0, true, false); }
+		if (On && StillSeen(Us, *On) && UContactWatchComponent::Has(&Us, On)) { const double Far = FarFrom(Us, On); const float X = Along(Far); Pen.Head(V2(X, Y + 6.f), 180.f, Orange, 7.f); const FString Who = Brief(First(UContactWatchComponent::Label(&Us, On))) + TEXT(", ") + SlonkWatch::SayRange(Far); const float Half = Pen.Measure(Who, Mid, true, false).X * 0.5f + 2.f; Pen.Say(Who, FMath::Clamp(X, X0 + Half, FMath::Max(X1 - Half, X0 + Half)), Y - 28.f, Mid, Orange, ESide::Middle, X1 - X0, true, false); }
 	}
 
 	// ---- The air, the decks and the people
@@ -111,7 +111,7 @@ namespace SlonkConsole::Draws
 		Pen.Say(Others.IsEmpty() ? FString(TEXT("Nobody hurt")) : Others, 336.f, Y, Small, Bad ? Alarm : Hurt ? Gold : Dim, ESide::Right, 0.f, false, false);
 		// What they breathe, what makes it, and where they are mended.
 		const float Air = Sys->GetAtmosphere(), Life = Sys->GetSystem(EShipSystem::LifeSupport).Integrity; const V2 A(34.f, 207.f), B(104.f, 207.f); Pen.Dial(A, 24.f, Air, Health(Air), TEXT("Air"), FString::FromInt(FMath::RoundToInt(Air * 100.f))); Pen.Dial(B, 24.f, Life, Health(Life), TEXT("Life sup."), FString::FromInt(FMath::RoundToInt(Life * 100.f)));
-		const int32 Beds = FMath::Clamp(Crew.SickbayBeds, 0, 48), Taken = FMath::Min(Bad + Hurt, Beds); const TPair<int32, FLinearColor> In[2] = { { Taken, Taken >= Beds ? Alarm : Gold }, { Beds - Taken, Hex(0x1B3157) } }; Lamps(Pen, 156.f, 188.f, 12, 9.f, In); Pen.Say(FString::Printf(TEXT("Sickbay, %d of %d beds"), Taken, Crew.SickbayBeds), 156.f, 218.f, Small, Dim, ESide::Left, 0.f, false, false);
+		const int32 Beds = FMath::Clamp(Crew.SickbayBeds, 0, 48), Taken = FMath::Min(Sys->SickbayInUse(), Beds); const TPair<int32, FLinearColor> In[2] = { { Taken, Taken >= Beds ? Alarm : Gold }, { Beds - Taken, Hex(0x1B3157) } }; Lamps(Pen, 156.f, 188.f, 12, 9.f, In); Pen.Say(FString::Printf(TEXT("Sickbay, %d of %d beds"), Taken, Crew.SickbayBeds), 156.f, 218.f, Small, Dim, ESide::Left, 0.f, false, false);
 		Pen.Say(TEXT("Medicine"), 156.f, 232.f, Small, Dim, ESide::Left, 0.f, false, false); Pen.Blocks(210.f, 228.f, 126.f, 8.f, 20, Sys->GetStores().MedicalSupplies, Health(Sys->GetStores().MedicalSupplies));
 	}
 
@@ -144,7 +144,7 @@ namespace SlonkConsole::Draws
 		// (The ship's own nose.)
 		Pen.Ring(Put(0.f, 0.f), 4.f, Clear(Sky, 0.9f), 1.f); Names.StableSort([](const FName_& A, const FName_& B) { return A.Rank < B.Rank; }); for (const FName_& N : Names) { Pen.Name(N.Name, N.P, N.Off, 7.f, N.Color, Within, N.Rank == 0); }
 		// What it is seen with.
-		const float Eyes = Us.Systems ? Us.Systems->GetSystem(EShipSystem::Sensors).Integrity : 1.f; const int32 Ships = Seen.FilterByPredicate([](const FSeen& S) { return !S.bTrace; }).Num(); Pen.Say(TEXT("Sensors"), X0, 213.f, Small, Dim); Pen.Blocks(54.f, 209.f, 96.f, 8.f, 16, Eyes, Health(Eyes)); Pen.Say(FString::Printf(TEXT("%d worlds, %d contact%s"), Worlds, Ships, Ships == 1 ? TEXT("") : TEXT("s")), X1, 213.f, Small, Lcars::Ink, ESide::Right, 176.f, false, false);
+		const float Eyes = Us.Systems ? Us.Systems->GetSystem(EShipSystem::Sensors).Integrity : 1.f; const int32 Ships = Seen.FilterByPredicate([](const FSeen& S) { return !S.bTrace; }).Num(); Pen.Say(TEXT("Sensors"), X0, 213.f, Small, Dim); Pen.Blocks(54.f, 209.f, 96.f, 8.f, 16, Eyes, Health(Eyes)); Pen.Say(FString::Printf(TEXT("%d world%s, %d contact%s"), Worlds, Worlds == 1 ? TEXT("") : TEXT("s"), Ships, Ships == 1 ? TEXT("") : TEXT("s")), X1, 213.f, Small, Lcars::Ink, ESide::Right, 176.f, false, false);
 		const UScienceScannerComponent* Scan = Us.Scanner; const bool bScans = Scan && Scan->IsBusy() && Scan->GetTarget(); Pen.Say(bScans ? TEXT("Scan") : TEXT("No scan in progress"), X0, 230.f, Small, Dim, ESide::Left, 0.f, bScans, bScans); if (bScans) { Pen.Blocks(54.f, 226.f, 282.f, 8.f, 46, Scan->GetProgress(), Lilac); }
 	}
 
@@ -194,10 +194,10 @@ namespace SlonkConsole::Draws
 		if (!Move) { return; } const UWarpDriveComponent* Warp = Us.WarpDrive; const bool bWarp = Warp && Warp->IsWarpEngaged(); const float Push = (float)Move->Throttle;
 		Pen.Blocks(172.f, 10.f, 26.f, 118.f, 16, FMath::Abs(Push), bWarp ? Clear(Peach, 0.4f) : Push < 0.f ? Salmon : Peach, true); Pen.Say(Push < -0.01f ? TEXT("Astern") : TEXT("Impulse"), 185.f, 138.f, 7.f, Dim, ESide::Middle);
 		if (Warp) { Pen.Blocks(216.f, 10.f, 26.f, 118.f, 9, Warp->WarpFactor / 9.f, bWarp ? Sky : Clear(Sky, 0.32f), true); Pen.Say(TEXT("Warp"), 229.f, 138.f, 7.f, Dim, ESide::Middle); }
-		const FString Order = bWarp ? FString::Printf(TEXT("Warp %.1f"), Warp->WarpFactor) : FMath::Abs(Push) < 0.01f ? FString(TEXT("All stop")) : Push < 0.f ? FString(TEXT("Astern")) : Push >= 0.99f ? FString(TEXT("Full impulse")) : FString::Printf(TEXT("%d%% impulse"), FMath::RoundToInt(Push * 100.f));
+		const FString Order = bWarp ? FString::Printf(TEXT("Warp %.1f"), Warp->WarpFactor) : Move->Throttle == 0.0 ? FString(TEXT("All stop")) : FMath::Abs(Push) < 0.01f ? FString(TEXT("Dead slow")) : Push < 0.f ? FString(TEXT("Astern")) : Push >= 0.99f ? FString(TEXT("Full impulse")) : FString::Printf(TEXT("%d%% impulse"), FMath::RoundToInt(Push * 100.f));
 		Pen.Say(Order, 256.f, 24.f, Big, bWarp ? Sky : Peach, ESide::Left, 84.f); if (Hud) { Pen.Say(Hud->FormatSpeed(Move->GetSpeed()), 256.f, 42.f, Mid, Lcars::Ink, ESide::Left, 84.f, true, false); }
-		const FString Does = Us.AutopilotState ? FString(TEXT("Autopilot")) : Us.IsComingAbout() ? FString(TEXT("Coming about")) : Us.KeepsHeight() ? FString(TEXT("Keeping height")) : Us.GetPlace().Kind != AStarshipPawn::EHelmPlace::None ? FString(TEXT("Keeping place")) : FString(TEXT("By hand")); Pen.Say(Does, 256.f, 66.f, Small, Gold, ESide::Left, 84.f);
-		if (Hud && Move->GroundBody && Move->AltitudeAGLCm >= 0.0 && Move->AltitudeAGLCm < 1.0e8) { Pen.Say(Move->bLanded ? TEXT("Landed") : TEXT("Height"), 256.f, 90.f, 7.f, Dim); if (!Move->bLanded) { Pen.Say(Hud->FormatDistance(Move->AltitudeAGLCm), 256.f, 103.f, Mid, Lcars::Ink, ESide::Left, 84.f, true, false); } }
+		const FString Does = Us.AutopilotState ? FString(TEXT("Autopilot")) : Us.IsComingAbout() ? FString(TEXT("Coming about")) : Move->bLanded ? FString(TEXT("Landed")) : Move->bOrbitHold ? FString(Move->bFollowingVessel ? TEXT("In formation") : TEXT("In orbit")) : Us.KeepsHeight() ? FString(TEXT("Keeping height")) : Us.GetPlace().Kind != AStarshipPawn::EHelmPlace::None ? FString(TEXT("Keeping place")) : Move->bTerrainFollow ? FString(TEXT("Over the ground")) : FString(TEXT("By hand")); Pen.Say(Does, 256.f, 66.f, Small, Gold, ESide::Left, 84.f);
+		if (Hud && Move->GroundBody && !Move->bLanded && Move->AltitudeAGLCm >= 0.0 && Move->AltitudeAGLCm < 1.0e8) { Pen.Say(TEXT("Height"), 256.f, 90.f, 7.f, Dim); Pen.Say(Hud->FormatDistance(Move->AltitudeAGLCm), 256.f, 103.f, Mid, Lcars::Ink, ESide::Left, 84.f, true, false); }
 	}
 
 	// ---- The course: what it is laid for, and how far that is

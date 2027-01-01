@@ -19,7 +19,7 @@
 #include "Widgets/SLeafWidget.h"
 #include "Widgets/SVirtualWindow.h"
 
-static TAutoConsoleVariable<bool> CVarLiveConsoles(TEXT("slonk.Bridge.LiveConsoles"), true, TEXT("The bridge's consoles show what the ship has to say (0: they stay as they were last drawn)."));
+static TAutoConsoleVariable<bool> CVarLiveConsoles(TEXT("slonk.Bridge.LiveConsoles"), true, TEXT("The bridge's consoles show what the ship has to say (0: they stay as they were last drawn; from the start, as they are painted)."));
 
 /** A console's sheet, as something that can be drawn into a window that is not on the screen. */
 class SConsoleGlass : public SLeafWidget
@@ -67,7 +67,7 @@ TConstArrayView<UConsoleScreens::FPlace> UConsoleScreens::Places()
 
 UTexture* UConsoleScreens::GlassOf(const FString& Slot)
 {
-	const int32 i = Places().IndexOfByPredicate([&](const FPlace& P) { return Slot == P.Slot; }); if (i == INDEX_NONE || !FApp::CanEverRender() || !FSlateApplication::IsInitialized()) { return nullptr; }
+	const int32 i = Places().IndexOfByPredicate([&](const FPlace& P) { return Slot == P.Slot; }); if (i == INDEX_NONE || !CVarLiveConsoles.GetValueOnGameThread() || !FApp::CanEverRender() || !FSlateApplication::IsInitialized()) { return nullptr; }
 	Targets.SetNum(Places().Num()); Glass.SetNum(Places().Num());
 	if (!Targets[i])
 	{
@@ -78,25 +78,37 @@ UTexture* UConsoleScreens::GlassOf(const FString& Slot)
 	return Targets[i];
 }
 
-void UConsoleScreens::Due(const FTransform& Bridge, const FVector& Eye, const FVector& Look, TConstArrayView<double> Since, TArray<TPair<int32, double>>& Out)
+void UConsoleScreens::Due(const FTransform& Bridge, const FVector& Eye, const FVector& Look, double Half, TConstArrayView<double> Since, TArray<TPair<int32, double>>& Out)
 {
 	Out.Reset(); const TConstArrayView<FPlace> All = Places();
 	for (int32 i = 0; i < All.Num() && i < Since.Num(); ++i)
 	{
 		const FVector To = Bridge.TransformPosition(All[i].At) - Eye; const double Far = FMath::Max(To.Size(), 1.0), Broad = All[i].Broad / Far;
-		// (Out of the view to the side: the view reaches half a right angle and a little, and a near console reaches into it from without.)
-		if (FMath::Acos(FMath::Clamp(FVector::DotProduct(To / Far, Look), -1.0, 1.0)) > 1.0 + FMath::Min(Broad * 0.5, 0.7)) { continue; }
+		// (Out of the view to the side: a near console reaches into it from without.)
+		if (FMath::Acos(FMath::Clamp(FVector::DotProduct(To / Far, Look), -1.0, 1.0)) > Half + 0.1 + FMath::Min(Broad * 0.5, 0.7)) { continue; }
 		const double Every = FMath::Clamp(0.03 / Broad, 1.0 / 30.0, 1.0 / 5.0), Late = Since[i] / Every; if (Late >= 1.0) { Out.Add({ i, Late }); }
 	}
 	Out.Sort([](const TPair<int32, double>& A, const TPair<int32, double>& B) { return A.Value > B.Value; });
 }
 
-void UConsoleScreens::Tick(AStarshipPawn& Us, const FTransform& Bridge, const FVector& Eye, const FVector& Look)
+FTransform UConsoleScreens::Stood(const FTransform& Now, uint64 Frame)
 {
+	const FTransform Then = Frame == LastFrame + 1 ? Last : Now; Last = Now; LastFrame = Frame; return Then;
+}
+
+double UConsoleScreens::HalfOf(double FovDegrees, double Aspect)
+{
+	// (The angle is across a window of 16 to 9. A broader one shows more at the sides, a narrower one more above and below.)
+	const double T = FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(FovDegrees, 5.0, 170.0) * 0.5)), Is = FMath::Clamp(Aspect, 0.3, 6.0), V = T / FMath::Min(Is, 16.0 / 9.0), H = FMath::Max(T, V * Is); return FMath::Atan(FMath::Sqrt(H * H + V * V));
+}
+
+void UConsoleScreens::Tick(AStarshipPawn& Us, const FTransform& Bridge, const FVector& Eye, const FVector& Look, double Half)
+{
+	const FTransform Then = Stood(Bridge, GFrameCounter);
 	if (!CVarLiveConsoles.GetValueOnGameThread() || Glass.Num() != Places().Num()) { return; }
 	// (By the time that what they show goes by: a film is made slower than it runs.)
 	const double Now = FApp::GetCurrentTime(); TArray<double, TInlineAllocator<32>> Since; for (const FGlass& G : Glass) { Since.Add(Now - G.At); }
-	TArray<TPair<int32, double>> Late; Due(Bridge, Eye, Look, Since, Late); int32 Did = 0; for (const TPair<int32, double>& L : Late) { if (Did == AtOnce) { break; } if (Targets[L.Key]) { DrawOne(Us, L.Key); ++Did; } }
+	TArray<TPair<int32, double>> Late; Due(Then, Eye, Look, Half, Since, Late); int32 Did = 0; for (const TPair<int32, double>& L : Late) { if (Did == AtOnce) { break; } if (Targets[L.Key]) { DrawOne(Us, L.Key); ++Did; } }
 }
 
 void UConsoleScreens::DrawOne(AStarshipPawn& Us, int32 i)

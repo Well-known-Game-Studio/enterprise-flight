@@ -1612,15 +1612,19 @@ void AStarshipPawn::SetCameraMode(EStarshipCameraMode Mode)
 	AttachStreaksToActiveCamera();
 }
 
+bool AStarshipPawn::SeesBridge() const
+{
+	// The seated bridge view counts only while someone sits: with the captain out on the hull or beamed down the
+	// camera mode is left at Bridge, but they must see the ship.
+	// ...and only while the player is at this ship's controls: from the shuttle (or any other viewer) she is a ship
+	// seen from outside whatever her own camera mode was left at.
+	return (CameraMode == EStarshipCameraMode::Bridge && !ActivePerson.IsValid() && IsPlayerControlled()) || ShownRoom == EShipRoom::Bridge;
+}
+
 void AStarshipPawn::ApplyViewVisibility()
 {
 	// Hide the hull from the bridge so the saucer doesn't fill the lens, and from anyone walking the decks.
-	// The seated bridge view counts only while someone sits: with the captain out on the hull or beamed down the
-	// camera mode is left at Bridge, but they must see the ship.
-	const bool bInside = ShownRoom != EShipRoom::Count;
-	// ...and only while the player is at this ship's controls: from the shuttle (or any other viewer) she is a ship
-	// seen from outside whatever her own camera mode was left at.
-	const bool bBridge = (CameraMode == EStarshipCameraMode::Bridge && !ActivePerson.IsValid() && IsPlayerControlled()) || ShownRoom == EShipRoom::Bridge;
+	const bool bInside = ShownRoom != EShipRoom::Count, bBridge = SeesBridge();
 	// The shuttle bay keeps the hull: its throat is the stern recess itself (two-sided, so its walls read from
 	// within), the clamshell door is the hull's own, and the rest of the ship shows through the open door.
 	const bool bHullShown = (!bBridge && !bInside) || ShownRoom == EShipRoom::ShuttleBay;
@@ -1785,7 +1789,7 @@ void AStarshipPawn::Tick(float DeltaTime)
 		const bool bRed = Systems && Systems->GetAlert() == EAlertState::Red;
 		BridgeInterior->SetLiveReadouts(GetShieldFraction() * ShieldUp, GetHullFraction(), Movement ? (float)Movement->Throttle : 0.f, WarpFrac, bRed || (ShieldsOrdered() && ShieldStrength < MaxShieldStrength * 0.25f));
 		BridgeInterior->SetAlertLighting(Systems ? (int32)Systems->GetAlert() : 0, GetWorld()->GetTimeSeconds());
-		if (const APlayerController* PC = GetWorld()->GetFirstPlayerController(); PC && PC->PlayerCameraManager) { BridgeInterior->TickConsoles(*this, PC->PlayerCameraManager->GetCameraLocation(), PC->PlayerCameraManager->GetCameraRotation().Vector()); }
+		if (const APlayerController* PC = SeesBridge() ? GetWorld()->GetFirstPlayerController() : nullptr) { BridgeInterior->TickConsoles(*this, *PC); }
 	}
 	UpdateCameras(DeltaTime);
 
@@ -5336,7 +5340,7 @@ bool AStarshipPawn::HandleCraftCommand(const FString& Op, const TArray<FString>&
 		// consoles [save | <0-15>]: how often the bridge's consoles have been drawn and what one costs; save puts all of them as pictures into Saved/Consoles; a number puts whoever is on foot on the bridge before that one.
 		if (UConsoleScreens* C = BridgeInterior ? BridgeInterior->GetConsoles() : nullptr)
 		{
-			if (Args.Num() > 1 && Args[1].IsNumeric()) { APersonPawn* P = ActivePerson.Get(); if (P && P->IsAboard() && P->GetRoom() == EShipRoom::Bridge) { P->PlaceAboard(this, EShipRoom::Bridge, BridgeInterior->BeforeConsole(FCString::Atoi(*Args[1]))); } return true; }
+			if (const int32 Which = Args.Num() > 1 && Args[1].IsNumeric() ? FCString::Atoi(*Args[1]) : INDEX_NONE; UConsoleScreens::Places().IsValidIndex(Which)) { APersonPawn* P = ActivePerson.Get(); if (P && P->IsAboard() && P->GetRoom() == EShipRoom::Bridge) { P->PlaceAboard(this, EShipRoom::Bridge, BridgeInterior->BeforeConsole(Which)); } return true; }
 			const int32 N = Args.Num() > 1 && Args[1].ToLower() == TEXT("save") ? C->Save(*this, FPaths::ProjectSavedDir() / TEXT("Consoles")) : 0;
 			UE_LOG(LogTemp, Log, TEXT("Consoles: drawn %d times, %.3f ms each, %d saved"), C->TimesDrawn(), C->MillisecondsEach(), N);
 		}

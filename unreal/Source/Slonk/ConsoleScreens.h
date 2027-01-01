@@ -26,10 +26,15 @@ public:
 
 	/** What the material of a slot is to show; nothing for one that stays as it was painted (the keys), or where nothing can be drawn. */
 	UTexture* GlassOf(const FString& Slot);
-	/** The consoles of a bridge that stands so are seen from there. */
-	void Tick(AStarshipPawn& Us, const FTransform& Bridge, const FVector& Eye, const FVector& Look);
+	/** The consoles of a bridge that stands so are seen from there, in a view that reaches so far to every side (radians). Every frame. */
+	void Tick(AStarshipPawn& Us, const FTransform& Bridge, const FVector& Eye, const FVector& Look, double Half);
+	/** Where the bridge stood when the eye was last put in its place. The camera comes after the ship in a frame: what it has while the ship
+	 *  ticks is where it was at the end of the frame before, and at a few kilometres a second the bridge is a hundred metres on by then. */
+	FTransform Stood(const FTransform& Now, uint64 Frame);
+	/** How far a view reaches from its middle into a corner: its angle, as the camera has it, and how broad the window is for its height. */
+	static double HalfOf(double FovDegrees, double Aspect);
 	/** Which of them are due, seen so, and how overdue each is (1: just now); the most overdue first. */
-	static void Due(const FTransform& Bridge, const FVector& Eye, const FVector& Look, TConstArrayView<double> Since, TArray<TPair<int32, double>>& Out);
+	static void Due(const FTransform& Bridge, const FVector& Eye, const FVector& Look, double Half, TConstArrayView<double> Since, TArray<TPair<int32, double>>& Out);
 
 	/** So many of them in a frame, at most. */
 	static constexpr int32 AtOnce = 2;
@@ -49,4 +54,6 @@ private:
 	FWidgetRenderer* Renderer = nullptr;
 	int32 Drawn = 0;
 	double Spent = 0.0;
+	FTransform Last;
+	uint64 LastFrame = 0;
 };

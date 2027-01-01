@@ -6,6 +6,8 @@
 #include "StarshipPawn.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "Camera/PlayerCameraManager.h"
 
 #include "Components/BoxComponent.h"
 #include "Components/DynamicMeshComponent.h"
@@ -645,6 +647,7 @@ void UBridgeInteriorComponent::Build()
 	Materials.Reset();
 	TacticalScreens.Reset();
 	HelmScreens.Reset();
+	bLiveConsoles = false;
 	WalkBlocks.Reset();
 	SetFrame = this;
 	RefitStationIndex = 0;
@@ -892,7 +895,7 @@ void UBridgeInteriorComponent::BuildRefitMesh()
 				C->SetMaterial(i, Screen);
 				// (Live, the whole of it; else as it was painted, with two bars.)
 				if (bMovingSet && !Consoles) { Consoles = NewObject<UConsoleScreens>(this); }
-				if (UTexture* Glass = bMovingSet ? Consoles->GlassOf(Tex) : nullptr) { Screen->SetTextureParameterValue(TEXT("Screen"), Glass); }
+				if (UTexture* Glass = bMovingSet ? Consoles->GlassOf(Tex) : nullptr) { Screen->SetTextureParameterValue(TEXT("Screen"), Glass); bLiveConsoles = true; }
 				else if (Tex == TEXT("Tactical")) { TacticalScreens.Add(Screen); }
 				else if (Tex == TEXT("Helm")) { HelmScreens.Add(Screen); }
 			}
@@ -1131,9 +1134,10 @@ UMaterialInstanceDynamic* UBridgeInteriorComponent::MakeOkuda(const TCHAR* Textu
 	return M;
 }
 
-void UBridgeInteriorComponent::TickConsoles(AStarshipPawn& Us, const FVector& Eye, const FVector& Look)
+void UBridgeInteriorComponent::TickConsoles(AStarshipPawn& Us, const APlayerController& Whose)
 {
-	if (Consoles && SetFrame) { Consoles->Tick(Us, SetFrame->GetComponentTransform(), Eye, Look); }
+	const APlayerCameraManager* Cam = Whose.PlayerCameraManager; if (!bLiveConsoles || !Consoles || !SetFrame || !Cam) { return; }
+	int32 W = 0, H = 0; Whose.GetViewportSize(W, H); Consoles->Tick(Us, SetFrame->GetComponentTransform(), Cam->GetCameraLocation(), Cam->GetCameraRotation().Vector(), UConsoleScreens::HalfOf(Cam->GetFOVAngle(), W > 0 && H > 0 ? (double)W / H : 16.0 / 9.0));
 }
 
 FTransform UBridgeInteriorComponent::BeforeConsole(int32 Which) const
