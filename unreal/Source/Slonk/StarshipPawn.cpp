@@ -7011,7 +7011,7 @@ void AStarshipPawn::ToggleAutopilot()
 	}
 	else
 	{
-		SetAutopilot(2, ImpulseStandoffKm(O), 0.5f); bStandoffByKind = AutopilotState == 2;
+		SetAutopilot(2, ImpulseStandoffKm(O), 0.5f); bStandoffByKind = AutopilotState == 2 || (DockPilot && DockPilot->HasCourse());
 	}
 }
 
@@ -7221,7 +7221,7 @@ void AStarshipPawn::TickComeAbout(float DeltaTime)
 
 void AStarshipPawn::SetAutopilot(int32 Mode, double StandoffKm, float Seconds)
 {
-	if (DockPilot && DockPilot->HoldsCourse(Mode, StandoffKm, Seconds)) { return; }
+	bStandoffByKind = false; if (DockPilot && DockPilot->HoldsCourse(Mode, StandoffKm, Seconds)) { return; }
 	// (A leg that has had the drive engaged, called off there or on the approach after it: the throttle stands at what brings her in to the
 	// target, and nothing would now end that. One on impulse all the way is a helmsman's to take over as she goes.)
 	if (Mode == 0 && bAutopilotWasAtWarp && Movement) { Movement->SetThrottle(0.0); }
@@ -7235,7 +7235,7 @@ void AStarshipPawn::SetAutopilot(int32 Mode, double StandoffKm, float Seconds)
 		AStarshipHUD* H = PlayerHUD(); FNavObject O;
 		if (H && H->GetNavTargetInfo(O)) { bAutopilotWasAtWarp = WarpDrive->GetState() != EWarpState::Charging; WarpDrive->DisengageWarp(); }
 	}
-	AutopilotStandoffCm = StandoffKm * 1.0e5; bStandoffByKind = false;
+	AutopilotStandoffCm = StandoffKm * 1.0e5; bLegForFind = false;
 	AutopilotSeconds = FMath::Max(Seconds, 0.5f);
 	bAutopilotWarpEngaged = false; bAutopilotDropped = false;
 	AutopilotCruiseFactor = 0.f; AutopilotScale0 = 0.f;
@@ -7262,9 +7262,11 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 	FNavObject O;
 	if (!H || !H->GetNavTargetInfo(O))
 	{
-		if (AutopilotState != 0) { SetAutopilot(0, 0.0, 0.f); }
+		// (With nothing there any more there is nowhere to go.)
+		if (AutopilotState != 0) { const bool bStop = bLegForFind; SetAutopilot(0, 0.0, 0.f); if (bStop && Movement) { Movement->SetThrottle(0.0); } }
 		return;
 	}
+	bLegForFind = O.Kind == ENavObjectKind::Reading;
 	const FVector Here = GetActorLocation();
 	const FVector Rel = O.Location - Here;
 	const double Dist = Rel.Size();

@@ -200,6 +200,7 @@ private:
 	void MakeOut(FHeld& H, bool bAloud = true);
 	void Settle(FHeld& H, SlonkReadings::EEnd End, bool bStays);
 	void Keep(const FHeld& H) const;
+	void LeaveOff(const AActor* Of);
 	void Searched();
 	void Done();
 	void Act(FHeld& H, float Dt);

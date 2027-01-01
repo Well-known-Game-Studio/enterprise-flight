@@ -482,7 +482,7 @@ namespace SlonkOrders
 			[Off,Making](const FAsk& K, FString& Reply) { Reply = Making(K, Named(K.Us, K.Hud->NavTarget.Get())); return Off(K); });
 		Add(TEXT("course.clear"), Helm, TEXT("Clear the course"), T(TEXT("Clear the course")), [](const FAsk& K) { return K.Hud && K.Hud->NavTarget.IsValid() ? FString() : FString(TEXT("No course is laid in, Captain.")); },
 			[](const FAsk& K, FString& Reply) { if (K.Us.AutopilotState != 0) { K.Us.SetAutopilot(0, 0.0, 0.f); } K.Hud->ClearNavTarget(); Reply = TEXT("Course cleared."); return true; });
-		Add(TEXT("orbit.hold"), Helm, TEXT("Hold orbit"), [](const FAsk& K) { return !K.Of ? FString(TEXT("Hold orbit")) : IsVessel(K.Of) ? FString::Printf(TEXT("Keep station on %s"), *K.The()) : FString::Printf(TEXT("Hold orbit round %s"), *K.The()); },
+		Add(TEXT("orbit.hold"), Helm, TEXT("Hold orbit"), [](const FAsk& K) { return !K.Of ? FString(TEXT("Hold orbit")) : IsVessel(K.Of) || UReadingsComponent::FindIn(&K.Us, K.Of) ? FString::Printf(TEXT("Keep station on %s"), *K.The()) : FString::Printf(TEXT("Hold orbit round %s"), *K.The()); },
 			[](const FAsk& K)
 			{
 				const FString No = WhyNoHelm(K); if (!No.IsEmpty()) { return No; }
@@ -501,7 +501,7 @@ namespace SlonkOrders
 				AActor* const On = Round(K); if (On && K.Hud) { K.Hud->SetNavTargetActor(On); }
 				K.Us.SetOrbitHold(false); K.Us.SetOrbitHold(true);
 				if (K.Hud) { K.Hud->NavTarget = Was; }
-				const bool bOn = K.Us.Movement->bOrbitHold; Reply = !bOn ? FString(TEXT("Not from here, Captain. We're too far off.")) : IsVessel(K.Of) ? FString::Printf(TEXT("Aye, keeping station on %s."), *K.The()) : FString(TEXT("Standard orbit, aye.")); return bOn;
+				const bool bOn = K.Us.Movement->bOrbitHold; Reply = !bOn ? FString(TEXT("Not from here, Captain. We're too far off.")) : IsVessel(K.Of) || UReadingsComponent::FindIn(&K.Us, K.Of) ? FString::Printf(TEXT("Aye, keeping station on %s."), *K.The()) : FString(TEXT("Standard orbit, aye.")); return bOn;
 			});
 		Add(TEXT("orbit.leave"), Helm, TEXT("Break orbit"), T(TEXT("Break orbit")), [](const FAsk& K) { return K.Us.Movement && K.Us.Movement->bOrbitHold ? FString() : FString(TEXT("We're in no orbit, Captain.")); }, [](const FAsk& K, FString& Reply) { K.Us.SetOrbitHold(false); Reply = TEXT("Breaking orbit, aye."); return true; });
 
@@ -1019,8 +1019,8 @@ namespace SlonkOrders
 		const FString No = Why(Us, O);
 		if (!No.IsEmpty()) { Answer(Us, K->To, No, false); return false; }
 		UE_LOG(LogTemp, Log, TEXT("Order: %s"), *Say(Us, O));
-		// ("It" is this, from now on.)
-		if (Us.Readings && Us.Readings->Find(O.Of.Get())) { Us.Readings->Speak(O.Of.Get()); }
+		// ("It" is this, from now on; and if this is none of what was on no chart, then none of them is.)
+		if (UReadingsComponent* Finds = O.Of.IsValid() ? UReadingsComponent::Of(&Us) : nullptr) { Finds->Speak(Finds->Find(O.Of.Get()) ? O.Of.Get() : nullptr); }
 		FString Reply; const bool bDone = K->Do(Asked(Us, O), Reply);
 		// (A scan says so itself, when it begins.)
 		if (bDone)

@@ -800,6 +800,9 @@ public:
 	bool DockHasHelm() const;
 	/** How near to what it makes for the autopilot's leg ends, cm from the middle of it. */
 	double GetAutopilotStandoff() const { return AutopilotStandoffCm; }
+	/** How near is left to what it is: kept by whoever takes the leg up again for her (DockPilot.cpp). */
+	bool StandsOffByKind() const { return bStandoffByKind; }
+	void StandOffByKind(bool b) { bStandoffByKind = b; }
 
 	/** All stop, and the helm brings her head round to lie along Dir; the stick is given back when it does, or as soon as it
 	 *  is touched. */
@@ -1167,6 +1170,8 @@ private:
 	double AutopilotStandoffCm = 0.0;
 	/** The standoff is what becomes the thing that we go to, and nobody has asked for another: what it is may come out on the way. */
 	bool bStandoffByKind = false;
+	/** It is for something that was on no chart, and may turn out to be nothing, or go. */
+	bool bLegForFind = false;
 	double ImpulseStandoffKm(const struct FNavObject& To) const;
 	float AutopilotSeconds = 5.f;
 	bool bAutopilotWarpEngaged = false;

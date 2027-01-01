@@ -21,7 +21,9 @@
 #include "StarSystem.h"
 #include "StarfleetProbe.h"
 #include "StarshipMovementComponent.h"
+#include "StarshipHUD.h"
 #include "StarshipPawn.h"
+#include "StarshipWeaponsComponent.h"
 #include "TerrainScatter.h"
 #include "VesselDesign.h"
 #include "WarpDriveComponent.h"
@@ -370,7 +372,20 @@ bool UReadingsComponent::Scanned(AActor& It, bool bOpen, FScanRecord& R)
 	return true;
 }
 
-void UReadingsComponent::Probed(AActor& It) { if (FHeld* H = FindHeld(&It)) { if (H->State < SlonkReadings::EState::MadeOut) { MakeOut(*H); } else { Say(FString::Printf(TEXT("The probe is beside %s, Captain. It is what we took it for."), *Called(*H))); } } }
+/** Nobody goes on with it: no scan, no lock, no course. */
+void UReadingsComponent::LeaveOff(const AActor* Of)
+{
+	AStarshipPawn* const S = Us(); if (!S) { return; }
+	for (AStarshipPawn* By : { S, Cast<AStarshipPawn>(S->ActiveShuttle.Get()) })
+	{
+		if (!By) { continue; } if (By->Scanner && By->Scanner->IsBusy() && By->Scanner->GetTarget() == Of) { By->Scanner->Cancel(); } if (By->Weapons && By->Weapons->LockedTarget == Of) { By->Weapons->ClearTarget(); }
+		AStarshipHUD* Hud = By->PlayerHUD(); if (!Hud || Hud->NavTarget != Of) { continue; }
+		if (By->AutopilotState != 0) { By->SetAutopilot(0, 0.0, 0.f); if (By->Movement) { By->Movement->SetThrottle(0.0); } } Hud->ClearNavTarget();
+	}
+}
+
+// (Let be since it was sent, it has nothing to tell us.)
+void UReadingsComponent::Probed(AActor& It) { if (FHeld* H = FindHeld(&It); H && !H->bLet) { if (H->State < SlonkReadings::EState::MadeOut) { MakeOut(*H); } else { Say(FString::Printf(TEXT("The probe is beside %s, Captain. It is what we took it for."), *Called(*H))); } } }
 
 void UReadingsComponent::Searched()
 {
@@ -439,7 +454,7 @@ bool UReadingsComponent::Begin(EWork What, AActor* Of)
 		H->Name = Who + (Who.EndsWith(TEXT("s")) ? TEXT("' Rock") : TEXT("'s Rock")); Settle(*H, SlonkReadings::EEnd::Named, true); Call(*H); SlonkReadings::FOutcome O; O.Points = 15; O.Text = FString::Printf(TEXT("%s, found and named"), *H->Name); Credit(*H, O);
 		Say(M ? FString::Printf(TEXT("%s. Thank you, Captain. I'll have to write home about it."), *H->Name) : FString::Printf(TEXT("It's on the chart as %s, Captain."), *H->Name)); return true;
 	}
-	case EWork::Leave: Say(FString::Printf(TEXT("We'll let %s be, Captain. It's off the board."), *Called(*H))); if (WorkOn.Get() == Of) { Stop(); } H->bLet = true; Keep(*H); return true;
+	case EWork::Leave: Say(FString::Printf(TEXT("We'll let %s be, Captain. It's off the board."), *Called(*H))); if (WorkOn.Get() == Of) { Stop(); } H->bLet = true; Keep(*H); LeaveOff(Of); return true;
 	default: return false;
 	}
 }

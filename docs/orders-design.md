@@ -101,7 +101,8 @@ shields" (`scan.match`) are a scan by what it is for.
 that is known, "the wreck", "the probe". Before that nobody on the bridge lets on that they know: every one of them is refused the same
 things in the same words, is offered the same orders, and is not among the contacts (`Slonk.Readings.Unknown` compares them).
 "It" is the one that was last found by itself, scanned or ordered about in the last minute and a half (`OnMind`), or else the one we are
-scanning, locked on to or steering for. "Her" is a ship, and a wreck only if she was named in the same breath. Where nobody has said
+scanning, locked on to or steering for; an order about anything else ends that. "Her" is a ship, and a wreck only if she was named in the
+same breath or there is no ship about. Where nobody has said
 which, "beam it aboard" is about the one that it can be done to. "Leave it be" never guesses: it wants a name, or an "it" that can only be
 one of them. "Tell them about the wreck" is not said to whoever is on the channel. A scan, a quiet one, a course and a probe are ordered
 of it as of anything else.

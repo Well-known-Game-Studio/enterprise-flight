@@ -63,6 +63,8 @@ bool AProceduralStarship::SetCloaked(bool bEnabled)
 	{
 		return false;
 	}
+	// (There is nobody aboard to do it, nor the power for it.)
+	if (bEnabled && Aboard == 0) { return false; }
 	AmbushTarget.Reset();
 	// Explicit orders take ownership even if the ship is already evading.
 	if (bEvading) { EvadeCooldown = 20.f; }
