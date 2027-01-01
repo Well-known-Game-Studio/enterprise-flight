@@ -238,7 +238,7 @@ bool UScienceScannerComponent::BeginScan(AActor* NewTarget, const FString& Label
 	double Dist, Range;
 	if (!InRange(NewTarget, K, Dist, Range))
 	{
-		OutReason = FString::Printf(TEXT("%s is out of sensor range: %s away, scan within %s"), *UContactWatchComponent::Label(this, NewTarget), *Km(Dist), *Km(Range));
+		const FString Who = UContactWatchComponent::Label(this, NewTarget); OutReason = UContactWatchComponent::Has(this, NewTarget) ? FString::Printf(TEXT("%s is out of sensor range: %s away, scan within %s"), *Who, *Km(Dist), *Km(Range)) : FString::Printf(TEXT("%s is out of sight"), *Who);
 		return false;
 	}
 	if (const AStarshipPawn* Ship = Cast<AStarshipPawn>(GetOwner()))
@@ -284,6 +284,21 @@ void UScienceScannerComponent::RenameSystem(const FString& Old, const FString& N
 	UE_LOG(LogTemp, Log, TEXT("Science: the scan in progress is now of %s"), *TargetLabel);
 }
 
+AActor* UScienceScannerComponent::JustOn(double Within) const
+{
+	return IsBusy() ? Target.Get() : GetWorld() && GetWorld()->GetTimeSeconds() - WasAt < Within ? Was.Get() : nullptr;
+}
+
+void UScienceScannerComponent::NoteOn(AActor* A)
+{
+	Was = A; WasAt = GetWorld() ? GetWorld()->GetTimeSeconds() : -1.0e9;
+}
+
+void UScienceScannerComponent::Rest()
+{
+	State = EScanState::Idle; NoteOn(Target.Get()); Target = nullptr; Progress = 0.f; Status.Reset();
+}
+
 void UScienceScannerComponent::Finish(const FString& Why)
 {
 	if (AStarshipPawn* Ship = Cast<AStarshipPawn>(GetOwner()))
@@ -291,10 +306,7 @@ void UScienceScannerComponent::Finish(const FString& Why)
 		Ship->ScreenMessage(FString::Printf(TEXT("Science: %s"), *Why), FColor::Orange);
 	}
 	UE_LOG(LogTemp, Log, TEXT("Science: %s"), *Why);
-	State = EScanState::Idle;
-	Target = nullptr;
-	Progress = 0.f;
-	Status.Reset();
+	Rest();
 }
 
 void UScienceScannerComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -416,10 +428,7 @@ void UScienceScannerComponent::Complete()
 	}
 	UE_LOG(LogTemp, Log, TEXT("Science: %s"), *FString::Join(Lines, TEXT(" | ")));
 
-	State = EScanState::Idle;
-	Target = nullptr;
-	Progress = 0.f;
-	Status.Reset();
+	Rest();
 }
 
 void UScienceScannerComponent::BuildRecord(FScanRecord& R) const

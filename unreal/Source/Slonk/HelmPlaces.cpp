@@ -67,7 +67,7 @@ FString AStarshipPawn::WhyNoPlace(const AActor* By, EHelmPlace Kind) const
 {
 	if (!Movement) { return TEXT("She has no helm to answer."); }
 	if (Movement->bLanded) { return TEXT("We're on the ground, Captain."); }
-	if (!By || !SlonkCloak::CanTrack(By)) { return TEXT("By whom, Captain?"); }
+	if (!By || By == this || !SlonkCloak::CanTrack(By)) { return TEXT("By whom, Captain?"); }
 	if (WarpDrive && WarpDrive->IsWarpEngaged()) { return TEXT("Not at warp, Captain."); }
 	if (Movement->Harbour.IsValid()) { return TEXT("Not in harbour, Captain."); }
 	const AProceduralStarship* Ship = Cast<AProceduralStarship>(By);

@@ -214,7 +214,7 @@ namespace SlonkOrders
 	static AActor* Round(const FAsk& K)
 	{
 		if (K.Of || !K.Hud) { return K.Of; }
-		if (AActor* A = K.Hud->NavTarget.Get(); A && !A->IsA<ASpaceVessel>() && NearEnough(K.Us, A)) { return A; }
+		if (AActor* A = K.Hud->NavTarget.Get(); A && A != &K.Us && !A->IsA<ASpaceVessel>() && NearEnough(K.Us, A)) { return A; }
 		AActor* Best = nullptr; double Least = TNumericLimits<double>::Max();
 		for (const FNavObject& O : K.Hud->GetNavObjects())
 		{
@@ -788,10 +788,42 @@ namespace SlonkOrders
 		Add(TEXT("clock.slower"), Ops, TEXT("Time slower"), T(TEXT("Time slower")), Free, [](const FAsk& K, FString&) { K.Us.StepTimeScale(-1); return true; });
 		Add(TEXT("clock.one"), Ops, TEXT("Time as it is"), T(TEXT("Time as it is")), Free, [](const FAsk& K, FString&) { UGameClockSubsystem* C = UGameClockSubsystem::Get(&K.Us); if (C) { C->SetRequested(1.f); K.Us.StepTimeScale(0); } return C != nullptr; });
 		Add(TEXT("view.next"), Ops, TEXT("Another view"), T(TEXT("Another view")), Free, [](const FAsk& K, FString&) { K.Us.CycleCameraMode(); return true; });
-		Add(TEXT("view.reset"), Ops, TEXT("The view ahead"), T(TEXT("The view ahead")), Free, [](const FAsk& K, FString&) { K.Us.ResetCamera(); return true; });
+		// (From the chair it is the view out of the main viewer, when there is anything between that and the captain.)
+		Add(TEXT("view.reset"), Ops, TEXT("The view ahead"), T(TEXT("The view ahead")), Free, [](const FAsk& K, FString&) { if (K.Us.SitsOnBridge() && (K.Us.Leans() != EBridgeLean::Back || K.Us.Displays.IsViewerUp())) { K.Us.Displays.ClearViewer(); K.Us.LeanTo(EBridgeLean::Back); } else { K.Us.ResetCamera(); } return true; });
 		Add(TEXT("shuttle"), Ops, TEXT("The shuttle"), T(TEXT("The shuttle")), Free, [](const FAsk& K, FString&) { K.Us.ToggleShuttle(); return true; });
 		Add(TEXT("show"), Ops, TEXT("Show"), [](const FAsk& K) { return FString(K.Order.A < 0.5 ? TEXT("Show the ") : TEXT("Show ")) + FString(SlonkCorner::TabName((ECornerTab)(int32)K.Order.A)).ToLower(); }, [](const FAsk& K) { return K.Hud ? FString() : FString(TEXT("There's no display here.")); },
 			[](const FAsk& K, FString&) { K.Hud->PickTab((ECornerTab)FMath::Clamp((int32)K.Order.A, 0, (int32)ECornerTab::Count - 1)); return true; });
+		// ---- The captain's own display and the main viewer. (Who sees the bridge sees it done; who does not is told.)
+		auto Dark = [](const FAsk& K) { return K.Us.HasDisplays() ? FString() : FString(K.Us.IsShuttle() ? TEXT("There's no such display in the shuttle, Captain.") : TEXT("The displays up here are dark, Captain.")); };
+		// ("That" is what the captain has before them when it is done, and not when it is said: they may have asked for it in the same breath.)
+		auto Which = [](const FAsk& K) { return K.Order.A < 0.0 ? K.Us.Displays.Mine : SlonkPanels::Of(K.Order.A); };
+		auto Panel = [Which](const FAsk& K) { return FString(SlonkPanels::Name(Which(K))); };
+		static const TCHAR* const On[] = { TEXT("the main viewer"), TEXT("the port side of the main viewer"), TEXT("the starboard side of the main viewer") };
+		auto Half = [](const FAsk& K) { return FMath::Clamp((int32)K.Order.B, 0, 2); };
+		auto Told = [](const FAsk& K, const FString& What, FString& Reply) { if (!K.Us.SitsOnBridge()) { Reply = What; } return true; };
+		Add(TEXT("panel.mine"), Ops, TEXT("On my display"), [Panel](const FAsk& K) { return Panel(K) + TEXT(" on my display"); }, Dark,
+			[Panel, Told](const FAsk& K, FString& Reply) { K.Us.ShowOnMine(SlonkPanels::Of(K.Order.A)); return Told(K, Panel(K) + TEXT(" is on your display, Captain."), Reply); });
+		Add(TEXT("panel.viewer"), Ops, TEXT("On the main viewer"), [Panel, Half](const FAsk& K) { return K.Order.A < 0.0 ? FString::Printf(TEXT("Put that on %s"), On[Half(K)]) : FString::Printf(TEXT("%s on %s"), *Panel(K), On[Half(K)]); }, Dark,
+			[Panel, Half, Told, Which](const FAsk& K, FString& Reply) { K.Us.Displays.PutOnViewer(Which(K), Half(K) - 1); return Told(K, FString::Printf(TEXT("%s is on %s, Captain."), *Panel(K), On[Half(K)]), Reply); });
+		// (With nothing left there to be read whoever leans to it sits back.)
+		auto Taken = [](AStarshipPawn& Us, int32 Its) { Us.Displays.ClearViewer(Its); if (Us.Leans() == EBridgeLean::Viewer && !Us.Displays.IsViewerUp()) { Us.LeanTo(EBridgeLean::Back); } };
+		// ("On screen": what the captain is looking at. That is the main viewer, for who sits before it, and else the corner display.)
+		Add(TEXT("panel.screen"), Ops, TEXT("On screen"), [Panel](const FAsk& K) { return Panel(K) + TEXT(" on screen"); }, [](const FAsk& K) { return K.Hud || (K.Us.SitsOnBridge() && K.Us.HasDisplays()) ? FString() : FString(TEXT("There's no display here.")); },
+			[](const FAsk& K, FString&) { const EBridgePanel P = SlonkPanels::Of(K.Order.A); if (K.Us.SitsOnBridge() && K.Us.HasDisplays()) { K.Us.Displays.PutOnViewer(P); } else { K.Hud->PickTab(SlonkPanels::TabOf(P)); } return true; });
+		Add(TEXT("viewer.clear"), Ops, TEXT("Clear the main viewer"), [Half](const FAsk& K) { return FString::Printf(TEXT("Clear %s"), On[Half(K)]); },
+			[Dark, Half](const FAsk& K) { const FString No = Dark(K); const int32 h = Half(K); return !No.IsEmpty() ? No : h == 0 ? (K.Us.Displays.IsViewerUp() ? FString() : FString(TEXT("The main viewer is clear, Captain."))) : K.Us.Displays.Viewer[h - 1].IsSet() ? FString() : FString(TEXT("There's nothing on that side of it, Captain.")); },
+			[Half, Told, Taken](const FAsk& K, FString& Reply) { Taken(K.Us, Half(K) - 1); return Told(K, TEXT("The main viewer is clear, Captain."), Reply); });
+		// (Of the side that is named; with none named, wherever it is.)
+		auto Has = [Half](const FAsk& K, int32 h) { return K.Us.Displays.Viewer[h] == SlonkPanels::Of(K.Order.A) && (Half(K) == 0 || Half(K) == h + 1); };
+		Add(TEXT("panel.off"), Ops, TEXT("Off the main viewer"), [Panel, Half](const FAsk& K) { return FString::Printf(TEXT("Take %s off %s"), *Panel(K).ToLower(), On[Half(K)]); },
+			[Dark, Panel, Half, Has](const FAsk& K) { const FString No = Dark(K); return !No.IsEmpty() || Has(K, 0) || Has(K, 1) ? No : FString::Printf(TEXT("%s isn't on %s, Captain."), *Panel(K), On[Half(K)]); },
+			[Panel, Half, Told, Taken, Has](const FAsk& K, FString& Reply) { for (int32 h = 0; h < 2; ++h) { if (Has(K, h)) { Taken(K.Us, h); } } return Told(K, FString::Printf(TEXT("%s is off %s, Captain."), *Panel(K), On[Half(K)]), Reply); });
+		// (From outside the ship, or from any other view of her, the captain is in the chair again first.)
+		auto Look = [](EBridgeLean To) { return [To](const FAsk& K, FString&) { if (!K.Us.SitsOnBridge()) { K.Us.SetCameraMode(EStarshipCameraMode::Bridge); } K.Us.LeanTo(To); return K.Us.Leans() == To; }; };
+		auto Seated = [Dark](const FAsk& K) { const FString No = Dark(K); return No.IsEmpty() && (K.Us.ActivePerson.IsValid() || !K.Us.IsPlayerControlled()) ? FString(TEXT("Not from here, Captain.")) : No; };
+		Add(TEXT("look.mine"), Ops, TEXT("Look at my display"), T(TEXT("Let me see my display")), Seated, Look(EBridgeLean::Mine));
+		Add(TEXT("look.viewer"), Ops, TEXT("Look at the main viewer"), T(TEXT("Let me see the main viewer")), Seated, Look(EBridgeLean::Viewer));
+		Add(TEXT("look.back"), Ops, TEXT("Sit back"), T(TEXT("Sit back")), Free, [](const FAsk& K, FString&) { K.Us.LeanTo(EBridgeLean::Back); return true; });
 		Add(TEXT("board"), Ops, TEXT("Open"), [](const FAsk& K) { return FString::Printf(TEXT("Open the %s"), Boards[FMath::Clamp((int32)K.Order.A, 0, (int32)UE_ARRAY_COUNT(Boards) - 1)].Name); }, [](const FAsk& K) { return Interface(K.Us) ? FString() : FString(TEXT("There's no board here.")); },
 			[](const FAsk& K, FString&) { Interface(K.Us)->TogglePanel(Boards[FMath::Clamp((int32)K.Order.A, 0, (int32)UE_ARRAY_COUNT(Boards) - 1)].Class()); return true; });
 		Add(TEXT("board.close"), Ops, TEXT("Put it away"), T(TEXT("Put it away")), [](const FAsk& K) { const USlonkUIRoot* UI = Interface(K.Us); return UI && UI->IsMenuOpen() ? FString() : FString(TEXT("There's nothing to put away.")); }, [](const FAsk& K, FString&) { Interface(K.Us)->CloseAll(); return true; });
@@ -821,6 +853,9 @@ namespace SlonkOrders
 		if (O.Is(TEXT("orbit.hold")) && IsVessel(O.Of.Get())) { return TEXT("Keep station on her"); }
 		if (O.Is(TEXT("helm.nose")) && IsVessel(O.Of.Get())) { return TEXT("Put our nose on her"); }
 		if (O.Is(TEXT("helm.match")) && O.A > 0.0) { return TEXT("Come alongside"); }
+		// (And where a panel goes is told by where the list is.)
+		if (O.Is(TEXT("panel.viewer")) || O.Is(TEXT("panel.mine"))) { return SlonkPanels::Name(O.A < 0.0 ? Us.Displays.Mine : SlonkPanels::Of(O.A)); }
+		if (O.Is(TEXT("viewer.clear")) && O.B > 0.0) { return TEXT("Clear this side"); }
 		return O.Of.IsValid() && !O.Is(TEXT("hail.say")) ? FString(K->Word) : K->Say(Asked(Us, O));
 	}
 

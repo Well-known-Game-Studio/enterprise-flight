@@ -140,4 +140,5 @@ Still to come: manoeuvres in a fight ("evasive", "put that moon between us").
 places and heights that the helm keeps, by ships that lie still, turn, run and attack; `Slonk.Pointer.*` of what
 is under the pointer, against the picture that the engine makes in windows of five shapes; of every way that two buttons
 can go down and come up, sent through the engine's own routing with a mouse of the test's own; of the list; and of every
-tab of the corner display at three window sizes and in three typefaces.
+tab of the corner display at three window sizes and in three typefaces. `Slonk.Consoles.Chosen` clicks its way through the
+captain's display and the main viewer from the chair.

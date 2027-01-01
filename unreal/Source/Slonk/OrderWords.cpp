@@ -84,7 +84,18 @@ namespace SlonkOrders
 		using SlonkMind::EHail;
 		using SlonkAid::EOrder;
 
-		static bool Among(const FString& X, const TCHAR* Of) { const FString In = FString(TEXT("|")) + Of + TEXT("|"); return In.Contains(TEXT("|") + X + TEXT("|"), ESearchCase::CaseSensitive); }
+		static bool Among(const FString& X, const TCHAR* Of)
+		{
+			// (Asked some hundred thousand times of a long sentence: nothing is copied for it.)
+			const int32 Len = X.Len();
+			for (const TCHAR* At = Of; ; ++At)
+			{
+				const TCHAR* To = At; while (*To && *To != TEXT('|')) { ++To; }
+				if (To - At == Len && FMemory::Memcmp(At, *X, Len * sizeof(TCHAR)) == 0) { return true; }
+				if (!*To) { return false; }
+				At = To;
+			}
+		}
 
 		// -----------------------------------------------------------------------------------------------------------------
 		// Phrases. A word, or one of several (raise|hoist); "_" stands between the words of one ("shut_down"); what is in
@@ -209,7 +220,21 @@ namespace SlonkOrders
 				Add(TEXT("clock.one"), TEXT("time as it is; [set|put|return|back] [time|clock] [back] to normal time; time|clock [back] to normal|one|1; normal time"));
 				Add(TEXT("board.close"), TEXT("close|dismiss [it|that|this|panel|board|display|menu|screen]; put it|that|this away; close <board> [board|panel|display|list|screen]"));
 				Add(TEXT("board"), TEXT("open <board> [board|panel|display|list|screen|station]"));
-				Add(TEXT("show"), TEXT("show|open|display [me] <tab> [tab|display|screen|status]; bring|call|put|pull up <tab> [tab|display|screen|status]; bring|call|put|pull <tab> [tab|display] up; [put] <tab> on screen; on screen <tab>"));
+				Add(TEXT("show"), TEXT("show|open|display [me] <tab> [tab|display|screen|status]; bring|call|put|pull up <tab> [tab|display|screen|status]; bring|call|put|pull <tab> [tab|display] up"));
+				Add(TEXT("panel.mine"), TEXT("[put|show|display|bring|call|pull|give|throw|switch|move|send|transfer|open] [me] [up] <panel> [tab|display|panel|status|readout] [up] on|to my display|screen|panel|console; put|switch|change|set|turn my display|screen|panel|console [over] to|on <panel> [tab|display|panel|status|readout]; my display|screen|panel|console on|to <panel> [tab|display|panel|status|readout]"));
+				// (By the half alone: "on the port side" is said of ships, and of where we were hit.)
+				Add(TEXT("panel.viewer"), TEXT("[put|show|display|bring|call|pull|give|throw|switch|move|send|transfer] [me] [up] <panel> [tab|display|panel|status|readout] [up] on|to [<half>] [hand] [side|half] [of] viewer|main_viewer|viewscreen|view_screen|main_screen|main_view_screen|main_viewscreen|forward_viewer|big_screen [to|on] [<half>] [hand] [side|half]; switch|change|set|turn viewer|main_viewer|viewscreen|view_screen|main_screen|main_view_screen|main_viewscreen|forward_viewer|big_screen [over] to <panel> [tab|display|panel|status|readout]; put|show|display|bring|throw|switch|move|send [up] <panel> [tab|display|panel|status|readout] [up] on|to|in <half> half; viewer|main_viewer|viewscreen|view_screen|main_screen|main_view_screen|main_viewscreen|forward_viewer|big_screen on|to <panel> [tab|display|panel|status|readout]"));
+				Add(TEXT("panel.viewer"), TEXT("put|get|bring|show [me] her|them|him [up] on|to [<half>] [hand] [side|half] [of] viewer|main_viewer|viewscreen|view_screen|main_screen|main_view_screen|main_viewscreen|forward_viewer|big_screen"), (double)EBridgePanel::Comms);
+				// (What the captain has before them.)
+				Add(TEXT("panel.viewer"), TEXT("put|get|bring|show|throw|send|move|transfer it|that|this [up] on|to [<half>] [hand] [side|half] [of] viewer|main_viewer|viewscreen|view_screen|main_screen|main_view_screen|main_viewscreen|forward_viewer|big_screen [to|on] [<half>] [hand] [side|half]"), -1.0);
+				Add(TEXT("panel.off"), TEXT("take|remove|get|clear [down] <panel> [tab|display|panel|status|readout] [down] off|from|off_of [<half>] [hand] [side|half] [of] viewer|main_viewer|viewscreen|view_screen|main_screen|main_view_screen|main_viewscreen|forward_viewer|big_screen|screen"));
+				Add(TEXT("panel.screen"), TEXT("[put|show|display|bring|call|pull|give|throw|switch] [me] [up] <panel> [tab|display|panel|status|readout] [up] on screen; on screen <panel>"));
+				// (Whoever is on the channel.)
+				Add(TEXT("panel.screen"), TEXT("[put|get|bring] [her|them|him|it|that] [up] on screen"), (double)EBridgePanel::Comms);
+				Add(TEXT("viewer.clear"), TEXT("clear|blank|empty|close [<half>] [hand] [side|half] [of] viewer|main_viewer|viewscreen|view_screen|main_screen|main_view_screen|main_viewscreen|forward_viewer|big_screen [to|on] [<half>] [hand] [side|half]; clear|blank screen; viewer|main_viewer|viewscreen|view_screen|main_screen|main_view_screen|main_viewscreen|forward_viewer|big_screen off; turn|switch off viewer|main_viewer|viewscreen|view_screen|main_screen|main_view_screen|main_viewscreen|forward_viewer|big_screen; turn|switch viewer|main_viewer|viewscreen|view_screen|main_screen|main_view_screen|main_viewscreen|forward_viewer|big_screen off; take|get|clear|remove that|it|this|everything off|from viewer|main_viewer|viewscreen|view_screen|main_screen|main_view_screen|main_viewscreen|forward_viewer|big_screen|screen; [put] forward view [back] on viewer|main_viewer|viewscreen|view_screen|main_screen|main_view_screen|main_viewscreen|forward_viewer|big_screen|screen; put view ahead|forward [back] on viewer|main_viewer|viewscreen|view_screen|main_screen|main_view_screen|main_viewscreen|forward_viewer|big_screen|screen"));
+				Add(TEXT("look.mine"), TEXT("let me see|have|read my display|screen|panel|console; show me my display|screen|panel|console; look|lean at|to|into my display|screen|panel|console"));		// (Not "lean in": the ear finds it in "Klingon".)
+				Add(TEXT("look.viewer"), TEXT("let me see|have|read viewer|main_viewer|viewscreen|view_screen|main_screen|main_view_screen|main_viewscreen|forward_viewer|big_screen; show me viewer|main_viewer|viewscreen|view_screen|main_screen|main_view_screen|main_viewscreen|forward_viewer|big_screen; look|lean at|to|into viewer|main_viewer|viewscreen|view_screen|main_screen|main_view_screen|main_viewscreen|forward_viewer|big_screen"));
+				Add(TEXT("look.back"), TEXT("sit|lean back"));
 				Add(TEXT("board"), TEXT("show|display [me] <board> [board|panel|display|list|screen|station]; bring|call|put|pull up <board> [board|panel|display|list|screen|station]"));
 				Add(TEXT("view.next"), TEXT("next|another|other|change|switch view|views|camera"));
 				Add(TEXT("view.reset"), TEXT("view ahead|forward; reset view|camera; look ahead"));
@@ -451,23 +476,25 @@ namespace SlonkOrders
 				}
 				return S;
 			}
+			/** With the captain out of the chair our own ship is one of the things about: nobody on her bridge means her by any of this. */
+			bool IsThere(const FNavObject& O) const { return O.Actor && O.Actor != &Us; }
 			void Gather()
 			{
 				if (bNamed || !Hud) { return; }
 				bNamed = true; const FVector Here = Us.GetActorLocation();
-				for (const FNavObject& O : Hud->GetNavObjects(true)) { if (O.Actor) { const FString Its = Key(FReader(Us, O.Label).W); if (Its.Len() > 1) { Names.Add({ Its, O.Actor, FVector::DistSquared(O.Location, Here) }); } } }
+				for (const FNavObject& O : Hud->GetNavObjects(true)) { if (IsThere(O)) { const FString Its = Key(FReader(Us, O.Label).W); if (Its.Len() > 1) { Names.Add({ Its, O.Actor, FVector::DistSquared(O.Location, Here) }); } } }
 			}
 			AActor* Nearest(TFunctionRef<bool(ENavObjectKind)> Is) const
 			{
 				AActor* A = nullptr; double D = TNumericLimits<double>::Max(); const FVector Here = Us.GetActorLocation();
-				if (Hud) { for (const FNavObject& O : Hud->GetNavObjects()) { const double Off = FVector::DistSquared(O.Location, Here); if (O.Actor && Is(O.Kind) && Off < D) { D = Off; A = O.Actor; } } }
+				if (Hud) { for (const FNavObject& O : Hud->GetNavObjects()) { const double Off = FVector::DistSquared(O.Location, Here); if (IsThere(O) && Is(O.Kind) && Off < D) { D = Off; A = O.Actor; } } }
 				return A;
 			}
 			/** "Her": whoever was spoken of just before, the one we are locked on, the one we speak to, the one we steer for; or the only
 			 *  ship that is anywhere near. With bShip a ship it must be, and not the world that the course is for. */
 			AActor* Her(bool bShip = false) const
 			{
-				auto Fits = [bShip](const AActor* A) { return A && (!bShip || A->IsA<ASpaceVessel>()); };
+				auto Fits = [this, bShip](const AActor* A) { return A && A != &Us && (!bShip || A->IsA<ASpaceVessel>()); };   // (whoever is outside has the course laid for the ship)
 				if (bLost) { bWhich = true; return nullptr; }
 				if (Fits(Lately)) { return Lately; }
 				// (For the helm it is by whom we keep our place. But to follow her, when we follow somebody, is said of another that we are locked on.)
@@ -480,7 +507,7 @@ namespace SlonkOrders
 				AActor* Near = nullptr; double First = TNumericLimits<double>::Max(), Second = First; const FVector Here = Us.GetActorLocation();
 				for (const FNavObject& O : Hud->GetNavObjects())
 				{
-					if (!O.Actor || (O.Kind != ENavObjectKind::Ship && O.Kind != ENavObjectKind::Stranger && O.Kind != ENavObjectKind::Hostile)) { continue; }
+					if (!IsThere(O) || (O.Kind != ENavObjectKind::Ship && O.Kind != ENavObjectKind::Stranger && O.Kind != ENavObjectKind::Hostile)) { continue; }
 					const double Off = FVector::Dist(O.Location, Here); if (Off < First) { Second = First; First = Off; Near = O.Actor; } else { Second = FMath::Min(Second, Off); }
 				}
 				if (Near && Second < First * 5.0) { bWhich = true; return nullptr; }
@@ -517,7 +544,7 @@ namespace SlonkOrders
 				// "The Klingon": the one that we are about, if she is one, or the nearest that is known to be. ("Vulcan" by itself is a world.)
 				bool bShip = false; for (const TCHAR* Kind : { TEXT(" ship"), TEXT(" vessel") }) { bShip |= Is.RemoveFromEnd(Kind); } if (!Among(Is, Peoples) || !(bWhose || bShip || Has(TEXT("the"), i, End))) { return nullptr; }
 				for (AActor* A : { Lately, Us.Weapons ? Us.Weapons->LockedTarget.Get() : nullptr }) { if (A && PeopleOf(Us, A) == Is) { return A; } }
-				AActor* Best = nullptr; double Least = TNumericLimits<double>::Max(); if (Hud) { for (const FNavObject& O : Hud->GetNavObjects()) { const double Off = FVector::DistSquared(O.Location, Us.GetActorLocation()); if (O.Actor && Off < Least && PeopleOf(Us, O.Actor) == Is) { Best = O.Actor; Least = Off; } } }
+				AActor* Best = nullptr; double Least = TNumericLimits<double>::Max(); if (Hud) { for (const FNavObject& O : Hud->GetNavObjects()) { const double Off = FVector::DistSquared(O.Location, Us.GetActorLocation()); if (IsThere(O) && Off < Least && PeopleOf(Us, O.Actor) == Is) { Best = O.Actor; Least = Off; } } }
 				return Best;
 			}
 			/** "The enemy's": of the one we are locked on, if she may be one; whoever is said to be the enemy when that is another, and no
@@ -653,6 +680,8 @@ namespace SlonkOrders
 							if (!Is(k, S)) { continue; }
 							// Keep both endpoints in either word order.
 							if (Slot == TEXT("from")) { G.B = k; }
+							// (The half of the main viewer, beside what is to be on it: counted from one, for 0 is either.)
+							else if (Slot == TEXT("half")) { G.B = k + 1; }
 							else { G.A = k; G.bA = true; }
 							if (Then(To, G)) { return true; }
 						}
@@ -661,6 +690,8 @@ namespace SlonkOrders
 				};
 				if (Slot == TEXT("side")) { return Listed(4, [](int32 k, const FString& S) { return Among(S, Sides[k]); }); }
 				if (Slot == TEXT("tab")) { return Listed((int32)ECornerTab::Count, [](int32 k, const FString& S) { return Among(S, SlonkCorner::TabWords((ECornerTab)k)); }); }
+				if (Slot == TEXT("panel")) { return Listed((int32)EBridgePanel::Count, [](int32 k, const FString& S) { return Among(S, SlonkPanels::Words((EBridgePanel)k)); }); }
+				if (Slot == TEXT("half")) { return Listed(2, [](int32 k, const FString& S) { return Among(S, k == 0 ? TEXT("port|left") : TEXT("starboard|right")); }); }
 				if (Slot == TEXT("board")) { return Listed(NumBoards(), [](int32 k, const FString& S) { return Among(S, BoardWords(k)); }); }
 				if (Slot == TEXT("sys") || Slot == TEXT("from"))
 				{
@@ -1188,6 +1219,8 @@ namespace SlonkOrders
 			}
 			else if (Is(TEXT("sys")) || Is(TEXT("from"))) { for (const TCHAR* X : Heard::Systems) { Any(F, T, X); } }
 			else if (Is(TEXT("tab"))) { for (int32 k = 0; k < (int32)ECornerTab::Count; ++k) { Any(F, T, SlonkCorner::TabWords((ECornerTab)k)); } }
+			else if (Is(TEXT("panel"))) { for (int32 k = 0; k < (int32)EBridgePanel::Count; ++k) { Any(F, T, SlonkPanels::Words((EBridgePanel)k)); } }
+			else if (Is(TEXT("half"))) { Any(F, T, TEXT("port|starboard|left|right")); }
 			else if (Is(TEXT("board"))) { for (int32 k = 0; k < NumBoards(); ++k) { Any(F, T, BoardWords(k)); } }
 			// (Till when, or what else will happen. It may be anything, and these are what the ear knows of it.)
 			else if (Is(TEXT("all"))) { Any(F, T, TEXT("i say so|i say otherwise|i give the word|i give the order|further orders|further notice|my mark|my order|my signal|my command|they fire|she fires|they fire first|she fires first|they shoot|we are clear|we know more|we will fire|we open fire|we will destroy you|be destroyed|else")); }
@@ -1262,7 +1295,7 @@ namespace SlonkOrders
 		{
 			// (Who is near before who is far, and no more than anybody could have in mind.)
 			TArray<FNavObject> All = Hud->GetNavObjects(true); const FVector Here = Us.GetActorLocation(); All.Sort([&Here](const FNavObject& X, const FNavObject& Y) { return FVector::DistSquared(X.Location, Here) < FVector::DistSquared(Y.Location, Here); });
-			for (const FNavObject& O : All) { if (O.Actor && A.Things.Num() < 120) { Add(A.Things, O.Label); if (const FString Whose = Heard::PeopleOf(Us, O.Actor); !Whose.IsEmpty()) { Add(A.Things, Whose.Left(1).ToUpper() + Whose.Mid(1)); } } }
+			for (const FNavObject& O : All) { if (O.Actor && O.Actor != &Us && A.Things.Num() < 120) { Add(A.Things, O.Label); if (const FString Whose = Heard::PeopleOf(Us, O.Actor); !Whose.IsEmpty()) { Add(A.Things, Whose.Left(1).ToUpper() + Whose.Mid(1)); } } }
 			A.Things.Sort();
 		}
 		Had.Reset();

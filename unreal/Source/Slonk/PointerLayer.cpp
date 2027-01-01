@@ -146,7 +146,7 @@ void UPointerLayer::NativeOnMouseCaptureLost(const FCaptureLostEvent& E)
 FCursorReply UPointerLayer::NativeOnCursorQuery(const FGeometry& G, const FPointerEvent& E)
 {
 	const AStarshipPlayerController* PC = Player(); if (!PC) { return FCursorReply::Unhandled(); }
-	return FCursorReply::Cursor(PC->IsPointerHeld() ? EMouseCursor::None : PC->GetPointed() ? EMouseCursor::Hand : EMouseCursor::Default);
+	return FCursorReply::Cursor(PC->IsPointerHeld() ? EMouseCursor::None : PC->GetPointed() || PC->DoesGlassTake() ? EMouseCursor::Hand : EMouseCursor::Default);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

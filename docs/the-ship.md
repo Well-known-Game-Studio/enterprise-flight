@@ -145,7 +145,7 @@ F at a lift door brings the car. You step in and choose a deck, the decks are ca
 
 Some of them are sets, modelled after the films:
 
-- **The bridge**, on deck A, with officers at the stations and the viewscreen showing what is really ahead.
+- **The bridge**, on deck A, with officers at the stations and the viewscreen showing what is really ahead, or [whatever the captain puts on it](panels.md#the-captains-display-and-the-main-viewer).
 - **The airlock's staging area**, on B, with the suits; F at its hatch puts you out on top of the saucer.
 - **The officers' mess** on C, **the captain's quarters** on D, **the crew quarters** on F.
 - **Sickbay, the transporter room and the rec deck** on G.

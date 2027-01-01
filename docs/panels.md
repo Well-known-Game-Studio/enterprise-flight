@@ -55,4 +55,51 @@ It is drawn like the ship's own screens; the settings have it in words only. Poi
 
 "..." beside a thing opens the list of everything that can be ordered of that ship or place, and "6 more" the board that has the rest. Tactical comes up by itself when somebody means us harm, and Comms when somebody waits for an answer; that, and whether the mouse is a pointer or flies the ship, is in the settings.
 
+### The consoles of the bridge
+
+![The bridge from the captain's chair and to starboard, and close up tactical at red alert, science with a ship just scanned, engineering, and the master situation display](media/bridge_consoles.jpg)
+
+The screens of the bridge show the same things as the corner display, and some that it has no room for. They are live: what a console says is what the ship has to say at that moment, and at red alert the stations are headed in red. Get out of the chair to read them close up. Under the picture of a station is who has it, and what they said last.
+
+| To starboard, from the front | Shows |
+|---|---|
+| Weapons | the phaser banks, each torpedo tube, a lamp for every torpedo in the magazine, and how far off everybody is, with the reach of the phasers |
+| Tactical | the corner's Tactical |
+| Science | the corner's Science |
+| Engineering | the reactor, the two trunks, and the line that feeds each system, with the reserve, the heat and the coolant |
+
+| To port, from the front | Shows |
+|---|---|
+| Environment | damage between the decks, a lamp for everybody aboard (blue fit, yellow hurt, red critical, dark lost), the air, and the beds of sickbay |
+| Navigation | the map |
+| Sensors | everything around the ship by its bearing, ahead in the middle and astern at the edges |
+| Communications | the corner's Comms |
+
+Aft are broad ones for science, tactical, engineering and operations, with the master situation display between them; under that and operations is what anybody has said last. At the helm are the compass, the throttle and the course.
+
+These are for reading, and the strips of keys under them are painted. The display in front of the captain's chair and the main viewer are for the captain to choose.
+
+### The captain's display and the main viewer
+
+![From the chair with tactical on the main viewer, leaned over the captain's own display, two displays side by side on the viewer, and the list of what can be put there](media/bridge_displays.jpg)
+
+Click the display in front of the chair to lean over it. Along its top is a key for everything it can show: the six tabs of the corner display, and the scope, the weapons, the power, the decks, the sensors, the ship, the helm and the course. What is on it can be clicked as in the corner display, "..." beside a ship included. It shows the same thing the next time the game is started.
+
+"To main viewer" puts what it shows up on the main viewer as well, on the starboard half. A second one goes to the port half, "Off main viewer" takes this one down again, and "Clear viewer" both. Click a display on the viewer to read it close up, and again for a list of what else can be there.
+
+Click beside a display, press the right button, or take the stick, to sit back. While you read one, the figures and names that stand over the view are put away; what the bridge says stays. The mouse is a pointer as long as you do, also when it flies the ship otherwise.
+
+| By voice, or in the order line | |
+|---|---|
+| "Tactical on my display", "switch my display to sensors" | on the captain's own |
+| "Put the map on the main viewer", "... on the port side of the main viewer" | on the viewer |
+| "Put that on the main viewer" | what is on the captain's own |
+| "On screen", "put her on the main viewer" | whoever is on the channel, on the viewer |
+| "Take the map off the main viewer", "clear the main viewer" | that one down, or nothing but the view ahead |
+| "Let me see my display", "show me the main viewer", "sit back" | lean over one, or back |
+
+With no side named, an order puts a panel in the place of the last one that was put up. Name a side to choose: "put tactical on the port half", "take the map off the starboard side of the main viewer".
+
+From the chair a click on the empty view is a heading only where you see out, through the main viewer.
+
 How all this was designed is in [ui-design.md](ui-design.md).

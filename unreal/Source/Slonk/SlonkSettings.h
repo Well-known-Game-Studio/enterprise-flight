@@ -6,6 +6,7 @@
 #include "CoreMinimal.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "GameFramework/SaveGame.h"
+#include "BridgeDisplays.h"
 #include "LcarsTheme.h"
 #include "SlonkSettings.generated.h"
 
@@ -44,6 +45,8 @@ public:
 	// Zero means an older save. Store mode plus one so Off survives a restart.
 	UPROPERTY() uint8 Reports = 0;
 	UPROPERTY() uint8 SpeechPercent = 0;
+	/** What the captain had on their own display on the bridge (EBridgePanel), plus one; 0 in a save from before it. */
+	UPROPERTY() uint8 CaptainsPanel = 0;
 };
 
 /** Loads the settings at start-up, applies them, and saves on every change. */
@@ -77,6 +80,9 @@ public:
 	/** Whether it is drawn, or in words alone. */
 	bool IsCornerDrawn() const { return bCornerDrawn; }
 	void SetCornerDrawn(bool bIs);
+	/** What the captain's own display on the bridge shows, as it was chosen the last time. */
+	EBridgePanel GetCaptainsPanel() const { return CaptainsPanel; }
+	void SetCaptainsPanel(EBridgePanel Which);
 	/** Whether orders are taken by voice, and when the microphone listens for them. */
 	EVoiceOrders GetVoice() const { return Voice; }
 	void SetVoice(EVoiceOrders InVoice);
@@ -99,6 +105,7 @@ private:
 	ELcarsMotion Motion = ELcarsMotion::Full;
 	int32 GroundDetail = DefaultGroundDetail;
 	bool bPointer = true, bCornerTurns = true, bCornerDrawn = true;
+	EBridgePanel CaptainsPanel = FBridgeDisplays().Mine;
 	EVoiceOrders Voice = EVoiceOrders::Off;
 	ECrewReports Reports = ECrewReports::All;
 	int32 SpeechPercent = DefaultSpeechPercent;

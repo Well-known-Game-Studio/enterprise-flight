@@ -134,6 +134,15 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Bridge")
 	void SetLiveReadouts(float ShieldFraction, float HullFraction, float Throttle, float WarpFraction, bool bAlert);
+	/** The consoles, seen from there. Call every frame while the bridge is in view. */
+	void TickConsoles(class AStarshipPawn& Us, const class APlayerController& Whose);
+	class UConsoleScreens* GetConsoles() const { return bLiveConsoles ? Consoles : nullptr; }
+	/** Those of them that the captain chooses the panel of: there as well where nothing at all is drawn (the tests), but not when the consoles are put out. */
+	class UConsoleScreens* GetDisplays() const;
+	/** What the consoles' places are measured in: the modelled set. */
+	FTransform GetSetTransform() const;
+	/** Before one of them, as somebody stands there who reads it (the feet, in the world). */
+	FTransform BeforeConsole(int32 Which) const;
 	/** The bridge lighting for the alert state: 0 green (as built), 1 yellow (warm, a touch dimmer), 2 red (red, pulsing). */
 	void SetAlertLighting(int32 Level, float Time);
 
@@ -165,6 +174,13 @@ private:
 	void RefitChair(const FVector& FloorPos, float YawDeg, bool bCrew, UMaterialInterface* UniformMat);
 	/** Refit perimeter station: light-grey cabinet with three light bars at its foot, a black desk and a large raked display bank. */
 	void RefitStation(float AngleDeg, float Chord, float& Seed, bool bConsole);
+	/** The consoles that show what the ship has to say; only the modelled bridge has them. */
+	UPROPERTY(Transient) TObjectPtr<class UConsoleScreens> Consoles;
+	/** The set that stands now has them. */
+	bool bLiveConsoles = false;
+	/** The glass of the main viewer's halves, to port and to starboard, in the opening of the view ahead: hidden while nothing is on them. */
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ViewerGlass[2];
+	void BuildViewerGlass();
 	/** An Okudagram screen instance showing the named texture (/Game/Slonk/Bridge/T_Okuda_<Name>); null when the texture or material is missing. */
 	UMaterialInstanceDynamic* MakeOkuda(const TCHAR* TextureName, float Intensity);
 	/** A teal-on-black display instance with the refit palette and sparse cells. */

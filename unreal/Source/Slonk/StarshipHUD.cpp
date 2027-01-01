@@ -1,4 +1,5 @@
 #include "StarshipHUD.h"
+#include "ConsoleScreens.h"
 #include "SectorSchematic.h"
 #include "SlonkSettings.h"
 #include "CloakContact.h"
@@ -137,7 +138,7 @@ void AStarshipHUD::DrawHUD()
 	if (const UFlightDisplay* D = UI ? UI->GetFlight() : nullptr)
 	{
 		TArray<FSlateRect> Covers; D->Covers(Covers);
-		if (bShowMinimap && Ship && Corner.Now()==ECornerTab::Tactical && Ship->Weapons && Ship->Weapons->CanSelectSector())
+		if (ShowsFlight() && bShowMinimap && Ship && Corner.Now()==ECornerTab::Tactical && Ship->Weapons && Ship->Weapons->CanSelectSector())
 		{
 			const float Right=Canvas->SizeX/UIScale-UFlightDisplay::MapEdge;
 			const float Bottom=Canvas->SizeY/UIScale-USectorSchematic::Bottom;
@@ -146,15 +147,16 @@ void AStarshipHUD::DrawHUD()
 		FSlateRect Foot; if (const UVoiceStrip* S = UI->GetStrip(); S && S->Covers(FVector2D(Canvas->SizeX, Canvas->SizeY) / UIScale, Foot)) { Covers.Add(Foot); }
 		for (const FSlateRect& R : Covers) { Taken.Add(FBox2D(FVector2D(R.Left, R.Top) * UIScale, FVector2D(R.Right, R.Bottom) * UIScale)); }
 	}
-	Reserved = Taken.Num(); Parts = Taken; Marks.Reset(); MarksAt = GFrameCounter;
-	DrawReticle(UIScale);
+	Parts = Taken; TakeGlass(Ship); Reserved = Taken.Num(); Marks.Reset(); MarksAt = GFrameCounter; if (!ShowsFlight()) { return; }
+	// (Under what is on the whole of the main viewer nothing is steered by. With a half of it clear her bow is still seen.)
+	{ const FVector2D Mid = FVector2D(Canvas->ClipX, Canvas->ClipY) * 0.5, By(16.0 * UIScale, 0.0); if (!IsBehindViewer(Mid - By) || !IsBehindViewer(Mid + By)) { DrawReticle(UIScale); } }
 	if (Ship) { DrawHelm(*Ship, UIScale); }
 
-	if (Ship && Ship->Weapons && Ship->Weapons->LockedTarget && SlonkCloak::CanTrack(Ship->Weapons->LockedTarget))
+	if (Ship && Ship->Weapons && Ship->Weapons->LockedTarget && SlonkCloak::CanTrack(Ship->Weapons->LockedTarget) && UContactWatchComponent::Has(Ship, Ship->Weapons->LockedTarget))
 	{
-		// The weapons' lock: the corners of a box.
+		// The weapons' lock: the corners of a box. (Not round one that nobody can see any more: it would say where she is.)
 		const FVector Screen = Project(Ship->Weapons->GetAimPoint());
-		if (Screen.Z > 0.f)
+		if (Screen.Z > 0.f && !IsBehindGlass(FVector2D(Screen.X, Screen.Y)))
 		{
 			const float S = 18.f * UIScale;
 			const FLinearColor BoxColor(Warning.R, Warning.G, Warning.B, 0.9f);
@@ -206,6 +208,8 @@ bool AStarshipHUD::IsCornerDrawn() const
 const AActor* AStarshipHUD::CornerFrom() const { return PlayerOwner ? PlayerOwner->GetPawn() : nullptr; }
 double AStarshipHUD::RangeOfTarget(const AActor* From) { FNavObject O; return From && GetNavTargetInfo(O) ? RangeTo(O, From) : 0.0; }
 
+bool AStarshipHUD::ShowsFlight() const { const AStarshipPawn* Ship = PlayerOwner ? Cast<AStarshipPawn>(PlayerOwner->GetPawn()) : nullptr; return bShowHUD && !(Ship && Ship->ReadsDisplay()); }
+
 double AStarshipHUD::UnitScale() const { return ViewForTest ? 1.0 : FMath::Max(UWidgetLayoutLibrary::GetViewportScale(this), 0.3f); }
 
 AStarshipHUD::FViewNow AStarshipHUD::ViewNow() const
@@ -219,6 +223,8 @@ AStarshipHUD::FViewNow AStarshipHUD::ViewNow() const
 	return V;
 }
 
+double AStarshipHUD::ViewShape() const { const FVector2D Size = ViewNow().Size; return Size.X / FMath::Max(Size.Y, 1.0); }
+
 double AStarshipHUD::FocalFor(FMinimalViewInfo Camera, int32 Axis, const FVector2D& Size)
 {
 	Camera.FOV = FMath::Clamp(Camera.FOV, 5.f, 170.f); const FIntRect Whole(0, 0, FMath::Max((int32)Size.X, 1), FMath::Max((int32)Size.Y, 1));
@@ -230,6 +236,27 @@ FVector AStarshipHUD::WayAt(const FVector2D& Px) const
 {
 	const FViewNow V = ViewNow(); const FVector2D Off = Px - V.Size * 0.5;
 	return V.Look.RotateVector(FVector(V.Focal, Off.X, -Off.Y).GetSafeNormal());
+}
+
+int32 AStarshipHUD::GlassAt(const FVector2D& Px, FVector2f& OutAt) const
+{
+	const AStarshipPawn* Ship = PlayerOwner ? Cast<AStarshipPawn>(PlayerOwner->GetPawn()) : nullptr; if (!Ship || IsOnDisplay(Px)) { return INDEX_NONE; }
+	const FViewNow V = ViewNow(); const FVector2D Off = Px - V.Size * 0.5; return Ship->GlassUnder(FVector(V.Focal, Off.X, -Off.Y), OutAt);
+}
+
+bool AStarshipHUD::IsOutside(const FVector2D& Px) const
+{
+	const AStarshipPawn* Ship = PlayerOwner ? Cast<AStarshipPawn>(PlayerOwner->GetPawn()) : nullptr; const FViewNow V = ViewNow(); const FVector2D Off = Px - V.Size * 0.5; return !Ship || Ship->IsWayOut(FVector(V.Focal, Off.X, -Off.Y));
+}
+
+void AStarshipHUD::TakeGlass(const AStarshipPawn* Ship)
+{
+	// What is out there is not marked over a display that stands before it.
+	TArray<FVector> At; TArray<int32> Which; Viewers.Reset(); if (Ship) { Ship->GlassInView(At, &Which); } const FViewNow V = ViewNow();
+	for (int32 i = 0; i + 3 < At.Num(); i += 4)
+	{
+		FBox2D Its(ForceInit); for (int32 k = 0; k < 4 && At[i + k].X > 1.0; ++k) { Its += V.Size * 0.5 + FVector2D(At[i + k].Y, -At[i + k].Z) * (V.Focal / At[i + k].X); if (k == 3) { Taken.Add(Its); if (UConsoleScreens::LeanOf(Which[i / 4]) == EBridgeLean::Viewer) { Viewers.Add(Its); } } }
+	}
 }
 
 bool AStarshipHUD::SeenAt(const FVector& Where, FVector2D& OutPx) const
@@ -256,6 +283,8 @@ AActor* AStarshipHUD::ThingAt(const FVector2D& Px)
 		if (IsOnDisplay(Px)) { return nullptr; }
 	}
 	// Then the things themselves: the first that the eye meets that way. (Without the marks a ship is as large as one would be.)
+	// (From the chair that is out of the main viewer: a world is not seen through the deck.)
+	if (!IsOutside(Px)) { return nullptr; }
 	const FViewNow V = ViewNow(); const FVector Way = WayAt(Px); double First = TNumericLimits<double>::Max(), Deep = 0.0, Down = 0.0; AActor* Under = nullptr;
 	for (const FNavObject& O : GetNavObjects())
 	{
@@ -284,7 +313,7 @@ void AStarshipHUD::DrawHelm(const AStarshipPawn& Ship, float UIScale)
 	// Where her head is being brought to: an open cross, there till it is there.
 	if (!Ship.IsComingAbout() || Ship.GetNoseOn()) { return; }
 	const FVector Screen = Project(ViewNow().Eye + Ship.HeadingFor() * 1.0e7);
-	if (Screen.Z <= 0.f) { return; }
+	if (Screen.Z <= 0.f || IsBehindGlass(FVector2D(Screen.X, Screen.Y))) { return; }
 	const float In = 6.f * UIScale, Out = 17.f * UIScale; const FLinearColor C(Accent.R, Accent.G, Accent.B, 0.95f);
 	for (const FVector2D& D : { FVector2D(1.0, 0.0), FVector2D(-1.0, 0.0), FVector2D(0.0, 1.0), FVector2D(0.0, -1.0) }) { DrawLine(Screen.X + D.X * In, Screen.Y + D.Y * In, Screen.X + D.X * Out, Screen.Y + D.Y * Out, C, 2.f); }
 }
@@ -650,7 +679,7 @@ void AStarshipHUD::ReadShip(const AStarshipPawn& Ship, FFlightReadout& Out)
 		{
 			// (A rock or a creature with a name of its own is called by it: an impactor, a leviathan.)
 			const FString Name = UContactWatchComponent::Label(this, Target);
-			FFlightLine& Line = Arms.Add(TEXT("Target"), FString::Printf(TEXT("%s, %s"), *Name.ToUpper(), *FormatDistance(UContactWatchComponent::RangeCm(&Ship, Target))), 0, Orange);
+			FFlightLine& Line = Arms.Add(TEXT("Target"), FString::Printf(TEXT("%s, %s"), *Name.ToUpper(), UContactWatchComponent::Has(&Ship, Target) ? *FormatDistance(UContactWatchComponent::RangeCm(&Ship, Target)) : TEXT("out of sight")), 0, Orange);
 			// (What she has left, if she is a ship that has been made out: her shields and then her hull.)
 			if (const ASpaceVessel* V = Cast<ASpaceVessel>(Target); V && UContactWatchComponent::KnownOf(&Ship, V) >= EContactKnown::Kind)
 			{
@@ -1325,10 +1354,13 @@ void AStarshipHUD::DrawNavMarkers(const AActor* Ship, float UIScale)
 		// Under the display's own parts a mark could not be told from what is written there. An enemy is pointed at from the
 		// edge of them, as if it were out of the view.
 		const FVector2D At(Screen.X, Screen.Y);
-		bool bUnder = false; for (int32 k = 0; k < Reserved && bOnScreen; ++k) { bUnder = bUnder || Taken[k].IsInside(At); }
+		// (Behind what is on the main viewer nothing is marked, nor pointed at: it is straight ahead, and the captain has put that there. The captain's own display lies low, and what is
+		// behind it is pointed at from there like what is behind the other parts, the nav target as well.)
+		if (bOnScreen && IsBehindViewer(At)) { continue; }
+		bool bUnder = false, bGlass = false; for (int32 k = 0; k < Reserved && bOnScreen; ++k) { const bool bIn = Taken[k].IsInside(At); bUnder |= bIn; bGlass |= bIn && k >= Parts.Num(); }
 		if (bUnder && !bIsNavTarget && O.Kind != ENavObjectKind::Hostile) { continue; }
 
-		if (bOnScreen && (!bUnder || bIsNavTarget))
+		if (bOnScreen && (!bUnder || (bIsNavTarget && !bGlass)))
 		{
 			// A diamond on what is far, and round a ship or a station; a world near enough to be seen as one is its own
 			// mark, and the course's ring goes round it. What fills the view has none. (A nebula or a belt has no edge
@@ -1455,7 +1487,19 @@ FVector2D AStarshipHUD::MinimapProject(const FVector& Relative, double Scale, co
 const FCornerMap& AStarshipHUD::LayMap(const AActor* From, const FVector2D& At, float UIScale)
 {
 	if (!Map) { Map = MakeShared<FCornerMap>(); }
-	FCornerMap& M = *Map; M = FCornerMap(); MapAt = GFrameCounter; if (!From) { return M; }
+	MapAt = GFrameCounter; MakeMap(From, *Map);
+	for (const FCornerMap::FBody& B : Map->Bodies) { Marks.Add({ B.Of, At + FVector2D(B.At) * UIScale, 9.f * UIScale }); }
+	return *Map;
+}
+
+TSharedRef<const FCornerMap> AStarshipHUD::MapFor(const AActor* From)
+{
+	GatherNavObjects(); const TSharedRef<FCornerMap> M = MakeShared<FCornerMap>(); MakeMap(From, *M); return M;
+}
+
+void AStarshipHUD::MakeMap(const AActor* From, FCornerMap& M) const
+{
+	M = FCornerMap(); if (!From) { return; }
 	constexpr double W = UFlightDisplay::MapW, H = UFlightDisplay::MapH; const FVector2D Mid(W * 0.5, H * 0.52); const double MaxR = MapReachCm(From), Scale = (W * 0.46) / MaxR; const float Yaw = bMinimapHeadingUp ? From->GetActorRotation().Yaw : 0.f;
 	M.Mid = FVector2f(Mid); M.Flat = FMath::Cos(FMath::DegreesToRadians(MinimapTilt)); M.Belt = (float)(BeltRadiusCm * Scale);
 	// Orbit rings: one for each distinct radius of a world's orbit.
@@ -1463,7 +1507,7 @@ const FCornerMap& AStarshipHUD::LayMap(const AActor* From, const FVector2D& At, 
 	auto Put = [&](const FVector& Where, FVector2f& P, FVector2f& Foot) { const FVector Rel = Where - StarLocation; P = FVector2f(MinimapProject(Rel, Scale, Mid, Yaw)); Foot = FVector2f(MinimapProject(FVector(Rel.X, Rel.Y, 0.0), Scale, Mid, Yaw)); };
 	for (const FNavObject& O : NavObjects)
 	{
-		if (O.Kind == ENavObjectKind::Belt) { continue; }
+		if (O.Kind == ENavObjectKind::Belt || O.Actor == From) { continue; }   // (the ship has a mark of her own)
 		FCornerMap::FBody B; Put(O.Location, B.At, B.Foot); if (B.At.X < 0.f || B.At.X > W || B.At.Y < 0.f || B.At.Y > H) { continue; }   // off the map (another system's sun)
 		B.bTo = NavTarget.IsValid() && O.Actor == NavTarget.Get(); B.bPointed = Pointed.IsValid() && O.Actor == Pointed.Get();
 		// The filter applies here too; the suns stay as the map's frame.
@@ -1471,10 +1515,9 @@ const FCornerMap& AStarshipHUD::LayMap(const AActor* From, const FVector2D& At, 
 		// An uncharted sun of the catalogue is a fainter thing on the display until the ship has been there.
 		B.Of = O.Actor; B.Kind = O.Kind; B.Name = O.Label; B.Color = KindColor(O.Kind); if (IsUnchartedStar(O)) { B.bFaint = true; B.Color = FLinearColor(B.Color.R * 0.6f, B.Color.G * 0.6f, B.Color.B * 0.6f, B.Color.A * 0.75f); }
 		B.Orbit = O.Kind == ENavObjectKind::Planet ? (float)(FVector::Dist2D(O.Location, StarLocation) * Scale) : 0.f; B.bScanned = IsScanned(O);
-		Marks.Add({ O.Actor, At + FVector2D(B.At) * UIScale, 9.f * UIScale }); M.Bodies.Add(MoveTemp(B));
+		M.Bodies.Add(MoveTemp(B));
 	}
 	Put(From->GetActorLocation(), M.Ship, M.Foot); M.Tip = FVector2f(MinimapProject(From->GetActorLocation() - StarLocation + From->GetActorForwardVector() * (MaxR * 0.08), Scale, Mid, Yaw)); M.bThere = true;
-	return M;
 }
 
 void AStarshipHUD::DrawMinimap(const AActor* Ship, float UIScale)
@@ -1639,6 +1682,6 @@ void AStarshipHUD::ReadScience(const AStarshipPawn& Ship, FFlightBlock& Into)
 		const bool bIn = Scanner->InRange(Candidate, Kind, Dist, Range);
 		// (A ship nobody has put a name to yet is not said to be in the log, though it may turn out that she is.)
 		const bool bDone = UContactWatchComponent::KnownOf(this, Candidate) == EContactKnown::Name && Log->IsScanned(UScienceScannerComponent::KeyFor(Candidate, Label));
-		Into.Add(TEXT("Scan"), (Cast<ASpaceVessel>(Candidate) ? UContactWatchComponent::Label(this, Candidate) : Label).ToUpper(), 1, bIn && !bDone ? Gold : Dim).With(bDone ? FString(TEXT("catalogued")) : bIn ? FString(TEXT("in range: Enter scans it")) : FString::Printf(TEXT("close to %s; %s now"), *FormatDistance(Range), *FormatDistance(FMath::Max(Dist, 0.0))));
+		Into.Add(TEXT("Scan"), (Cast<ASpaceVessel>(Candidate) ? UContactWatchComponent::Label(this, Candidate) : Label).ToUpper(), 1, bIn && !bDone ? Gold : Dim).With(bDone ? FString(TEXT("catalogued")) : bIn ? FString(TEXT("in range: Enter scans it")) : !UContactWatchComponent::Has(&Ship, Candidate) ? FString(TEXT("out of sight")) : FString::Printf(TEXT("close to %s; %s now"), *FormatDistance(Range), *FormatDistance(FMath::Max(Dist, 0.0))));
 	}
 }

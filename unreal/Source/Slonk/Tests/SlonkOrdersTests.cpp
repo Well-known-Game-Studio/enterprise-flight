@@ -5,7 +5,9 @@
 #include "../FleetAid.h"
 #include "../FleetCompany.h"
 #include "../Orders.h"
+#include "../PersonPawn.h"
 #include "../PlanetBody.h"
+#include "../StarshipPlayerController.h"
 #include "../StarshipWeaponsComponent.h"
 #include "../TractorBeamComponent.h"
 #include "../WarpDriveComponent.h"
@@ -64,6 +66,17 @@ bool FSlonkOrdersWordsTest::RunTest(const FString& Parameters)
 		{ TEXT("Tell the Long Haul to stand down"), TEXT("hail.say"), (double)SlonkMind::EHail::StandDown, 0, Haul }, { TEXT("Ask the Hood to join us"), TEXT("company.ask"), 0, 0, Hood }, { TEXT("Tell the Hood we mean no harm"), TEXT("hail.say"), (double)SlonkMind::EHail::Peace, 0, Hood }, { TEXT("Tell the Long Haul we surrender"), TEXT("hail.say"), (double)SlonkMind::EHail::Strike, 0, Haul },
 		{ TEXT("Tell engineering to repair the warp drive first"), TEXT("repair.first"), (double)EShipSystem::Warp, 0, nullptr }, { TEXT("Order all stop"), TEXT("helm.stop"), 0, 0, nullptr }, { TEXT("Tell the helm to come to 213 mark 15"), TEXT("helm.to"), 213, 15, nullptr },
 		{ TEXT("Show me tactical"), TEXT("show"), (double)ECornerTab::Tactical, 0, nullptr }, { TEXT("Show the map"), TEXT("show"), (double)ECornerTab::Map, 0, nullptr }, { TEXT("Open the tactical board"), TEXT("board"), 1, 0, nullptr }, { TEXT("Open the star chart"), TEXT("board"), 0, 0, nullptr }, { TEXT("Time faster"), TEXT("clock.faster"), 0, 0, nullptr },
+		// What is on the captain's own display and on the main viewer.
+		{ TEXT("Tactical on my display"), TEXT("panel.mine"), (double)EBridgePanel::Tactical, 0, nullptr }, { TEXT("Put the map on my display"), TEXT("panel.mine"), (double)EBridgePanel::Map, 0, nullptr }, { TEXT("Put the systems display up on my screen"), TEXT("panel.mine"), (double)EBridgePanel::Systems, 0, nullptr }, { TEXT("Switch my display to weapons"), TEXT("panel.mine"), (double)EBridgePanel::Weapons, 0, nullptr },
+		{ TEXT("Show me the helm on my display"), TEXT("panel.mine"), (double)EBridgePanel::Helm, 0, nullptr }, { TEXT("Put tactical on the main viewer"), TEXT("panel.viewer"), (double)EBridgePanel::Tactical, 0, nullptr }, { TEXT("Put the systems display on the port side of the main viewer"), TEXT("panel.viewer"), (double)EBridgePanel::Systems, 1, nullptr }, { TEXT("Map on the viewscreen, to starboard"), TEXT("panel.viewer"), (double)EBridgePanel::Map, 2, nullptr },
+		{ TEXT("Show the ship's status on the left half of the view screen"), TEXT("panel.viewer"), (double)EBridgePanel::Ship, 1, nullptr }, { TEXT("Power up on the main screen"), TEXT("panel.viewer"), (double)EBridgePanel::Power, 0, nullptr }, { TEXT("On screen"), TEXT("panel.screen"), (double)EBridgePanel::Comms, 0, nullptr }, { TEXT("Put her on screen"), TEXT("panel.screen"), (double)EBridgePanel::Comms, 0, nullptr },
+		{ TEXT("Tactical on screen"), TEXT("panel.screen"), (double)EBridgePanel::Tactical, 0, nullptr }, { TEXT("Put the scope up on screen"), TEXT("panel.screen"), (double)EBridgePanel::Scope, 0, nullptr }, { TEXT("On screen, damage"), TEXT("panel.screen"), (double)EBridgePanel::Systems, 0, nullptr }, { TEXT("Clear the main viewer"), TEXT("viewer.clear"), 0, 0, nullptr },
+		{ TEXT("Clear the port side of the main viewer"), TEXT("viewer.clear"), 0, 1, nullptr }, { TEXT("Viewer off"), TEXT("viewer.clear"), 0, 0, nullptr }, { TEXT("Take that off the screen"), TEXT("viewer.clear"), 0, 0, nullptr }, { TEXT("Forward view on the main viewer"), TEXT("viewer.clear"), 0, 0, nullptr },
+		{ TEXT("Let me see my display"), TEXT("look.mine"), 0, 0, nullptr }, { TEXT("Show me my display"), TEXT("look.mine"), 0, 0, nullptr }, { TEXT("Show me the main viewer"), TEXT("look.viewer"), 0, 0, nullptr }, { TEXT("Look at the viewscreen"), TEXT("look.viewer"), 0, 0, nullptr },
+		{ TEXT("Sit back"), TEXT("look.back"), 0, 0, nullptr },
+		{ TEXT("Put her on the main viewer"), TEXT("panel.viewer"), (double)EBridgePanel::Comms, 0, nullptr }, { TEXT("Put them on the viewscreen"), TEXT("panel.viewer"), (double)EBridgePanel::Comms, 0, nullptr }, { TEXT("Put that on the main viewer"), TEXT("panel.viewer"), -1, 0, nullptr }, { TEXT("Put it up on the port side of the main viewer"), TEXT("panel.viewer"), -1, 1, nullptr }, { TEXT("Main viewer to tactical"), TEXT("panel.viewer"), (double)EBridgePanel::Tactical, 0, nullptr },
+		{ TEXT("Move tactical to the main viewer"), TEXT("panel.viewer"), (double)EBridgePanel::Tactical, 0, nullptr }, { TEXT("Send the map to the main viewer"), TEXT("panel.viewer"), (double)EBridgePanel::Map, 0, nullptr }, { TEXT("Put tactical on the port half"), TEXT("panel.viewer"), (double)EBridgePanel::Tactical, 1, nullptr }, { TEXT("Power on the right hand side of the main viewer"), TEXT("panel.viewer"), (double)EBridgePanel::Power, 2, nullptr }, { TEXT("Put my display on tactical"), TEXT("panel.mine"), (double)EBridgePanel::Tactical, 0, nullptr }, { TEXT("Open weapons on my display"), TEXT("panel.mine"), (double)EBridgePanel::Weapons, 0, nullptr },
+		{ TEXT("Take the map off the main viewer"), TEXT("panel.off"), (double)EBridgePanel::Map, 0, nullptr }, { TEXT("Take tactical off the screen"), TEXT("panel.off"), (double)EBridgePanel::Tactical, 0, nullptr }, { TEXT("Remove the sensors display from the main viewer"), TEXT("panel.off"), (double)EBridgePanel::Sensors, 0, nullptr }, { TEXT("Close the main viewer"), TEXT("viewer.clear"), 0, 0, nullptr }, { TEXT("Put up the map on the port half"), TEXT("panel.viewer"), (double)EBridgePanel::Map, 1, nullptr }, { TEXT("Take down the map from the port side of the main viewer"), TEXT("panel.off"), (double)EBridgePanel::Map, 1, nullptr }, { TEXT("Remove that from the main viewer"), TEXT("viewer.clear"), 0, 0, nullptr }, { TEXT("Clear the main viewer on the right hand side"), TEXT("viewer.clear"), 0, 2, nullptr },
 	};
 	for (const FCase& C : Cases)
 	{
@@ -353,7 +366,10 @@ bool FSlonkOrdersAsWrittenTest::RunTest(const FString& Parameters)
 	// Each of the systems, shields, tabs and boards by its own name.
 	auto Same = [&](const TCHAR* Id, int32 N) { for (int32 i = 0; i < N; ++i) { FOrder O(Id, nullptr, i), Back; const FString Said = Say(Us, O); TestTrue(*FString::Printf(TEXT("\"%s\""), *Said), Read(Us, Said, Back) && Back == O); } };
 	{ FOrder O(TEXT("helm.reverse"), nullptr, 0.5), Back; TestTrue(TEXT("Half astern"), Read(Us, Say(Us, O), Back) && Back == O); O = FOrder(TEXT("course.lay"), Hood, 6.0); TestTrue(TEXT("A course, and how fast"), Read(Us, Say(Us, O), Back) && Back == O); O = FOrder(TEXT("course.go"), Hood, 6.0); TestTrue(TEXT("There, and how fast"), Read(Us, Say(Us, O), Back) && Back == O); }
-	Same(TEXT("shields.reinforce"), 4); Same(TEXT("power.to"), (int32)EShipSystem::Count); Same(TEXT("repair.first"), (int32)EShipSystem::Count); Same(TEXT("show"), (int32)ECornerTab::Count); Same(TEXT("board"), NumBoards());
+	// What is said of ships, and of where we were hit, puts nothing on the main viewer.
+	for (const TCHAR* What : { TEXT("Put the ship on our port side"), TEXT("Put the ship on the starboard side"), TEXT("Damage on the port side"), TEXT("Contacts on the starboard side"), TEXT("Torpedoes on the port side"), TEXT("Shields to the port side"), TEXT("Send power to the port side"), TEXT("Bring the ship to the port side"), TEXT("Course to the port side") })
+	{ TArray<FOrder> All; ReadAll(Us, What, All); TestFalse(*FString::Printf(TEXT("\"%s\" is about no panel"), What), All.ContainsByPredicate([](const FOrder& O) { return O.Id.ToString().StartsWith(TEXT("panel.")); })); }
+	Same(TEXT("shields.reinforce"), 4); Same(TEXT("power.to"), (int32)EShipSystem::Count); Same(TEXT("repair.first"), (int32)EShipSystem::Count); Same(TEXT("show"), (int32)ECornerTab::Count); Same(TEXT("board"), NumBoards()); Same(TEXT("panel.mine"), (int32)EBridgePanel::Count); Same(TEXT("panel.viewer"), (int32)EBridgePanel::Count); Same(TEXT("panel.screen"), (int32)EBridgePanel::Count); Same(TEXT("panel.off"), (int32)EBridgePanel::Count); for (const double Half : { 1.0, 2.0 }) { for (const FOrder& O : { FOrder(TEXT("panel.viewer"), nullptr, (double)EBridgePanel::Power, Half), FOrder(TEXT("panel.viewer"), nullptr, -1.0, Half), FOrder(TEXT("viewer.clear"), nullptr, 0.0, Half), FOrder(TEXT("panel.off"), nullptr, (double)EBridgePanel::Map, Half) }) { FOrder Back; const FString Said = Say(Us, O); TestTrue(*FString::Printf(TEXT("\"%s\""), *Said), Read(Us, Said, Back) && Back == O); } }
 	return true;
 }
 
@@ -466,6 +482,16 @@ bool FSlonkOrdersAboutTest::RunTest(const FString& Parameters)
 	{ const FVector Was = Us.GetActorLocation(); Us.SetActorLocation(World->GetActorLocation() + FVector(World->GetRadiusCm() * 30.0, 0.0, 0.0)); TestFalse(TEXT("From far off there is no orbit to be held"), Can(World, TEXT("orbit.hold"))); Us.SetActorLocation(Was); }
 	// Something that has gone.
 	FOrder Gone(TEXT("target.this"), Far); Far->Destroy(); CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); M.Ships.Remove(Far); TestFalse(TEXT("Gone"), Why(Us, Gone).IsEmpty());
+	// The captain out of the chair: our own ship is then one of the things about, and the nearest of all of them; but it is not she whom anybody on her bridge means.
+	{
+		FHelmStage K(TEXT("SlonkOrdersAfoot"), 1.f); AProceduralStarship* By = K.Add(EStarshipClass::Freighter, TEXT("Long Haul"), FVector(20.0, 3.0, 0.0)); APersonPawn* Afoot = K.World->SpawnActor<APersonPawn>(); K.Us->ActivePerson = Afoot; K.Captain->Possess(Afoot); if (!K.World->GetFirstPlayerController()) { K.World->AddController(K.Captain); } K.Hud->GetNavObjects(true); for (int32 i = 0; i < 40; ++i) { K.Us->Watch->TickComponent(0.05f, LEVELTICK_All, nullptr); }
+		const FNavObject* Ours = K.Hud->GetNavObjects(true).FindByPredicate([&](const FNavObject& O) { return O.Actor == K.Us; }); if (TestNotNull(TEXT("She is one of them"), Ours))
+		{
+			const FString Name = Ours->Label; FOrder O; K.Hud->NavTarget = K.Us; for (const TCHAR* Said : { TEXT("Scan the nearest ship"), TEXT("Hail the nearest ship"), TEXT("Follow the nearest ship"), TEXT("Hail her"), TEXT("Lock on that ship") }) { TestTrue(Said, Read(*K.Us, Said, O) && O.Of == By); }
+			TestFalse(TEXT("No place is kept by herself"), K.Us->WhyNoPlace(K.Us, AStarshipPawn::EHelmPlace::Side).IsEmpty());
+			TestTrue(TEXT("Nor by her name"), !Read(*K.Us, TEXT("Scan the ") + Name, O) || O.Of != K.Us); const FAround Around = FAround::Of(*K.Us); TestTrue(TEXT("nor is it listened for"), Around.Things.Contains(TEXT("Long Haul")) && !Around.Things.Contains(Name));
+		}
+	}
 	return true;
 }
 

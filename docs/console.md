@@ -10,7 +10,7 @@ ship autopilot [warp|impulse|off] [standoff km] [seconds]      ship jump  (to th
 ship cruise <seconds> [level] <x> <y> <z> ...  (for filming: fly a smooth curve through those points, in radii of the nav target, x toward its star, z up its pole)
 ship say <an order in plain words>  (hail the Long Haul; twenty degrees to port; come to 213 mark 15; ahead one quarter; raise shields; show tactical)
 ship voice off | held | always  (orders by voice: not at all, while Left Ctrl or the button is held, or all the time) | ship voice play <file.wav>  (a recording, as if it had just been said)
-ship pointer on|off | click <x> <y> [right|middle] | press <x> <y> | release <x> <y> | key <key> | pick <name> | drag <x> <y> <dx> <dy> [right|middle|fire]  (the mouse, at a place in the window from 0 to 1; fire: held to steer with the trigger pulled, till the next click)
+ship pointer on|off | click <x> <y> [right|middle] | move <x> <y> [stay] | press <x> <y> | release <x> <y> | key <key> | pick <name> | drag <x> <y> <dx> <dy> [right|middle|fire]  (the mouse, at a place in the window from 0 to 1; fire: held to steer with the trigger pulled, till the next click; stay: whatever the real mouse does, till the next move or click)
 ship warp [on|off] | warpfactor <f> | impulse <1-4> | throttle <0-1> | stop | orbit [on|off]
 ship clock [<scale 1-3600>|up|down]  (the game clock; 8 and 9 step it; held at x1 in a fight, near a body, in a warp transition)
 ship chart [list|here|name <name>|reveal <designation>|contacts|reset]  (the sector catalogue: uncharted stars, charted by arrival; the peoples met)
@@ -31,6 +31,7 @@ ship stand | ship away  (out of the chair, and out by the airlock; on foot the w
 ship scan [stop]  (sensors on the locked / nav target; landed: survey the ground) | ship sweep  (what is cloaked within 12 km, for a moment) | ship science [reset]
 ship ui menu | chart | science | engineering | tactical | medical | crew | msd | controls | settings | close | click <button> | key <key>   (the LCARS panels)
 ship crew list [dept] | show <name> | trouble | promote|demote|commend|reprimand <name> [why] | watch <name> alpha|beta|gamma | post <name> <dept> | leave <name> [days] | talk <name> listen|encourage|order|promise | recruits | signon <n> | discharge <name> | memorial | check <skill> <difficulty> [group:<people>] [names] | experience <tag> [intensity] [group] [place:<name>] [choice] [names] | trust | time <hours> | stardate | reset [seed]
+ship consoles [save | <0-15>]  (the bridge's live screens: how often they were drawn and what one costs; all of them as pictures into Saved/Consoles; on foot on the bridge, to stand before one of them)
 ship order alert red|yellow|green | power <system>|balance | repair <system>|auto | shields fore|aft|port|starboard|even | triage critical|walking | resupply | report
 ship mission [list|log|inbox|read <n>|show <id>|accept <id>|act [<id>] <option>|party <id> <names>|abandon <id>|here <id>|reset]  (the missions, as their panel has them)
 ship fleet [list|show <ship>|transfer <name> <ship>|request <ship> <name>|reset] | fleet trouble <ship> [<kind>] | fleet work|mission|summon <ship>  (Starfleet's other ships; the last four for testing)

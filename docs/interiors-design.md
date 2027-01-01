@@ -65,6 +65,23 @@ inventory of the torpedo bay display), **Deflector** (the shield status: the shi
 envelope, the power bar) and **DeckConfig** (the red dot-matrix profile with the deck access readout) for the
 corridor's panel, the torpedo bay's consoles and the cargo bay's gantry.
 
+The screens of the bridge's stations are not textures any more but live pictures, drawn by the pen of the corner display
+(`OkudaInk`). `ConsolePictures` says what is on each of them, in units; `ConsoleScreens` draws that into a render
+target for each (960 x 960 for a station, 1800 x 960 for the broad ones aft), with mips, and the material of the
+`Screen_` slot shows it. Drawing one takes about half a millisecond, so at most two are drawn in a frame: the most
+overdue first, each as often as its size in the view asks for (5 to 30 times a second), and none that is out of it, nor
+any at all unless the player sees the bridge from within. In a frame the ship moves first and the camera last, so the
+eye is set against where the bridge stood in the frame before. `slonk.Bridge.LiveConsoles 0` stops them as they are
+(from the start of the game, the painted ones stay), `ship consoles` says what they cost, and `ship consoles save`
+writes all that have been live to `Saved/Consoles`. The keys below them, the helm's two pads and the screens of the other rooms are
+still the painted textures, and so are all of them where nothing can be drawn.
+
+Two of them are for the captain to choose (`BridgeDisplays`): the one in front of the chair, and the main viewer, over
+whose opening two sheets of glass stand that are hidden unless there is something on them. What can be chosen is one list
+of panels (`EBridgePanel`), and each is drawn by the same function wherever it stands. To read one the camera leans to
+where it fills the view; where that is, and what a ray from the eye meets, is worked out on the bridge as it was modelled,
+so nothing depends on where the ship is in that frame. What was drawn where can be clicked comes from the drawing itself.
+
 ## 6. Console
 
 `ship lift <bridge|airlock|mess|quarters|crew|sick|trans|rec|torp|eng|bay|cargo>` or `ship lift deck <letter>`

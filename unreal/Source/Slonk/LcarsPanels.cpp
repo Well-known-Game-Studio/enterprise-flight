@@ -250,6 +250,7 @@ void UControlsPanel::BuildKeys()
 		{ TEXT("Right button held"), TEXT("steer; with the left button, phasers") },
 		{ TEXT("Middle button held"), TEXT("look round; with the wheel, zoom") },
 		{ TEXT("Corner display"), TEXT("a tab for each station; what stands on it can be clicked") },
+		{ TEXT("Display at the chair"), TEXT("on the bridge: lean over it, and pick what it shows, or what is put on the main viewer") },
 	};
 	static const FRow Mouse[] = {
 		{ TEXT("Mouse"), TEXT("steer") },
@@ -998,6 +999,7 @@ void UTacticalPanel::BuildContent()
 			AStarshipPawn* S = GetShip(); const AActor* T = S && S->Weapons ? S->Weapons->LockedTarget.Get() : nullptr;
 			if (!T) { return FString(TEXT("Press a contact at the right to lock it.")); }
 			const ASpaceVessel* V = Cast<ASpaceVessel>(T); const ABorgCube* Borg = Cast<ABorgCube>(T);
+			if (!UContactWatchComponent::Has(S, T)) { return FString(TEXT("Out of sight.")); }
 			return KmText(UContactWatchComponent::RangeCm(S, T)) + (V && UContactWatchComponent::KnownOf(S, V) >= EContactKnown::Kind ? FString::Printf(TEXT("%s, hull %s%s"), V->MaxShields > 0.f ? *(V->bShieldsUp ? TEXT(", shields ") + Percent(V->Shields / V->MaxShields) : FString(TEXT(", shields down"))) : TEXT(""), *Percent(V->Health / FMath::Max(V->MaxHealth, 1.f)), V->HasYielded() ? TEXT(", surrendered") : TEXT("")) : FString()) + (Borg && Borg->IsHostile() ? TEXT(", an enemy") : TEXT(""));
 		}; D.Last = D.Fn();
 		D.Text = Lcars::MakeText(WidgetTree, D.Last, 15.f, Lcars::Ink, false, false); Put(Left, D.Text, 0.f, 4.f); Live.Add(MoveTemp(D));

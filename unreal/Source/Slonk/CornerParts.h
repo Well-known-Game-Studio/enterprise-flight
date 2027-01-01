@@ -20,7 +20,7 @@ namespace SlonkCorner
 	inline FString Flat(const FString& Text) { FString Out; for (const SlonkProse::FBlock& B : SlonkProse::Blocks(Text)) { Out += (Out.IsEmpty() ? TEXT("") : TEXT(" ")) + SlonkProse::Plain(B.Text); } return Out; }
 	double FarFrom(const AStarshipPawn& Us, const AActor* A);
 	/** Who stands where: as they stood. */
-	TArray<AActor*> Settle(const AStarshipPawn& Us, ECornerTab Tab, const TArray<FCornerPlaces::FWho>& All, int32 Room);
+	TArray<AActor*> Settle(const AStarshipPawn& Us, ECornerTab Tab, const TArray<FCornerPlaces::FWho>& All, int32 Room, FCornerPlaces* Places);
 	/** How it stands between us, in as many words as there is room for beside her name. */
 	FString InShort(const UShipConductComponent& Her);
 

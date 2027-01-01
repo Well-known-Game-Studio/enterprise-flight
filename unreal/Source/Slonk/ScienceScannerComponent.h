@@ -57,6 +57,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Science") float GetProgress() const { return Progress; }
 	UFUNCTION(BlueprintPure, Category = "Science") FString GetTargetLabel() const { return TargetLabel; }
 	UFUNCTION(BlueprintPure, Category = "Science") AActor* GetTarget() const { return Target.Get(); }
+	/** What the sensors are on, or were on until so many seconds ago: what there is to read on every display that tells of it. */
+	AActor* JustOn(double Within) const;
+	/** They are done with that. */
+	void NoteOn(AActor* A);
 	/** Short status for the HUD: "align to target", "hold position"... */
 	UFUNCTION(BlueprintPure, Category = "Science") FString GetStatusText() const { return Status; }
 
@@ -107,6 +111,8 @@ private:
 	TSet<TWeakObjectPtr<AActor>> SweepHits;
 	void Complete();
 	void Finish(const FString& Why);
+	/** However a scan ended. */
+	void Rest();
 	void BuildRecord(FScanRecord& R) const;
 	void FactsForWorld(const APlanetBody* P, FScanRecord& R) const;
 	void FactsForSurface(const APlanetBody* P, FScanRecord& R) const;
@@ -120,6 +126,8 @@ private:
 
 	EScanState State = EScanState::Idle;
 	TWeakObjectPtr<AActor> Target;
+	TWeakObjectPtr<AActor> Was;
+	double WasAt = -1.0e9;
 	EScanKind Kind = EScanKind::Planet;
 	FString TargetLabel;
 	FString Status;
