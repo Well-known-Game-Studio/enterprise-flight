@@ -8,6 +8,7 @@
 #include "PlanetBody.h"
 #include "ScienceLog.h"
 #include "ScienceScannerComponent.h"
+#include "ReadingsComponent.h"
 #include "ShipConduct.h"
 #include "ShipSystemsComponent.h"
 #include "SpaceVessel.h"
@@ -347,7 +348,8 @@ namespace SlonkCorner::PictureDetail
 		}
 		const float Half = (Wide - 3.f) * 0.5f, Left = Scan->SweepSecondsLeft(); Out.Put(Can(Us, TEXT("Sweep"), FOrder(TEXT("scan.sweep")), Sky, Left > 0.f ? FString::Printf(TEXT("%.0f"), FMath::CeilToFloat(Left)) : FString()), X + Half + 3.f, 134.f, Half, 25.f);
 		Out.Put(Can(Us, TEXT("Probe"), FOrder(TEXT("probe.send")), Sky), X, 162.f, Half, 25.f); Out.Put(FCornerCell(TEXT("Log"), FString(), Ink).Does(FOrder(TEXT("board"), nullptr, 7)), X + Half + 3.f, 162.f, Half, 25.f); if (!Survey(Us, N->System, N->Done, N->All)) { N->All = 0; }
-		Out.Put(FCornerCell(TEXT("Star chart"), FString(), Ink).Does(FOrder(TEXT("board"), nullptr, 0)), X, 190.f, Wide, 19.f); Out.HintAt = FSlateRect(2.f, 198.f, 210.f, 212.f);
+		const bool bSearch = Us.Readings && Us.Readings->Doing() == UReadingsComponent::EWork::Search; Out.Put(Can(Us, TEXT("Search"), FOrder(TEXT("scan.search")), Sky, bSearch ? FString::Printf(TEXT("%.0f"), FMath::CeilToFloat(Us.Readings->WorkLeft())) : FString()), X, 190.f, Half, 19.f);
+		Out.Put(FCornerCell(TEXT("Chart"), FString(), Ink).Does(FOrder(TEXT("board"), nullptr, 0)), X + Half + 3.f, 190.f, Half, 19.f); Out.HintAt = FSlateRect(2.f, 198.f, 210.f, 212.f);
 
 		Out.Picture = [N](FOkudaInk& Pen, const TArray<FCornerCell>&)
 		{

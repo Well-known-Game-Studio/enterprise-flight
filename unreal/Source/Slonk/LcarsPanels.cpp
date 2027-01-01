@@ -479,6 +479,7 @@ namespace
 		case EScanKind::Belt: return Lcars::Tan;
 		case EScanKind::Nebula: return Lcars::Lavender;
 		case EScanKind::Surface: return Lcars::Orange;
+		case EScanKind::Find: return Lcars::Gold;
 		default: return Lcars::Sky;
 		}
 	}
@@ -490,7 +491,7 @@ bool UScienceLogPanel::InGroup(const FScanRecord& R, int32 Group)
 {
 	switch (Group)
 	{
-	case Finds: return !R.Discovery.IsEmpty();
+	case Finds: return !R.Discovery.IsEmpty() || R.Kind == EScanKind::Find;
 	case SunScans: return R.Kind == EScanKind::Star;
 	case WorldScans: return R.Kind == EScanKind::Planet || R.Kind == EScanKind::Moon;
 	case VesselScans: return R.Kind == EScanKind::Station || R.Kind == EScanKind::Ship || R.Kind == EScanKind::Hostile;

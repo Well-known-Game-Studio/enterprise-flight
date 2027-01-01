@@ -70,6 +70,8 @@ public:
 	 *  the sensors, made out, and known by a scan or from close by (ContactWatch.h). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vessel")
 	bool bDeclares = true;
+	/** She is one of the things that are on no chart (Readings.h), and theirs to tell of: nobody's ship to the watch, nor anybody's loss. */
+	bool bReading = false;
 	virtual bool Declares() const { return bDeclares; }
 	virtual EVesselPosture GetPosture() const { return EVesselPosture::Passive; }
 	/** An enemy of everybody's, whatever she is doing. */

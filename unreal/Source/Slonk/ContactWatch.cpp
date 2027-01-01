@@ -517,7 +517,7 @@ void UContactWatchComponent::Look(float Dt)
 	{
 		ASpaceVessel* V = *It;
 		const AProceduralStarship* Craft = Cast<AProceduralStarship>(V);
-		if (V->IsDying() || V->IsActorBeingDestroyed() || (Craft && Craft->IsAway())) { continue; }
+		if (V->bReading || V->IsDying() || V->IsActorBeingDestroyed() || (Craft && Craft->IsAway())) { continue; }
 		// Those that say who they are and mean no harm need no watching: their names are on every list.
 		const EVesselPosture Posture = V->GetPosture();
 		const SlonkCloak::EContact Contact = SlonkCloak::Observe(V, Ship);

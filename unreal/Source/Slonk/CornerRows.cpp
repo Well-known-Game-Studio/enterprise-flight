@@ -13,6 +13,7 @@
 #include "ShipConduct.h"
 #include "ShipSystemsComponent.h"
 #include "SnareComponent.h"
+#include "ReadingsComponent.h"
 #include "VesselDesign.h"
 #include "StarshipHUD.h"
 #include "StarshipMovementComponent.h"
@@ -294,6 +295,8 @@ namespace SlonkCorner
 			const FOrder Sweep(TEXT("scan.sweep")), Probe(TEXT("probe.send")); const float Left = Scan->SweepSecondsLeft(); FCornerRow& R = Out.Row();
 			R.Add(FCornerCell(TEXT("Sweep"), Left > 0.f ? FString::Printf(TEXT("%.0f s"), FMath::CeilToFloat(Left)) : FString(), Sky).Does(Sweep).Dull(!SlonkOrders::Why(Us, Sweep).IsEmpty()));
 			R.Add(FCornerCell(TEXT("Send a probe"), FString(), Sky).Does(Probe).Dull(!SlonkOrders::Why(Us, Probe).IsEmpty()));
+			const FOrder Search(TEXT("scan.search")); const bool bSearch = Us.Readings && Us.Readings->Doing() == UReadingsComponent::EWork::Search;
+			R.Add(FCornerCell(TEXT("Search"), bSearch ? FString::Printf(TEXT("%.0f s"), FMath::CeilToFloat(Us.Readings->WorkLeft())) : FString(), Sky, 0.8f).Does(Search).Dull(!SlonkOrders::Why(Us, Search).IsEmpty()));
 			R.Add(FCornerCell(TEXT("Log"), FString(), Ink, 0.5f).Does(FOrder(TEXT("board"), nullptr, 7)));
 		}
 		// What there is to be scanned: what can be reached and is not in the log yet, the nearest first; then the rest of the sort. (And

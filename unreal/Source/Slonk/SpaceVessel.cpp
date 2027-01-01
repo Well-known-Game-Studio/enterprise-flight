@@ -619,8 +619,8 @@ void ASpaceVessel::BeginDying()
 	bDying = true;
 	CascadeTime = bCoreFailure ? FMath::Max(DeathSeconds,2.65f) : DeathSeconds;
 	DeathTimer = CascadeTime;
-	// The ship's people live it: an enemy destroyed, or a friend lost, and by whose hand.
-	if (UWorld* W = GetWorld())
+	// The ship's people live it: an enemy destroyed, or a friend lost, and by whose hand. (Of a thing that nobody was in, whoever found it tells.)
+	if (UWorld* W = bReading ? nullptr : GetWorld())
 	{
 		const auto* Vessel = Cast<AProceduralStarship>(this);
 		if (Vessel && SlonkDesign::IsFleetClass(Vessel->GetBuiltClass()))

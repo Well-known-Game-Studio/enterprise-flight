@@ -56,11 +56,12 @@ public:
 	/** A sweep has gone over her. */
 	void Swept(AProceduralStarship& Ship);
 
-	/** A probe is sent: to the ship that is on our board, round the world that lies nearest, or back along our wake. Whether one went. */
-	bool SendProbe();
+	/** A probe is sent: to what it is told to go to, or to the ship that is on our board, to what was listed last, round the world that lies nearest,
+	 *  or back along our wake. Whether one went. */
+	bool SendProbe(AActor* To = nullptr);
 	bool HasProbeOut() const { return Probe.IsValid(); }
 	/** Where the next would go, in words ("round Vulcan"); empty with nowhere to send it. */
-	FString ProbeText() const;
+	FString ProbeText(AActor* To = nullptr) const;
 	/** Tests: what is thrown for whatever we say to them. */
 	float RollForTest = -1.f;
 
@@ -117,11 +118,12 @@ private:
 	TWeakObjectPtr<AStarfleetProbe> Probe;
 	TWeakObjectPtr<APlanetBody> ProbeWorld;
 	TWeakObjectPtr<AProceduralStarship> ProbeShip;
+	TWeakObjectPtr<AActor> ProbeThing;
 	FVector ProbeFrom = FVector::ZeroVector;
 	float ProbeFor = 0.f, ProbeWait = 0.f;
 	bool bProbeLooked = false;
-	enum class EProbeTo : uint8 { Nowhere, Ship, World, Wake };
-	EProbeTo ProbeGoes(AProceduralStarship*& OutShip, APlanetBody*& OutWorld) const;
+	enum class EProbeTo : uint8 { Nowhere, Ship, World, Wake, Thing };
+	EProbeTo ProbeGoes(AProceduralStarship*& OutShip, APlanetBody*& OutWorld, AActor*& OutThing, AActor* To) const;
 	EProbeTo ProbeTo = EProbeTo::Nowhere;
 	void TickProbe(float Dt);
 	void ProbeLooks();

@@ -64,6 +64,7 @@
 #include "ShipConduct.h"
 #include "FleetCompany.h"
 #include "SnareComponent.h"
+#include "ReadingsComponent.h"
 #include "HailPanel.h"
 #include "SpaceTraffic.h"
 #include "Standing.h"
@@ -168,6 +169,7 @@ AStarshipPawn::AStarshipPawn()
 	Company = CreateDefaultSubobject<UFleetCompanyComponent>(TEXT("Company"));
 	DockPilot = CreateDefaultSubobject<UDockPilotComponent>(TEXT("DockPilot"));
 	Snares = CreateDefaultSubobject<USnareComponent>(TEXT("Snares"));
+	Readings = CreateDefaultSubobject<UReadingsComponent>(TEXT("Readings"));
 
 	// Chase camera on a spring arm. Location lag is deliberately off: at impulse speeds the lag
 	// distance would already be kilometres; rotation lag gives the weighty feel instead.
@@ -5068,6 +5070,15 @@ void AStarshipPawn::ProcessDebugCommand()
 			if (!Snares->Set((SlonkSnare::EKind)i, Rng, ArgStr(2).IsEmpty() ? TOptional<bool>() : TOptional<bool>(ArgStr(2) != TEXT("false")))) { ScreenMessage(TEXT("snare: there is no place for one here (lurk wants a world within 50,000 km)"), FColor::Orange); }
 		}
 		UE_LOG(LogTemp, Log, TEXT("snare: %s; stage %d, %.0f s, suspicion %.2f, %.0f s since there was enough to go by. %s"), Snares->IsOn() ? TEXT("on") : TEXT("none"), (int32)Snares->Get().GetStage(), Snares->Get().GetAge(), Snares->Get().Suspicion(), Snares->Get().SinceFirst(), *Snares->Text());
+	}
+	else if (Op == TEXT("readings") && Readings)
+	{
+		// readings <probe|spy|wreck|rock|ground|ghost> [seed]: one is found near us at once. Or readings search; readings off, to have them thought of
+		// again; readings reset, as if we had never found any; and with nothing after it, what there is.
+		static const TCHAR* Kinds[] = { TEXT("probe"), TEXT("spy"), TEXT("wreck"), TEXT("rock"), TEXT("ground"), TEXT("ghost") }; const FString What = ArgStr(1);
+		if (What == TEXT("off") || What == TEXT("reset")) { if (UReadingsSubsystem* Mind = What == TEXT("reset") ? UReadingsSubsystem::Get(this) : nullptr) { Mind->Reset(); } Readings->Clear(); } else if (What == TEXT("search")) { Readings->Begin(UReadingsComponent::EWork::Search, nullptr); }
+		for (int32 i = 0; i < (int32)UE_ARRAY_COUNT(Kinds); ++i) { if (What == Kinds[i] && !Readings->Force((SlonkReadings::EKind)i, ArgStr(2).IsEmpty() ? FMath::Rand() : FCString::Atoi(*ArgStr(2)))) { ScreenMessage(TEXT("readings: there is no place for one here"), FColor::Orange); } }
+		for (const UReadingsComponent::FHeld& H : Readings->GetAll()) { UE_LOG(LogTemp, Log, TEXT("readings: %s (%s) by %s, state %d, end %d, %.0f km from us"), *SlonkReadings::NameOf(H.T), *H.T.Key, H.World.IsValid() ? *H.World->GetDisplayName() : TEXT("nothing"), (int32)H.State, (int32)H.End, H.It.IsValid() ? FVector::Dist(H.It->GetActorLocation(), GetActorLocation()) / 1.0e5 : -1.0); }
 	}
 	else if (Op == TEXT("probe")) { if (USnareComponent* S = USnareComponent::Of(this)) { S->SendProbe(); } }
 	else if (Op == TEXT("hail"))

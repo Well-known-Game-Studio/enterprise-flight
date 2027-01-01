@@ -21,7 +21,9 @@ enum class EScanKind : uint8
 	Nebula,
 	Surface,
 	/** Points from elsewhere (a mission's findings): never a first-of-kind, worth what they say. */
-	Reward
+	Reward,
+	/** Something that was on no chart (Readings.h): worth what it says. */
+	Find
 };
 
 /** One completed scan. Key is "<system>/<label>" (plus "/surface" for a landed survey), stable across sessions

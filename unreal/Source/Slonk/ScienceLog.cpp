@@ -42,6 +42,7 @@ const TCHAR* UScienceLogSubsystem::KindName(EScanKind Kind)
 	case EScanKind::Nebula: return TEXT("Nebula");
 	case EScanKind::Surface: return TEXT("Surface");
 	case EScanKind::Reward: return TEXT("Mission");
+	case EScanKind::Find: return TEXT("Find");
 	}
 	return TEXT("?");
 }
@@ -59,7 +60,7 @@ int32 UScienceLogSubsystem::BasePoints(EScanKind Kind)
 	case EScanKind::Belt: return 90;
 	case EScanKind::Nebula: return 200;
 	case EScanKind::Surface: return 180;
-	case EScanKind::Reward: return 0;
+	case EScanKind::Reward: case EScanKind::Find: return 0;
 	}
 	return 0;
 }
@@ -91,7 +92,7 @@ int32 UScienceLogSubsystem::Add(FScanRecord& Record)
 		Record.Discovery = Old->Discovery;
 		return 0;
 	}
-	Record.Points = BasePoints(Record.Kind);
+	if (Record.Kind != EScanKind::Find) { Record.Points = BasePoints(Record.Kind); }
 	const bool bFirstOfKind = !Records.ContainsByPredicate([&Record](const FScanRecord& R) { return R.Kind == Record.Kind && R.Label != SurveyLabel; });
 	if (bFirstOfKind)
 	{

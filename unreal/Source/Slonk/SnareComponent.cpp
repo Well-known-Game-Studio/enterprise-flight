@@ -1,4 +1,5 @@
 #include "SnareComponent.h"
+#include "ReadingsComponent.h"
 #include "CloakContact.h"
 #include "ContactWatch.h"
 #include "CrewRoster.h"
@@ -498,25 +499,38 @@ void USnareComponent::Swept(AProceduralStarship& Ship)
 // ---------------------------------------------------------------------------------------------------------------------
 // The probe
 
-USnareComponent::EProbeTo USnareComponent::ProbeGoes(AProceduralStarship*& OutShip, APlanetBody*& OutWorld) const
+USnareComponent::EProbeTo USnareComponent::ProbeGoes(AProceduralStarship*& OutShip, APlanetBody*& OutWorld, AActor*& OutThing, AActor* To) const
 {
-	OutShip = nullptr; OutWorld = nullptr;
+	OutShip = nullptr; OutWorld = nullptr; OutThing = nullptr;
 	const AStarshipPawn* S = Us(); if (!S) { return EProbeTo::Nowhere; }
 	// What we have our eye on, if it is a ship; whoever calls; where somebody may be lying; and otherwise round whatever is near.
-	AProceduralStarship* On = S->Weapons ? Cast<AProceduralStarship>(S->Weapons->LockedTarget.Get()) : nullptr;
+	const double Reach = 5.0e9; AActor* const Locked = S->Weapons ? S->Weapons->LockedTarget.Get() : nullptr; const AStarshipHUD* H = Display();
+	// (It goes where it is told to, if it is told.)
+	if (To)
+	{
+		const double Off = FVector::Dist(To->GetActorLocation(), S->GetActorLocation());
+		if (S->Readings && S->Readings->Find(To)) { OutThing = Off < Reach * 2.0 ? To : nullptr; return OutThing ? EProbeTo::Thing : EProbeTo::Nowhere; }
+		if (APlanetBody* W = Cast<APlanetBody>(To)) { OutWorld = Off - W->GetRadiusCm() < Reach ? W : nullptr; return OutWorld ? EProbeTo::World : EProbeTo::Nowhere; }
+		OutShip = Off < Reach ? Cast<AProceduralStarship>(To) : nullptr; return OutShip ? EProbeTo::Ship : EProbeTo::Nowhere;
+	}
+	auto IsOurs = [&](AActor* A) { return A && S->Readings && S->Readings->Find(A) && FVector::Dist(A->GetActorLocation(), S->GetActorLocation()) < Reach * 2.0; };
+	if (IsOurs(Locked)) { OutThing = Locked; return EProbeTo::Thing; }
+	AProceduralStarship* On = Cast<AProceduralStarship>(Locked);
 	if (!On && IsWaiting()) { On = Caller.Get(); }
 	const bool bWake = IsWaiting() && Snare.GetKind() == EKind::Shadow && Snare.Suspicion() > 0.f;
 	if (On && FVector::Dist(On->GetActorLocation(), S->GetActorLocation()) < 5.0e9) { OutShip = On; return EProbeTo::Ship; }
 	if (bWake) { return EProbeTo::Wake; }
+	for (AActor* A : { H ? H->NavTarget.Get() : nullptr, S->Readings ? S->Readings->JustFound() : nullptr }) { if (IsOurs(A) && !IsWaiting()) { OutThing = A; return EProbeTo::Thing; } }
 	OutWorld = IsWaiting() && World.IsValid() ? World.Get() : WorldNear();
 	return OutWorld ? EProbeTo::World : EProbeTo::Nowhere;
 }
 
-FString USnareComponent::ProbeText() const
+FString USnareComponent::ProbeText(AActor* To) const
 {
-	AProceduralStarship* Ship; APlanetBody* W;
-	switch (ProbeGoes(Ship, W))
+	AProceduralStarship* Ship; APlanetBody* W; AActor* Thing;
+	switch (ProbeGoes(Ship, W, Thing, To))
 	{
+	case EProbeTo::Thing: return TEXT("to ") + UReadingsComponent::Called(*Us()->Readings->Find(Thing));
 	case EProbeTo::Ship: return TEXT("to ") + UContactWatchComponent::Label(this, Ship);
 	case EProbeTo::World: return TEXT("round ") + W->GetDisplayName();
 	case EProbeTo::Wake: return TEXT("back along our wake");
@@ -524,20 +538,20 @@ FString USnareComponent::ProbeText() const
 	}
 }
 
-bool USnareComponent::SendProbe()
+bool USnareComponent::SendProbe(AActor* At)
 {
 	AStarshipPawn* S = Us(); if (!S || !GetWorld()) { return false; }
 	if (Probe.IsValid() || ProbeWait > 0.f) { Say(EStation::Science, Probe.IsValid() ? FString(TEXT("We have one out already, Captain.")) : FString::Printf(TEXT("The next one's being fuelled, Captain. %d seconds."), FMath::CeilToInt(ProbeWait)), 0); return false; }
 	if (S->WarpDrive && S->WarpDrive->IsWarpEngaged()) { Say(EStation::Science, TEXT("Not at warp, Captain."), 0); return false; }
-	AProceduralStarship* Ship = nullptr; APlanetBody* W = nullptr;
-	const FString Where = ProbeText(); ProbeTo = ProbeGoes(Ship, W);
+	AProceduralStarship* Ship = nullptr; APlanetBody* W = nullptr; AActor* Thing = nullptr;
+	const FString Where = ProbeText(At); ProbeTo = ProbeGoes(Ship, W, Thing, At);
 	if (ProbeTo == EProbeTo::Nowhere) { Say(EStation::Science, TEXT("There's nothing near enough to send a probe to, Captain."), 0); return false; }
 	ProbeFrom = FVector(2.4e4, 0.0, -5.0e3);
 	AStarfleetProbe* P = AStarfleetProbe::SpawnProbe(GetWorld(), FTransform(S->GetActorQuat(), S->GetActorTransform().TransformPositionNoScale(ProbeFrom)), EProbeMission::Reconnaissance, FMath::Rand());
 	if (!P) { return false; }
 	// (Nobody is to lock on to it or run into it.)
 	P->Tags.Remove(ASpaceTarget::TargetableTag); P->SetActorEnableCollision(false); P->SetEnginePower(1.f);
-	Probe = P; ProbeShip = Ship; ProbeWorld = W; ProbeFor = 0.f; bProbeLooked = false; ProbeWait = ProbeReady;
+	Probe = P; ProbeShip = Ship; ProbeThing = Thing; ProbeWorld = W; ProbeFor = 0.f; bProbeLooked = false; ProbeWait = ProbeReady;
 	Say(EStation::Science, FString::Printf(TEXT("Probe away, %s."), *Where), 0);
 	return true;
 }
@@ -551,7 +565,7 @@ void USnareComponent::TickProbe(float Dt)
 	const double U = FMath::Clamp(ProbeFor / Takes, 0.f, 1.f), E = U * U * U * (U * (U * 6.0 - 15.0) + 10.0);
 	const FVector Start = S->GetActorTransform().TransformPositionNoScale(ProbeFrom);
 	FVector To = Was; bool bThere = ProbeFor >= Takes;
-	const AProceduralStarship* After = ProbeShip.Get(); const bool bGone = ProbeTo == EProbeTo::Ship && (!After || After->IsDying() || After->IsAway() || After->IsInWarp());
+	const AProceduralStarship* After = ProbeShip.Get(); const bool bGone = ProbeTo == EProbeTo::Thing ? !ProbeThing.IsValid() : ProbeTo == EProbeTo::Ship && (!After || After->IsDying() || After->IsAway() || After->IsInWarp());
 	if (ProbeTo == EProbeTo::World && ProbeWorld.IsValid())
 	{
 		const FVector Middle = ProbeWorld->GetActorLocation(), Rel = Here - Middle;
@@ -559,10 +573,11 @@ void USnareComponent::TickProbe(float Dt)
 		To = FMath::Lerp(Start, Middle + Round(1.0 - E, Rel, S->GetActorForwardVector(), FMath::Min(ProbeWorld->GetRadiusCm() + 6.0e7, Rel.Size()), 0.0), FMath::Min(1.0, U * 5.0));
 	}
 	else if (ProbeTo == EProbeTo::Ship && !bGone) { const FVector At = After->GetActorLocation(); To = FMath::Lerp(Start, At + (Here - At).GetSafeNormal() * 2.5e5, E); }
+	else if (ProbeTo == EProbeTo::Thing && !bGone) { const FVector At = ProbeThing->GetActorLocation(); const UReadingsComponent::FHeld* H = S->Readings->Find(ProbeThing.Get()); To = FMath::Lerp(Start, At + (Here - At).GetSafeNormal() * ((H ? UReadingsComponent::SizeOf(*H) : 0.0) + 3.0e4), E); }
 	else if (ProbeTo == EProbeTo::Wake) { To = S->GetActorTransform().TransformPositionNoScale(FMath::Lerp(ProbeFrom, FVector(-8.0e5, 1.2e5, 8.0e4), E)); }
 	else
 	{
-		if (bGone && !bProbeLooked) { Say(EStation::Science, TEXT("She's gone, Captain. The probe has nothing left to look at."), 0); }
+		if (bGone && !bProbeLooked) { Say(EStation::Science, ProbeTo == EProbeTo::Thing ? TEXT("It's gone, Captain. The probe has nothing left to look at.") : TEXT("She's gone, Captain. The probe has nothing left to look at."), 0); }
 		bThere = bProbeLooked = true; ProbeFor = ProbeLasts;
 	}
 	const FVector Way = To - Was;
@@ -574,6 +589,7 @@ void USnareComponent::TickProbe(float Dt)
 void USnareComponent::ProbeLooks()
 {
 	const AStarshipPawn* S = Us();
+	if (ProbeTo == EProbeTo::Thing) { if (ProbeThing.IsValid() && S->Readings) { S->Readings->Probed(*ProbeThing); } return; }
 	const bool bSnare = IsWaiting();
 	auto Kinds = [this]() { const FString K = Ships.Num() > 0 && Ships[0].IsValid() ? SlonkWatch::WithArticle(SlonkWatch::KindOf(*Ships[0])) : FString(TEXT("a ship")); return Ships.Num() > 1 ? K + TEXT(" and another with her") : K; };
 	if (ProbeTo == EProbeTo::World && ProbeWorld.IsValid())
