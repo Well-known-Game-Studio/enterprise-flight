@@ -208,6 +208,10 @@ What it is settles what can be done about it. Click it, or say so:
 | A rock | "Name it after yourself": whoever found it has it on the chart under their name |
 | Something on the ground | Go low over it, or take the shuttle down |
 
+"Take us to it" stops some kilometres short. To see one from the bridge go nearer: "close to five hundred metres of the wreck". The helm says so if that is closer than is good for the ship.
+
+![A rock that bears its finder's name, a Klingon scout on the run, a sentry that has blown itself up, and a wreck on the main viewer](media/on_no_chart.jpg)
+
 "Leave it be" takes it off the list. It is still there, and the next search or scan of it puts it back. What has been done about each is kept between sessions; a spy probe that was onto us and had somewhere to go is gone when we come back. The spy probes come and go: after forty days there are others, and more often than not where somebody lives.
 
 ![Scanning a planet, a held scan, the science log and a surface survey from the shuttle](https://github.com/user-attachments/assets/3ab08e46-2304-4a96-90c0-8d6876c8adcf)

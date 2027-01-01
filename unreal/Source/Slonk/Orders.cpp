@@ -625,7 +625,9 @@ namespace SlonkOrders
 				{
 					double Rock = 0.0; const double To = Reach(K, Rock); if (!K.Hud || !K.Hud->SetNavTargetActor(K.Of)) { Reply = TEXT("It isn't on the charts, Captain."); return false; }
 					K.Us.BelayComeAbout(); K.Us.SetOrbitHold(false); K.Us.SetAutopilot(2, To / 1.0e5, 0.5f);
-					Reply = FString::Printf(TEXT("%s %s, and no nearer."), To - Rock > K.Order.A * 100.0 + 100.0 ? TEXT("That's closer than I'd take her, Captain. Closing to") : TEXT("Aye, closing to"), *AStarshipPawn::SayRange(To - Rock)); return K.Us.AutopilotState == 2;
+					// (Of a tenth more than was said nothing is said.)
+					const bool bNear = To - Rock > K.Order.A * 110.0;
+					Reply = FString::Printf(TEXT("%s %s."), bNear ? TEXT("That's closer than I'd take her, Captain. Closing to") : TEXT("Aye, closing to"), *AStarshipPawn::SayRange(bNear ? To - Rock : K.Order.A * 100.0)); return K.Us.AutopilotState == 2;
 				}
 				FPlace P; if (K.Us.GetNoseOn() == K.Of) { P.Bearing = K.Us.GetPlace().Bearing; P.bHers = K.Us.GetPlace().bHers; } P.Kind = Kept(K);
 				P.RangeCm = K.Order.A * 100.0; return Take(K, P, P.Kind == EPlace::Behind ? TEXT("following ") + K.The() : TEXT("keeping our place by ") + K.The(), Reply);

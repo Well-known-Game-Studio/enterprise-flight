@@ -440,10 +440,25 @@ void ASpaceVessel::Rebuild()
 	Secondaries.Reset();
 	Sectors.Build(*this);
 	RefreshSectorPower(true);
+	if (IsDark()) { PutOut(); }
 	if (Shield)
 	{
 		const double Radius = GetBoundingRadiusCm() * 1.15;
 		Shield->SetShellExtent(FVector(Radius, Radius, ShieldHeight > 0. ? ShieldHeight : Radius));
+	}
+}
+
+void ASpaceVessel::PutOut()
+{
+	if (RunningLights) { RunningLights->SetLights({}); RunningLights->SetFloodlights({}); }
+	TInlineComponentArray<UMeshComponent*> Parts(this);
+	for (UMeshComponent* Part : Parts)
+	{
+		for (int32 Slot = 0; Slot < Part->GetNumMaterials(); ++Slot)
+		{
+			// (Of these each material has what it has: a hull its windows, a glow how bright it is.)
+			if (UMaterialInstanceDynamic* Mat = Cast<UMaterialInstanceDynamic>(Part->GetMaterial(Slot))) { for (const TCHAR* Lit : { TEXT("WindowGlow"), TEXT("Intensity"), TEXT("Occupancy") }) { Mat->SetScalarParameterValue(Lit, 0.f); } }
+		}
 	}
 }
 

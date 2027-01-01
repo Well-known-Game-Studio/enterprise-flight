@@ -273,7 +273,10 @@ bool FSlonkReadingsDead::RunTest(const FString&)
 	// A dead ship that is fired on is a dead ship: she raises nothing, calls nobody, and nobody takes it amiss.
 	{
 		FStage M(TEXT("SlonkReadingsDeadCloak")); M.Lay(EKind::Wreck, SeedOf(EKind::Wreck, [](const FThing& T) { return T.Class == EStarshipClass::RomulanScout; })); M.Order(TEXT("scan.search")); M.Go(40.f); AProceduralStarship* Her = Cast<AProceduralStarship>(M.It()); if (!TestNotNull(TEXT("A Romulan"), Her)) { return false; } Her->Rebuild(); TestFalse(TEXT("There is nobody to cloak her"), Her->SetCloaked(true) || Her->IsCloakActive());
-		AProceduralStarship* Live = M.Add(EStarshipClass::RomulanScout, TEXT("Decius"), FVector(0.0, 300.0, 0.0), Her->Seed); Live->Rebuild(); TestTrue(TEXT("One with somebody aboard can"), Live->SetCloaked(true));
+		AProceduralStarship* Live = M.Add(EStarshipClass::RomulanScout, TEXT("Decius"), FVector(0.0, 300.0, 0.0), Her->Seed); Live->Rebuild();
+		// No window lit, no drive and no lamp on the one; on the other there are.
+		auto Shines = [](const AActor* A) { float Most = 0.f; TInlineComponentArray<UMeshComponent*> Parts(A); for (UMeshComponent* P : Parts) { for (int32 i = 0; i < P->GetNumMaterials(); ++i) { if (UMaterialInstanceDynamic* Mat = Cast<UMaterialInstanceDynamic>(P->GetMaterial(i))) { for (const TCHAR* Lit : { TEXT("WindowGlow"), TEXT("Intensity") }) { float V = 0.f; if (Mat->GetScalarParameterValue(FName(Lit), V)) { Most = FMath::Max(Most, V); } } } } } return Most; };
+		TestEqual(TEXT("Nothing of her shines"), Shines(Her), 0.f); TestTrue(TEXT("The other does"), Shines(Live) > 0.f); TestTrue(TEXT("One with somebody aboard can"), Live->SetCloaked(true));
 	}
 	for (const bool bMission : { false, true })
 	{
