@@ -28,6 +28,8 @@ namespace
 		FVector Offset = FVector::ZeroVector;
 		/** Faces meeting at more than this keep separate normals, so a break reads as an edge; 180 is smooth. */
 		double CreaseDeg = 34.0;
+		double Bedding = 0.0;
+		double Split = 0.0;
 	};
 
 	FShape MakeShape(EGroundRock Kind)
@@ -43,9 +45,18 @@ namespace
 			// The face it came to rest on.
 			S.Cuts.Add({ FVector(0.0, 0.0, -1.0), 0.55 });
 			break;
+		case EGroundRock::Fin:
 		case EGroundRock::Block:
 		{
-			S.Lump = 0.06; S.Grain = 0.01;
+			S.Lump = 0.09; S.Grain = 0.028;
+			S.Bedding = Kind == EGroundRock::Fin ? 0.055 : 0.04;
+			S.Split = Kind == EGroundRock::Fin ? 0.11 : 0.0;
+			if (Kind == EGroundRock::Fin)
+			{
+				S.CreaseDeg = 52.;
+				S.Cuts.Add({ FVector(0.63, -0.22, 0.75).GetSafeNormal(), 0.54 });
+				S.Cuts.Add({ FVector(-0.74, 0.58, 0.34).GetSafeNormal(), 0.62 });
+			}
 			// Three joint sets near square to each other, tipped a few degrees so no face is true to the box.
 			const FQuat Tip(Rng.GetUnitVector(), FMath::DegreesToRadians(Rng.FRandRange(3.f, 9.f)));
 			const FVector Ax[3] = { Tip.RotateVector(FVector::XAxisVector), Tip.RotateVector(FVector::YAxisVector), Tip.RotateVector(FVector::ZAxisVector) };
@@ -58,8 +69,30 @@ namespace
 			for (int32 i = 0; i < 6; ++i) { S.Cuts.Add({ Rng.GetUnitVector(), Rng.FRandRange(0.8f, 0.92f) }); }
 			break;
 		}
+		case EGroundRock::Wedge:
+			S.Lump = 0.17; S.Grain = 0.031; S.CreaseDeg = 26.;
+			S.Cuts.Add({ FVector(0., 0., -1.), 0.53 });
+			S.Cuts.Add({ FVector(0.61, -0.13, 0.78).GetSafeNormal(), 0.37 });
+			S.Cuts.Add({ FVector(-0.95, 0.20, 0.12).GetSafeNormal(), 0.63 });
+			for (int32 I = 0; I < 6; ++I) { S.Cuts.Add({ Rng.GetUnitVector(), Rng.FRandRange(0.66f, 0.94f) }); }
+			break;
+		case EGroundRock::Shingle:
+			S.Lump = 0.19; S.Grain = 0.014; S.CreaseDeg = 90.;
+			S.Cuts.Add({ FVector(0., 0., -1.), 0.62 });
+			break;
+		case EGroundRock::Shelf:
+		case EGroundRock::Flake:
 		case EGroundRock::Slab:
-			S.Lump = 0.08; S.Grain = 0.01;
+			S.Lump = 0.14; S.Grain = 0.023;
+			S.Bedding = Kind == EGroundRock::Shelf ? 0.074 : 0.035;
+			S.Split = Kind == EGroundRock::Shelf ? 0.08 : 0.0;
+			if (Kind == EGroundRock::Shelf)
+			{
+				S.CreaseDeg = 52.;
+				S.Cuts.Add({ FVector(-0.49, 0.18, 0.86).GetSafeNormal(), 0.45 });
+				S.Cuts.Add({ FVector(0.56, 0.49, 0.67).GetSafeNormal(), 0.63 });
+			}
+			if (Kind == EGroundRock::Flake) { S.Cuts.Add({ FVector(-0.4, 0.34, 0.85).GetSafeNormal(), 0.28 }); }
 			S.Cuts.Add({ FVector(0.0, 0.0, 1.0), 0.4 });
 			S.Cuts.Add({ FVector(0.0, 0.0, -1.0), 0.4 });
 			// Broken round the sides, the breaks leaning a little in and out.
@@ -79,18 +112,35 @@ namespace
 	FVector ShapePoint(const FShape& S, const FVector& Dir)
 	{
 		const double R = 1.0 + S.Lump * SlonkTerrain::Fbm(Dir * 1.3 + S.Offset, 3) + S.Lump * 0.35 * SlonkTerrain::Fbm(Dir * 3.1 + S.Offset * 1.7, 2);
-		FVector P = Dir * R;
-		// Twice through, since planing onto one break can lift a point back past one that met it at a sharp angle.
-		for (int32 Pass = 0; Pass < 2; ++Pass)
+		// Intersect each ray with all fracture planes. Keeping vertices on
+		// their original rays prevents folds where three breaks meet.
+		double Radius = R;
+		for (const FCut& Cut : S.Cuts)
 		{
-			for (const FCut& C : S.Cuts)
-			{
-				const double Over = FVector::DotProduct(P, C.N) - C.D;
-				if (Over > 0.0) { P -= C.N * Over; }
-			}
+			const double Facing = FVector::DotProduct(Dir, Cut.N);
+			if (Facing <= 0.) { continue; }
+			const double Limit = Cut.D / Facing;
+			// Round the exposed intersections on weathered outcrops.
+			constexpr double Width = 0.14;
+			const double Blend = S.Split > 0. ? FMath::Max(0., Width - FMath::Abs(Radius - Limit)) : 0.;
+			Radius = FMath::Min(Radius, Limit) - 0.25 * Blend * Blend / Width;
 		}
-		if (S.Grain > 0.0) { P += Dir * (S.Grain * SlonkTerrain::Fbm(Dir * 9.0 + S.Offset * 2.3, 2)); }
-		return P;
+		const FVector P = Dir * Radius;
+		const double Wear = SlonkTerrain::Fbm(P * 4.1 + S.Offset, 3);
+		double Relief = 1. + S.Grain * (Wear + 0.61 * SlonkTerrain::Fbm(P * 12. + S.Offset * 2.3, 2));
+		if (S.Bedding > 0.)
+		{
+			// Preferential wear along weak beds and a near-vertical joint.
+			const double H = P.Z + P.X * 0.09 - P.Y * 0.035 + Wear * 0.054;
+			const double Warp = SlonkTerrain::Fbm(P * 1.7 + S.Offset, 3);
+			const double Seam = FMath::Abs(H - 0.09 + 0.18 * Warp);
+			const double Side = 1. - FMath::SmoothStep(0.61, 0.94, FMath::Abs(Dir.Z));
+			Relief -= S.Bedding * Side * (1. - FMath::SmoothStep(0.02, 0.19, Seam));
+			if (S.Split > 0.) { Relief += 0.18 * Warp + 0.055 * Wear; }
+			const double Joint = FMath::Abs(P.X - 0.16 + 0.18 * P.Z + Wear * 0.085);
+			Relief -= S.Split * FMath::SmoothStep(-0.31, 0.28, H) * (1. - FMath::SmoothStep(0.015, 0.30, Joint));
+		}
+		return P * Relief;
 	}
 
 	/** Unit icosphere with welded vertices, Level times subdivided (1: 42 vertices, 2: 162, 3: 642). */
@@ -165,13 +215,13 @@ UStaticMesh* SlonkGroundRocks::GetMesh(EGroundRock Kind)
 	const FShape Shape = MakeShape((EGroundRock)K);
 	// The box comes from the finest sampling of the shape, so all three LODs fill it alike.
 	TArray<FVector> D0; TArray<FIntVector> T0;
-	Icosphere(3, D0, T0);
+	Icosphere(4, D0, T0);
 	FBox Box(ForceInit);
 	for (const FVector& D : D0) { Box += ShapePoint(Shape, D); }
 	FDynamicMesh3 Lod0, Lod1, Lod2;
 	TArray<FVector> HullPoints;
-	BuildLOD(Lod0, 3, Shape, Box);
-	BuildLOD(Lod1, 2, Shape, Box);
+	BuildLOD(Lod0, 4, Shape, Box);
+	BuildLOD(Lod1, 3, Shape, Box);
 	BuildLOD(Lod2, 1, Shape, Box, &HullPoints);
 
 	FMeshDescription MD0, MD1, MD2;
@@ -190,11 +240,11 @@ UStaticMesh* SlonkGroundRocks::GetMesh(EGroundRock Kind)
 	Mesh->BuildFromMeshDescriptions({ &MD0, &MD1, &MD2 }, Params);
 	if (FStaticMeshRenderData* RD = Mesh->GetRenderData())
 	{
-		// The GPU picks each instance's LOD by its screen size: a 2 m boulder drops to 320 triangles past about
-		// 50 m and to 80 past 200 m.
+		// The GPU picks each instance's LOD by its screen size: a 2 m boulder drops to 1,280 triangles at
+		// middle distances and to 80 farther away.
 		RD->ScreenSize[0].Default = 1.f;
-		RD->ScreenSize[1].Default = 0.12f;
-		RD->ScreenSize[2].Default = 0.035f;
+		RD->ScreenSize[1].Default = 0.075f;
+		RD->ScreenSize[2].Default = 0.018f;
 	}
 	// Convex collision from the coarsest LOD: the crew stand on the rocks and walk into the big ones.
 	Mesh->CreateBodySetup();

@@ -45,7 +45,7 @@ public:
 
 	/** Finest cell the quadtree will go to, cm. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Terrain")
-	float MinCellCm = 25.f;
+	float MinCellCm = 12.5f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Terrain", meta = (ClampMin = "1", ClampMax = "24"))
 	int32 MaxDepth = 22;

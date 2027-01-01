@@ -20,6 +20,13 @@ enum class EGroundRock : uint8
 	Slab,
 	/** Weathered or water-worn: smooth and lumpy. River cobbles, old boulders, regolith on the flats. */
 	Rounded,
+	/** Undercut layers, a split standing rib and a fresh wedge from the same bed. */
+	Shelf,
+	Fin,
+	Wedge,
+	/** Thin spalls and small water-worn, flattened stones. */
+	Flake,
+	Shingle,
 	Count
 };
 

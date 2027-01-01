@@ -1,0 +1,39 @@
+wait 4
+exec showhud
+exec DisableAllScreenMessages
+exec csvprofile start
+wait 1
+spawnplanet mars seed 5 day 24 storms none
+wait 12
+camera chase
+clock 1
+terrain goto dir:0.293036,0.651817,0.699474 400000 sun
+wait 8
+terrain goto dir:0.293036,0.651817,0.699474 700 across
+terrain watch dir:0.293036,0.651817,0.699474 70 18 75 1
+waitterrain 250
+perf begin Surface
+wait 3
+exec shot
+wait 2
+terrain watch dir:0.293036,0.651817,0.699474 16 2.4 95 1
+waitterrain 90
+wait 4
+exec shot
+wait 2
+terrain watch dir:0.293036,0.651817,0.699474 4 1.5 45 0.15
+waitterrain 80
+wait 4
+exec shot
+wait 2
+terrain watch dir:0.293036,0.651817,0.699474 24 3 260 1.3
+waitterrain 90
+wait 4
+exec shot
+wait 2
+perf end
+terrain watch off
+exec csvprofile stop
+perf report OUTPUT/report.json
+wait 3
+quit

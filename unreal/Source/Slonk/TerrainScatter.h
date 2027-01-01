@@ -40,6 +40,8 @@ struct FScatterSettings
 	bool bEnabled = true;
 	/** Scales every class's density: 0 none, 1 as designed. */
 	float Density = 1.f;
+	/** Add exposed beds and the smaller debris shed from them. */
+	bool bDebris = true;
 	/** Worlds with settlements keep the scatter off their streets and lots. */
 	bool bCities = false;
 	/** Who lives there, for where their towns stand (nobody: the Federation's colonists, if bCities). */

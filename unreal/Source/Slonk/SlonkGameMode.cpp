@@ -10,6 +10,7 @@
 #include "DynamicRHI.h"
 #include "RenderTimer.h"
 
+#include "Camera/CameraActor.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/SkyLight.h"
 #include "Components/SkyLightComponent.h"
@@ -1332,11 +1333,13 @@ void ASlonkGameMode::UpdateStarLighting()
 		{
 			// Casters beyond the dynamic shadow distance are culled; the level's 200 m is inside the chase camera's
 			// distance to the hull. On foot the range shrinks so the cascades can resolve a person (see the header).
-			const bool bOnFoot = Pawn->IsA<APersonPawn>();
 			const AStarshipPawn* Craft = Cast<AStarshipPawn>(Pawn);
+			// Ground and wildlife watch share a surface camera while the ship stays possessed.
+			const bool bSurfaceWatch = Craft && Craft->FaunaWatchCamera && PC->GetViewTarget() == Craft->FaunaWatchCamera.Get();
+			const bool bGroundView = Pawn->IsA<APersonPawn>() || bSurfaceWatch;
 			const bool bShuttle = Craft && Craft->IsShuttle();
-			const float WantedDistance = bOnFoot ? OnFootShadowDistanceCm : (bShuttle ? ShuttleShadowDistanceCm : SunShadowDistanceCm);
-			const int32 WantedFar = bOnFoot || bShuttle ? OnFootFarCascades : 0;
+			const float WantedDistance = bGroundView ? OnFootShadowDistanceCm : (bShuttle ? ShuttleShadowDistanceCm : SunShadowDistanceCm);
+			const int32 WantedFar = bGroundView || bShuttle ? OnFootFarCascades : 0;
 			if (!FMath::IsNearlyEqual(LightComp->DynamicShadowDistanceMovableLight, WantedDistance)
 				|| LightComp->FarShadowCascadeCount != WantedFar || !FMath::IsNearlyEqual(LightComp->FarShadowDistance, SunShadowDistanceCm))
 			{

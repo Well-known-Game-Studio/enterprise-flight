@@ -607,6 +607,50 @@ namespace
 	}
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainDebrisTest, "Slonk.Terrain.RocksDebris", SLONK_TEST_FLAGS)
+bool FSlonkTerrainDebrisTest::RunTest(const FString& Parameters)
+{
+	const FPlanetTerrainParams P = MarsLike();
+	FScatterSettings S;
+	int32 Large = 0, Chips = 0, Wedges = 0, Flakes = 0;
+	for (int32 I = 0; I < 12; ++I)
+	{
+		const FVector Dir = Fibonacci(I, 12);
+		for (const double Limit : { 26000., 1150. })
+		{
+			const int32 Depth = DepthFor(P, Limit);
+			int32 Face; int64 X, Y;
+			if (!UPlanetTerrainComponent::ChunkAt(Dir, Depth, Face, X, Y)) { continue; }
+			const FRocks R = Build(P, S, Face, Depth, X, Y);
+			Wedges += R.Xf[(int32)EGroundRock::Wedge].Num();
+			Flakes += R.Xf[(int32)EGroundRock::Flake].Num();
+			for (int32 K = 0; K < SlonkGroundRocks::NumKinds; ++K)
+			{
+				for (const FTransform& T : R.Xf[K])
+				{
+					const double Width = T.GetScale3D().X;
+					if (Width > 4. && (K == (int32)EGroundRock::Fin || K == (int32)EGroundRock::Shelf)) { ++Large; }
+					if (Width < 0.06) { ++Chips; }
+					if (T.ContainsNaN() || T.GetScale3D().GetMin() <= 0.) { AddError(TEXT("Invalid debris transform")); return false; }
+				}
+			}
+			if (I == 3)
+			{
+				const uint32 Hash = UPlanetTerrainComponent::ChunkBuildCrcForTest(P, S, Face, Depth, X, Y);
+				TestEqual(TEXT("Debris rebuild has identical transforms and material data"),
+					UPlanetTerrainComponent::ChunkBuildCrcForTest(P, S, Face, Depth, X, Y), Hash);
+				FScatterSettings Plain = S;
+				Plain.bDebris = false;
+				TestTrue(TEXT("Debris affects the generated chunk"), UPlanetTerrainComponent::ChunkBuildCrcForTest(P, Plain, Face, Depth, X, Y) != Hash);
+			}
+		}
+	}
+	AddInfo(FString::Printf(TEXT("Large outcrops %d, chips %d, wedges %d, flakes %d"), Large, Chips, Wedges, Flakes));
+	TestTrue(TEXT("Dry ground includes both outcrops and gravel"), Large > 0 && Chips > 0);
+	TestTrue(TEXT("Distinct fracture shapes"), Wedges > 0 && Flakes > 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainClimateNeutralTest, "Slonk.Terrain.ClimateNeutral", SLONK_TEST_FLAGS)
 bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 {
@@ -690,7 +734,9 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 #else
 	const uint32 GoldenChunks_[] = { 0x74916790u, 0xadc9d66au, 0xbf3e59fau, 0xe3d47ee5u, 0xc511438du, 0x53728c55u, 0xd09596bdu, 0xa7269e05u };
 #endif
-	const TArray<FGoldenChunk> Chunks = GoldenChunks();
+	// These historical hashes include the original four rock classes.
+	TArray<FGoldenChunk> Chunks = GoldenChunks();
+	for (FGoldenChunk& C : Chunks) { C.S.bDebris = false; }
 	TestEqual(TEXT("the golden chunks"), Chunks.Num(), (int32)UE_ARRAY_COUNT(GoldenChunks_));
 	for (int32 i = 0; i < Chunks.Num() && i < (int32)UE_ARRAY_COUNT(GoldenChunks_); ++i)
 	{
@@ -711,7 +757,8 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 			TestEqual(FString::Printf(TEXT("%s with outcrops at %.0f cm"), W.Name, Levels[L]), CrcField(W.P, 4096, Levels[L]), Expected);
 		}
 	}
-	const TArray<FGoldenChunk> WithRibs = GoldenChunks();
+	TArray<FGoldenChunk> WithRibs = GoldenChunks();
+	for (FGoldenChunk& C : WithRibs) { C.S.bDebris = false; }
 	TestEqual(TEXT("the detailed chunks"), WithRibs.Num(), (int32)UE_ARRAY_COUNT(GoldenChunks_));
 	for (int32 I = 0; I < WithRibs.Num() && I < (int32)UE_ARRAY_COUNT(GoldenChunks_); ++I)
 	{

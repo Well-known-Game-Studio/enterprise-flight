@@ -1279,6 +1279,19 @@ nearFade = 0.0;
     SLONK_LAYER(wG, Soil, float3(0.666, 0.564, 0.429), 3u)
     SLONK_LAYER(wS, Scrub, float3(0.318, 0.275, 0.171), 4u)
     if (wAcc > 0.0) { texMod = mAcc / wAcc; texN = nAcc / wAcc; texOrm = oAcc / wAcc; }
+    // Fine dry scree breaks up the broad baked fissures underfoot. An
+    // integer frequency preserves the planet texture wrap at chunk seams.
+    float rubbleMix = (1.0 - smoothstep(0.10, 0.42, wet)) * (1.0 - snowy)
+        * (1.0 - smoothstep(2400.0, 10500.0, dist)) * (1.0 - cliff) * nearFade;
+    [branch] if (rubbleMix > 0.001)
+    {
+        float3 fineBC, fineN, fineOrm;
+        SlonkLayer(TalusBC, TalusBCSampler, TalusNR, TalusNRSampler, float3(0.462, 0.409, 0.363),
+            p * 5.0, dpx * 5.0, dpy * 5.0, U, Nn, NoisePeriodCm, nearFade, 29u, fineBC, fineN, fineOrm);
+        texMod = lerp(texMod, fineBC, 0.57 * rubbleMix);
+        texN = lerp(texN, fineN * 0.78, 0.68 * rubbleMix);
+        texOrm = lerp(texOrm, fineOrm, 0.64 * rubbleMix);
+    }
     texMod = lerp(texMod, 1.0, snowy); texN *= 1.0 - snowy;
 }
 // Lineae on an icy crust: the band between the ridges is stained brown (hydrated salts and sulphur) and a

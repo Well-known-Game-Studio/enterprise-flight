@@ -7,7 +7,7 @@
 
 namespace
 {
-	enum class EClass : uint8 { Boulder, Stone, Pebble, Tree, Reed, Grass };
+	enum class EClass : uint8 { Outcrop, Boulder, Rubble, Stone, Pebble, Grit, Tree, Reed, Grass };
 	/** A size class: a lattice of candidates, the chunks it rides on, and how big its pieces are. */
 	struct FClass
 	{
@@ -43,9 +43,12 @@ namespace
 	// as it moves: a tree past a couple of kilometres is its far crown, a handful of
 	// triangles (SlonkPlants), so its far levels cost the GPU a fraction of what its cards would.
 	constexpr FClass Classes[] = {
+		{ EClass::Outcrop, 1280., 26000., 360., 940., 0xb4ee123925cbafb1ULL, 1, 0.62 },
 		{ EClass::Boulder, 750.0, 26000.0, 120.0, 420.0, 0x51ed270b2f1c7e3dULL, 1, 0.5 },
+		{ EClass::Rubble, 155., 9200., 19., 149., 0x019dfce79064963bULL, 1, 0.30 },
 		{ EClass::Stone, 220.0, 6500.0, 26.0, 95.0, 0x2545f4914f6cdd1dULL, 0, 1.0 },
 		{ EClass::Pebble, 60.0, 1700.0, 6.0, 22.0, 0x8c4b5bd7d9a1e5f3ULL, 0, 1.0 },
+		{ EClass::Grit, 25., 1220., 2.3, 7.8, 0xeb7a42876e188d55ULL, 0, 1.0 },
 		{ EClass::Tree, 600.0, 31000.0, 700.0, 2200.0, 0x3c6ef372fe94f82bULL, 6, 0.4 },
 		{ EClass::Reed, 110.0, 4000.0, 150.0, 290.0, 0x6c8e9cf570932bd5ULL, 1, 0.35 },
 		{ EClass::Grass, 45.0, 1700.0, 25.0, 60.0, 0xa54ff53a5f1d36f1ULL, 1, 0.5 },
@@ -134,6 +137,11 @@ namespace
 		{ 0.55, 0.95, 0.60, 1.0, 7.0 },		// Block
 		{ 0.16, 0.32, 0.55, 1.0, 5.0 },		// Slab
 		{ 0.45, 0.75, 0.65, 1.0, 10.0 },	// Rounded
+		{ 0.22, 0.48, 0.45, 0.84, 6.0 },	// Shelf
+		{ 0.80, 1.46, 0.42, 0.75, 9.0 },	// Fin
+		{ 0.35, 0.78, 0.48, 0.93, 19.0 },	// Wedge
+		{ 0.12, 0.29, 0.31, 0.74, 8.0 },	// Flake
+		{ 0.22, 0.44, 0.60, 0.96, 8.0 },	// Shingle
 	};
 
 	int32 PickKind(const double (&W)[SlonkGroundRocks::NumKinds], double U)
@@ -878,7 +886,11 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 		const int32 Above = LevelsAbove(G.EdgeCm, Cl.MaxEdgeCm);
 		if (Above > FarLevels) { continue; }
 		const double KeepHere = FMath::Pow(Cl.Keep, (double)Above);
-		const bool bRock = Cl.Kind == EClass::Boulder || Cl.Kind == EClass::Stone || Cl.Kind == EClass::Pebble;
+		const bool bBedrock = Cl.Kind == EClass::Outcrop;
+		const bool bChips = Cl.Kind == EClass::Grit;
+		const bool bDebris = bBedrock || bChips || Cl.Kind == EClass::Rubble;
+		if (bDebris && !S.bDebris) { continue; }
+		const bool bRock = bDebris || Cl.Kind == EClass::Boulder || Cl.Kind == EClass::Stone || Cl.Kind == EClass::Pebble;
 		if (!bRock && !bLiving) { continue; }
 		if (Cl.Kind == EClass::Reed && !bAnyMarsh) { continue; }
 		// The class's lattice level: cells of 2 / 2^L in face coordinates, nested in the chunks of the quadtree.
@@ -909,11 +921,40 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 			double Density = 0.0, MangroveShare = 0.0;
 			// A plant stands on no beach's sand (the material's, as the pixel sees it).
 			if (!bRock) { Sp.Beach = F.BeachAt(Sp); }
+			double Exposure = 0., Strike = 0., Band = 0.;
 			if (bRock)
 			{
+				// Sample in planet coordinates. Across chunk borders the same bed
+				// breaks through, sheds blocks and leaves pockets of bare fines.
+				if (S.bDebris)
+				{
+					const FVector Local = Sp.Up * (R / 5200.) + P.Seed * 4.13;
+					Band = SmoothStep(-0.24, 0.23, SlonkTerrain::Fbm(Local, 3));
+					const double Pockets = SmoothStep(-0.23, 0.26, SlonkTerrain::Fbm(Local * 8.8 + FVector(6., 13., 2.), 3));
+					const double Source = FMath::Max3(Sp.Talus, Sp.WallFoot, FMath::Max(Sp.Rocky, FMath::Max(Air, Dry * Dry * 0.76)));
+					Exposure = Source * (0.15 + 0.85 * Band) * (0.21 + 0.79 * Pockets);
+					if (bBedrock)
+					{
+						Strike = 4.8 * SlonkTerrain::Fbm(Local * 0.32 + FVector(1., 7., 18.), 2);
+					}
+				}
 				// Snow and ice bury all but the biggest.
 				const double Cover = 1.0 - 0.9 * SmoothStep(0.3, 0.8, Sp.Ice);
-				if (Cl.Kind != EClass::Pebble)
+				if (bBedrock)
+				{
+					Density = (0.07 + 0.66 * Band) * Exposure * Cover * (1. - Sp.Cliff)
+						* (1. - FMath::Max(Sp.Bank, Sp.Marsh)) * (1. - Sp.Held);
+				}
+				else if (Cl.Kind == EClass::Rubble)
+				{
+					Density = (0.046 * FMath::Max(Air, Dry) + 0.85 * Exposure + 0.18 * Sp.Bank * (1. - Sp.Marsh)) * Cover;
+				}
+				else if (bChips)
+				{
+					const double Patch = SmoothStep(-0.16, 0.18, SlonkTerrain::Fbm(Sp.Up * (R / 114.) + P.Seed, 2));
+					Density = (0.018 + 0.08 * FMath::Max(Air, Dry) + 0.72 * Exposure + 0.19 * Sp.Bank) * (0.24 + 0.76 * Patch) * (1. - Sp.Ice);
+				}
+				else if (Cl.Kind != EClass::Pebble)
 				{
 					// The patches where the refinement raises its own boulders, so the meshes lie among them.
 					const FVector Q = Sp.Up * (R / SlonkTerrain::RefineStartCm) + P.Seed * 7.3;
@@ -926,8 +967,13 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 				{
 					Density = (0.5 * Sp.Flat * Dry * Dry + 0.45 * Sp.Talus + 0.3 * Sp.Rocky + 0.6 * Sp.Gorge + 0.45 * Air + 0.25 * Sp.WallFoot) * (1.0 - Sp.Ice);
 				}
+				if (S.bDebris && !bDebris)
+				{
+					if (Cl.Kind == EClass::Boulder) { Density += 0.62 * Exposure * Cover; }
+					else { Density *= 0.34 + 1.15 * Band; }
+				}
 				// (And where floods have rolled them out over the level ground, thick in some places and none in the next.)
-				if (P.Cobbles > 0.f && Cl.Kind != EClass::Boulder)
+				if (P.Cobbles > 0.f && !bDebris && Cl.Kind != EClass::Boulder)
 				{
 					const double Strewn = SmoothStep(-0.25, 0.3, SlonkTerrain::Fbm(Sp.Up * (R / 6.0e3) + P.Seed * 5.1, 3));
 					Density = FMath::Max(Density, P.Cobbles * Strewn * Sp.Flat * (1.0 - Sp.Ice));
@@ -972,7 +1018,7 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 				const double Suits = ClearedFor(F.DrawnSlopeAt(Sp), Sp.HeightCm);
 				if (Suits > 0.0 && Draw >= Density * (1.0 - Suits * SlonkCities::ClearingAt(P, ClearCiv, Sp.Up))) { continue; }
 			}
-			if (KeepOut.Keeps(F, Sp, R, !bRock, 200.0)) { continue; }
+			if (KeepOut.Keeps(F, Sp, R, !bRock, bBedrock ? Cl.MaxCm * 0.6 : 200.0)) { continue; }
 			if (Hot.Basins.Num() > 0 && Hot.Bare(Sp.Up, R, !bRock)) { continue; }
 			// Nothing grows or lies in a giant's foot.
 			if (Feet.Num() > 0 && InGiantFoot(Sp.Up)) { continue; }
@@ -987,7 +1033,7 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 				// What it is.
 				const bool bBoulder = Cl.Kind == EClass::Boulder, bPebble = Cl.Kind == EClass::Pebble;
 				const double StrataWall = Sp.WallFoot * P.Strata;
-				double W[SlonkGroundRocks::NumKinds];
+				double W[SlonkGroundRocks::NumKinds] = {};
 				if (bBoulder)
 				{
 					W[0] = 0.55 + 0.3 * Air + 0.2 * Sp.Crater;
@@ -1013,6 +1059,24 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 				if (!P.bRained) { W[(int32)EGroundRock::Rounded] *= 0.2; }
 				// (And ice is soft to roll: a Titan's pebbles are as round as a river's nearly anywhere.)
 				if (P.Cobbles > 0.f) { W[(int32)EGroundRock::Rounded] += 6.0 * P.Cobbles; }
+				if (S.bDebris)
+				{
+					const double Rolled = FMath::Clamp(Sp.Bank + Sp.Wet * Sp.Gorge + P.Cobbles, 0., 1.);
+					W[(int32)EGroundRock::Shingle] = bBoulder ? 0. : 1.9 * Rolled;
+					W[(int32)EGroundRock::Wedge] = (0.25 + 0.57 * Exposure) * (1. - Rolled);
+					W[(int32)EGroundRock::Flake] = (bChips ? 1.25 : 0.17 + 0.4 * P.Strata) * (1. - Rolled);
+					if (bBoulder) { W[(int32)EGroundRock::Shelf] = 0.42 * P.Strata; }
+				}
+				if (bBedrock)
+				{
+					// Whole beds alternate with the roots of fractured blocks.
+					for (double& Weight : W) { Weight = 0.; }
+					W[(int32)EGroundRock::Fin] = 0.14 + 0.17 * P.Strata;
+					W[(int32)EGroundRock::Shelf] = 0.35;
+					W[(int32)EGroundRock::Wedge] = 0.21;
+					W[(int32)EGroundRock::Angular] = 0.17;
+					W[(int32)EGroundRock::Slab] = 0.10;
+				}
 				const int32 Kind = PickKind(W, D.Next());
 				const FProportion& Pr = Proportions[Kind];
 				// Small ones are many: the size leans to the low end of the class. Mountains break off bigger blocks.
@@ -1020,13 +1084,23 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 				if (bBoulder) { Across *= 1.0 + 0.5 * Sp.Rocky + 0.3 * Air * Sp.Crater; }
 				const double Sx = Across, Sy = Across * FMath::Lerp(Pr.YLo, Pr.YHi, D.Next()), Sz = Across * FMath::Lerp(Pr.ZLo, Pr.ZHi, D.Next());
 				// Lying on the ground: mostly along the drawn face, a little toward the vertical, tipped and turned.
-				const FQuat Rot = StandingFrame(Sp, 0.65, Pr.TiltDeg, D);
+				FQuat Rot = StandingFrame(Sp, 0.65, Pr.TiltDeg, D);
+				if (bBedrock)
+				{
+					// Adjacent strata have related bearings. Keep the long axis
+					// close to the contour where the drawn face is steep.
+					const FVector Axis = Rot.GetAxisZ();
+					const FVector Bedding = FVector(FMath::Cos(Strike), FMath::Sin(Strike), 0.35);
+					const FVector Contour = FVector::CrossProduct(Sp.Up, Sp.Nt);
+					const FVector Along = Contour.SizeSquared() > 0.08 ? Contour : Bedding;
+					Rot = FRotationMatrix::MakeFromZX(Axis, Along.RotateAngleAxis(56. * D.Next() - 28., Axis)).ToQuat();
+				}
 				const FVector Z = Rot.GetAxisZ();
 				// Buried a fifth of its height on the flat, more on a slope, where the side that turned less than the
 				// ground would otherwise stand clear of it.
 				const double CosG = FMath::Clamp(FVector::DotProduct(Sp.Nt, Sp.Up), 0.2, 1.0);
 				const double TanG = FMath::Sqrt(1.0 - CosG * CosG) / CosG;
-				const double Bury = FMath::Min(Sz * 0.22 + Sx * 0.5 * FMath::Tan(FMath::Atan(TanG) * 0.35), Sz * 0.6);
+				const double Bury = FMath::Min(Sz * (bBedrock ? 0.39 : 0.22) + Sx * 0.5 * FMath::Tan(FMath::Atan(TanG) * 0.35), Sz * 0.6);
 				const FTransform Xf(Rot, Sp.Pt + Z * (Sz * 0.5 - Bury), FVector(Sx, Sy, Sz) / SlonkGroundRocks::UnitCm);
 				// Its colour: the shader's rock colour, warmed in a canyon; a rock at a wall's foot is a piece of a bed
 				// above it, and the rock material colours the bed by its index as the terrain material does.
@@ -1034,6 +1108,14 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 				const float Warm = (float)(FMath::Clamp(Sp.Canyon * 1.5, 0.0, 1.0) * 0.7);
 				Tint = FMath::Lerp(Tint, Tint * FLinearColor(1.25f, 0.9f, 0.72f), Warm);
 				Tint *= (float)((0.82 + 0.3 * D.Next()) * (1.0 - 0.3 * Sp.Wet * Sp.Gorge) * 0.8);
+				if (S.bDebris)
+				{
+					// Related fragments share the parent mineral colour. A dust
+					// coating on smaller chips picks up the surrounding soil.
+					const float Dust = (float)((bChips || bPebble ? 0.25 : 0.09) * Dry * (1. - Sp.Ice));
+					Tint = FMath::Lerp(Tint, S.Palette.Land2, Dust);
+					Tint *= (float)((0.71 + Band * 0.38) * (0.77 + Seed * 0.50));
+				}
 				// (Not where the world's rock was not laid in beds: its walls are of the one rock, as its stones are.)
 				const bool bBed = P.Strata > 0.f && Sp.Wall > 0.02 && Sp.Stratum > 0.0 && SlonkTerrain::BedsOf(P) > 0.5;
 				const double Layer = bBed ? (double)FMath::Min(FMath::FloorToInt32(Sp.Stratum * 8.0) + FMath::FloorToInt32(D.Next() * 2.99), 7) : -1.0;

@@ -9,7 +9,7 @@ A world is a seed and a set of rules. The same seed makes the same world, to the
 Height is computed in double precision on the CPU, as a function of where you are. There are two stages:
 
 - **Structure**, down to 200 m: continents, ranges, tablelands, canyons, craters. What there is depends on the kind of world. Where no rain has ever worn a world there are blunt highlands under craters of every size, with shields, cones and lapped flows on one that lava makes.
-- **Refinement**, from there down to 25 cm, taken from the structure's own slope: fractured rock on cliffs, talus and boulders beneath them, hummocky soil on the flats.
+- **Refinement** uses the slope of the larger landforms to place fractured rock on cliffs, talus and boulders beneath them and hummocky soil on the flats.
 
 Relief is in proportion. An Earth-size world's highest ranges stand about 7 km. A smaller world, with its weaker gravity, holds up more for its size: relief goes as the square root of the radius, so one half an Earth's size keeps seven tenths of its mountains' height. Canyons go by the same root, 1.6 km deep and 16 km rim to rim on an Earth-size world.
 
@@ -28,7 +28,7 @@ The measurements this was judged by, against maps of real land, are in [research
 
 ## Drawing it
 
-The surface is a cube made round, and each face is a quadtree of mesh chunks that split toward the camera, from six in orbit down to 25 cm cells on the ground. Chunks are built on worker threads, those in view and nearest first. How fast, and what was done about it, is in [perf/terrain-speed.md](perf/terrain-speed.md).
+The surface is a cube made round, and each face is a quadtree of mesh chunks that split toward the camera, starting with six faces in orbit. Near the ground the default split threshold is 12.5 cm per cell. Actual spacing depends on the planet radius, the face location and the depth limit. Chunks are built on worker threads, those in view and nearest first. How fast, and what was done about it, is in [perf/terrain-speed.md](perf/terrain-speed.md).
 
 The sea is part of the same mesh. Within a few kilometres its vertices ride a swell of four Gerstner waves, so the horizon and the ship's shadow move with it. On top of that it is shaded with wind waves at two scales, sand shows through the first metres, and there is foam along the shore and on the crests.
 
@@ -46,11 +46,13 @@ https://github.com/user-attachments/assets/9fcfa463-ebdb-42cd-8770-73718401e19d
 
 https://github.com/user-attachments/assets/49ab1990-8066-4a10-9c2d-077e42233f7e
 
-The ground is strewn with rock to match. Boulders, stones and pebbles are placed over each terrain chunk as it is built, from the chunk's own height grid, so every one sits on the triangles that are drawn, a fifth of its height buried and more on a slope. They come in four shapes cut by procedural breaks (fractured talus, blocks jointed off bedded cliffs, slabs a bed thick, water-worn cobbles), each a mesh with three levels of detail and convex collision, sized, tipped and turned per rock.
+Each chunk places stones directly on its rendered triangles. Exposed shelves and standing fins sit deeper than loose rock. Their orientation follows the hillside contour on steep ground and a shared bedding direction on gentler slopes. Angular fragments, blocks, slabs, wedges, flakes, rounded cobbles and flat shingle fill out the nine rock shapes. Three mesh levels use 5,120, 1,280 and 80 triangles per stone. Collision uses a convex approximation built from the coarsest mesh.
 
-Where they lie follows the fields the ground is painted from: fans of boulders below the cliffs among the ones the refinement raises in the height field, rockfall at the foot of a canyon wall in the colour of the bed it fell from, cobbles along the river in the gorge, ejecta round the craters of the airless moons, pebble pavements on dry flats, few on wet ground, and none under the snow, in the water or on a town's streets.
+The rock field samples the same planet coordinates across chunk boundaries. Broad exposures break up into smaller pockets of rubble, with an additional patch pattern for grit. The smallest chips are 2.3 cm across and exposed beds can span 9.4 m. Banks favour rolled stones. Sand, ice and a crust of salt suppress the scatter. This is a placement model, so a particular chip does not track a parent rock or tumble downhill during play.
 
-Each size class has a lattice of candidates nested in the quadtree, so a rock a coarse chunk carries is carried again, in the same place, by the finer chunks that replace it on the way down; boulders show from about a kilometre, stones from a hundred and fifty, pebbles within thirty-five. The ones big enough to matter are solid round the crew on foot: a low rock is stepped up onto, a big one walked round. `ship terrain rocks` counts them; `ship terrain rocks off` and `ship terrain rocks density <x>` switch and thin them, and `ship terrain rocks check` traces the crew's channel down through the solid ones nearest you. The rock material is built by `tools/planet_materials/ground_rock_material.py`, from the terrain's own cliff texture set laid in centimetres of rock, so a pebble and a boulder have the same grain.
+Each size class has its own nested lattice. When the terrain refines, most large rocks stay in place while finer fragments appear. Nearby stones at least 45 cm across can block the crew on foot. Use `ship terrain rocks` for counts, `ship terrain rocks off` or `ship terrain rocks density <x>` to control coverage, and `ship terrain rocks check` to trace collision near the player.
+
+The [rock material](../tools/planet_materials/ground_rock_material.py) blends two scales of the cliff texture with mineral bands and a darker foot. The [terrain material](../tools/planet_materials/terrain_material.py) mixes fine talus into nearby dry ground. The [Mars](../tools/perf/planet_mars_rocks.txt) and [moon](../tools/perf/planet_moon_rocks.txt) flight scripts each capture four views, including one near eye height. Run either with `tools/perf/mac_planet_flight.py` and its `--script` option against a staged Development build. The surface and wildlife watch cameras use the on-foot shadow range even when you control a ship.
 
 ## Plants
 
