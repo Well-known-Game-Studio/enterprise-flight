@@ -109,7 +109,8 @@ namespace SlonkWatch
 	public:
 		void Look(float Dt, TConstArrayView<FSeen> Seen, const FShip& Ship);
 		/** A hit. Facing -1 has no place (pressure, a scripted hit); By 0 is nobody known; Left is what the shield there has. */
-		void Struck(int32 Facing, uint32 By, float Left, bool bShieldsUp);
+		/** (A blast is something that went up beside us, and nobody's fire.) */
+		void Struck(int32 Facing, uint32 By, float Left, bool bShieldsUp, bool bBlast = false);
 		/** The captain's own order: the watch does not go against it for anything it has already seen. */
 		void CaptainSets(EAlertState Alert);
 		/** There is nobody to be seen, and all the same enough to be going on with (Snare.h): the shields go up, and stay up while it is so. */
@@ -139,7 +140,7 @@ namespace SlonkWatch
 		/** Green by the captain's order; and the order was given with our own guns going, which are then no news. */
 		bool bGreenOrdered = false, bFireKnown = false;
 		// Hits since the last look.
-		bool bStruck = false, bStruckPlaced = false, bStruckBare = false;
+		bool bStruck = false, bStruckPlaced = false, bStruckBare = false, bStruckBlast = false;
 		int32 StruckFacing = -1; uint32 StruckBy = 0; float StruckFor = 0.f;
 		float FacingLeft[4] = { 1.f, 1.f, 1.f, 1.f };
 		/** What has been said of each shield: nothing, that it is low, that it is gone. */
@@ -187,7 +188,7 @@ public:
 	void NoteScan(const AActor* A) { if (A) { Note(A).bScanned = true; } }
 	/** She was hidden and is found: we know what she is, and that she shimmers on her way out of it is no news. */
 	void NoteFound(const AActor* A) { if (A) { FNote& N = Note(A); N.bScanned = N.bFound = true; Watch.ExpectRipple(); } }
-	void Struck(int32 Facing, const AActor* By, float Left, bool bShieldsUp);
+	void Struck(int32 Facing, const AActor* By, float Left, bool bShieldsUp, bool bBlast = false);
 	void CaptainSets(EAlertState Alert) { Watch.CaptainSets(Alert); }
 	void Uneasy(bool bNow) { Watch.Uneasy(bNow); }
 

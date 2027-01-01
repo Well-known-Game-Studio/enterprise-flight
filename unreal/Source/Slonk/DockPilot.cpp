@@ -145,9 +145,9 @@ bool UDockPilotComponent::IsWithinDoors() const
 }
 void UDockPilotComponent::TakeUpCourse()
 {
-	AStarshipPawn* S = Ship(); const int32 Mode = ThenMode; const double Km = ThenKm; const float Seconds = ThenSeconds, Warp = ThenWarp; const TWeakObjectPtr<AActor> For = ThenFor; Done(); DropCourse(); S->Movement->SetThrottle(0.0); if (Mode == 0) { return; }
+	AStarshipPawn* S = Ship(); const int32 Mode = ThenMode; const double Km = ThenKm; const float Seconds = ThenSeconds, Warp = ThenWarp; const TWeakObjectPtr<AActor> For = ThenFor; const bool bByKind = S->StandsOffByKind(); Done(); DropCourse(); S->Movement->SetThrottle(0.0); if (Mode == 0) { return; }
 	// (For somewhere else by now, it is another leg.)
-	AStarshipHUD* H = S->PlayerHUD(); if (H && H->NavTarget != For) { S->ToggleAutopilot(); } else { S->SetAutopilot(Mode, Km, Seconds); }
+	AStarshipHUD* H = S->PlayerHUD(); if (H && H->NavTarget != For) { S->ToggleAutopilot(); } else { S->SetAutopilot(Mode, Km, Seconds); S->StandOffByKind(bByKind && Mode == 2); }
 	if (Warp >= 1.f && S->AutopilotState == 1) { S->SetAutopilotCruise(Warp); }
 }
 

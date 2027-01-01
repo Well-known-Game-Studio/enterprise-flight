@@ -48,7 +48,7 @@ At the bottom right is the corner display: the map, and a tab for each station.
 | Tactical | the condition, the shields and each side of them (reinforce), phasers and torpedoes, and who is about (lock on) |
 | Systems | each system as it is (repair first) and its share of power (give it more) |
 | Comms | who is in hail; with the channel open, what was said and what can be said, how likely it is to be taken well, and "Close" |
-| Science | the sweep, a probe, and what there is to scan |
+| Science | the sweep, a search for what is on no chart, a probe, and what there is to scan |
 | Mission | what we are about and where (lay in a course), the board and the messages |
 
 It is drawn like the ship's own screens; the settings have it in words only. Point at a thing on it and the foot says what a click does, or why it can not be done now.

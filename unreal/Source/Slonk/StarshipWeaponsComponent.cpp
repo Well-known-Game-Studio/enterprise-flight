@@ -7,6 +7,7 @@
 #include "ShipSystemsComponent.h"
 #include "SpaceVessel.h"
 #include "ScienceScannerComponent.h"
+#include "ReadingsComponent.h"
 #include "StarshipPawn.h"
 
 #include "CollisionQueryParams.h"
@@ -447,12 +448,14 @@ AActor* UStarshipWeaponsComponent::NextAfter(const AActor* From) const
 	const FVector ShipLoc = Owner->GetActorLocation();
 	const FVector Forward = Owner->GetActorForwardVector();
 
+	const UReadingsComponent* Finds = UReadingsComponent::Of(this);   // (a wreck or a rock that we have found is nobody to fight: whoever wants it says so)
+
 	struct FCandidate { AActor* Actor; double Score; };
 	TArray<FCandidate> Candidates;
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
 		AActor* A = *It;
-		if (A == Owner || !IsValid(A) || !A->ActorHasTag(ASpaceTarget::TargetableTag) || !SlonkCloak::CanTrack(A) || Side.Contains(A))
+		if (A == Owner || !IsValid(A) || !A->ActorHasTag(ASpaceTarget::TargetableTag) || !SlonkCloak::CanTrack(A) || Side.Contains(A) || (Finds && Finds->Find(A)))
 		{
 			continue;
 		}
@@ -527,12 +530,13 @@ AActor* UStarshipWeaponsComponent::Nearest() const
 	}
 	const TArray<AActor*> Side = UFleetCompanyComponent::SideOf(Owner);
 	const FVector ShipLoc = Owner->GetActorLocation();
+	const UReadingsComponent* Finds = UReadingsComponent::Of(this);
 	AActor* Best = nullptr;
 	double BestDist = TargetScanRange;
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
 		AActor* A = *It;
-		if (A == Owner || !IsValid(A) || !A->ActorHasTag(ASpaceTarget::TargetableTag) || !SlonkCloak::CanTrack(A) || Side.Contains(A))
+		if (A == Owner || !IsValid(A) || !A->ActorHasTag(ASpaceTarget::TargetableTag) || !SlonkCloak::CanTrack(A) || Side.Contains(A) || (Finds && Finds->Find(A)))
 		{
 			continue;
 		}

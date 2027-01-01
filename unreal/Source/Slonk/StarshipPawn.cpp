@@ -64,6 +64,7 @@
 #include "ShipConduct.h"
 #include "FleetCompany.h"
 #include "SnareComponent.h"
+#include "ReadingsComponent.h"
 #include "HailPanel.h"
 #include "SpaceTraffic.h"
 #include "Standing.h"
@@ -168,6 +169,7 @@ AStarshipPawn::AStarshipPawn()
 	Company = CreateDefaultSubobject<UFleetCompanyComponent>(TEXT("Company"));
 	DockPilot = CreateDefaultSubobject<UDockPilotComponent>(TEXT("DockPilot"));
 	Snares = CreateDefaultSubobject<USnareComponent>(TEXT("Snares"));
+	Readings = CreateDefaultSubobject<UReadingsComponent>(TEXT("Readings"));
 
 	// Chase camera on a spring arm. Location lag is deliberately off: at impulse speeds the lag
 	// distance would already be kilometres; rotation lag gives the weighty feel instead.
@@ -1568,7 +1570,7 @@ void AStarshipPawn::TakeHit(float Applied, const FDamageEvent& DamageEvent, AAct
 		LastPenetration.Drive = UHullScarComponent::DriveAt(this, LastPenetration.LocalPoint);
 		UHullScarComponent::Strike(ShipMesh, Source, Path, Applied - Absorbed, bBlast, &DamageEvent);
 	}
-	if (Watch) { Watch->Struck(Struck, DamageCauser, Struck >= 0 ? ShieldFacing[Struck] / FMath::Max(ShieldFacingMax[Struck], 1.f) : 1.f, ShieldUp > 0.5f); }
+	if (Watch) { Watch->Struck(Struck, DamageCauser, Struck >= 0 ? ShieldFacing[Struck] / FMath::Max(ShieldFacingMax[Struck], 1.f) : 1.f, ShieldUp > 0.5f, bBlast && !DamageCauser); }
 	if (Systems)
 	{
 		if (bLocated)
@@ -5069,6 +5071,15 @@ void AStarshipPawn::ProcessDebugCommand()
 		}
 		UE_LOG(LogTemp, Log, TEXT("snare: %s; stage %d, %.0f s, suspicion %.2f, %.0f s since there was enough to go by. %s"), Snares->IsOn() ? TEXT("on") : TEXT("none"), (int32)Snares->Get().GetStage(), Snares->Get().GetAge(), Snares->Get().Suspicion(), Snares->Get().SinceFirst(), *Snares->Text());
 	}
+	else if (Op == TEXT("readings") && Readings)
+	{
+		// readings <probe|spy|wreck|rock|ground|ghost> [seed]: one is found near us at once. Or readings search; readings off, to have them thought of
+		// again; readings reset, as if we had never found any; and with nothing after it, what there is.
+		static const TCHAR* Kinds[] = { TEXT("probe"), TEXT("spy"), TEXT("wreck"), TEXT("rock"), TEXT("ground"), TEXT("ghost") }; const FString What = ArgStr(1);
+		if (What == TEXT("off") || What == TEXT("reset")) { if (UReadingsSubsystem* Mind = What == TEXT("reset") ? UReadingsSubsystem::Get(this) : nullptr) { Mind->Reset(); } Readings->Clear(); } else if (What == TEXT("search")) { Readings->Begin(UReadingsComponent::EWork::Search, nullptr); }
+		for (int32 i = 0; i < (int32)UE_ARRAY_COUNT(Kinds); ++i) { if (What == Kinds[i] && !Readings->Force((SlonkReadings::EKind)i, ArgStr(2).IsEmpty() ? FMath::Rand() : FCString::Atoi(*ArgStr(2)))) { ScreenMessage(TEXT("readings: there is no place for one here"), FColor::Orange); } }
+		for (const UReadingsComponent::FHeld& H : Readings->GetAll()) { UE_LOG(LogTemp, Log, TEXT("readings: %s (%s) by %s, state %d, end %d, %.0f km from us"), *SlonkReadings::NameOf(H.T), *H.T.Key, H.World.IsValid() ? *H.World->GetDisplayName() : TEXT("nothing"), (int32)H.State, (int32)H.End, H.It.IsValid() ? FVector::Dist(H.It->GetActorLocation(), GetActorLocation()) / 1.0e5 : -1.0); }
+	}
 	else if (Op == TEXT("probe")) { if (USnareComponent* S = USnareComponent::Of(this)) { S->SendProbe(); } }
 	else if (Op == TEXT("hail"))
 	{
@@ -7001,8 +7012,16 @@ void AStarshipPawn::ToggleAutopilot()
 	}
 	else
 	{
-		SetAutopilot(2, FMath::Max(5.0e5, O.RadiusCm * 2.0) / 1.0e5, 0.5f);
+		SetAutopilot(2, ImpulseStandoffKm(O), 0.5f); bStandoffByKind = AutopilotState == 2 || (DockPilot && DockPilot->HasCourse());
 	}
+}
+
+double AStarshipPawn::ImpulseStandoffKm(const FNavObject& O) const
+{
+	// (To a probe, which is a few metres of it, as near as there is anything to be seen of it. What it is has to be known.)
+	const UReadingsComponent::FHeld* Found = UReadingsComponent::FindIn(this, O.Actor);
+	const bool bSmall = Found && Found->State >= SlonkReadings::EState::MadeOut && O.Actor->IsA<ASpaceVessel>() && O.RadiusCm < 5.0e3;
+	return bSmall ? 0.6 : FMath::Max(5.0e5, O.RadiusCm * 2.0) / 1.0e5;
 }
 
 void AStarshipPawn::TickHarbour(float DeltaTime)
@@ -7203,7 +7222,7 @@ void AStarshipPawn::TickComeAbout(float DeltaTime)
 
 void AStarshipPawn::SetAutopilot(int32 Mode, double StandoffKm, float Seconds)
 {
-	if (DockPilot && DockPilot->HoldsCourse(Mode, StandoffKm, Seconds)) { return; }
+	bStandoffByKind = false; if (DockPilot && DockPilot->HoldsCourse(Mode, StandoffKm, Seconds)) { return; }
 	// (A leg that has had the drive engaged, called off there or on the approach after it: the throttle stands at what brings her in to the
 	// target, and nothing would now end that. One on impulse all the way is a helmsman's to take over as she goes.)
 	if (Mode == 0 && bAutopilotWasAtWarp && Movement) { Movement->SetThrottle(0.0); }
@@ -7217,7 +7236,7 @@ void AStarshipPawn::SetAutopilot(int32 Mode, double StandoffKm, float Seconds)
 		AStarshipHUD* H = PlayerHUD(); FNavObject O;
 		if (H && H->GetNavTargetInfo(O)) { bAutopilotWasAtWarp = WarpDrive->GetState() != EWarpState::Charging; WarpDrive->DisengageWarp(); }
 	}
-	AutopilotStandoffCm = StandoffKm * 1.0e5;
+	AutopilotStandoffCm = StandoffKm * 1.0e5; bLegForFind = false;
 	AutopilotSeconds = FMath::Max(Seconds, 0.5f);
 	bAutopilotWarpEngaged = false; bAutopilotDropped = false;
 	AutopilotCruiseFactor = 0.f; AutopilotScale0 = 0.f;
@@ -7237,6 +7256,12 @@ void AStarshipPawn::SetAutopilot(int32 Mode, double StandoffKm, float Seconds)
 	UE_LOG(LogTemp, Log, TEXT("autopilot %d standoff %.0f km over %.1f s"), Mode, StandoffKm, Seconds);
 }
 
+void AStarshipPawn::EndLeg()
+{
+	if (AutopilotState == 0) { return; }
+	SetAutopilot(0, 0.0, 0.f); if (WarpDrive && WarpDrive->IsWarpEngaged()) { WarpDrive->DisengageWarp(); } if (Movement) { Movement->SetThrottle(0.0); }
+}
+
 void AStarshipPawn::TickAutopilot(float DeltaTime)
 {
 	NavDistanceKm = -1.f; bAutopilotClimb = false;
@@ -7244,9 +7269,11 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 	FNavObject O;
 	if (!H || !H->GetNavTargetInfo(O))
 	{
-		if (AutopilotState != 0) { SetAutopilot(0, 0.0, 0.f); }
+		// (With nothing there any more there is nowhere to go.)
+		if (AutopilotState != 0) { if (bLegForFind) { EndLeg(); } else { SetAutopilot(0, 0.0, 0.f); } }
 		return;
 	}
+	bLegForFind = O.Kind == ENavObjectKind::Reading;
 	const FVector Here = GetActorLocation();
 	const FVector Rel = O.Location - Here;
 	const double Dist = Rel.Size();
@@ -7280,6 +7307,18 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 	for (TActorIterator<APlanetBody> It(GetWorld()); It; ++It) { Test(*It, It->GetRadiusCm()); }
 	for (TActorIterator<AStarBody> It(GetWorld()); It; ++It) { Test(*It, It->GetRadiusCm()); }
 	for (TActorIterator<AGlassWorld> It(GetWorld()); It; ++It) { Test(*It, AGlassWorld::WallCm); }
+	// (And a rock that is some kilometres across, with room for her own length besides: from where she lies by one, the way to the next
+	// place is as often as not through it. Nothing brakes her before it, as a world does; and there may be something close behind it, or
+	// beside it, that she is to go to: then it is in the way as far as to where she stops, and she passes it as near as that lies to it.)
+	const double ToStop = FMath::Max(Dist - AutopilotStandoffCm, 0.0);
+	struct FRock { FVector At; double Rad, Clear; }; TArray<FRock, TInlineAllocator<8>> Rocks;
+	for (TActorIterator<ASpaceTarget> It(GetWorld()); It; ++It)
+	{
+		if (It->Radius < 1.0e5f || It->Health <= 0.f || *It == O.Actor || It->IsA<AGlassWorld>()) { continue; }
+		const double Rad = It->Radius + 1.0e5; const FVector Cc = It->GetActorLocation();
+		const double Clear = FMath::Min(Rad * 1.3, FMath::Max(It->Radius + 3.0e4, FVector::Dist(O.Location, Cc) * 0.9)), Tt = FMath::Min(FVector::DotProduct(Cc - Here, D), ToStop);
+		Rocks.Add({ Cc, Rad * 1.2, Clear }); if (Tt > 1.0 && FVector::Dist(Here + D * Tt, Cc) < Clear && Tt < BlockT) { Block = *It; BlockC = Cc; BlockR = Rad; BlockT = Tt; }
+	}
 	FVector Aim = D, Goal = O.Location;
 	bool bClimb = false;
 	if (Block)
@@ -7347,8 +7386,10 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 		if (bOwnDrop || Dist < AutopilotStandoffCm + DropCoverCm) { AutopilotState = 2; AutopilotSeconds = ApproachEase; }
 	}
 	// An impulse leg already at its standoff is done, whatever stands nearby: within a per cent of the standoff (or
-	// a kilometre), since the ease-in approaches it asymptotically.
-	if (AutopilotState == 2 && Dist - AutopilotStandoffCm <= FMath::Max(1.0e5, AutopilotStandoffCm * 0.01))
+	// a kilometre, or a fifth of one that is less than five), since the ease-in approaches it asymptotically. (Nobody gets to where there
+	// is no standoff at all.)
+	if (AutopilotState == 2 && bStandoffByKind) { AutopilotStandoffCm = ImpulseStandoffKm(O) * 1.0e5; }
+	if (AutopilotState == 2 && Dist - AutopilotStandoffCm <= FMath::Max(AutopilotStandoffCm > 0.0 ? FMath::Min(1.0e5, AutopilotStandoffCm * 0.2) : 1.0e5, AutopilotStandoffCm * 0.01))
 	{
 		Movement->SetThrottle(0.0);
 		SetAutopilot(0, 0.0, 0.f);
@@ -7431,6 +7472,23 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 	const double After = FMath::Max(FVector::DotProduct(WayOf(O.Actor), D), 0.0) * FMath::Max(FMath::Cos(FMath::DegreesToRadians(Off)), 0.0);
 	SetApproach(After + UStarshipMovementComponent::ImpulseLegSpeed(Dist - AutopilotStandoffCm, FVector::Dist(Goal, Here), Off, FMath::Min(Movement->MaxPitchRate, Movement->MaxYawRate) / Scale, Step,
 		Movement->ImpulseAcceleration, Movement->FullImpulseSpeed, AutopilotSeconds));
+	// (With a rock in the way that her nose has to go round to it, she turns first: she would be at it before she is past it. And while it
+	// is on the rock itself, which from far off is but a degree or two of the sky.)
+	const FVector Nose = GetActorForwardVector(), Turn = FVector::CrossProduct(Nose, Aim).GetSafeNormal();
+	for (const FRock& Rock : Rocks)
+	{
+		const FVector To = Rock.At - Here; const double Far = To.Size(), Along = FMath::Min(FVector::DotProduct(To, Nose), ToStop); if (Far < 1.0) { continue; }
+		bool bOn = Along > 1.0 && FVector::Dist(Nose * Along, To) < Rock.Clear * 0.95;
+		if (!bOn && Off > 3.0 && Far < 1.0e8)
+		{
+			// (How far off the arc that her nose goes by the middle of it lies, against how big it is from here.)
+			const FVector U = To / Far, On = (U - Turn * FVector::DotProduct(U, Turn)).GetSafeNormal();
+			const bool bWithin = !Turn.IsNearlyZero() && FVector::DotProduct(FVector::CrossProduct(Nose, On), Turn) >= 0.0 && FVector::DotProduct(FVector::CrossProduct(On, Aim), Turn) >= 0.0;
+			const double Least = bWithin ? FVector::DotProduct(U, On) : FMath::Max(FVector::DotProduct(U, Nose), FVector::DotProduct(U, Aim));
+			bOn = FMath::Acos(FMath::Clamp(Least, -1.0, 1.0)) < FMath::Asin(FMath::Min(Rock.Rad / Far, 1.0));
+		}
+		if (bOn) { Movement->SetThrottle(0.0); break; }
+	}
 }
 
 void AStarshipPawn::JumpToActor(AActor* Target, double TargetRadiusCm, float StandoffRadii)

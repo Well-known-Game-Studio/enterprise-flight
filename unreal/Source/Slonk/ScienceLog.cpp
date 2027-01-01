@@ -42,6 +42,7 @@ const TCHAR* UScienceLogSubsystem::KindName(EScanKind Kind)
 	case EScanKind::Nebula: return TEXT("Nebula");
 	case EScanKind::Surface: return TEXT("Surface");
 	case EScanKind::Reward: return TEXT("Mission");
+	case EScanKind::Find: return TEXT("Find");
 	}
 	return TEXT("?");
 }
@@ -59,7 +60,7 @@ int32 UScienceLogSubsystem::BasePoints(EScanKind Kind)
 	case EScanKind::Belt: return 90;
 	case EScanKind::Nebula: return 200;
 	case EScanKind::Surface: return 180;
-	case EScanKind::Reward: return 0;
+	case EScanKind::Reward: case EScanKind::Find: return 0;
 	}
 	return 0;
 }
@@ -80,9 +81,10 @@ int32 UScienceLogSubsystem::Add(FScanRecord& Record)
 {
 	if (FScanRecord* Old = Records.FindByPredicate([&Record](const FScanRecord& R) { return R.Key == Record.Key; }))
 	{
-		// Keep the original discovery and score, but refresh ship condition on a rescan.
-		if (Old->Kind == Record.Kind && (Record.Kind == EScanKind::Ship || Record.Kind == EScanKind::Hostile)
-			&& Old->Facts != Record.Facts)
+		// Keep the original discovery and score, but refresh ship condition on a rescan. (Of a find, what an open look has to add to a
+		// quiet one; and not the other way about.)
+		if (Old->Kind == Record.Kind && Old->Facts != Record.Facts && (Record.Kind == EScanKind::Ship || Record.Kind == EScanKind::Hostile
+			|| (Record.Kind == EScanKind::Find && Record.Facts.Num() >= Old->Facts.Num())))
 		{
 			Old->Facts = Record.Facts;
 			Save();
@@ -91,8 +93,8 @@ int32 UScienceLogSubsystem::Add(FScanRecord& Record)
 		Record.Discovery = Old->Discovery;
 		return 0;
 	}
-	Record.Points = BasePoints(Record.Kind);
-	const bool bFirstOfKind = !Records.ContainsByPredicate([&Record](const FScanRecord& R) { return R.Kind == Record.Kind && R.Label != SurveyLabel; });
+	if (Record.Kind != EScanKind::Find) { Record.Points = BasePoints(Record.Kind); }
+	const bool bFirstOfKind = !Records.ContainsByPredicate([&Record](const FScanRecord& R) { return R.Kind == Record.Kind && R.Label != SurveyLabel && !R.Key.StartsWith(TEXT("reading/")); });   // (what was done about one is no scan of it)
 	if (bFirstOfKind)
 	{
 		Record.Bonus += FirstOfKindBonus;
@@ -105,11 +107,11 @@ int32 UScienceLogSubsystem::Add(FScanRecord& Record)
 	return Record.Total();
 }
 
-int32 UScienceLogSubsystem::AddReward(const FString& Key, const FString& System, const FString& Label, int32 Points, const FString& Note)
+int32 UScienceLogSubsystem::AddReward(const FString& Key, const FString& System, const FString& Label, int32 Points, const FString& Note, EScanKind Kind)
 {
 	if (Points <= 0 || Find(Key)) { return 0; }
 	FScanRecord R;
-	R.Key = Key; R.System = System; R.Label = Label; R.Kind = EScanKind::Reward;
+	R.Key = Key; R.System = System; R.Label = Label; R.Kind = Kind;
 	R.Points = Points; R.Discovery = Note;
 	R.When = FDateTime::UtcNow();
 	Records.Add(R);

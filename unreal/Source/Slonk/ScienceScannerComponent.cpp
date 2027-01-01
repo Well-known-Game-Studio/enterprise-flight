@@ -1,6 +1,8 @@
 // Slonk - science sensors.
 
 #include "ScienceScannerComponent.h"
+#include "ReadingsComponent.h"
+#include "SpaceTarget.h"
 #include "CloakContact.h"
 #include "ContactWatch.h"
 #include "VesselDesign.h"
@@ -104,8 +106,8 @@ namespace
 UScienceScannerComponent::UScienceScannerComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
-	// Star, Planet, Moon, Station, Ship, Hostile, Belt, Nebula, Surface.
-	SecondsByKind = { 15.f, 12.f, 8.f, 6.f, 5.f, 5.f, 8.f, 12.f, 10.f };
+	// Star, Planet, Moon, Station, Ship, Hostile, Belt, Nebula, Surface; (a mission's reward is no scan); what was on no chart.
+	SecondsByKind = { 15.f, 12.f, 8.f, 6.f, 5.f, 5.f, 8.f, 12.f, 10.f, 1.f, 8.f };
 }
 
 float UScienceScannerComponent::Duration() const
@@ -124,6 +126,7 @@ float UScienceScannerComponent::Roll(const FString& Key, int32 Salt)
 bool UScienceScannerComponent::ClassifyTarget(const AActor* Actor, EScanKind& OutKind)
 {
 	if (!Actor) { return false; }
+	if (const ASpaceVessel* V = Cast<ASpaceVessel>(Actor); (V && V->bReading) || Actor->IsA<AReadingMark>() || (Actor->IsA<ASpaceTarget>() && UReadingsComponent::FindIn(Actor, Actor))) { OutKind = EScanKind::Find; return true; }
 	if (const APlanetBody* P = Cast<APlanetBody>(Actor)) { OutKind = P->IsMoon() ? EScanKind::Moon : EScanKind::Planet; return true; }
 	if (Actor->IsA<AStarBody>()) { OutKind = EScanKind::Star; return true; }
 	if (Actor->IsA<ABorgCube>()) { OutKind = EScanKind::Hostile; return true; }
@@ -145,6 +148,9 @@ FString UScienceScannerComponent::SystemNameAt(const UWorld* World, const FVecto
 
 FString UScienceScannerComponent::KeyFor(const AActor* Actor, const FString& Label)
 {
+	// (What was on no chart is known by where it was found: it is called one thing today and another tomorrow.)
+	// (One that was put there by hand, for a film, has no place of its own.)
+	if (const UReadingsComponent::FHeld* H = UReadingsComponent::FindIn(Actor, Actor)) { return TEXT("find/") + (H->T.Key.IsEmpty() ? FString::Printf(TEXT("laid:%d:%d"), (int32)H->T.Kind, H->T.Seed) : H->T.Key); }
 	return UScienceLogSubsystem::MakeKey(SystemNameAt(Actor->GetWorld(), Actor->GetActorLocation()), Label);
 }
 
@@ -211,6 +217,13 @@ bool UScienceScannerComponent::InRange(const AActor* Actor, EScanKind K, double&
 		const ANebula* N = CastChecked<ANebula>(Actor);
 		OutDistCm = To.Size();
 		OutRangeCm = NebulaRangeRadii * N->GetRadiusCm();
+		break;
+	}
+	case EScanKind::Find:
+	{
+		const UReadingsComponent::FHeld* H = UReadingsComponent::FindIn(Actor, Actor);
+		OutDistCm = To.Size() - (H ? UReadingsComponent::SizeOf(*H) : 0.0);
+		OutRangeCm = SlonkReadings::ScanCm;
 		break;
 	}
 	default:
@@ -289,10 +302,10 @@ bool UScienceScannerComponent::BeginScan(AActor* NewTarget, const FString& Label
 	{
 		if (Ship->WarpDrive && Ship->WarpDrive->IsWarpEngaged()) { OutReason = TEXT("sensors are blind at warp"); return false; }
 	}
-	const bool bShip = NewTarget->IsA<AProceduralStarship>();
+	const bool bShip = K != EScanKind::Find && NewTarget->IsA<AProceduralStarship>();
 	if (bInQuiet && bShip && Dist < QuietCm) { OutReason = FString::Printf(TEXT("from so near she would notice: it wants %s between us"), *Km(QuietCm)); return false; }
 	// (Nobody else is there to notice anything.)
-	bQuiet = bInQuiet && bShip; bToldJammed = bForShields = false;
+	bQuiet = bInQuiet && (bShip || K == EScanKind::Find); bToldJammed = bForShields = false;
 	Target = NewTarget;
 	Kind = K;
 	TargetLabel = Label;
@@ -389,7 +402,7 @@ void UScienceScannerComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 			Status = TEXT("bring the target ahead");
 			return;
 		}
-		if (bQuiet && Dist < QuietCm * 0.8) { Finish(TEXT("we're too near her to be quiet about it: the scan is stopped")); return; }
+		if (bQuiet && Kind != EScanKind::Find && Dist < QuietCm * 0.8) { Finish(TEXT("we're too near her to be quiet about it: the scan is stopped")); return; }
 		State = EScanState::Scanning;
 		Status = TEXT("scanning");
 	}
@@ -420,6 +433,7 @@ void UScienceScannerComponent::Complete()
 	// (From a shuttle as well: it is the Enterprise's board that says who is who.)
 	if (UContactWatchComponent* Watch = T ? UContactWatchComponent::Of(this) : nullptr) { Watch->NoteScan(T); }
 	if (!Ship || !T) { Finish(TEXT("scan failed")); return; }
+	if (Kind == EScanKind::Find) { CompleteFind(*Ship, *T); return; }
 	// Tactical data is local to the observing ship. It does not rely on
 	// a matching display name in the persistent science catalog.
 	auto* Vessel = Cast<ASpaceVessel>(T);
@@ -503,6 +517,20 @@ void UScienceScannerComponent::Complete()
 	}
 	UE_LOG(LogTemp, Log, TEXT("Science: %s"), *FString::Join(Lines, TEXT(" | ")));
 
+	Rest();
+}
+
+void UScienceScannerComponent::CompleteFind(AStarshipPawn& Ship, AActor& It)
+{
+	UGameInstance* GI = GetWorld() ? GetWorld()->GetGameInstance() : nullptr; UScienceLogSubsystem* Log = GI ? GI->GetSubsystem<UScienceLogSubsystem>() : UScienceLogSubsystem::StandIn.Get(); UReadingsComponent* Found = UReadingsComponent::Of(this);
+	FScanRecord R; R.System = SystemNameAt(GetWorld(), It.GetActorLocation()); const bool bOpen = !bQuiet;
+	if (!Found || !Found->Scanned(It, bOpen, R) || R.Label.IsEmpty()) { Rest(); return; }
+	TargetLabel = R.Label;
+	// (A glance at it takes nothing away from what was learned with everything we have.)
+	const bool bRepeat = Log && Log->IsScanned(R.Key); const int32 Earned = Log && (bOpen || !bRepeat) ? Log->Add(R) : 0;
+	if (UCrewRosterSubsystem* Crew = GI ? GI->GetSubsystem<UCrewRosterSubsystem>() : nullptr) { Crew->NoteScan(R.Label, Earned, !bRepeat); }
+	TArray<FString> Lines; Lines.Add(bRepeat || !Log ? FString::Printf(TEXT("%s: already catalogued, readings refreshed"), *R.Label) : FString::Printf(TEXT("%s catalogued: +%d science  (%d total, %s)"), *R.Label, Earned, Log->TotalPoints(), *Log->RatingTitle())); Lines.Append(R.Facts);
+	USlonkUIRoot::Message(&Ship, FString::Join(Lines, TEXT("\n")), FColor::Cyan, 12.f, TEXT("Science")); UE_LOG(LogTemp, Log, TEXT("Science: %s"), *FString::Join(Lines, TEXT(" | ")));
 	Rest();
 }
 

@@ -278,6 +278,10 @@ bool FSlonkWatchHits::RunTest(const FString&)
 	G.Ship.bFiring = false; G.Run(FireSeconds + 5.f); G.Ship.bFiring = true; G.Step();
 	TestEqual(TEXT("and not when we begin again"), G.Raised, 2);
 
+	// What goes up beside us is nobody's fire, and nobody is looked for; but fired on besides, somebody is.
+	FBridge Up; Up.Watch.Struck(0, 0, 1.f, false, true); Up.Run(3.f); TestTrue(TEXT("A blast"), Up.Count(TEXT("We're hit forward, with the shields down. Yellow alert")) == 1 && Up.Count(TEXT("who's firing")) == 0 && Up.Raised == 1);
+	FBridge Both; Both.Watch.Struck(0, 0, 1.f, false, true); Both.Watch.Struck(0, 0, 1.f, false); Both.Run(3.f); TestEqual(TEXT("And a shot"), Both.Count(TEXT("can't see who's firing")), 1);
+
 	// The captain about the ship is sent for.
 	FBridge F; F.Ship.bCaptainAway = true; F.Watch.Struck(0, 0, 1.f, false); F.Run(3.f);
 	TestEqual(TEXT("The captain is sent for"), F.Count(TEXT("Captain to the bridge")), 1);

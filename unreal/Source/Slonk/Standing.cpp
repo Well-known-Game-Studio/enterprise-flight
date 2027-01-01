@@ -214,6 +214,12 @@ FPowerRegard& UStandingSubsystem::Power(FName Key)
 	return P;
 }
 
+void UStandingSubsystem::Nudge(SlonkPowers::EPower Who, float By)
+{
+	const FName Key = SlonkPowers::KeyOf(Who); if (Key.IsNone() || By == 0.f) { return; }
+	FPowerRegard& P = Power(Key); P.Regard = FMath::Clamp(P.Regard + By, -1.f, 1.f); Save();
+}
+
 const FShipMemory* UStandingSubsystem::Remembers(const FString& Name) const { return Name.IsEmpty() ? nullptr : Ships.FindByPredicate([&](const FShipMemory& M) { return M.Name == Name; }); }
 
 float UStandingSubsystem::WithShip(const ASpaceVessel& Ship) const

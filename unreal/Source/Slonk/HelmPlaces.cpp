@@ -7,6 +7,7 @@
 #include "DockPilot.h"
 #include "GameClock.h"
 #include "PlanetBody.h"
+#include "ReadingsComponent.h"
 #include "PlanetTerrainComponent.h"
 #include "ShipConduct.h"
 #include "ShipSystemsComponent.h"
@@ -51,6 +52,8 @@ double AStarshipPawn::PlaceClearCm(const AActor* By) const
 	const double Ours = Movement ? Movement->HullExtentCm.X : 0.0;
 	if (const APlanetBody* World = Cast<APlanetBody>(By)) { return World->GetRadiusCm() * 1.3 + Ours; }
 	if (const AStarBody* Star = Cast<AStarBody>(By)) { return Star->GetRadiusCm() * 4.0 + Ours; }
+	// (Of what nobody has made out yet nobody knows how big it is: we keep well clear of it, whatever it may be.)
+	if (UReadingsComponent::IsUnknown(this, By)) { return 2.5e6; }
 	// (The Enterprise, from her shuttle: by her hull, and not by the sky that she carries round with her.)
 	const ASpaceVessel* V = Cast<ASpaceVessel>(By); const AStarshipPawn* Home = Cast<AStarshipPawn>(By);
 	const double R = V ? (double)V->GetBoundingRadiusCm() : Home && Home->Movement ? Home->Movement->HullExtentCm.X : By ? By->GetComponentsBoundingBox(false).GetExtent().Size() : 0.0;
@@ -78,6 +81,7 @@ FString AStarshipPawn::WhyNoPlace(const AActor* By, EHelmPlace Kind) const
 		return AllAtUs().Num() == 0 ? FString(TEXT("There's nobody to hide from, Captain.")) : FString();
 	}
 	const AProceduralStarship* Ship = Cast<AProceduralStarship>(By);
+	if (Kind != EHelmPlace::Side && UReadingsComponent::FindIn(this, By)) { return TEXT("It isn't going anywhere, Captain."); }
 	if (Kind != EHelmPlace::Side && !Ship) { return By->IsA<ASpaceStation>() || PlaceBaseCm(By) > 0.0 ? TEXT("It isn't going anywhere, Captain.") : TEXT("I can't keep that place by it, Captain."); }
 	if (Ship && Ship->IsInWarp()) { return TEXT("She's at warp, Captain."); }
 	// (Two that each keep their place by the other are nowhere.)

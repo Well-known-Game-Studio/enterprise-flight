@@ -66,8 +66,10 @@ namespace SlonkOrders
 		bool bChannel = false;
 		/** The captain was asked something that is answered with yes or no. */
 		bool bAsked = false;
+		/** Something is listed that is on no chart. */
+		bool bFinds = false;
 		static FAround Of(AStarshipPawn& Us);
-		bool operator==(const FAround& O) const { return Things == O.Things && Crew == O.Crew && Lines == O.Lines && Hands == O.Hands && bChannel == O.bChannel && bAsked == O.bAsked; }
+		bool operator==(const FAround& O) const { return Things == O.Things && Crew == O.Crew && Lines == O.Lines && Hands == O.Hands && bChannel == O.bChannel && bAsked == O.bAsked && bFinds == O.bFinds; }
 	};
 	/** Everything that may be said of it, made of the same phrases that the words are read with. (On any thread.) */
 	SLONK_API void Speakable(const FAround& Around, SlonkEar::FSayings& Out);

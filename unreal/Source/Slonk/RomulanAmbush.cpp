@@ -117,7 +117,7 @@ void AProceduralStarship::TickSweepReturn(float DeltaTime)
 
 bool AProceduralStarship::Declares() const
 {
-	return bDeclares && !SlonkDesign::IsKlingon(ShipClass) && !SlonkDesign::IsRomulan(ShipClass) && !SlonkDesign::IsOrion(ShipClass);
+	return bReading || (bDeclares && !SlonkDesign::IsKlingon(ShipClass) && !SlonkDesign::IsRomulan(ShipClass) && !SlonkDesign::IsOrion(ShipClass));
 }
 
 EVesselPosture AProceduralStarship::GetPosture() const

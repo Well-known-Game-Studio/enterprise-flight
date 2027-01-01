@@ -112,7 +112,7 @@ FOther UShipConductComponent::Look() const
 	for (const TWeakObjectPtr<ASpaceVessel>& N : Near)
 	{
 		const AProceduralStarship* V = Cast<AProceduralStarship>(N.Get());
-		if (!V || V == S || V == F || V->IsDying() || V->IsAway() || !V->Conduct) { continue; }
+		if (!V || V == S || V == F || V->IsDying() || V->IsAway() || !V->Conduct || V->Aboard == 0) { continue; }
 		const float Worth = NatureOf(V->GetBuiltClass(), V->Seed).Might();
 		if (SlonkPowers::AreTogether(*V, *S)) { Ours += Worth; } else if (V->Conduct->Foe.Get() == S && V->Conduct->IsEngaged()) { Theirs += Worth; }
 	}
@@ -160,7 +160,8 @@ void UShipConductComponent::LookAbout()
 void UShipConductComponent::Struck(float Share, AActor* By)
 {
 	AProceduralStarship* S = Ship();
-	if (!By || By == S || !S->AmbushPair.IsNone()) { return; }
+	// (A ship with nobody aboard takes no notice, and nobody takes her part.)
+	if (!By || By == S || S->Aboard == 0 || !S->AmbushPair.IsNone()) { return; }
 	if (IsLying()) { GetUp(); }
 	// (A craft of ours is ours.)
 	if (const AStarshipPawn* P = Cast<AStarshipPawn>(By)) { if (P->IsShuttle()) { if (AStarshipPawn* Us = TheEnterprise(this)) { By = Us; } } }
@@ -211,7 +212,7 @@ bool UShipConductComponent::ResentsScan() const
 
 void UShipConductComponent::Alarm(AActor* By)
 {
-	if (!By || Ship()->bStays || !Ship()->AmbushPair.IsNone() || Ship()->IsInWarp()) { return; }
+	if (!By || Ship()->bStays || Ship()->Aboard == 0 || !Ship()->AmbushPair.IsNone() || Ship()->IsInWarp()) { return; }
 	if (IsLying()) { GetUp(); }
 	// (Busy with somebody else, she does not see it; unless it is we who do it, and she is with us.)
 	const bool bWrong = bCompany && By->IsA<AStarshipPawn>() && Mind.GetMood() != EMood::Leaving;
@@ -255,7 +256,7 @@ bool UShipConductComponent::Conduct(float Dt)
 	AProceduralStarship* S = Ship();
 	FiredAgo += Dt;
 	// (Nor has he the conn till she is all the way out of warp.)
-	if (S->IsDying() || S->IsAway() || S->IsInWarp() || S->GetWarpPhase() == EShipWarpPhase::Arriving || !S->AmbushPair.IsNone()) { StopBeam(); FallBack(); bFlying = false; return false; }
+	if (S->Aboard == 0 || S->IsDying() || S->IsAway() || S->IsInWarp() || S->GetWarpPhase() == EShipWarpPhase::Arriving || !S->AmbushPair.IsNone()) { StopBeam(); FallBack(); bFlying = false; return false; }
 	AboutTimer -= Dt;
 	if (IsLying()) { StopBeam(); bFlying = false; return LieStill(Dt); }
 	ThinkTimer -= Dt; SinceThought += Dt;
@@ -480,7 +481,7 @@ TArray<UShipConductComponent*> UShipConductComponent::InHail(const AStarshipPawn
 	{
 		AProceduralStarship* S = *It; UShipConductComponent* C = S->Conduct;
 		const double D = FVector::Dist(S->GetActorLocation(), Us.GetActorLocation());
-		if (!C || S->IsDying() || S->IsAway() || S->IsInWarp() || S->IsCloakActive() || S->bDark || (D > HailReach && !(Snares && Snares->IsCalling(S))) || !UContactWatchComponent::Has(&Us, S)) { continue; }
+		if (!C || S->Aboard == 0 || S->IsDying() || S->IsAway() || S->IsInWarp() || S->IsCloakActive() || S->bDark || (D > HailReach && !(Snares && Snares->IsCalling(S))) || !UContactWatchComponent::Has(&Us, S)) { continue; }
 		Found.Add({ D * (C->IsAboutUs() ? (C->Mind.AwaitsAnswer() ? 1.0e-6 : 1.0e-4) : S == Locked ? 1.0e-2 : 1.0), C });
 	}
 	Found.Sort([](const TPair<double, UShipConductComponent*>& A, const TPair<double, UShipConductComponent*>& B) { return A.Key < B.Key; });

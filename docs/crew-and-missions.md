@@ -192,6 +192,28 @@ A ship met on the way, a derelict, a distress call, an Orion with her transponde
 
 Points add up to a Starfleet Science rating, from Field Researcher to Daystrom Fellow, and scanning every star and planet of a system completes its survey for a bonus. Land the shuttle and Enter surveys the ground instead: elevation, slope, a core sample and the air, a record of its own on top of the orbital scan. The log is saved between sessions; `/` opens the catalogue.
 
+### What is on no chart
+
+There is something at every star that nobody has put on a chart. In orbit, or near one of the worlds, lies a probe that one of our own ships sent out and never heard from again, a dead ship, a rock without a name, or another people's probe, watching. On some worlds it is on the ground.
+
+Lie within a few radii of a world with nothing worse to do, and after a minute or so the officer at science says what they have: "metal, no bigger than a shuttle, and no power". It goes on the list and on the chart as *Reading 1*. That is all that is known of it until somebody looks: scan it, send a probe to it, or go within 60 kilometres, in the ship or in the shuttle. Now and then it is nothing at all. "Search the system" looks for everything that lies in the open, from wherever in the system we are; it takes the sensors for twenty seconds. What is on the ground, or hides, has to be come near to.
+
+What it is settles what can be done about it. Click it, or say so:
+
+| What it is | What can be done |
+|---|---|
+| A lost probe of ours | "Read its memory", or "beam it aboard", within 1,000 km and with our shields down. Some have a memory worth having and some have not |
+| A spy probe | Scan it openly and it knows. A Klingon scout runs, a sentry blows itself to pieces and whoever is near it, a Romulan one cloaks, an Orion one calls somebody. Scan it *quietly* and it goes on as it was, and can be beamed aboard whole. If its makers find out who has it they think the less of us. Andorians, Vulcans and Tellarites only do research, and say so: leave theirs where it is |
+| A wreck | "Tell her people". They think the better of whoever says where she lies. There is nobody aboard: she answers no hail, and nobody minds what is done to her |
+| A rock | "Name it after yourself": whoever found it has it on the chart under their name |
+| Something on the ground | Go low over it, or take the shuttle down |
+
+"Take us to it" stops some kilometres short. To see one from the bridge go nearer: "close to five hundred metres of the wreck". The helm says so if that is closer than is good for the ship.
+
+![A rock that bears its finder's name, a Klingon scout on the run, a sentry that has blown itself up, and a wreck on the main viewer](media/on_no_chart.jpg)
+
+"Leave it be" takes it off the list. It is still there, and the next search or scan of it puts it back. What has been done about each is kept between sessions; a spy probe that was onto us and had somewhere to go is gone when we come back. The spy probes come and go: after forty days there are others, and more often than not where somebody lives.
+
 ![Scanning a planet, a held scan, the science log and a surface survey from the shuttle](https://github.com/user-attachments/assets/3ab08e46-2304-4a96-90c0-8d6876c8adcf)
 
 ## The fleet
