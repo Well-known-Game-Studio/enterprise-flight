@@ -1262,7 +1262,14 @@ namespace SlonkTerrain
 						{
 							const double Bedding = Fbm(Dir * (R / MesaCellCm * 1.8) + P.Seed * 3.75, 3);
 							const double Split = Fbm(Dir * (R / ButteCellCm * 3.4) + P.Seed * 7.1, 3);
-							const double Level = Cap + (0.18 * Bedding + 0.23 * Split) * Cap * (1. - Cap);
+							// Two scales of retreat. Joints persist across the face,
+							// but recesses widen where adjacent beds have broken away.
+							const double JointCm = FMath::Max(42000., 0.12 * ButteCellCm);
+							const FVector BlockPos = Dir * (R / JointCm) + P.Seed * 1.28;
+							const double Joints = Fbm(BlockPos, 3);
+							const double Alcove = SmoothStep(0.03, 0.46, -Split + 0.62 * Joints);
+							const double Level = Cap + (0.24 * Bedding + 0.27 * Split + 0.12 * Joints
+								- 0.15 * Alcove) * Cap * (1. - Cap);
 							// Weights sum to one, keeping the top and foot fixed. The
 							// soft lower beds retreat further than the hard crown.
 							const double Profile = 0.12 * SmoothStep(0.035, 0.14, Level)
@@ -1270,7 +1277,8 @@ namespace SlonkTerrain
 								+ 0.15 * SmoothStep(0.36, 0.46, Level)
 								+ 0.32 * SmoothStep(0.51, 0.69, Level)
 								+ 0.23 * SmoothStep(0.81, 0.98, Level);
-							Cap = FMath::Lerp(Cap, Profile, Layered * (0.58 + 0.26 * SmoothStep(-0.35, 0.26, Bedding)));
+							const double Exposure = SmoothStep(-0.34, 0.29, Bedding + 0.8 * Split);
+							Cap = FMath::Lerp(Cap, Profile, Layered * (0.39 + 0.49 * Exposure) * (1. - 0.65 * Alcove));
 						}
 					}
 					// The islands' tops are the bare caprock.
@@ -1350,11 +1358,48 @@ namespace SlonkTerrain
 			// parallel ledges.
 			const double Sh1 = FbmN(QW * F * 120.0 + FVector(2.0, 61.0, 17.0), OctavesFor(CellCm / 120.0, MinWavelengthCm, 3), 2.0, 0.5);
 			const double Sh2 = FbmN(QW * F * 250.0 + FVector(43.0, 3.0, 29.0), OctavesFor(CellCm / 250.0, MinWavelengthCm, 3), 2.0, 0.5);
+			const FLedgeTune& CanyonTune = GLedgeTuneHere ? *GLedgeTuneHere : GLedgeTune;
+			const FLinearColor Crust = SlonkSurface::Regime(P);
+			const double Beds = CanyonTune.Amount * CanyonTune.Formations * SmoothStep(0.2, 0.6, P.Strata)
+				* (1. - Crust.R) * (1. - Crust.G) * (1. - Crust.B);
 			auto StairAt = [&](double Tt, float& StratumOut) -> double
 			{
 				const int32 Layers = 8;
 				double Thick[8], Total = 0.0;
 				for (int32 L = 0; L < Layers; ++L) { Thick[L] = 0.5 + ((Hash3(L * 7 + 1, 13, (int64)(P.Seed.X * 10.0)) & 255) / 255.0) * 1.2; Total += Thick[L]; }
+				// Redistribute the horizontal run of each bed, keeping the original
+				// vertical thickness. Shared boundaries avoid a jump when two
+				// independently shifted strata would overlap or leave a gap.
+				if (Beds > 0.)
+				{
+					if (Tt <= 0.) { StratumOut = 0.f; return 0.; }
+					if (Tt >= 1.) { StratumOut = 0.999f; return 1.; }
+					double Span[8], Sum = 0.;
+					const double Bend = 4. * Tt * (1. - Tt);
+					const double Retreat = FMath::Clamp(Tt + Beds * Bend * (0.039 * Sh2 + 0.026 * Flute), 0., 1.);
+					for (int32 L = 0; L < Layers; ++L)
+					{
+						const uint32 Hs = Hash3(5 * L + 7, 43, 63);
+						const double Offset = ((Hs & 255) / 127.5 - 1.) * Sh1 + (((Hs >> 8) & 255) / 127.5 - 1.) * Sh2;
+						Span[L] = Thick[L] * (1. + Beds * FMath::Clamp(1.48 * Offset, -0.65, 0.85));
+						Sum += Span[L];
+					}
+					double From = 0., Below = 0.;
+					for (int32 L = 0; L < Layers; ++L)
+					{
+						if (Retreat * Sum <= From + Span[L] || L == Layers - 1)
+						{
+							const double Fr = FMath::Clamp((Retreat * Sum - From) / Span[L], 0., 1.);
+							const double Hard = StratumHardness(P, (float)L / Layers);
+							const double Break = SmoothStep(-0.18, 0.34, Flute + 0.47 * Sh2 + 0.22 * Sh1);
+							const double Rise = SlonkSurface::BeddedRise(Fr, Hard * P.Strata, Break);
+							StratumOut = (float)((L + Fr) / Layers);
+							return (Below + Thick[L] * Rise) / Total;
+						}
+						Below += Thick[L];
+						From += Span[L];
+					}
+				}
 				double Acc = 0.0, Y = 0.0;
 				for (int32 L = 0; L < Layers; ++L)
 				{
@@ -2264,11 +2309,23 @@ namespace SlonkTerrain
 		// Loose rock also reaches the gentler toe of a tall cap.
 		const double Toe = SmoothStep(0.04, 0.35, S.Wall) * (1. - SmoothStep(0.38, 0.95, Slope));
 		S.Scree = (float)(Zone * FMath::Max(LedgeHeap, Toe));
-		if (Ridge < 0.001) { return 0.; }
+		// Break high scarps into offset blocks even where the slope is
+		// too steep to support the regular stack of ledges.
+		const double Sandstone = Zone * Scar * SmoothStep(0.35, 0.86, Slope);
+		if (Ridge + Sandstone < 0.001) { return 0.; }
 
 		const FVector Q = Dir * (P.RadiusCm / 24000.) + P.Seed * 1.89;
 		const double Dip = Fbm(Q * 0.31, 3);
 		const double Joint = Fbm(Q * 3.8 + FVector(5.7, 1.3, 2.6), 3);
+		double Fracture = 0.;
+		if (Sandstone > 0.001)
+		{
+			const double Break = Fbm(Q * 1.37 + FVector(11., 4., 21.), 2);
+			const double Notch = 1. - SmoothStep(0.015, 0.17, FMath::Abs(Joint + 0.31 * Break));
+			const double Block = SmoothStep(-0.11, 0.12, Joint - 0.38 * Break) - 0.5;
+			const double Face = 640. * Block + 610. * Break - 330. * (Notch - 0.21);
+			Fracture = Sandstone * Face * (1. - SmoothStep(240., 3200., Wavelength));
+		}
 		const double Course = 2700. + 480. * FMath::Sin(P.Seed.Y);
 		const double Bed = (S.HeightCm + Dip * 4200. + Joint * 390.) / Course;
 		// Smoothly vary the spacing without changing which beds meet across chunks.
@@ -2277,7 +2334,7 @@ namespace SlonkTerrain
 		const double X = Phase - Index;
 		const double Hardness = 0.56 + 0.44 * FMath::Cos(Index * 4.1 + P.Seed.X);
 		const double Run = SmoothStep(-0.42, 0.22, Fbm(Q * 0.82 + FVector(Index * 1.7, 17., 3.), 2));
-		const double Lintel = Ridge * (0.46 + 0.54 * Hardness) * (0.28 + 0.72 * Run);
+		const double Lintel = Ridge * (0.42 + 0.58 * Hardness) * (0.14 + 0.86 * Run);
 		const double Fault = SmoothStep(-0.33, 0.12, Joint);
 		const double Width = 0.095 + 0.045 * (1. - Hardness);
 		const double Foot = 0.5 - Width;
@@ -2294,15 +2351,21 @@ namespace SlonkTerrain
 			if (!Side.IsNearlyZero())
 			{
 				double Main, Turn, Branch, SideTurn;
-				GullyOctave3(Q * 2.6, Side, 13591, Main, Turn);
+				// Bend both drainage scales together, then turn the smaller
+				// channels into the larger troughs. Weather only the supplied
+				// side of a ridge and leave dry divides between catchments.
+				const FVector Drain = Q + FVector(Dip, Joint, Dip - Joint) * 0.066;
+				GullyOctave3(Drain * 2.6, Side, 13591, Main, Turn);
 				const FVector Fork = (Side + FVector::CrossProduct(Side, Dir) * (0.63 * Turn)).GetSafeNormal();
-				GullyOctave3(Q * 7.4 + FVector(4., 1., 11.), Fork, 29363, Branch, SideTurn);
+				GullyOctave3(Drain * 7.4 + FVector(4., 1., 11.), Fork, 29363, Branch, SideTurn);
 				const double Supply = (0.34 + 0.66 * SmoothStep(0., 0.65, S.Wet + 0.30 * S.Lie))
-					* SmoothStep(0.06, 0.23, Lean.Size()) * Ridge;
-				const double Trunk = SmoothStep(0.18, 0.98, -Main);
+					* SmoothStep(0.06, 0.23, Lean.Size()) * FMath::Max(Ridge, 0.63 * Sandstone)
+					* (0.42 + 0.58 * SmoothStep(-0.27, 0.31, Dip + 0.6 * Joint + S.Lie))
+					* FMath::Min(1., (double)SlonkLand::SolventStrength(P, ERock::Sandstone));
+				const double Trunk = SmoothStep(0.23, 0.96, -Main);
 				const double Feeder = SmoothStep(0.35, 0.97, -Branch) * (1. - Trunk) * SmoothStep(-0.83, 0.24, -Main);
 				Channel = Supply * (Trunk + 0.64 * Feeder);
-				Cut = Supply * ((395. * Trunk - 55.) * (1. - SmoothStep(640., 5400., Wavelength))
+				Cut = Supply * ((475. * Trunk - 61.) * (1. - SmoothStep(640., 5400., Wavelength))
 					+ 142. * Feeder * (1. - SmoothStep(220., 1800., Wavelength)));
 			}
 		}
@@ -2316,7 +2379,7 @@ namespace SlonkTerrain
 		const double Show = 1. - SmoothStep(850., 9500., Wavelength);
 		const double Wall = 0.79 * Course * Lintel * Step * (1. - 0.64 * Channel);
 		const double FootFill = 144. * S.Scree * (1. - Channel) * (1. - SmoothStep(320., 2200., Wavelength));
-		return Show * Wall + FootFill - Cut;
+		return Show * Wall + FootFill - Cut + Fracture;
 	}
 
 	void Refine(const FPlanetTerrainParams& P, const FVector& Dir, double Slope, double MinWavelengthCm, FPlanetTerrainSample& S, const FVector& Gradient)
@@ -2640,6 +2703,11 @@ namespace SlonkTerrain
 		if (!P.bAirless) { Add *= SmoothStep(0.0, 600.0, S.HeightCm - S.ShoreCm); }
 		S.HeightCm += Add;
 		S.GroundCm += Add;
+		// Expose the lip, then grade into fine debris on the apron.
+		if (S.Shelf > 0.f || S.Scree > 0.f || S.Runoff > 0.f)
+		{
+			S.Rock = FMath::Max(S.Rock, FMath::Clamp(1.4f * S.Shelf + 0.28f * S.Scree + 0.42f * S.Runoff, 0.f, 1.f));
+		}
 		// (Not on a delta's plain, which buries it.)
 		S.Rock = (float)FMath::Clamp(FMath::Max((double)S.Rock, (Rocky * 0.9 + Talus * 0.35) * (1.0 - S.Laid)), 0.0, 1.0);
 		// Crystal and spire are bare rock, whatever ground they stand out of.
@@ -2734,7 +2802,7 @@ namespace SlonkTerrain
 		if (Tn.Amount <= 0.0 || S.bWater) { return 0.0; }
 		const double Original = 3000.0 * Tn.Amount * SmoothStep(0.1, 0.3, (double)S.Slope) * SmoothStep(0.25, 0.4, (double)S.Rock) * SmoothStep(0.2, 0.3, (double)P.Strata);
 		// Regional beds also cross shoulders with little exposed rock.
-		return Original + 1550. * Tn.Amount * Tn.Formations * SmoothStep(0.1, 0.3, S.Slope) * SmoothStep(0.2, 0.4, P.Strata);
+		return Original + 2100. * Tn.Amount * Tn.Formations * SmoothStep(0.1, 0.3, S.Slope) * SmoothStep(0.2, 0.4, P.Strata);
 	}
 
 	double MariaAt(const FPlanetTerrainParams& P, const FVector& Dir)

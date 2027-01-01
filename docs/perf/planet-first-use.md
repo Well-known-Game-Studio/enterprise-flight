@@ -50,6 +50,16 @@ The runner puts its flight script and isolated profile inside the app sandbox, t
 * `slonk.Terrain.UploadMs` defaults to 2 ms per component update. This is a soft game-thread budget for applying completed chunks. A single ready chunk can exceed it. The oldest ready job goes first. Compare upload batch p95, worker latency, detail debt, parked targets, resident slots and process memory together. The resident count includes reusable meshes still holding buffers.
 * `slonk.Terrain.Outcrops` controls the two bands of outcrops. Set it before creating a planet, with 0 to disable them or 1 for full strength. The drainage and snow changes below are independent of this setting. The two detail bands fade with sample spacing and on dry worlds. Ribs break through patchy snow without thinning the continuous snowpack. They do not alter the stored erosion model. Run `Slonk.Terrain.Streaming.` for budget recovery and terrain sampling checks.
 
+## Moving canyon descent
+
+Run the [canyon flight](../../tools/perf/planet_canyon_descent.txt) from the checkout with a staged Mac Development game.
+
+```sh
+python3 tools/perf/mac_planet_flight.py /tmp/canyon/run1 --script tools/perf/planet_canyon_descent.txt
+```
+
+The ship starts above a seed 5 desert world. After the approach loads, the 16-second glide crosses about 5.3 km while descending from 6,200 m toward a 240 m target. The planner can raise the route to clear the hull. Check the `Glide done` line for actual altitude and minimum keel clearance. Compare the `CanyonDescent` phase with the final screenshot taken after terrain settles. A timeout in the second `waitterrain` means detail was still arriving. Keep frame capture off for timing runs.
+
 ## Mountain terrain and cloud sampling
 
 The whole-planet erosion file still holds the same watershed data. Once the game has adopted it, local terrain tiles use drainage area to steepen small headwaters and grade larger valleys. The change fades over low relief and in dry climates. Long bands of resistant rock in planet coordinates modify the uplift target and slope above the tree line. Narrow cross folds fade before the coarse grid undersamples them. The solver reduces soil creep on divides, cuts more deeply where small tributaries meet and keeps the existing slope limit. The outlets remain fixed. Once the tile is ready, the outcrop displacement fades out to keep its channels open. The rock and snow masks use heights relative to an 800 m neighbourhood. Snow collects more readily in sheltered hollows and leaves exposed ribs visible near the snowline. Collision and render samples use the same height adjustment at equal sample spacing. A provisional surface on a first visit can still be quite different from the eroded one.

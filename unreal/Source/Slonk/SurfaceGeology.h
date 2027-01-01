@@ -16,6 +16,16 @@ namespace SlonkSurface
 		return FLinearColor(Impact * (1.f - Flow) * (1.f - Frost), Flow, Frost, 1.f);
 	}
 
+	// A bed starts and ends at exactly the shared contacts. Soft beds
+	// weather back to an incline, resistant beds keep a steeper lip.
+	inline double BeddedRise(double Fraction, double Resistance, double Break)
+	{
+		const double T = FMath::Clamp(Fraction, 0., 1.);
+		const double Toe = 0.16 + 0.49 * Resistance;
+		const double Stand = FMath::SmoothStep(Toe, 1., T);
+		return FMath::Lerp(T, Stand, Resistance * (0.92 - 0.74 * Break));
+	}
+
 	// Negative values share the ground material's Layer channel with non-negative stratum indices.
 	enum class EFinish : int8 { Plain = -1, Impact = -2, Lava = -3, Ice = -4, Washed = -5, Bedded = -6 };
 

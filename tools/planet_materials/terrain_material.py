@@ -570,22 +570,49 @@ facec *= lerp(1.0, stoneTint * (1.0 - 0.20 * fissure - 0.15 * bedding * Beds + 0
 debris *= lerp(1.0, float3(0.87, 0.91, 0.96), alpineMask * rocky);
 float3 rockc = lerp(debris, facec, face);
 rockc = lerp(rockc, rockc * float3(1.25, 0.9, 0.72), saturate(canyon * 1.5) * 0.7);
-// Canyon walls: each stratum of the mesh's staircase gets its own bed colour (limestone creams, red shales and
-// sandstones, grey-greens, dark basement) on its cliff, and the bench below it wears the scree of that bed.
+// Use one continuous exposure for rock colour and the triplanar texture
+// weights. Dust accumulates on sheltered steps, scoured lips stay bare.
+float strataRock = saturate(Beds) * (1.0 - saturate(GroundRegime.x + GroundRegime.y + GroundRegime.z))
+    * (1.0 - water) * (1.0 - iceRock) * (1.0 - step(0.5, GeoKind) * smoothstep(0.1, 0.5, UV3.x));
+float slopeDust = strataRock * (1.0 - smoothstep(0.055, 0.37, slope))
+    * saturate(0.38 + 0.48 * lie - 0.67 * weathered - 0.65 * fb0);
+float rockEdge = rocky * (1.0 - rocky);
+rocky = saturate(rocky + rockEdge * strataRock * (1.1 * weathered + 1.35 * fb0 - 0.30 * lie));
+rocky *= 1.0 - 0.36 * slopeDust;
+float onwall = smoothstep(0.02, 0.79, wall) * (1.0 - sediment);
+float crackShade = 0.0;
 {
-    float layer = floor(strat); float lf = frac(strat);
-    float lh = frac(sin(layer * 12.9898 + 1.7) * 43758.5453);
-    float3 bed = lh < 0.3 ? float3(0.74, 0.66, 0.54) : (lh < 0.6 ? float3(0.60, 0.33, 0.22) : (lh < 0.82 ? float3(0.58, 0.44, 0.36) : float3(0.40, 0.38, 0.33)));
-    // (Of the world's own rock where none was laid in beds, a tone of it to each.)
-    bed = lerp(MountainColor * (0.6 + 0.4 * lh), bed, Beds);
-    bed *= 0.9 + 0.2 * frac(sin(layer * 7.31 + 3.1) * 23758.5453);
-    float seam = 1.0 - smoothstep(0.0, 0.08, lf) * (1.0 - smoothstep(0.92, 1.0, lf));
-    bed *= 1.0 - 0.15 * seam;
-    float3 scree = lerp(bed, lerp(MountainColor * 0.7, float3(0.55, 0.42, 0.32), Beds), 0.5) * 0.85;
-    float3 wallc = lerp(scree, bed, cliff) * (0.85 + 0.3 * (fb0 + 0.5));
-    float onwall = saturate(wall * 1.5) * (1.0 - sediment);
-    rockc = lerp(rockc, wallc, onwall);
-    rocky = max(rocky, onwall * 0.6);
+    // Sample neighbouring beds across each contact. Always meet at a
+    // 50/50 mix, even if the projected width spans several pixels.
+    float courseR = clamp(strat + strataRock * (0.32 * weathered + 0.12 * fb0 + 0.06 * dipWave), 0.0, 7.999);
+    float gradR = min(0.49, 0.19 + 0.75 * fwidth(courseR));
+    float contactR = floor(courseR + 0.5);
+    float2 pairR = clamp(float2(contactR - 1.0, contactR), 0.0, 7.0);
+    float2 mineralR = frac((pairR * (pairR * 47.0 + 83.0) + 37.0) / 251.0);
+    float blendR = smoothstep(-gradR, gradR, courseR - contactR);
+    float pigmentR = lerp(mineralR.x, mineralR.y, blendR);
+    float3 paleR = float3(0.63, 0.52, 0.40);
+    float3 ironR = float3(0.47, 0.255, 0.16);
+    float3 bed = lerp(paleR, ironR, smoothstep(0.14, 0.68, pigmentR));
+    bed = lerp(bed, float3(0.35, 0.315, 0.29), smoothstep(0.58, 0.95, pigmentR));
+    bed = lerp(MountainColor * (0.65 + 0.3 * pigmentR), bed, strataRock);
+    // Crossing joint sets are interrupted by softer courses. Integer
+    // frequencies give the same phases on both sides of a coordinate wrap.
+    float2 phaseR = float2(jointPhase * 3.0 + 0.19 * lamina,
+        dot(foldUV, float3(-231., 92., 168.)) + 1.3 * weathered + 0.37 * dipWave + 0.54 * fb0);
+    float2 pixelR = clamp(fwidth(phaseR), 0.001, 0.45);
+    float2 linesR = (1.0 - smoothstep(0.004, 0.026 + pixelR, abs(frac(phaseR) - 0.5)))
+        * (1.0 - smoothstep(0.035, 0.22, pixelR));
+    float cutR = max(linesR.x * smoothstep(0.2, 0.64, bedTone + fb0),
+                     linesR.y * smoothstep(0.16, 0.75, 0.45 + weathered - fb0));
+    crackShade = onwall * strataRock * face * (1.0 - smoothstep(7.0e4, 3.0e5, dist))
+        * saturate(0.73 * cutR + 0.54 * fissure + 0.36 * bedding);
+    bed *= 0.91 + 0.21 * bedTone + 0.27 * weathered + 0.15 * fb0;
+    float3 scree = lerp(bed, debris, 0.58);
+    float3 wallc = lerp(scree, bed, smoothstep(0.06, 0.41, slope + ragged));
+    rockc = lerp(rockc, wallc, onwall) * (1.0 - 0.39 * crackShade);
+    rocky = max(rocky, onwall * (0.65 - 0.37 * slopeDust));
+    rockc = lerp(rockc, soil, 0.35 * slopeDust * rocky);
 }
 // Patches of darker, wetter ground and paler dry ground at the kilometre scale, and again at 16 m and 8 m.
 float patch = cn - 0.5;
@@ -1267,13 +1294,13 @@ nearFade = 0.0;
 #endif
 [branch] if (nearFade > 0.001 && water < 0.5)
 {
-    float rockyT = saturate(rocky * 1.3);
-    float wC = cliff;
-    float wT = (1.0 - cliff) * rockyT * (1.0 - sediment);
-    float wS = (1.0 - cliff) * (1.0 - rockyT) * saturate(scrubzone * 1.5);
+    float rockyT = smoothstep(0.01, 0.94, rocky) * (1.0 - 0.25 * slopeDust);
+    float wC = lerp(cliff, smoothstep(0.16, 0.57, slope + ragged), strataRock);
+    float wT = (1.0 - wC) * rockyT * (1.0 - sediment);
+    float wS = (1.0 - wC) * (1.0 - rockyT) * saturate(scrubzone * 1.5);
     float wG = max(1.0 - wC - wT - wS, 0.0);
     float3 mAcc = 0, nAcc = 0, oAcc = 0; float wAcc = 0;
-#define SLONK_LAYER(W, SET, MEAN, SALT) [branch] if (W > 0.1) { float3 m_, n_, o_; SlonkLayer(SET##BC, SET##BCSampler, SET##NR, SET##NRSampler, MEAN, p, dpx, dpy, U, Nn, NoisePeriodCm, nearFade, SALT, m_, n_, o_); float w_ = W * pow(0.25 + o_.b, 4.0); mAcc += w_ * m_; nAcc += w_ * n_; oAcc += w_ * o_; wAcc += w_; }
+#define SLONK_LAYER(W, SET, MEAN, SALT) [branch] if (W > 0.1) { float3 m_, n_, o_; SlonkLayer(SET##BC, SET##BCSampler, SET##NR, SET##NRSampler, MEAN, p, dpx, dpy, U, Nn, NoisePeriodCm, nearFade, SALT, m_, n_, o_); float w_ = W * smoothstep(0.10, 0.24, W) * pow(0.25 + o_.b, 4.0); mAcc += w_ * m_; nAcc += w_ * n_; oAcc += w_ * o_; wAcc += w_; }
     SLONK_LAYER(wC, Cliff, float3(0.571, 0.528, 0.485), 1u)
     SLONK_LAYER(wT, Talus, float3(0.462, 0.409, 0.363), 2u)
     SLONK_LAYER(wG, Soil, float3(0.666, 0.564, 0.429), 3u)
@@ -1456,6 +1483,7 @@ base = lerp(base, IceColor * lerp(lerp(0.82, 1.0, smoothstep(0.7, 1.0, ice)).xxx
 // Detail bump from the analytic gradient, scaled by a height that grows with rockiness, plus the texture normals.
 float bumpCm = (25.0 + 320.0 * rocky) * (1.0 - water) * (1.0 - snowy * 0.6) * (1.0 - geoGloss);
 bumpCm *= 1.0 + 0.46 * outcropMask * (1.0 - snowy) - 0.47 * alpineMask * snowy;
+bumpCm *= 1.0 + 0.37 * crackShade - 0.29 * slopeDust;
 float dh1 = dot(gfb, T1) * bumpCm;
 float dh2 = dot(gfb, T2) * bumpCm;
 // A geology's glassy faces (crystal, a pool, a plate of glass) carry none of the soil's or the rock's texture.
@@ -1468,7 +1496,7 @@ seaRough = lerp(lerp(seaRough, 0.09, 0.5 * (1.0 - smoothstep(300000.0, 2000000.0
 float rainDimple = saturate(RainRate / 6.0) * (1.0 - smoothstep(WetReach * 0.7, WetReach * 1.3, dist));
 seaRough = max(seaRough, 0.22 * rainDimple);
 float snowRough = lerp(0.35, 0.58 + 0.26 * powder, alpineMask);
-float stoneRough = LandRoughness * (0.8 + 0.2 * rocky) - 0.12 * outcropMask * (1.0 - fissure);
+float stoneRough = 0.11 * slopeDust + 0.08 * crackShade + LandRoughness * (0.8 + 0.2 * rocky) - 0.12 * outcropMask * (1.0 - fissure);
 Rough = lerp(lerp(saturate(stoneRough), snowRough, snowy), seaRough, water);
 Rough = lerp(Rough, texOrm.g, 0.6 * nearFade * (1.0 - water) * (1.0 - snowy));
 Rough = lerp(Rough, 0.8, linea * 0.5);

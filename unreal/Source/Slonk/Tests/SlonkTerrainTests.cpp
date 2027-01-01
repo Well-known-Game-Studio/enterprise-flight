@@ -660,6 +660,65 @@ bool FSlonkTerrainRockMixTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainRocksCliffTest, "Slonk.Terrain.RocksCliff", SLONK_TEST_FLAGS)
+bool FSlonkTerrainRocksCliffTest::RunTest(const FString& Parameters)
+{
+	int32 Errors = 0;
+	for (const double Hard : { 0., 0.35, 0.68, 1. })
+	for (const double Worn : { 0., 0.55, 1. })
+	{
+		double Last = SlonkSurface::BeddedRise(0., Hard, Worn);
+		Errors += Last != 0.;
+		for (int32 I = 1; I <= 512; ++I)
+		{
+			const double H = SlonkSurface::BeddedRise(I / 512., Hard, Worn);
+			Errors += !FMath::IsFinite(H) || H < Last || H - Last > 0.01;
+			Last = H;
+		}
+		Errors += Last != 1.;
+	}
+	TestEqual(TEXT("Bed contacts meet without steps or reversals"), Errors, 0);
+	TestTrue(TEXT("A broken lip grades back towards a ramp"),
+		SlonkSurface::BeddedRise(0.45, 1., 1.) > SlonkSurface::BeddedRise(0.45, 1., 0.));
+	FPlanetTerrainParams P = DesertLike(6371.);
+	FPlanetTerrainSample Ground;
+	Ground.HeightCm = 210000.;
+	Ground.Wall = 1.f;
+	Ground.Table = 1.f;
+	Ground.Wet = 0.75f;
+	auto Read = [&](FVector D, bool bOn)
+	{
+		SlonkTerrain::FLedgeTune Tune;
+		Tune.Formations = bOn ? 1. : 0.;
+		SlonkTerrain::FLedgeTuneHere Here(Tune);
+		FPlanetTerrainSample A = Ground;
+		const FVector E = FVector::CrossProduct(D, FVector::ZAxisVector).GetSafeNormal();
+		SlonkTerrain::Refine(P, D, 3.2, 100., A, E * 3.2);
+		return A;
+	};
+	double Low = 0., High = 0., Wet = 0.;
+	int32 Protected = 0;
+	for (int32 I = 0; I < 256; ++I)
+	{
+		const FVector D = Fibonacci(I, 256);
+		P.bRained = false;
+		const FPlanetTerrainSample A = Read(D, true);
+		const double Delta = A.HeightCm - Read(D, false).HeightCm;
+		Low = FMath::Min(Low, Delta);
+		High = FMath::Max(High, Delta);
+		Protected += A.Runoff != 0.f;
+		P.bRained = true;
+		Wet += Read(D, true).Runoff;
+		Ground.Salt = 1.f;
+		Protected += Read(D, true).HeightCm != Read(D, false).HeightCm;
+		Ground.Salt = 0.f;
+	}
+	TestTrue(TEXT("Scarps include both recesses and projecting blocks"), Low < -100. && High > 100.);
+	TestTrue(TEXT("Liquid cuts even the steep walls"), Wet > 1.);
+	TestEqual(TEXT("No cuts without rain or new breaks through salt"), Protected, 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainFormationTest, "Slonk.Terrain.RocksFormations", SLONK_TEST_FLAGS)
 bool FSlonkTerrainFormationTest::RunTest(const FString& Parameters)
 {
