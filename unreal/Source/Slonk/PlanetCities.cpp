@@ -15,7 +15,6 @@ namespace
 	constexpr uint32 LevelKeep[3] = { 3u, 3u, 3u };			// of four cells carry a point
 	uint32 LevelSalt(int32 Level) { return 0x9e3779b9u + (uint32)Level * 0x85ebca6bu; }
 	FVector Jitter(uint32 H) { return FVector((H & 0x3ffu) / 1023.0, ((H >> 10) & 0x3ffu) / 1023.0, ((H >> 20) & 0x3ffu) / 1023.0); }
-	float SmoothStep(float A, float B, float X) { return FMath::SmoothStep(A, B, X); }
 
 	// How far from a point of each level the weight it gives begins to fall, and is 0 (WeightOf): cells, squared.
 	constexpr float WeightFrom[3] = { 0.05f, 0.02f, 0.03f }, WeightTo[3] = { 0.7f, 0.5f, 0.3f };
@@ -59,7 +58,7 @@ namespace
 	}
 	/** The settlements' weight at a planet-local point: of the regions, the belts their lights gather along (level 0), and of
 	 *  the clusters in them (level 1), 1 at a point of the level and falling to 0 some three quarters of a cell from it. */
-	float WeightOf(const FVector& LocalCm, int32 Level) { return 1.f - SmoothStep(WeightFrom[Level], WeightTo[Level], (float)NearestSq(LocalCm, Level)); }
+	float WeightOf(const FVector& LocalCm, int32 Level) { return 1.f - FMath::SmoothStep(WeightFrom[Level], WeightTo[Level], (float)NearestSq(LocalCm, Level)); }
 	float RegionAt(const FVector& LocalCm) { return WeightOf(LocalCm, 0); }
 	float ClusterAt(const FVector& LocalCm) { return WeightOf(LocalCm, 1); }
 	float Hash01(uint32 H) { return (H & 0xffffu) / 65535.f; }

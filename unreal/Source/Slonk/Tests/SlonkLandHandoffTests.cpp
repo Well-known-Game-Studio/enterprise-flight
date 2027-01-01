@@ -50,10 +50,21 @@ bool FSlonkLandHandoffTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Multiple faces drawn"), Before.Num() > 1);
 	Terrain->Configure(Params, nullptr, true);
 	TestEqual(TEXT("Old surface survives reconfiguration"), Visible(), Before.Num());
+	// A second adoption can arrive while the first is still building hidden chunks.
+	Terrain->UpdateView(View, View);
+	Terrain->Configure(Params, nullptr, true);
+	TestEqual(TEXT("Old surface survives a second pending replacement"), Visible(), Before.Num());
+	double Drawn = 0;
+	TestTrue(TEXT("Retained mesh still answers height queries"), Terrain->DrawnHeightAtLocalDir(View.GetSafeNormal(), Drawn));
 	const auto After = Settle(Before.Num());
 	TestEqual(TEXT("Same coverage after replacement"), After.Num(), Before.Num());
 	for (UDynamicMeshComponent* Old : Before) { TestFalse(TEXT("Old surface retired"), Old->IsVisible()); }
 	for (UDynamicMeshComponent* New : After) { TestTrue(TEXT("Replacement visible"), New->IsVisible()); }
+	Terrain->Configure(Params, nullptr, true);
+	Terrain->Configure(Params, nullptr, false);
+	TestEqual(TEXT("Explicit reset drops the retained surface"), Visible(), 0);
+	TestFalse(TEXT("Retired grid no longer answers ground queries"), Terrain->DrawnHeightAtLocalDir(View.GetSafeNormal(), Drawn));
+	Settle(0);
 	Terrain->Configure(Params, nullptr, true);
 	Terrain->SetTerrainVisible(false);
 	TestEqual(TEXT("Hiding a world also hides the retained surface"), Visible(), 0);

@@ -1006,7 +1006,7 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			// degrees under the horizon (switched there in a frame, a ship hovering at it set the layer's count to and fro);
 			// and only among the decks, eased out over them as they are (from higher up it was not seen, nor measured): at 0.6
 			// some 0.55 ms at 60 km, at 1.5 some 1.25.)
-			float Near = 0.6f;
+			float Near = 0.6f, AuthoredNear = 0.6f;
 			if (WorldClouds)
 			{
 				const float TopKm = VolumetricCloud->LayerBottomAltitude + VolumetricCloud->LayerHeight;
@@ -1019,11 +1019,7 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 				const float Authored = FMath::Max(FMath::Lerp(Low, FMath::Max(CVarCloudsFastSamples.GetValueOnGameThread(), Low), Fast), 0.05f);
 				CloudBudget.Update(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles(0)), FApp::GetDeltaTime(), CVarCloudTargetMs.GetValueOnGameThread());
 				Near = FMath::Lerp(CloudBudget.ViewSamples(Authored, Among, Fast), 0.6f, NoSmall);
-				if (SlonkPerf::IsRecording())
-				{
-					SlonkPerf::Sample(TEXT("Cloud.AuthoredScale"), FMath::Lerp(FMath::Lerp(Authored, 0.6f, NoSmall), 0.3f, High));
-					SlonkPerf::Sample(TEXT("Cloud.ViewScale"), FMath::Lerp(Near, 0.3f, High));
-				}
+				AuthoredNear = FMath::Lerp(Authored, 0.6f, NoSmall);
 			}
 			if (Decks)
 			{
@@ -1038,6 +1034,11 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			{
 				CloudViewSamples = Samples;
 				VolumetricCloud->SetViewSampleCountScale(Samples);
+			}
+			if (WorldClouds && SlonkPerf::IsRecording())
+			{
+				SlonkPerf::Sample(TEXT("Cloud.AuthoredScale"), FMath::Lerp(FMath::Lerp(AuthoredNear, 0.3f, High), DeckSamples, DeckInside));
+				SlonkPerf::Sample(TEXT("Cloud.ViewScale"), CloudViewSamples);
 			}
 			const float CaptureSamples = FMath::Lerp(1.f, FMath::Min(DeckSamples / 0.6f, 1.f), DeckInside);
 			if (!FMath::IsNearlyEqual(CaptureSamples, CloudCaptureSamples, 0.02f))

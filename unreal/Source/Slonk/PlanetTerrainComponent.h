@@ -446,7 +446,14 @@ private:
 	SlonkTerrainBudget::FLimits Budget{};
 	double LastTerrainWorkMs = 0;
 	// Still owned by Pool, excluded from reuse until the incoming land has coverage.
-	TArray<UDynamicMeshComponent*> PreviousSurface;
+	struct FRetainedChunk
+	{
+		UDynamicMeshComponent* Mesh;
+		int32 Face, Depth, Steps;
+		int64 X, Y;
+		TArray<float> Heights;
+	};
+	TArray<FRetainedChunk> PreviousSurface;
 	TArray<FNode*> PendingShow; // valid only during Select in the current update
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> RockMID;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> FoliageMID;
@@ -499,6 +506,7 @@ private:
 	struct FRequest { FNode* Node; double Priority; };
 	TArray<FRequest> Requests;
 	TArray<FNode*> InFlight;
+	TArray<UE::Tasks::TTask<void>> RetiringBuilds;
 	uint32 Stamp = 0;
 	bool bTerrainVisible = true;
 	bool bConfigured = false;

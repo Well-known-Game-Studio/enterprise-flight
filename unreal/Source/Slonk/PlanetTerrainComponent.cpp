@@ -192,6 +192,8 @@ void UPlanetTerrainComponent::BeginDestroy()
 		if (N && N->Task.IsValid()) { N->Task.Wait(); }
 	}
 	InFlight.Reset();
+	for (auto& Task : RetiringBuilds) { Task.Wait(); }
+	RetiringBuilds.Reset();
 	// Its flora's forms are no longer held; their meshes are let go when a world next sets its own.
 	SlonkPlants::HoldForms(this, {}, false);
 	Super::BeginDestroy();
@@ -486,7 +488,7 @@ void UPlanetTerrainComponent::Configure(const FPlanetTerrainParams& InParams, UM
 	}
 	for (UDynamicMeshComponent* C : Pool)
 	{
-		if (C && MID) { C->SetMaterial(0, MID); }
+		if (C && MID && !C->IsVisible()) { C->SetMaterial(0, MID); }
 	}
 	if (!RockMID)
 	{
@@ -776,19 +778,24 @@ void UPlanetTerrainComponent::SetTowns(UTexture2D* Map, float NearCm)
 
 void UPlanetTerrainComponent::ReleasePreviousSurface()
 {
-	for (UDynamicMeshComponent* C : PreviousSurface)
+	for (const FRetainedChunk& Chunk : PreviousSurface)
 	{
-		C->SetVisibility(false);
-		FreeMeshes.Add(C);
+		Chunk.Mesh->SetVisibility(false);
+		FreeMeshes.Add(Chunk.Mesh);
 	}
 	PreviousSurface.Reset();
 }
 
 void UPlanetTerrainComponent::ResetTree(bool bKeepSurface)
 {
-	ReleasePreviousSurface();
-	// LaunchBuilds captures the parameters by value and owns a shared result. No worker
-	// refers to a node or component, so discarded builds can finish without blocking the swap.
+	// A pending replacement has no visible chunks of its own to retain on a second reset.
+	if (!bKeepSurface) { ReleasePreviousSurface(); }
+	// Workers own their inputs and outputs. Count unfinished work against this world's
+	// budget without keeping old nodes alive or waiting for a swap on the game thread.
+	for (FNode* N : InFlight)
+	{
+		if (N->Task.IsValid() && !N->Task.IsCompleted()) { RetiringBuilds.Add(MoveTemp(N->Task)); }
+	}
 	InFlight.Reset();
 	Requests.Reset();
 	for (int32 F = 0; F < 6; ++F)
@@ -807,7 +814,7 @@ void UPlanetTerrainComponent::ReleaseSubtree(FNode& N, bool bKeepSurface)
 	}
 	if (bKeepSurface && N.Mesh && N.Mesh->IsVisible())
 	{
-		PreviousSurface.Add(N.Mesh);
+		PreviousSurface.Add(FRetainedChunk{N.Mesh, N.Face, N.Depth, N.HeightSteps, N.X, N.Y, MoveTemp(N.Heights)});
 		N.Mesh = nullptr;
 	}
 	ReleaseMesh(N);
@@ -1412,27 +1419,7 @@ void UPlanetTerrainComponent::UpdateSolidRocks()
 	SolidSignature = Sig;
 	SolidCentre = Centre;
 	const double SolidStart = FPlatformTime::Seconds();
-	if (SolidSets.Num() == 0)
-	{
-		for (int32 K = 0; K < SlonkScatter::NumMeshes; ++K)
-		{
-			UScatterInstancesComponent* C = NewObject<UScatterInstancesComponent>(GetOwner() ? (UObject*)GetOwner() : (UObject*)this, NAME_None, RF_Transient);
-			C->SetupAttachment(this);
-			C->SetMobility(EComponentMobility::Movable);
-			C->SetStaticMesh(MeshOfSet(K));
-			// Solid to the crew's boots (their floor and wall traces) and nothing else.
-			C->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-			C->SetCollisionResponseToAllChannels(ECR_Ignore);
-			C->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Block);
-			C->SetGenerateOverlapEvents(false);
-			C->SetCanEverAffectNavigation(false);
-			C->SetVisibility(false);		// collision only: the visual copy is on the chunk
-			C->SetHiddenInGame(true);
-			C->CastShadow = false;
-			C->RegisterComponent();
-			SolidSets.Add(C);
-		}
-	}
+	SolidSets.SetNum(SlonkScatter::NumMeshes);
 	SolidRocks = 0;
 	for (int32 K = 0; K < SlonkScatter::NumMeshes; ++K)
 	{
@@ -1449,6 +1436,27 @@ void UPlanetTerrainComponent::UpdateSolidRocks()
 				W.AddToTranslation(O);
 				Planet.Add(W);
 			}
+		}
+		// Building the static mesh can be expensive. Only do it for occupied sets.
+		// Existing sets still need the empty update to remove bodies that fell out of range.
+		if (!SolidSets[K])
+		{
+			if (Planet.IsEmpty()) { continue; }
+			UScatterInstancesComponent* C = NewObject<UScatterInstancesComponent>(GetOwner() ? (UObject*)GetOwner() : (UObject*)this, NAME_None, RF_Transient);
+			C->SetupAttachment(this);
+			C->SetMobility(EComponentMobility::Movable);
+			C->SetStaticMesh(MeshOfSet(K));
+			// Solid to the crew's boots (their floor and wall traces) and nothing else.
+			C->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+			C->SetCollisionResponseToAllChannels(ECR_Ignore);
+			C->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Block);
+			C->SetGenerateOverlapEvents(false);
+			C->SetCanEverAffectNavigation(false);
+			C->SetVisibility(false);		// collision only: the visual copy is on the chunk
+			C->SetHiddenInGame(true);
+			C->CastShadow = false;
+			C->RegisterComponent();
+			SolidSets[K] = C;
 		}
 		if (CVarTerrainSolidDiff.GetValueOnGameThread() != 0)
 		{
@@ -1700,6 +1708,7 @@ void UPlanetTerrainComponent::LaunchBuilds()
 		Seen.Reserve(Requests.Num());
 		Requests.RemoveAll([&Seen](const FRequest& R) { bool bAlready = false; Seen.Add(R.Node, &bAlready); return bAlready; });
 	}
+	RetiringBuilds.RemoveAllSwap([](const UE::Tasks::TTask<void>& Task) { return Task.IsCompleted(); });
 	const int32 Slots = Budget.Builds;
 	static int32 SlotsLogged = -1;
 	if (Slots != SlotsLogged) { SlotsLogged = Slots; UE_LOG(LogTemp, Verbose, TEXT("PlanetTerrain: %d chunk builds at a time (%d task workers)"), Slots, FTaskGraphInterface::Get().GetNumWorkerThreads()); }
@@ -1710,7 +1719,7 @@ void UPlanetTerrainComponent::LaunchBuilds()
 	const int32 Idle = Budget.bTrim ? 0 : FMath::Clamp(SlonkLand::NumWaitingForDetailTiles(), 0, FMath::Clamp(FTaskGraphInterface::Get().GetNumWorkerThreads() - Slots - 4, 0, FMath::Max(CVarTerrainWaitSlots.GetValueOnGameThread(), 0)));
 	for (const FRequest& R : Requests)
 	{
-		if (InFlight.Num() >= Slots + Idle) { break; }
+		if (InFlight.Num() + RetiringBuilds.Num() >= Slots + Idle) { break; }
 		FNode& N = *R.Node;
 		if (N.bReady || N.bBuilding) { continue; }
 		N.bBuilding = true;
@@ -1731,7 +1740,7 @@ void UPlanetTerrainComponent::LaunchBuilds()
 		}, TaskPriority);
 		InFlight.Add(&N);
 	}
-	if (Requests.Num() > 0 && InFlight.Num() == 0)
+	if (Requests.Num() > 0 && InFlight.Num() == 0 && RetiringBuilds.IsEmpty())
 	{
 		UE_LOG(LogTemp, Warning, TEXT("PlanetTerrain: %d requests but nothing in flight (max %d)"), Requests.Num(), Slots);
 	}
@@ -2082,6 +2091,16 @@ bool UPlanetTerrainComponent::DrawnHeightAtLocalDir(const FVector& DirLocal, dou
 {
 	int32 Face; double U, V;
 	if (!bConfigured || !bTerrainVisible || !FaceUV(DirLocal, Face, U, V) || !Roots[Face]) { return false; }
+	// Keep ground queries on the same surface as the renderer until the atomic handoff.
+	for (const FRetainedChunk& Chunk : PreviousSurface)
+	{
+		if (Chunk.Face != Face || Chunk.Steps <= 0 || Chunk.Heights.Num() != (Chunk.Steps + 1) * (Chunk.Steps + 1)) { continue; }
+		const int64 Cells = (int64)1 << Chunk.Depth;
+		auto Index = [Cells](double T) { return FMath::Clamp((int64)FMath::FloorToDouble((T + 1.) * .5 * Cells), (int64)0, Cells - 1); };
+		if (Index(U) != Chunk.X || Index(V) != Chunk.Y) { continue; }
+		OutHeightCm = GridHeightAt(Chunk.Heights, Chunk.Steps, Chunk.Depth, Chunk.X, Chunk.Y, U, V);
+		return true;
+	}
 	// Down the quadtree under (U, V) to the deepest chunk on screen there.
 	const FNode* Best = nullptr;
 	for (const FNode* N = Roots[Face].Get(); N;)
