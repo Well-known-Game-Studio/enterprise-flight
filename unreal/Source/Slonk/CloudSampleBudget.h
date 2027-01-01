@@ -33,4 +33,13 @@ struct FCloudSampleBudget
 		const float Factor = FMath::Max(Floor, FMath::RoundToFloat(Scale * 10.f) * 0.1f - 0.10f * Tier);
 		return FMath::Max(FMath::Min(Wanted, 1.25f - 0.25f * Tier), Wanted * Factor);
 	}
+	// Stationary views accumulate history well. Spend less on them only
+	// under sustained overload. Restore the full motion floor at speed.
+	float ViewSamples(float Wanted, float Among, float Fast) const
+	{
+		const float Tier = FMath::RoundToFloat(Pressure * 4.f) * 0.25f;
+		const float Motion = FMath::Clamp(Fast, 0.f, 1.f);
+		const float Budget = Samples(Wanted, FMath::Max(Among, Motion));
+		return FMath::Max(FMath::Min(Wanted, 0.6f), Budget * (1.f - 0.4f * Tier * (1.f - Motion)));
+	}
 };

@@ -103,3 +103,47 @@ R174 and R175 used the same cached seed 5 world, camera scripts, Mac Development
 GPU values are medians of the initial six-second stationary phases. A second independent glacier run reached the screen target at 44.0 s and full detail at 74.6 s, with a median GPU time of 131.7 ms. On the first glacier flight the last 100 m sample before the stop logged 65.442 worker seconds of shaping and 0.725 of snow processing. Scheduling, cache warmth and work on other grids also affect the total wait. These short runs do not establish how much each change saved. The delta base pass and the roughly 33 ms mountain cloud pass remain expensive.
 
 The full Slonk.Land.Water check caught excessive drops at delta fronts. The final version rebuilds the offshore distance fields from the extended masks instead of offsetting individual distances. In the repeat test the worst excess drop over 50 m fell from 74.4 m to 52.9 m. 414 of 140,379 samples exceeded 25 m. Three of 557 channel ends still had intervening dry land. The test thresholds were unchanged. A thin channel also disappears at the high delta camera, and some ice edges still show steps.
+
+## R176 · Surface shaders and cloud sampling
+
+### Material selection
+
+The chunk builder records coverage while writing vertex attributes. The game thread chooses a material when the mesh is installed. The specialized shaders come from the same terrain graph, share parameters and retain the same vertex displacement.
+
+* Dry ground omits liquid shading. A river mask disqualifies a chunk even when the samples at its corners are dry. This preserves channels drawn between vertices.
+* Open water requires every sample to be still water more than a meter deep, with no channel or iceberg. This variant skips the land textures and settlement search. The depth, liquid map, foam and sea ice still apply.
+* The distant material handles the remaining chunks with edges at least 2.5 km long. It drops close detail textures and the three finest noise octaves. It retains analytic bank coverage, distant lights and the coastline. A coarse parent can temporarily stand in while the next level loads.
+* Remaining chunks use the original mixed shader. Custom materials and bare spheres keep their supplied material. Set `slonk.Terrain.SurfaceVariants 0` before spawning a planet for an unspecialized control. `waitterrain` logs the material assignments on visible mesh components, including those outside the camera frustum. Counts measure chunks, not pixels.
+
+Run `tools/planet_materials/terrain_material.py` in the Unreal Python build environment to rebuild all four assets together. The streaming component holds their soft references for cooking. The early pipeline pass requests all four on supported RHIs.
+
+### Visibility and atmosphere
+
+Secondary outlets keep their signed channel mask as the sampled wavelength rises past the limit for cutting a bed. The mask weight falls between 1.15 and 2.65 times the width and competes for the nearest river stem. The channel bed and the paired braids retain the earlier fade. The underlying drainage cache is unchanged.
+
+Under sustained GPU pressure the stationary near-cloud view can now use up to 40% fewer samples than the earlier adaptive tier. The reduction fades with motion and respects low authored settings. High-altitude, giant planet, shadow and reflection settings are unchanged. Set `slonk.Clouds.TargetGpuMs 0` to disable automatic adjustment.
+
+### Mac launch diagnostic
+
+In several Development startup failures the main thread was in AppKit and `FLLMTracker::PopTag` while another thread was in `FLLMTracker::Clear` from `ProcessCommandLineInner` during PreInit. This suggests a race while Unreal disables its low-level memory tracker. The flight runner accepts `--keep-llm` to supply `-LLM` and avoid that shutdown path on this engine build. Use this for diagnosis only. It changes allocation tracking overhead. The normal command line and engine remain unchanged.
+
+### Packaged test results
+
+R175 and R176 used the same cached seed 5 world, camera scripts, Mac Development configuration, M1 Pro, offscreen 1280 × 720 output and Metal SM5 runtime. Both Metal targets cooked. The temporary Mac unity workaround in CornerPictures.cpp was reverted after compiling. The Xcode post-build touch step failed, so ApplePostBuildSync and WriteMetadata ran separately. The stage passed code signature verification and the executable UUIDs matched. The cook reported two host lookup warnings and a missing mannequin PoseSearch import.
+
+| Site | R175 on screen | R176 on screen | R175 full wait | R176 full wait | R175 GPU | R176 GPU | R176 base pass |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Delta | 64.6 s | 66.2 s | 114.5 s | 116.0 s | 131.5 ms | 127.1 ms | 86.5 ms |
+| Glacier | 47.6 s | 44.4 s | 80.5 s | 75.0 s | 132.5 ms | 111.4 ms | 49.1 ms |
+| Estuary | 25.1 s | 23.3 s | 48.3 s | 45.3 s | 94.7 ms | 88.5 ms | 52.2 ms |
+| River | 79.3 s | 82.0 s | 123.8 s | 128.5 s | 139.3 ms | 135.3 ms | 93.0 ms |
+
+GPU figures are medians over six stationary seconds after terrain settled. These are single flights, so small differences can reflect run variability. Across all 11 camera stops Unreal reached the requested detail. The four recorded first views had zero median terrain detail debt. The slowest still took 128.5 seconds to reach full detail after the jump. Interactive performance remains well below 30 fps on this Mac.
+
+The glacier cloud pass fell from 32.9 to 20.6 ms and its base pass from 57.1 to 49.15 ms. At the return camera with clouds off the GPU median fell from 102.3 to 92.6 ms. The estuary used 241 open-water chunks on the first stop and spent 52.2 ms in the base pass, down from 58.2 ms. In the overhead delta two narrow channels now continue to the shoreline. The lower fork is still too straight. The estuary corners, glacier steps, grain along cloud edges and repeating ripples at river level remain visible.
+
+The prior climate material test expected zero ice even on rotating polar water worlds. The updated test verifies the three authored values (0, 0.5 and 1) and subsequent sky and ocean parameter changes on all four instances. That rerun and the streaming checks passed, along with six separate land and terrain regressions. The water check still found 3 dry ends among 557 channel ends. Of 140,379 steps across fan fronts, 414 exceeded 25 m of additional drop over 50 m and the maximum was 52.9 m. These match R175.
+
+A separate R176 delta control used the full shader on all 534 chunks. With specialization enabled, 78 used the full shader, 69 dry, 20 water and 367 distant. The base pass measured 89.0 ms off and 86.5 ms on. Total GPU time was nearly equal at 127.3 and 127.1 ms. The two runs do not show a clear overall gain from specialization at this camera.
+
+Three short launches with memory tracking enabled completed, as did the four ordinary packaged flights. This does not establish that the intermittent startup crash has been eliminated.

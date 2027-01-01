@@ -6790,6 +6790,7 @@ void AStarshipPawn::TickScript()
 			MadeSec - ScriptWaitTilesSec, Tiles->NumTiles()) : FString();
 		const FString Underfoot = ScriptWaitUnderfoot >= 0.0 ? FString::Printf(TEXT("; right under the pawn after %.1f s%s"), ScriptWaitUnderfoot,
 			ScriptWaitInSight >= 0.0 ? *FString::Printf(TEXT(", on the screen after %.1f s"), ScriptWaitInSight) : TEXT(", not yet all on the screen")) : FString();
+		if (T) { T->LogSurfaceCounts(); }
 		UE_LOG(LogTemp, Log, TEXT("waitterrain: %s after %.1f s (%.1f s of the app's clock, %llu frames)%s%s%s"),
 			bSettled ? TEXT("the ground under the view drawn as wanted") : (T ? TEXT("gave up") : TEXT("no world's ground in the view")),
 			Real, Now - ScriptWaitTerrainApp, (unsigned long long)(GFrameCounter - ScriptWaitTerrainFrame),

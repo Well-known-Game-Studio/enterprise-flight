@@ -1,3 +1,4 @@
+#include "../TerrainSurfaces.h"
 #include "Misc/AutomationTest.h"
 #include "../AlpineTerrain.h"
 #include "../GlacierTransport.h"
@@ -83,6 +84,9 @@ bool FSlonkCloudBudgetTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Stationary lower bound"), Budget.Samples(3.f, 0.f), 1.25f);
 	TestEqual(TEXT("Motion protection"), Budget.Samples(7.f, 1.f), 3.5f);
 	for (int32 I = 0; I < 30; ++I) { Budget.Update(140.f, 0.1f, 33.f); }
+	TestEqual(TEXT("Steady view under pressure"), Budget.ViewSamples(3.f, 0.f, 0.f), 0.6f);
+	TestEqual(TEXT("Motion retains history protection"), Budget.ViewSamples(7.f, 0.f, 1.f), Budget.Samples(7.f, 1.f));
+	TestEqual(TEXT("Keep low authored counts"), Budget.ViewSamples(0.3f, 0.f, 0.f), 0.3f);
 	TestEqual(TEXT("Sustained pressure"), Budget.Samples(3.f, 0.f), 1.f);
 	TestTrue(TEXT("Retain extra samples during motion"), FMath::IsNearlyEqual(Budget.Samples(7.f, 1.f), 2.38f));
 	TestEqual(TEXT("Respect lower authored count"), Budget.Samples(1.f, 0.f), 1.f);
@@ -94,6 +98,29 @@ bool FSlonkCloudBudgetTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Hold inside dead band"), Budget.Scale < 1.f && Budget.Scale <= Prev);
 	Budget.Update(60.f, 0.1f, 0.f);
 	TestEqual(TEXT("Disabled uses authored quality"), Budget.Samples(3.f, 0.f), 3.f);
+	return true;
+}
+#endif
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkSurfaceCoverageTest, "Slonk.Terrain.Streaming.SurfaceCoverage",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FSlonkSurfaceCoverageTest::RunTest(const FString& Parameters)
+{
+	using namespace SlonkSurface;
+	FCoverage Land, Sea, Shelf;
+	Land.Include(false, false, 0.);
+	TestTrue(TEXT("Dry interior"), Land.Layer(200.) == ELayer::Dry);
+	Land.Include(false, true, 0.);
+	TestTrue(TEXT("Signed river keeps both layers"), Land.Layer(200.) == ELayer::Full);
+	TestTrue(TEXT("Coarse river keeps analytic mask"), Land.Layer(250000.) == ELayer::Far);
+	Sea.Include(true, false, 800.);
+	TestTrue(TEXT("Open water"), Sea.Layer(200.) == ELayer::Water);
+	Sea.Include(false, false, 0.);
+	TestTrue(TEXT("Iceberg or shore"), Sea.Layer(200.) == ELayer::Full);
+	Shelf.Include(true, false, 70.);
+	TestTrue(TEXT("Shallows"), Shelf.Layer(200.) == ELayer::Full);
 	return true;
 }
 #endif

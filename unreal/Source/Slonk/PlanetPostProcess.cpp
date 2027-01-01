@@ -1,4 +1,5 @@
 #include "PlanetPostProcess.h"
+#include "TerrainSurfaces.h"
 
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
@@ -24,9 +25,8 @@ namespace SlonkPlanetPost
 		TEXT("Prepare terrain and atmospheric pipelines at game-world startup on supported RHIs."));
 	// DynamicMesh uses FLocalVertexFactory, but BaseDynamicMeshComponent doesn't
 	// collect precache data. Use its movable, non-lightmapped parameters here.
-	static constexpr const TCHAR* TerrainPath = TEXT("/Game/Slonk/Materials/M_PlanetTerrain.M_PlanetTerrain");
 	static constexpr const TCHAR* Layers[] = {
-		TerrainPath,
+		SlonkSurface::Full, SlonkSurface::Dry, SlonkSurface::Water, SlonkSurface::Far,
 		TEXT("/Game/Slonk/Materials/M_SlonkVolumetricCloud.M_SlonkVolumetricCloud"),
 		TEXT("/Game/Slonk/Materials/M_LF_CloudShadow.M_LF_CloudShadow"),
 		TEXT("/Game/Slonk/Materials/M_WorldClouds.M_WorldClouds"),
@@ -50,7 +50,7 @@ namespace SlonkPlanetPost
 			if (!Layer) { continue; }
 			FPSOPrecacheParams Params;
 			Params.bUsesIndirectLightingCache = false;
-			if (FCString::Strcmp(LayerPath, TerrainPath) == 0)
+			if (LayerPath == SlonkSurface::Full || LayerPath == SlonkSurface::Dry || LayerPath == SlonkSurface::Water || LayerPath == SlonkSurface::Far)
 			{
 				Params.SetMobility(EComponentMobility::Movable);
 				Params.bStaticLighting = false;

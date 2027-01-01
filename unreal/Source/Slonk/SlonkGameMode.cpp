@@ -984,7 +984,7 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 				Low = FMath::Lerp(Low, FMath::Max(CVarCloudsAmongSamples.GetValueOnGameThread(), Low), Among);
 				const float Authored = FMath::Max(FMath::Lerp(Low, FMath::Max(CVarCloudsFastSamples.GetValueOnGameThread(), Low), Fast), 0.05f);
 				CloudBudget.Update(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles(0)), FApp::GetDeltaTime(), CVarCloudTargetMs.GetValueOnGameThread());
-				Near = FMath::Lerp(CloudBudget.Samples(Authored, FMath::Max(Among, Fast)), 0.6f, NoSmall);
+				Near = FMath::Lerp(CloudBudget.ViewSamples(Authored, Among, Fast), 0.6f, NoSmall);
 				if (SlonkPerf::IsRecording())
 				{
 					SlonkPerf::Sample(TEXT("Cloud.AuthoredScale"), FMath::Lerp(FMath::Lerp(Authored, 0.6f, NoSmall), 0.3f, High));

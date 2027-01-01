@@ -12,6 +12,7 @@
 #include "TerrainBudget.h"
 #include "TerrainScatter.h"
 #include "Tasks/Task.h"
+#include "TerrainSurfaces.h"
 #include "PlanetTerrainComponent.generated.h"
 
 class UDynamicMeshComponent;
@@ -253,6 +254,7 @@ public:
 	int32 GetParkedChunkCount() const { return ParkedChunks; }
 	/** The last update's chunks drawn coarser than wanted (their children still building), and its places with nothing
 	 *  built to show yet: both 0 once the ground under the view is all drawn as it should be. */
+	void LogSurfaceCounts() const;
 	int32 GetDetailDebt() const { return DetailDebt; }
 	/** How much of that is the ground right under the pawn: 0 where it is drawn as finely as wanted. */
 	int32 GetUnderfootDebt() const { return UnderfootDebt; }
@@ -282,6 +284,7 @@ public:
 private:
 	struct FBuildResult
 	{
+		SlonkSurface::FCoverage Surface;
 		TUniquePtr<UE::Geometry::FDynamicMesh3> Mesh;
 		FVector Origin = FVector::ZeroVector;   // planet-local cm
 		FBox LocalBounds = FBox(ForceInit);
@@ -427,6 +430,13 @@ private:
 	FScatterSettings Scatter;
 	UPROPERTY() TObjectPtr<UMaterialInterface> Material;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> MID;
+	// Soft references keep all three specializations in the cook.
+	UPROPERTY() TSoftObjectPtr<UMaterialInterface> DryMaterial;
+	UPROPERTY() TSoftObjectPtr<UMaterialInterface> WaterMaterial;
+	UPROPERTY() TSoftObjectPtr<UMaterialInterface> FarMaterial;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> DryMID;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> WaterMID;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> FarMID;
 	TSharedPtr<const struct FLandLiquids, ESPMode::ThreadSafe> Liquids;
 	UPROPERTY() TArray<TObjectPtr<UDynamicMeshComponent>> Pool;
 	TArray<UDynamicMeshComponent*> FreeMeshes;

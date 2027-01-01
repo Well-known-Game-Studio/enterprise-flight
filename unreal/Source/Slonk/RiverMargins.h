@@ -29,6 +29,13 @@ namespace SlonkMargins
 		return 1. - FMath::SmoothStep(0.58, 1.45, WavelengthCm / FMath::Max(1., WidthCm));
 	}
 
+	// A signed-distance outlet can remain visible on a coarser grid
+	// than its cut bed. Keep the close paired braids on ArmDetail.
+	inline double OutletCoverage(double WavelengthCm, double WidthCm)
+	{
+		return 1. - FMath::SmoothStep(1.15, 2.65, WavelengthCm / FMath::Max(1., WidthCm));
+	}
+
 	// Sideways migration on a floodplain. Anchor both ends and keep the
 	// original centre of each parent wet where other channels join it.
 	inline double MigrationCm(double Along, double Length, double Width, uint16 Stem, bool bSecondary)

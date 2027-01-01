@@ -156,11 +156,32 @@ namespace
 	TRACE_CPUPROFILER_EVENT_SCOPE(Slonk_Chunk_##Stage); \
 	FSlonkChunkStageTimer ANONYMOUS_VARIABLE(SlonkStage)(Out.StageSec[SlonkChunkStage::Stage])
 
+static TAutoConsoleVariable<int32> CVarSurfaceVariants(TEXT("slonk.Terrain.SurfaceVariants"), 1,
+	TEXT("Use specialized materials on new terrain chunks. Set before configuring the planet."));
+
 UPlanetTerrainComponent::UPlanetTerrainComponent()
 {
+	DryMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(SlonkSurface::Dry));
+	WaterMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(SlonkSurface::Water));
+	FarMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(SlonkSurface::Far));
 	PrimaryComponentTick.bCanEverTick = false;
 	SetMobility(EComponentMobility::Movable);
 	SetUsingAbsoluteScale(true);
+}
+
+void UPlanetTerrainComponent::LogSurfaceCounts() const
+{
+	int32 Detailed = 0, Dry = 0, Water = 0, Far = 0;
+	for (UDynamicMeshComponent* Chunk : Pool)
+	{
+		if (!Chunk || !Chunk->IsVisible()) { continue; }
+		UMaterialInterface* Bound = Chunk->GetMaterial(0);
+		if (Bound && Bound == DryMID) { ++Dry; }
+		else if (Bound && Bound == WaterMID) { ++Water; }
+		else if (Bound && Bound == FarMID) { ++Far; }
+		else { ++Detailed; }
+	}
+	UE_LOG(LogTemp, Log, TEXT("Terrain surfaces: detailed=%d dry=%d water=%d far=%d"), Detailed, Dry, Water, Far);
 }
 
 void UPlanetTerrainComponent::BeginDestroy()
@@ -434,17 +455,31 @@ void UPlanetTerrainComponent::Configure(const FPlanetTerrainParams& InParams, UM
 	Material = InMaterial;
 	Scatter.MaxFarLevels = FMath::Clamp(CVarScatterFarLevels.GetValueOnGameThread(), 0, 8);
 	MID = nullptr;
+	DryMID = nullptr;
+	WaterMID = nullptr;
+	FarMID = nullptr;
+	if (Material && Material->GetPathName() == SlonkSurface::Full && CVarSurfaceVariants.GetValueOnGameThread())
+	{
+		auto Variant = [this](const TSoftObjectPtr<UMaterialInterface>& Ref) -> UMaterialInstanceDynamic*
+		{
+			UMaterialInterface* Parent = Ref.LoadSynchronous();
+			return Parent ? UMaterialInstanceDynamic::Create(Parent, this) : nullptr;
+		};
+		DryMID = Variant(DryMaterial);
+		WaterMID = Variant(WaterMaterial);
+		FarMID = Variant(FarMaterial);
+	}
 	if (Material)
 	{
 		MID = UMaterialInstanceDynamic::Create(Material, this);
-		MID->SetScalarParameterValue(TEXT("PlanetRadiusCm"), (float)Params.RadiusCm);
-		MID->SetScalarParameterValue(TEXT("ReliefCm"), (float)Params.ReliefCm);
-		MID->SetScalarParameterValue(TEXT("OceanDepthCm"), (float)Params.OceanDepthCm);
-		MID->SetScalarParameterValue(TEXT("NoisePeriodCm"), (float)NoisePeriodCm);
-		MID->SetScalarParameterValue(TEXT("Beds"), (float)SlonkTerrain::BedsOf(Params));
+		SetScalarParameter(TEXT("PlanetRadiusCm"), (float)Params.RadiusCm);
+		SetScalarParameter(TEXT("ReliefCm"), (float)Params.ReliefCm);
+		SetScalarParameter(TEXT("OceanDepthCm"), (float)Params.OceanDepthCm);
+		SetScalarParameter(TEXT("NoisePeriodCm"), (float)NoisePeriodCm);
+		SetScalarParameter(TEXT("Beds"), (float)SlonkTerrain::BedsOf(Params));
 		// Locked seas freeze solid. Rotating water worlds retain open
 		// channels between floes, with reduced swell in the pack.
-		MID->SetScalarParameterValue(TEXT("SeaIce"), Params.Climate == EClimateModel::Locked ? 1.f : SlonkIce::OpenPack(Params) ? 0.5f : 0.f);
+		SetScalarParameter(TEXT("SeaIce"), Params.Climate == EClimateModel::Locked ? 1.f : SlonkIce::OpenPack(Params) ? 0.5f : 0.f);
 		ApplyScatterToMaterial();
 	}
 	for (UDynamicMeshComponent* C : Pool)
@@ -509,9 +544,9 @@ void UPlanetTerrainComponent::ApplyScatterToMaterial()
 	if (!MID) { return; }
 	// The ground's forest colour follows the trees with no chunk built again: the vertices carry the forest's density
 	// alone (SlonkScatter::TreeCover), the material scales it by the world's life and the density setting.
-	MID->SetScalarParameterValue(TEXT("TreeLife"), Scatter.bEnabled ? Scatter.Life * Scatter.Density : 0.f);
+	SetScalarParameter(TEXT("TreeLife"), Scatter.bEnabled ? Scatter.Life * Scatter.Density : 0.f);
 	// Its clearings round the settlements where the scatter thins its trees for them, and nowhere else.
-	MID->SetScalarParameterValue(TEXT("Clearings"), Scatter.bCities ? 1.f : 0.f);
+	SetScalarParameter(TEXT("Clearings"), Scatter.bCities ? 1.f : 0.f);
 }
 
 FScatterSettings UPlanetTerrainComponent::BuildScatterSettings() const
@@ -680,12 +715,18 @@ void UPlanetTerrainComponent::PinSolidRocks(const FVector& WorldPos, double Seco
 
 void UPlanetTerrainComponent::SetScalarParameter(FName Name, float Value)
 {
-	if (MID) { MID->SetScalarParameterValue(Name, Value); }
+	for (UMaterialInstanceDynamic* Instance : { MID.Get(), DryMID.Get(), WaterMID.Get(), FarMID.Get() })
+	{
+		if (Instance) { Instance->SetScalarParameterValue(Name, Value); }
+	}
 }
 
 void UPlanetTerrainComponent::SetVectorParameter(FName Name, const FLinearColor& Value)
 {
-	if (MID) { MID->SetVectorParameterValue(Name, Value); }
+	for (UMaterialInstanceDynamic* Instance : { MID.Get(), DryMID.Get(), WaterMID.Get(), FarMID.Get() })
+	{
+		if (Instance) { Instance->SetVectorParameterValue(Name, Value); }
+	}
 	// The rocks and plants are tinted from the same palette when their chunk is built, and wear the same snow.
 	if (Name == TEXT("MountainColor")) { Scatter.Palette.Mountain = Value; }
 	else if (Name == TEXT("LandColor")) { Scatter.Palette.Land = Value; }
@@ -714,15 +755,21 @@ void UPlanetTerrainComponent::SetLiquids(const TSharedPtr<const FLandLiquids, ES
 	// (None: the material's own stand-in, so the last world's texture is not held on to.)
 	UTexture* Shown = Map;
 	if (!Liquids.IsValid() && (!MID->Parent || !MID->Parent->GetTextureParameterValue(FHashedMaterialParameterInfo(TEXT("LiquidMap")), Shown))) { Shown = nullptr; }
-	if (Shown) { MID->SetTextureParameterValue(TEXT("LiquidMap"), Shown); }
-	MID->SetScalarParameterValue(TEXT("LiquidN"), Liquids.IsValid() ? (float)Liquids->N : 0.f);
+	for (UMaterialInstanceDynamic* Instance : { MID.Get(), DryMID.Get(), WaterMID.Get(), FarMID.Get() })
+	{
+		if (Instance && Shown) { Instance->SetTextureParameterValue(TEXT("LiquidMap"), Shown); }
+	}
+	SetScalarParameter(TEXT("LiquidN"), Liquids.IsValid() ? (float)Liquids->N : 0.f);
 }
 
 void UPlanetTerrainComponent::SetTowns(UTexture2D* Map, float NearCm)
 {
 	if (!MID) { return; }
-	if (Map) { MID->SetTextureParameterValue(TEXT("TownMap"), Map); }
-	MID->SetScalarParameterValue(TEXT("TownsNear"), Map ? NearCm : 0.f);
+	for (UMaterialInstanceDynamic* Instance : { MID.Get(), DryMID.Get(), WaterMID.Get(), FarMID.Get() })
+	{
+		if (Instance && Map) { Instance->SetTextureParameterValue(TEXT("TownMap"), Map); }
+	}
+	SetScalarParameter(TEXT("TownsNear"), Map ? NearCm : 0.f);
 }
 
 void UPlanetTerrainComponent::ReleasePreviousSurface()
@@ -1806,7 +1853,19 @@ void UPlanetTerrainComponent::ApplyResult(FNode& N)
 	C->SetCustomPrimitiveDataFloat(4, (float)OR.X);
 	C->SetCustomPrimitiveDataFloat(5, (float)OR.Y);
 	C->SetCustomPrimitiveDataFloat(6, (float)OR.Z);
-	if (MID && C->GetMaterial(0) != MID) { C->SetMaterial(0, MID); }
+	UMaterialInstanceDynamic* SurfaceMID = nullptr;
+	if (!Params.bBareSphere)
+	{
+		switch (N.Result->Surface.Layer(N.Result->EdgeCm))
+		{
+		case SlonkSurface::ELayer::Dry: SurfaceMID = DryMID; break;
+		case SlonkSurface::ELayer::Water: SurfaceMID = WaterMID; break;
+		case SlonkSurface::ELayer::Far: SurfaceMID = FarMID; break;
+		default: break;
+		}
+	}
+	if (!SurfaceMID) { SurfaceMID = MID; }
+	if (SurfaceMID && C->GetMaterial(0) != SurfaceMID) { C->SetMaterial(0, SurfaceMID); }
 	N.Heights = MoveTemp(N.Result->Heights);
 	N.HeightSteps = N.Result->Steps;
 	N.BuiltEdgeCm = N.Result->EdgeCm;
@@ -3653,6 +3712,7 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 			// rivers were rows of blue dots from orbit. It is drawn from how far across it the points lie, where that is had.)
 			// (But where its bed is cut under the sea's level, and its water is the sea's: by that at any size of cell.)
 			const bool bInRiver = S.bModelRiver || (FMath::Abs(S.RiverS) < 1.f && (LevelCellCm < 2.5e4 || S.HeightCm < 0.0));
+			Out.Surface.Include(IsStill(k), bInRiver || S.RiverStem != 0, S.WaterCm - S.HeightCm);
 			Vid[j * GW + i] = AddVert(Pos[k], Nf, FVector2f(HeightN, Slope), FVector2f(S.Wet, S.Rock), FVector2f(S.Ice, S.Glacier > 0.f && S.Canyon <= 0.f ? -S.Glacier : S.Canyon), FVector2f(bLies ? -0.5f * (3.f + FMath::Clamp(S.Lie, -1.f, 1.f)) : P.Geology != EGeology::None ? S.Geo : S.Linea,
 				// (Where that place says how the ground lies, a dune's sand goes under nought in the forest's: no wood stands on it.)
 				bLies && S.Linea > 0.f ? -S.Linea : Cover.IsValidIndex(j * GW + i) ? Cover[j * GW + i] : 0.f),
@@ -3761,6 +3821,7 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 			// Use the same wavelength at every LOD. Open water only, clear
 			// of beds, shallow shelves, river mouths and closed basins.
 			if (!SlonkIce::Offshore(SlonkTerrain::Sample(P, Up, 1.e4))) { return; }
+			Out.Surface.Include(false, false, 0.); // Solid iceberg facets share the water mesh.
 			const FVector Centre = Up * R - Origin;
 			SlonkIce::Berg(Up, Stream, SpanCm, [&](const FVector& Offset, const FVector& Normal, double Height)
 			{

@@ -1517,43 +1517,49 @@ bool FSlonkTerrainClimateLandmarksTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainClimateMaterialTest, "Slonk.Terrain.Climate.Material", SLONK_TEST_FLAGS)
 bool FSlonkTerrainClimateMaterialTest::RunTest(const FString& Parameters)
 {
-	// The ground's material is told only what it reads: every parameter the terrain sets on it is one M_PlanetTerrain
-	// has, on a home world, a spinning one and a locked one; and it paints frozen seas (SeaIce) on the locked one alone.
-	UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Slonk/Materials/M_PlanetTerrain.M_PlanetTerrain"));
+	// Check the authored parameter interface on every specialization. SeaIce
+	// distinguishes ice-free water, drifting pack and a locked solid cap.
+	UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, SlonkSurface::Full);
 	if (!TestNotNull(TEXT("the terrain material loads"), Mat)) { return true; }
-	TArray<FMaterialParameterInfo> ScalarInfo, VectorInfo;
-	TArray<FGuid> Ids;
-	Mat->GetAllScalarParameterInfo(ScalarInfo, Ids);
-	Mat->GetAllVectorParameterInfo(VectorInfo, Ids);
-	TSet<FName> Scalars, Vectors;
-	for (const FMaterialParameterInfo& I : ScalarInfo) { Scalars.Add(I.Name); }
-	for (const FMaterialParameterInfo& I : VectorInfo) { Vectors.Add(I.Name); }
-	// The component keeps its material instance to itself; it is read here through its reflected property.
-	const FObjectProperty* MIDProp = FindFProperty<FObjectProperty>(UPlanetTerrainComponent::StaticClass(), TEXT("MID"));
-	if (!TestNotNull(TEXT("the terrain's material instance is a property"), MIDProp)) { return true; }
-	TArray<FString> Unread;
+	FPlanetTerrainParams IceFree = EarthLike(6371.0);
+	IceFree.IceCapStart = 1.2f;
 	struct FWorld { const TCHAR* Name; FPlanetTerrainParams P; float SeaIce; };
-	for (const FWorld& W : { FWorld{ TEXT("home"), EarthLike(6371.0), 0.f }, FWorld{ TEXT("spinning"), SpinningEarth(-0.1f), 0.f }, FWorld{ TEXT("locked"), LockedEarth(), 1.f } })
+	for (const FWorld& W : { FWorld{ TEXT("ice-free"), IceFree, 0.f }, FWorld{ TEXT("home"), EarthLike(6371.0), 0.5f },
+		FWorld{ TEXT("spinning"), SpinningEarth(-0.1f), 0.5f }, FWorld{ TEXT("locked"), LockedEarth(), 1.f } })
 	{
 		UPlanetTerrainComponent* T = NewObject<UPlanetTerrainComponent>();
 		T->Configure(W.P, Mat);
-		const UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(MIDProp->GetObjectPropertyValue_InContainer(T));
-		if (!TestNotNull(FString::Printf(TEXT("the %s world's ground has a material instance"), W.Name), MID)) { continue; }
-		float SeaIce = -1.f;
-		for (const FScalarParameterValue& V : MID->ScalarParameterValues)
+		T->SetVectorParameter(TEXT("OceanColor"), FLinearColor::Blue);
+		T->SetScalarParameter(TEXT("SkyBehind"), 0.23f);
+		for (const TCHAR* Field : { TEXT("MID"), TEXT("DryMID"), TEXT("WaterMID"), TEXT("FarMID") })
 		{
-			if (!Scalars.Contains(V.ParameterInfo.Name)) { Unread.AddUnique(V.ParameterInfo.Name.ToString()); }
-			if (V.ParameterInfo.Name == FName(TEXT("SeaIce"))) { SeaIce = V.ParameterValue; }
+			const FString Label = FString::Printf(TEXT("%s %s"), W.Name, Field);
+			const FObjectProperty* Prop = FindFProperty<FObjectProperty>(UPlanetTerrainComponent::StaticClass(), Field);
+			if (!TestNotNull(Label + TEXT(" property"), Prop)) { continue; }
+			const UMaterialInstanceDynamic* Instance = Cast<UMaterialInstanceDynamic>(Prop->GetObjectPropertyValue_InContainer(T));
+			if (!TestNotNull(Label + TEXT(" instance"), Instance)) { continue; }
+			TArray<FMaterialParameterInfo> Scalars, Vectors;
+			TArray<FGuid> Ids;
+			Instance->Parent->GetAllScalarParameterInfo(Scalars, Ids);
+			Instance->Parent->GetAllVectorParameterInfo(Vectors, Ids);
+			float SeaIce = -1.f, Sky = -1.f;
+			FLinearColor Ocean = FLinearColor::Black;
+			for (const FScalarParameterValue& Value : Instance->ScalarParameterValues)
+			{
+				TestTrue(Label + TEXT(" scalar ") + Value.ParameterInfo.Name.ToString(), Scalars.Contains(Value.ParameterInfo));
+				if (Value.ParameterInfo.Name == TEXT("SeaIce")) { SeaIce = Value.ParameterValue; }
+				if (Value.ParameterInfo.Name == TEXT("SkyBehind")) { Sky = Value.ParameterValue; }
+			}
+			for (const FVectorParameterValue& Value : Instance->VectorParameterValues)
+			{
+				TestTrue(Label + TEXT(" vector ") + Value.ParameterInfo.Name.ToString(), Vectors.Contains(Value.ParameterInfo));
+				if (Value.ParameterInfo.Name == TEXT("OceanColor")) { Ocean = Value.ParameterValue; }
+			}
+			TestEqual(Label + TEXT(" sea ice"), SeaIce, W.SeaIce);
+			TestEqual(Label + TEXT(" sky update"), Sky, 0.23f);
+			TestTrue(Label + TEXT(" ocean update"), Ocean.Equals(FLinearColor::Blue));
 		}
-		for (const FVectorParameterValue& V : MID->VectorParameterValues)
-		{
-			if (!Vectors.Contains(V.ParameterInfo.Name)) { Unread.AddUnique(V.ParameterInfo.Name.ToString()); }
-		}
-		TestEqual(FString::Printf(TEXT("the %s world's seas are painted %s"), W.Name, W.SeaIce > 0.f ? TEXT("frozen") : TEXT("open")), SeaIce, W.SeaIce);
 	}
-	AddInfo(FString::Printf(TEXT("M_PlanetTerrain has %d scalar and %d vector parameters; the terrain sets %d it does not have%s%s"),
-		Scalars.Num(), Vectors.Num(), Unread.Num(), Unread.Num() ? TEXT(": ") : TEXT(""), *FString::Join(Unread, TEXT(", "))));
-	TestEqual(TEXT("every parameter the terrain sets is one its material reads"), Unread.Num(), 0);
 	return true;
 }
 

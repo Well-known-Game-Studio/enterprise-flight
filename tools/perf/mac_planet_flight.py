@@ -16,6 +16,8 @@ def main():
                         "unreal/Saved/StagedBuilds/Mac/Slonk.app")
     parser.add_argument("--land", type=Path, help="pre-generated seed 5 .land file for a return visit")
     parser.add_argument("--script", type=Path, default=HERE / "planet_descent.txt")
+    parser.add_argument("--keep-llm", action="store_true",
+                        help="keep Unreal memory tracking active through Mac startup (diagnostics only)")
     args = parser.parse_args()
     contents = args.app.resolve() / "Contents"
     with (contents / "Info.plist").open("rb") as stream:
@@ -44,6 +46,10 @@ def main():
                "-NoVSync", "-NoScreenMessages", "-SaveToUserDir", f"-UserDir={user}",
                f"-abslog={run / 'game.log'}", f"-SlonkScript={script}", "-csvGpuStats",
                "-stdout", "-FullStdOutLogOutput"]
+        # On affected UE Mac builds the AppKit thread can pop a tag
+        # while PreInit clears the tracker. Keep normal benchmarks unchanged.
+        if args.keep_llm:
+            cmd.append("-LLM")
         try:
             with (out / "stdout.log").open("wb") as log:
                 subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=600)

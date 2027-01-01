@@ -2658,7 +2658,8 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 				// An unresolved arm can take the nearest-stem slot away from
 				// the trunk, leaving only isolated wet vertices to draw it.
 				const double ArmDetail = bOutletArm ? SlonkMargins::ArmDetail(Asked, W0) : 1.;
-				if (ArmDetail <= 0.) { continue; }
+				const double Coverage = bOutletArm ? SlonkMargins::OutletCoverage(Asked, W0) : 1.;
+				if (Coverage <= 0.) { continue; }
 				auto LocalOf = [&](int32 q) { return FVector2D((int16)LandGet16(Pts + q * LandPointBytes), (int16)LandGet16(Pts + q * LandPointBytes + 2)) * (Fn.H / 256.0); };
 				FVector2D Lo(1.0e30, 1.0e30), Hi(-1.0e30, -1.0e30);
 				for (int32 q = 1; q < Np; ++q) { const FVector2D L = LocalOf(q); Lo = FVector2D(FMath::Min(Lo.X, L.X), FMath::Min(Lo.Y, L.Y)); Hi = FVector2D(FMath::Max(Hi.X, L.X), FMath::Max(Hi.Y, L.Y)); }
@@ -2718,11 +2719,12 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 					}
 				}
 				const double OverPlain = bTrunk ? 0.0 : G - FMath::Max(PlainTop, 50.0);
-				const double Keep = (bOutletArm ? Fn.Lod * ArmDetail : 1.) * (1.0 - FMath::SmoothStep(300.0, 1000.0, OverPlain)) * (1.0 - FMath::SmoothStep(3000.0, 6000.0, G - BestLv));
+				const double FanWeight = (bOutletArm ? Fn.Lod : 1.) * (1.0 - FMath::SmoothStep(300.0, 1000.0, OverPlain)) * (1.0 - FMath::SmoothStep(3000.0, 6000.0, G - BestLv));
+				const double Keep = FanWeight * ArmDetail;
 				const double ValleyCm = ValleyCellCm(Fn.C);
 				Reaches[NumReaches++] = { Dist, Dist, BestLv, We, De, (1.0 - FMath::SmoothStep(LandValleyFull * ValleyCm, LandValleyEnd * ValleyCm, Dist)) * Keep,
 					FMath::Max(GroundCm + FanRaise, 0.0), LandValleySlope, Beyond, BestLv, BestLv - 200.0, 1.0, true, LandFloodplainCm(We) };
-				Reaches[NumReaches - 1].Drawn = (1.0 - FMath::SmoothStep(LandValleyFull * SizedCellCm, LandValleyEnd * SizedCellCm, Dist)) * Keep;
+				Reaches[NumReaches - 1].Drawn = (1.0 - FMath::SmoothStep(LandValleyFull * SizedCellCm, LandValleyEnd * SizedCellCm, Dist)) * FanWeight * Coverage;
 				// (Which side of it, as for a river's course; its stem its own.)
 				Reaches[NumReaches - 1].Signed = BestSeg.X * -BestQ.Y - BestSeg.Y * -BestQ.X >= 0.0 ? Dist : -Dist;
 				Reaches[NumReaches - 1].Stem = (uint16)FMath::Max<uint32>((((uint32)Fn.C * 31u + (uint32)c + 7u) * 2654435761u) >> 16, 1u);

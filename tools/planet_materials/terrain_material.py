@@ -1,4 +1,4 @@
-"""Builds M_PlanetTerrain, the surface material of the quadtree planet terrain (UPlanetTerrainComponent).
+"""Builds M_PlanetTerrain and its Dry, Water and Far specializations for UPlanetTerrainComponent.
 
 The mesh carries the height field: positions, smooth normals and per-vertex biome data (UV0 = height/relief and
 slope, UV1 = moisture and rock, UV2 = ice and canyon (negative canyon encodes glacial thickness, on bergs 2 and relative height), UV3 = lineae (or, under nought, how the ground lies where the
@@ -26,7 +26,8 @@ import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ue_mcp"))
 from uemat import *
 
-NAME = "M_PlanetTerrain"
+BASE_NAME = "M_PlanetTerrain"
+NAME = BASE_NAME
 
 
 # A second custom node that only defines functions: its body returns at once and the closing brace the compiler
@@ -335,7 +336,11 @@ return (Tw * d.x + Bw * d.y + U * d.z) * fade;
 CODE = r"""
 float3 p = LP + float3(OX, OY, OZ);
 float hN = UV0.x; float slope = UV0.y; float wet = UV1.x; float rock = UV1.y; float berg = step(1.5, UV2.x);
+#if defined(SLONK_TERRAIN_WATER) || defined(SLONK_TERRAIN_DRY)
+berg = 0.0;
+#endif
 float ice = saturate(UV2.x); float canyon = max(UV2.y, 0.0) * (1.0 - berg);
+
 float tongue = saturate(-UV2.y) * (1.0 - berg);
 float crater = Col.r; float wall = Col.b; float strat = ColA * 8.0;
 // The sea's and a lake's edge to the pixel (UV7.y: on a chunk with any of their water, each vertex's depth under it in km,
@@ -356,7 +361,13 @@ float rPx = max(fwidth(rS), 1e-4);
 float rHw = max(1.0, 0.75 * rPx);
 float rCov = saturate(0.5 + (rHw - abs(rS)) / rPx) / sqrt(rHw);
 float rIn = saturate(0.5 + (UV5.y - 0.5) / max(fwidth(UV5.y), 1e-4));
+#if defined(SLONK_TERRAIN_DRY)
+water = 0.0;
+#elif defined(SLONK_TERRAIN_WATER)
+water = 1.0;
+#else
 water = max(water, UV4.y > 1e-4 ? rCov : rIn);
+#endif
 float dist = max(distance(Cam, WP), 1.0);
 float3 Nn = normalize(N);
 float3 T1 = normalize(cross(Nn, abs(Nn.x) < 0.9 ? float3(1, 0, 0) : float3(0, 1, 0)));
@@ -374,7 +385,11 @@ float val[5]; float wgt[5];
 // eddies, tidal shallows and floating ice. Fade before skipping octaves.
 float coveredBed = smoothstep(0.002, 0.019, wD) * saturate(Col.g)
     * (1.0 - saturate(ice * 3.0 + UV4.y + UV5.y + UV6.x));
+#if defined(SLONK_TERRAIN_FAR)
+float detailReach = 0.0;
+#else
 float detailReach = 1.0 - smoothstep(65000.0, 185000.0, dist);
+#endif
 [unroll] for (int k = 0; k < 5; k++)
 {
     int wrap = 655 << k;
@@ -637,7 +652,11 @@ int nRegionP = 0, nClusterP = 0;
 // The ground's glow comes with the people's light (Civilization.h's GroundLights): a city's electric light, or the dim
 // warm firelight of a stone- or iron-age people's hearths; a world with nobody keeps its bare ground.
 // (Lit: that anyone lives here to build at all, or did, Glassed. A gone people's towns have no lights, and their ground all the same.)
+#if defined(SLONK_TERRAIN_WATER)
+float lit = 0.0;
+#else
 float lit = NightLightIntensity > 0.0 || Glassed > 0.5 ? 1.0 : 0.0;
+#endif
 // Avoid 81 cell searches on uninhabited worlds and fully submerged pixels.
 // Glassed cities still need the original layout.
 [branch] if (lit > 0.0 && (wD <= 0.0 || water < 1.0))
@@ -924,7 +943,9 @@ float bankDetail = (1.0 - smoothstep(0.08, 0.55, rPx)) * saturate(UV4.y * 8.0);
 float shoalSide = saturate(0.48 + sign(rS) * (2.05 * weathered + 0.94 * (cn - 0.5)));
 float bankInset = clamp(0.024 + 0.065 * fb0 + shoalSide * shoalSide * (0.16 + 0.09 * fb0), 0.0, 0.24) * bankDetail;
 float bankCov = saturate(0.5 + (1.0 - bankInset - abs(rS)) / rPx);
+#if !defined(SLONK_TERRAIN_DRY) && !defined(SLONK_TERRAIN_WATER)
 if (wD <= 0.0 && UV4.y > 1e-4) { water = lerp(water, bankCov, bankDetail); }
+#endif
 // (Up a wide estuary its water turns to the sea's as it grows salt, so no line lies across its mouth: UV6.y, one and how salt
 // it is at a point in such a channel's water, and never over one on its banks nor in a delta's narrow arms.)
 float own = max(still, inChan * (1.0 - saturate(UV6.y - 1.0)));
@@ -1241,6 +1262,9 @@ nearFade *= (1.0 - smoothstep(22500.0, 122500.0, footprintSq))
             * (1.0 - smoothstep(40000.0, 115000.0, dist))
             * (1.0 - smoothstep(0.82, 0.995, snowy * alpineMask));
 float3 texMod = 1.0, texN = 0.0, texOrm = float3(1.0, 0.85, 0.5);
+#if defined(SLONK_TERRAIN_FAR)
+nearFade = 0.0;
+#endif
 [branch] if (nearFade > 0.001 && water < 0.5)
 {
     float rockyT = saturate(rocky * 1.3);
@@ -1672,9 +1696,29 @@ INPUTS = ["Fn", "N", "LP", "UV0", "UV1", "UV2", "UV3", "UV4", "UV5", "UV6", "UV7
           "PlanktonGlow", "PlanktonColor", "ShoalDensity", "ShipGroundPos", "ShipStir", "GeoKind", "GeoColor", "GeoColor2", "Wetness", "WetReach", "RainRate", "CamVecWS", "VNWS"]
 
 
+def terrain_code(variant):
+    """Use the same graph, pin layout and wave displacement on adjoining tiles."""
+    if not variant:
+        return CODE
+    if variant not in ("Dry", "Water", "Far"):
+        raise ValueError(variant)
+    flag = "SLONK_TERRAIN_" + variant.upper()
+    return f"#define {flag} 1\n{CODE}\n#undef {flag}\n"
+
+
 def build():
-    wipe(NAME)
-    g = G(NAME, {"ShadingModel": "MSM_DefaultLit", "BlendMode": "BLEND_Opaque", "bTangentSpaceNormal": False, "TwoSided": False})
+    # matgraph.check overrides NAME to build a single comparison asset.
+    if NAME != BASE_NAME:
+        variant = NAME.removesuffix("_Check").removeprefix(BASE_NAME)
+        _build(NAME, terrain_code(variant))
+        return
+    for variant in ("", "Dry", "Water", "Far"):
+        _build(NAME + variant, terrain_code(variant))
+
+
+def _build(name, code):
+    wipe(name)
+    g = G(name, {"ShadingModel": "MSM_DefaultLit", "BlendMode": "BLEND_Opaque", "bTangentSpaceNormal": False, "TwoSided": False})
     # The code works in the world's own frame, the chunks' (they are not turned in it): its radial, its texture frames
     # and its gradients are made there. What comes in from the world (the normal, the camera, the pixel, the sun, the ship)
     # is brought into it, and the normal and the swell taken back out; with the world turned, mixing the two had tilted
@@ -1718,7 +1762,7 @@ def build():
             "GeoKind": 0.0,
             # 0: dry ground, exactly as it was (rain wets it about the camera: UPlanetPrecipComponent).
             "Wetness": 0.0, "WetReach": 1.5e6, "RainRate": 0.0}
-    e = g.custom(CODE, INPUTS, "CMOT_Float3", "terrain layers, textures, bump, lights", includes=["/Slonk/Streets.ush"], extra_outputs=(("Nrm", "CMOT_Float3"), ("Rough", "CMOT_Float1"), ("Emis", "CMOT_Float3"), ("AO", "CMOT_Float1")))
+    e = g.custom(code, INPUTS, "CMOT_Float3", "terrain layers, textures, bump, lights", includes=["/Slonk/Streets.ush"], extra_outputs=(("Nrm", "CMOT_Float3"), ("Rough", "CMOT_Float1"), ("Emis", "CMOT_Float3"), ("AO", "CMOT_Float1")))
     for pin, src in [("Fn", fn), ("N", n), ("LP", vi), ("UV0", uv0), ("UV1", uv1), ("UV2", uv2), ("UV3", uv3), ("UV4", uv4), ("UV5", uv5), ("UV6", uv6), ("UV7", uv7), ("Col", col), ("OX", ox), ("OY", oy), ("OZ", oz), ("Cell", cell), ("ORX", orx), ("ORY", ory), ("ORZ", orz), ("Cam", cam), ("WP", wp), ("TX", tx), ("TY", ty), ("TZ", tz), ("CamVecWS", g.node("CameraVectorWS")), ("VNWS", g.node("VertexNormalWS"))]:
         g.c(src, e, pin)
     wn = g.node("TextureObjectParameter", {"ParameterName": "WaterNR", "Texture": {"refPath": f"{TEX_FOLDER}/T_Water_NR.T_Water_NR"}})

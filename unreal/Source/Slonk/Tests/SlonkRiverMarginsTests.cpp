@@ -37,6 +37,9 @@ bool FSlonkRiverMarginsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Mouth continues across sea level"), Mouth(0., 25000., 0., 1.), 1.);
 	TestEqual(TEXT("Beyond the plume"), Mouth(50000., 25000., 0., 1.), 0.);
 	TestEqual(TEXT("Deep shelf unmodified"), Mouth(0., 25000., 4000., 1.), 0.);
+	TestEqual(TEXT("A separated outlet retains its mask past the bed cutoff"), OutletCoverage(1100., 1000.), 1.);
+	TestTrue(TEXT("A distant outlet fades"), OutletCoverage(1600., 1000.) > 0.5);
+	TestEqual(TEXT("No unresolved outlet"), OutletCoverage(2700., 1000.), 0.);
 	TestEqual(TEXT("Skip unresolved branches"), ArmDetail(2000., 1000.), 0.);
 	TestEqual(TEXT("Resolved branches keep their water"), ArmDetail(500., 1000.), 1.);
 	TestTrue(TEXT("Arm fades between levels"), ArmDetail(1000., 1000.) > 0. && ArmDetail(1000., 1000.) < 1.);
