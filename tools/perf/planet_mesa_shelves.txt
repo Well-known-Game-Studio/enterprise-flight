@@ -33,6 +33,21 @@ waitterrain 170
 wait 5
 exec shot
 wait 2
+terrain watch dir:-0.002459,0.999389,-0.034852 1250 520 100 250
+waitterrain 190
+wait 4
+exec shot
+wait 2
+terrain watch dir:-0.002459,0.999389,-0.034852 2550 920 273 240
+waitterrain 190
+wait 4
+exec shot
+wait 2
+terrain watch dir:-0.002459,0.999389,-0.034852 780 255 34 85
+waitterrain 190
+wait 4
+exec shot
+wait 2
 perf end
 terrain watch off
 exec csvprofile stop

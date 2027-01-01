@@ -1,0 +1,41 @@
+wait 4
+exec showhud
+exec DisableAllScreenMessages
+exec slonk.Land.Cells 64
+exec slonk.Land.Sync 1
+exec csvprofile start
+wait 1
+spawnplanet desert seed 5 day 24 storms none
+wait 12
+camera chase
+clock 1
+terrain goto dir:0.318472,0.944901,-0.075746 400000 sun
+wait 9
+terrain goto dir:0.318472,0.944901,-0.075746 1200 across
+terrain watch dir:0.318472,0.944901,-0.075746 290 3 226 7
+waitterrain 200
+perf begin Surface
+wait 4
+exec shot
+wait 2
+terrain watch dir:0.318472,0.944901,-0.075746 510 5 238 16
+waitterrain 200
+wait 4
+exec shot
+wait 2
+terrain watch dir:0.318472,0.944901,-0.075746 790 3 229 8
+waitterrain 200
+wait 4
+exec shot
+wait 2
+terrain watch dir:0.318472,0.944901,-0.075746 1100 9 241 12
+waitterrain 200
+wait 4
+exec shot
+wait 2
+perf end
+terrain watch off
+exec csvprofile stop
+perf report OUTPUT/report.json
+wait 3
+quit

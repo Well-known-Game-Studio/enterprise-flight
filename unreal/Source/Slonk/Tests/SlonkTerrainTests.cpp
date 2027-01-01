@@ -752,6 +752,56 @@ bool FSlonkTerrainJointTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainRockfallTest, "Slonk.Terrain.RocksFoot", SLONK_TEST_FLAGS)
+bool FSlonkTerrainRockfallTest::RunTest(const FString& Parameters)
+{
+	const FPlanetTerrainParams P = DesertLike(6371.);
+	FPlanetTerrainSample Ground;
+	Ground.HeightCm = 210000.;
+	Ground.Wall = 0.4f;
+	Ground.Slope = 0.08f;
+	int32 Stable = 0, Loaded = 0, Bare = 0, Protected = 0, Quieter = 0;
+	for (int32 I = 0; I < 512; ++I)
+	{
+		const FVector D = Fibonacci(I, 512);
+		auto Read = [&](double Wave, bool bOn, const FVector& At)
+		{
+			SlonkTerrain::FLedgeTune Tune;
+			Tune.Formations = bOn ? 1. : 0.;
+			SlonkTerrain::FLedgeTuneHere Here(Tune);
+			FPlanetTerrainSample A = Ground;
+			SlonkTerrain::Refine(P, At, Ground.Slope, Wave, A);
+			return A;
+		};
+		const FPlanetTerrainSample A = Read(25., true, D);
+		Stable += A.Scree == Read(100., true, D).Scree;
+		const double Rise = A.HeightCm - Read(25., false, D).HeightCm;
+		Loaded += A.Scree > 0.65f && Rise > 100.;
+		Bare += A.Scree < 0.22f && Rise < 25.;
+		Ground.Wall = 0.f;
+		Ground.Badland = 1.f;
+		// Measure roughness over a ten-metre span independently of any
+		// broad change in elevation or tilt of the valley floor.
+		const FVector E = FVector::CrossProduct(D, FVector::ZAxisVector).GetSafeNormal() * (500. / P.RadiusCm);
+		auto Roughness = [&](bool bOn)
+		{
+			return FMath::Abs(Read(25., bOn, (D - E).GetSafeNormal()).HeightCm
+				+ Read(25., bOn, (D + E).GetSafeNormal()).HeightCm - 2. * Read(25., bOn, D).HeightCm);
+		};
+		Quieter += Roughness(true) < Roughness(false);
+		Ground.Bank = 1.f;
+		Protected += Read(25., true, D).HeightCm == Read(25., false, D).HeightCm;
+		Ground.Bank = Ground.Badland = 0.f;
+		Ground.Wall = 0.4f;
+	}
+	AddInfo(FString::Printf(TEXT("512 toes: %d loaded, %d bare, %d quieter wash samples"), Loaded, Bare, Quieter));
+	TestTrue(TEXT("Rockfall raises pockets at the toe and leaves gaps"), Loaded > 40 && Bare > 40);
+	TestEqual(TEXT("The debris mask holds between close levels"), Stable, 512);
+	TestTrue(TEXT("Washes reduce short-range roughness across most of the plain"), Quieter > 256);
+	TestEqual(TEXT("Banks keep their existing profile"), Protected, 512);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainMesaTest, "Slonk.Terrain.RocksMesa", SLONK_TEST_FLAGS)
 bool FSlonkTerrainMesaTest::RunTest(const FString& Parameters)
 {

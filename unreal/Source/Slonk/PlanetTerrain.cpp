@@ -1221,6 +1221,12 @@ namespace SlonkTerrain
 		// front of it, over two canyon widths, the cap survives only as mesas and then buttes, fewer and smaller the
 		// farther out: the Colorado Plateau's cliffs with Monument Valley before them. The distance to the edge comes
 		// from the field's own gradient, so the scarp is as sharp wherever the field climbs slowly or fast.
+		// Both the rim and the canyon already shape the individual beds below.
+		// Fade out the old fixed-height staircase as those profiles take over.
+		const FLedgeTune& RimTune = GLedgeTuneHere ? *GLedgeTuneHere : GLedgeTune;
+		const FLinearColor RimCrust = SlonkSurface::Regime(P);
+		const double Layered = P.Canyons > 0.f ? FMath::Clamp(RimTune.Amount * RimTune.Formations, 0., 1.)
+			* SmoothStep(0.2, 0.65, P.Strata) * (1. - RimCrust.R) * (1. - RimCrust.G) * (1. - RimCrust.B) : 0.;
 		double Cap = 1.0, CapSide = 0.0, CapTop = 0.0;
 		if (P.Canyons > 0.f && Tableland > Least)
 		{
@@ -1236,21 +1242,23 @@ namespace SlonkTerrain
 			{
 				// The line wanders by half a retreat's width every few of them, is scalloped into bays and promontories a
 				// retreat across, and crenellated finer again, so it never runs straight for long.
+				// Use a broad rib for the load-bearing part of a layered cliff.
+				// Fine crenellations alone can isolate a finger as tall as the plateau.
+				const double RibCm = (0.6 + 0.57 * Layered) * ScarpCm;
 				const double EdgeWigCm = RetreatCm * 0.5 * FbmN(QW * (Lambda0 / (2.5 * RetreatCm)) + FVector(13.0, 5.0, 71.0), OctavesFor(2.5 * RetreatCm, MinWavelengthCm, 3), 2.0, 0.5)
 					+ RetreatCm * 0.3 * FbmN(QW * (Lambda0 / RetreatCm) + FVector(3.0, 37.0, 19.0), OctavesFor(RetreatCm, MinWavelengthCm, 3), 2.0, 0.5)
 					+ RetreatCm * 0.06 * FbmN(QW * (Lambda0 / (0.2 * RetreatCm)) + FVector(41.0, 9.0, 2.0), OctavesFor(0.2 * RetreatCm, MinWavelengthCm, 3), 2.0, 0.55)
-					// Buttresses and alcoves: the cliff's foot moves in and out by half its width, every half a width or so.
-					+ ScarpCm * 0.5 * FbmN(QW * (Lambda0 / (0.6 * ScarpCm)) + FVector(7.0, 61.0, 23.0), OctavesFor(0.6 * ScarpCm, MinWavelengthCm, 4), 2.0, 0.55);
+					+ ScarpCm * (0.5 - 0.15 * Layered) * FbmN(QW * (Lambda0 / RibCm) + FVector(7.0, 61.0, 23.0),
+						OctavesFor(RibCm, MinWavelengthCm, 4), 2.0, 0.55 - 0.24 * Layered);
 				// Re-entrants: where the gullies run off the plateau they have cut back into it, narrow notches a few
 				// kilometres deep along the zero lines of a noise a quarter of a retreat across.
 				const double Gully = FbmN(QW * (Lambda0 / (0.25 * RetreatCm)) + FVector(17.0, 3.0, 59.0), OctavesFor(0.25 * RetreatCm, MinWavelengthCm, 2), 2.0, 0.5);
-				const double NotchCm = RetreatCm * 0.15 * FMath::Pow(FMath::Max(1.0 - FMath::Abs(Gully) * 2.0, 0.0), 3.0);
+				// Round the narrow head of a cut and let it open into a broader cove.
+				const double Slot = FMath::Pow(FMath::Max(1.0 - FMath::Abs(Gully) * 2.0, 0.0), 3.0);
+				const double Cove = 0.79 * (1. - SmoothStep(0., 0.34, FMath::Abs(Gully)));
+				const double NotchCm = RetreatCm * 0.15 * FMath::Lerp(Slot, Cove, Layered);
 				// How far out from the rim, cm (negative on the plateau).
 				const double Beyond = Beyond0 + EdgeWigCm + NotchCm;
-				const FLedgeTune& Tune = GLedgeTuneHere ? *GLedgeTuneHere : GLedgeTune;
-				const FLinearColor Region = SlonkSurface::Regime(P);
-				const double Layered = FMath::Clamp(Tune.Amount * Tune.Formations, 0., 1.) * SmoothStep(0.2, 0.65, P.Strata)
-					* (1. - Region.R) * (1. - Region.G) * (1. - Region.B);
 				const double Rim = Beyond / ScarpCm;
 				if (Beyond > 0. || (Layered > 0. && Rim > -0.38))
 				{
@@ -1266,7 +1274,10 @@ namespace SlonkTerrain
 						const double Joint = Fbm(BedPos * 4.7 + FVector(11., 23., 7.), 2);
 						const double Cleft = (1. - SmoothStep(0.012, 0.19, FMath::Abs(Joint))) * (1. - 0.63 * Strength);
 						const double Crest = -0.055 - 0.16 * (1. - Strength) - 0.15 * Cleft;
-						const double Toe = 0.21 + 0.12 * (1. - Strength);
+						// A buttress projects furthest at its foot. Cutting back the
+						// crest and pushing out the toe are independent of the bed above.
+						const double Rib = SmoothStep(-0.24, 0.35, Joint + 0.32 * Strength);
+						const double Toe = 0.235 + 0.09 * (1. - Strength) + 0.115 * Rib;
 						const double Fill = 0.28 + 0.11 * Strength;
 						double ApronSide;
 						const double WornCap = SlonkSurface::CliffProfile(Rim, Crest, Toe, 1., Fill, ApronSide);
@@ -1306,8 +1317,12 @@ namespace SlonkTerrain
 						const FVector BlockPos = Dir * (R / JointCm) + P.Seed * 1.28;
 						const double Joints = Fbm(BlockPos, 3);
 						const double Alcove = SmoothStep(0.03, 0.46, -Split + 0.62 * Joints);
-						const double Level = Cap + (0.24 * Bedding + 0.27 * Split + 0.12 * Joints
-							- 0.15 * Alcove) * Cap * (1. - Cap);
+						// Keep the crest and base fixed. The maximum displacement migrates
+						// down the face as a cleft widens into a fan of fallen material.
+						const double Fan = SmoothStep(0.04, 0.39, Joints - 0.43 * Split);
+						const double Offset = 0.34 * Bedding + 0.36 * Split + 0.14 * Joints
+							- 0.33 * Alcove + 0.32 * Fan * (1. - Cap);
+						const double Level = Cap + FMath::Clamp(Offset, -0.86, 0.86) * Cap * (1. - Cap);
 						// Let a resistant bed pinch out across an alcove. Broader contacts
 						// reduce alternating dark and light ribs on the steepest faces.
 						const double SplitAt = 0.63 + 0.09 * Split;
@@ -1538,7 +1553,7 @@ namespace SlonkTerrain
 			// The wall band: everything between the rim and the floor.
 			Wall = SmoothStep(0.02, 0.12, Carve) * (1.0 - SmoothStep(0.88, 0.98, Carve));
 		}
-		// The scarp's and the islands' flanks are wall too: the same strata, terraced the same way below, and the bed
+		// The scarp's and the islands' flanks are wall too. The bed
 		// at each height is the one a canyon's wall shows there, counting down from the top of the cap as the
 		// canyon's count down from its rim.
 		const double ScarpWall = CapSide * SmoothStep(0.05, 0.3, Tableland);
@@ -1568,7 +1583,7 @@ namespace SlonkTerrain
 				const double Frac = H / Step - K;
 				const double Shaped = FMath::Pow(Frac, 2.0 + 6.0 * P.Strata);
 				const double Terraced = (K + Shaped) * Step;
-				H = FMath::Lerp(H, Terraced, 0.85 * FMath::Min(Wall, 1.0));
+				H = FMath::Lerp(H, Terraced, 0.85 * FMath::Min(Wall, 1.0) * (1. - Layered));
 			}
 		}
 
@@ -2350,7 +2365,14 @@ namespace SlonkTerrain
 		const double Bare = SmoothStep(0.10, 0.67, FMath::Max(Scar, (double)S.Rock) + 0.34 * Shoulder);
 		const double Ridge = Zone * Shoulder * (0.28 + 0.72 * Bare) * (1. - SmoothStep(1.3, 2.7, Slope));
 		// Loose rock also reaches the gentler toe of a tall cap.
-		const double Toe = SmoothStep(0.04, 0.35, S.Wall) * (1. - SmoothStep(0.38, 0.95, Slope));
+		double Toe = SmoothStep(0.012, 0.27, S.Wall) * (1. - SmoothStep(0.38, 0.95, Slope));
+		if (Toe > 0.)
+		{
+			// Each fall feeds a tongue of blocks, thinning out into the plain.
+			// Use the same field for the low mound and both sizes of loose debris.
+			const double Lobe = Fbm(Dir * (P.RadiusCm / 17800.) + P.Seed * 6.12, 3);
+			Toe *= 0.13 + 0.87 * SmoothStep(-0.24, 0.29, Lobe);
+		}
 		S.Scree = (float)(Zone * FMath::Max(LedgeHeap, Toe));
 		// Break high scarps into offset blocks even where the slope is
 		// too steep to support the regular stack of ledges.
@@ -2554,6 +2576,12 @@ namespace SlonkTerrain
 				}
 			}
 		}
+		// Talus beneath the cliff. Keep the runnels through it open.
+		if (S.Scree > 0.f && S.Wall > 0.f)
+		{
+			Add += 390. * S.Scree * S.Scree * (1. - S.Runoff) * (1. - Cliff)
+				* SmoothStep(0., 0.18, S.Wall) * (1. - SmoothStep(800., 8600., MinWavelengthCm));
+		}
 		// Badlands: the soft beds cut into a dense net of gullies between knife-edged ridges, forty metres deep at a
 		// hundred-metre spacing and finer down to the cell, slopes near forty degrees; about the structure's height (the
 		// ridged noise averages 0.63), so a chunk does not rise or sink by the badlands' depth as it splits past 200 m.
@@ -2561,7 +2589,25 @@ namespace SlonkTerrain
 		if (Bad > 0.002)
 		{
 			const int32 Oct = OctavesFor(10000.0, MinWavelengthCm, 6, 2.2);
-			Add += (Ridged(Q * (RefineStartCm / 10000.0) + FVector(2.9, 8.1, 4.6), Oct, 2.2, 0.5, 0.7) - 0.63) * 4000.0 * Bad;
+			const double Rills = Ridged(Q * (RefineStartCm / 10000.0) + FVector(2.9, 8.1, 4.6), Oct, 2.2, 0.5, 0.7) - 0.63;
+			double Relief = Rills;
+			const double Weathered = FMath::Clamp(SurfaceTune.Amount * SurfaceTune.Formations, 0., 1.)
+				* (1. - FMath::Max3(S.Ice, S.Glacier, S.River)) * (1. - FMath::Max3(S.Bank, S.Laid, S.Held));
+			if (Weathered > 0.)
+			{
+				// Broad dry washes link the pockets of alluvium. Preserve sharp
+				// gullies on the divides but bury most of them on the wash floor.
+				const double Drain = Fbm(Q * 0.32 + FVector(7.3, 4.1, 8.2), 3);
+				const double Divide = SmoothStep(0.025, 0.34, FMath::Abs(Drain));
+				const double Bank = Fbm(Q * 1.1 + FVector(2.8, 5.4, 3.3), 2);
+				// A narrower secondary cut crosses the bank and runs out on
+				// the flat. Retain its depth even where the fine rills fade.
+				const double Tributary = 1. - SmoothStep(0.015, 0.23, FMath::Abs(Bank + 0.26 * Drain));
+				const double Worn = (0.145 + 0.65 * Divide) * Rills + 0.34 * (Divide - 0.5)
+					+ (0.13 + 0.26 * Divide) * Bank - (0.14 + 0.14 * Divide) * (Tributary - 0.38);
+				Relief = FMath::Lerp(Rills, Worn, Weathered);
+			}
+			Add += Relief * 4000.0 * Bad;
 		}
 		// Soil, sand and regolith: gentle hummocks from 200 m down to the decimetre.
 		if (Flat > 0.002)
