@@ -9,6 +9,7 @@
 #include "CoreMinimal.h"
 #include "Components/SceneComponent.h"
 #include "PlanetTerrain.h"
+#include "TerrainBudget.h"
 #include "TerrainScatter.h"
 #include "Tasks/Task.h"
 #include "PlanetTerrainComponent.generated.h"
@@ -429,6 +430,11 @@ private:
 	TSharedPtr<const struct FLandLiquids, ESPMode::ThreadSafe> Liquids;
 	UPROPERTY() TArray<TObjectPtr<UDynamicMeshComponent>> Pool;
 	TArray<UDynamicMeshComponent*> FreeMeshes;
+	// Pool owns these too. Their previous vertex and attribute storage has been released.
+	TArray<UDynamicMeshComponent*> EmptyMeshes;
+	SlonkTerrainBudget::FState BudgetState;
+	SlonkTerrainBudget::FLimits Budget{};
+	double LastTerrainWorkMs = 0;
 	// Still owned by Pool, excluded from reuse until the incoming land has coverage.
 	TArray<UDynamicMeshComponent*> PreviousSurface;
 	TArray<FNode*> PendingShow; // valid only during Select in the current update

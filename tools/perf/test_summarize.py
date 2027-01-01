@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from summarize import csv_figure, load_csv
+from summarize import csv_figure, figure, load_csv
 
 
 class CsvCaptureTest(unittest.TestCase):
@@ -23,6 +23,13 @@ class CsvCaptureTest(unittest.TestCase):
             self.assertEqual(csv_figure(caps, "Flight", "FrameTime", stat), expected)
         self.assertEqual(csv_figure(caps, "Flight", "PSO/PSOMisses", "sum"), 3)
         self.assertIsNone(csv_figure(caps, "Flight", "PSO/PSOComputeMisses", "sum"))
+
+    def test_trim_reporting_for_old_and_new_runs(self):
+        runs = [{"Descent": {"keys": {}}}]
+        self.assertIsNone(figure(runs, "Descent", "Terrain.Trimmed", "sum"))
+        self.assertEqual(figure(runs, "Descent", "Terrain.Flips", "sum"), 0)
+        runs.append({"Descent": {"keys": {"Terrain.Trimmed": {"sum": 5}}}})
+        self.assertEqual(figure(runs, "Descent", "Terrain.Trimmed", "sum"), 5)
 
     def test_capture_without_final_header(self):
         self.assertEqual(self.parse(""), {"FrameTime": [12, 15]})

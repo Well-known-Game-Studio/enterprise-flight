@@ -897,6 +897,9 @@ namespace SlonkTerrain
 	static FAutoConsoleVariableRef CVarMountainGullies(TEXT("slonk.Terrain.Gullies"), GMountainGullies,
 		TEXT("1: the mountain ranges worn into gullies running down their slopes (the default); 0: their ridges alone, with nothing finer on them."), ECVF_Default);
 
+	static TAutoConsoleVariable<float> CVarMountainOutcrops(TEXT("slonk.Terrain.Outcrops"), 1.f,
+		TEXT("Rock ribs and exposed faces on alpine terrain. Set before terrain creation. 0 disables, 1 is normal."));
+
 	double SnowlineCm(const FPlanetTerrainParams& P, const FVector& Dir)
 	{
 		return SnowlineCm(P, Dir, P.SnowlineCm);
@@ -1708,6 +1711,48 @@ namespace SlonkTerrain
 				}
 			}
 		}
+		// Two scales of jointed rock break up smooth alpine slopes. Sampling
+		// the warped field in planet space keeps ribs continuous across cube
+		// edges. The drainage model samples bSmallValleys=false. Here both
+		// collision queries and mesh samples see the same change before river
+		// channels and lake levels are applied.
+		double Exposure = 0;
+		if (P.bSmallValleys && P.bRained && bGullies && !P.bAirless && !P.bLava &&
+			MtnMask * Mtn > 0.09 && HeightCm > 6.0e4 && MinWavelengthCm < 1.35e5)
+		{
+			const double Strength = FMath::Clamp((double)CVarMountainOutcrops.GetValueOnAnyThread(), 0.0, 1.0);
+			const double Free = (1.0 - FMath::Clamp(Banks, 0.0, 1.0)) * (1.0 - BedW)
+				* (1.0 - SmoothStep(0.0, 0.15, (double)River)) * (1.0 - SmoothStep(0.0, 0.2, Tableland));
+			// Dry crater rims already carry relief. Fade in where enough
+			// moisture is available for alpine weathering.
+			const double Amount = Strength * Free * SmoothStep(0.06, 0.3, P.Moisture) * SmoothStep(0.09, 0.40, MtnMask * Mtn)
+				* SmoothStep(6.0e4, 1.5e5, HeightCm) * SmoothStep(0.0, 3.0e5, P.ReliefCm);
+			if (Amount > 0)
+			{
+				const FVector Joint = Dir * (R / 1.35e5) + P.Seed * 5.7;
+				const double Warp = Noise3(Joint * 0.38 + FVector(3.7, 0.8, 7.1));
+				const FVector Fold = Joint + FVector(0.73, -0.54, 0.29) * Warp;
+				const double Wide = 1.0 - SmoothStep(3.0e4, 1.35e5, MinWavelengthCm);
+				const double Fine = 1.0 - SmoothStep(2.0e4, 5.0e4, MinWavelengthCm);
+				// Round the cusp at a joint so interpolation on the five-metre
+				// structure lattice follows the crest at ground level.
+				auto JointProfile = [](double N)
+				{
+					const double X = FMath::Abs(N);
+					constexpr double Width = 0.04;
+					return X < Width ? 0.5 * (X * X / Width + Width) : X;
+				};
+				const double Rib = JointProfile(Noise3(Fold));
+				const double Jointing = Fine > 0 ? JointProfile(Noise3(Fold * 2.7 + FVector(0.8, 3.5, 4.4))) : 0.0;
+				// Tight crests and wider aprons. Center each band so the mean
+				// height moves little as a coarser chunk refines.
+				const double Relief = Wide * 9500.0 * (0.22 - Rib) + Fine * 3300.0 * (0.22 - Jointing);
+				double Delta = Amount * Relief;
+				if (Delta < 0 && P.Land.IsValid() && P.Land->HasWater()) { Delta = P.Land->LakeHeldCut(Dir, HeightCm, Delta); }
+				HeightCm += Delta;
+				Exposure = Amount * Wide * (1.0 - SmoothStep(0.06, 0.38, Rib));
+			}
+		}
 		// Its lakes and rivers, where the model holds them (FLandModel::WaterAt), as fine as the sample asked: the valleys
 		// eased to their floodplains, the channels cut, and the water's level where it stands.
 		FLandWater LandWater;
@@ -2088,6 +2133,15 @@ namespace SlonkTerrain
 		// (Where no rain ever carried it off, a range lies under what has been broken from it: bare on its steep walls alone, which
 		// the material sees for itself.)
 		Out.Rock = (float)(FMath::Clamp(FMath::Max(MtnMask * Mtn * (P.bRained ? 2.5 : 0.6) * (1.0 - 0.9 * Soil) + Wall + CraterShade * 0.5, CapTop * 0.6), 0.0, 1.0) * (1.0 - Laid));
+		if (Exposure > 0 && !Out.bWater)
+		{
+			const float BareRib = (float)(Exposure * (1.0 - FMath::Clamp((double)Out.Held, 0.0, 1.0)));
+			Out.Rock = FMath::Lerp(Out.Rock, 1.f, BareRib * 0.75f);
+			// Ribs break through partial cover near the snowline. Leave the
+			// continuous snowpack above it and permanent polar ice intact.
+			const float Patchy = 1.f - FMath::SmoothStep(0.55f, 0.95f, Out.Ice);
+			Out.Ice = FMath::Max((float)Polar, Out.Ice * (1.f - 0.46f * BareRib * Patchy));
+		}
 		// (Nothing grows on a salt crust: less as it thickens, and none where it is whole (99 parts in 100 and more), as its
 		// edge fades in.)
 		Out.Wet = (float)(Wet * (1.0 - FMath::Clamp((double)Out.Salt / 0.99, 0.0, 1.0)));

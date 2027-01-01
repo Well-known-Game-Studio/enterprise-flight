@@ -3928,7 +3928,9 @@ void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
 		CityFuture = TFuture<void>();
 		if (CityPending.IsValid() && CityPending->Generation == CityGeneration)
 		{
-			if (BuildingSets.Num() == 0)
+			// An empty survey still updates the paving mask below. Defer the
+			// material load and both component sets until a town actually appears.
+			if (BuildingSets.IsEmpty() && !CityPending->Towns.IsEmpty())
 			{
 				if (UMaterialInterface* Mat = SlonkMaterials::LoadOrFallback(BuildingMaterial, TEXT("Building"), false))
 				{

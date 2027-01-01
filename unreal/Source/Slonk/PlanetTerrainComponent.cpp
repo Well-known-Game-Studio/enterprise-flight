@@ -24,7 +24,13 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "SlonkPerf.h"
+#include "HAL/PlatformMemory.h"
 #include "PrimitiveSceneInfoData.h"
+
+static TAutoConsoleVariable<int32> CVarTerrainAdaptive(TEXT("slonk.Terrain.Adaptive"), 1,
+	TEXT("Adapt terrain work to descent, game-thread time and memory pressure. 0 restores fixed limits."));
+static TAutoConsoleVariable<float> CVarTerrainUploadMs(TEXT("slonk.Terrain.UploadMs"), 2.0f,
+	TEXT("Soft game-thread budget for finished terrain uploads in ms. One ready chunk can always progress."));
 
 // The sine of the sun elevation the canyon, rim and river searches prefer, and the half-width of the band that
 // earns full marks: low by default so one wall is lit and the other in shadow; raise it for a sunlit floor.
@@ -803,11 +809,14 @@ void UPlanetTerrainComponent::EvictParked()
 	};
 	for (int32 F = 0; F < 6; ++F) { if (Roots[F]) { Gather(*Roots[F]); } }
 	ParkedChunks = Parked.Num();
-	if (Parked.Num() > ParkedBudget)
+	if (Parked.Num() > Budget.Parked)
 	{
 		Parked.Sort([](const FParked& A, const FParked& B) { return A.Wanted < B.Wanted; });
-		for (int32 i = 0; i < Parked.Num() - ParkedBudget; ++i) { ReleaseMesh(*Parked[i].Node); }
-		ParkedChunks = ParkedBudget;
+		// A falling budget must not retire hundreds of meshes on the same frame.
+		const int32 Excess = Parked.Num() - Budget.Parked;
+		const int32 Retire = Budget.bTrim ? FMath::Min(Excess, 24) : Excess;
+		for (int32 i = 0; i < Retire; ++i) { ReleaseMesh(*Parked[i].Node); }
+		ParkedChunks -= Retire;
 	}
 	// Prune the nodes that hold nothing any more (no mesh, no build, nothing wanted below) so the tree does not
 	// keep every chunk ever visited. Roots and anything touched this update stay.
@@ -895,6 +904,7 @@ UDynamicMeshComponent* UPlanetTerrainComponent::AcquireMesh()
 	{
 		return FreeMeshes.Pop(EAllowShrinking::No);
 	}
+	if (!EmptyMeshes.IsEmpty()) { return EmptyMeshes.Pop(EAllowShrinking::No); }
 	UDynamicMeshComponent* C = NewObject<UDynamicMeshComponent>(GetOwner() ? (UObject*)GetOwner() : (UObject*)this, NAME_None, RF_Transient);
 	C->SetupAttachment(this);
 	C->SetMobility(EComponentMobility::Movable);
@@ -1642,14 +1652,14 @@ void UPlanetTerrainComponent::LaunchBuilds()
 		Seen.Reserve(Requests.Num());
 		Requests.RemoveAll([&Seen](const FRequest& R) { bool bAlready = false; Seen.Add(R.Node, &bAlready); return bAlready; });
 	}
-	const int32 Slots = BuildSlots();
+	const int32 Slots = Budget.Builds;
 	static int32 SlotsLogged = -1;
-	if (Slots != SlotsLogged) { SlotsLogged = Slots; UE_LOG(LogTemp, Log, TEXT("PlanetTerrain: %d chunk builds at a time (%d task workers)"), Slots, FTaskGraphInterface::Get().GetNumWorkerThreads()); }
+	if (Slots != SlotsLogged) { SlotsLogged = Slots; UE_LOG(LogTemp, Verbose, TEXT("PlanetTerrain: %d chunk builds at a time (%d task workers)"), Slots, FTaskGraphInterface::Get().GetNumWorkerThreads()); }
 	// (Behind the frame's own tasks on the workers, so a 300 ms build never holds up the frame's visibility or animation.)
 	const UE::Tasks::ETaskPriority TaskPriority = CVarTerrainBuildPriority.GetValueOnGameThread() != 0 ? UE::Tasks::ETaskPriority::BackgroundNormal : UE::Tasks::ETaskPriority::Normal;
 	// (And one more for each that only stands waiting for a tile of the land that another makes, while there are workers for them: on a
 	// small world, whose far chunks read the coarsest tiles, half its builds stood so, and held up the rest.)
-	const int32 Idle = FMath::Clamp(SlonkLand::NumWaitingForDetailTiles(), 0, FMath::Clamp(FTaskGraphInterface::Get().GetNumWorkerThreads() - Slots - 4, 0, FMath::Max(CVarTerrainWaitSlots.GetValueOnGameThread(), 0)));
+	const int32 Idle = Budget.bTrim ? 0 : FMath::Clamp(SlonkLand::NumWaitingForDetailTiles(), 0, FMath::Clamp(FTaskGraphInterface::Get().GetNumWorkerThreads() - Slots - 4, 0, FMath::Max(CVarTerrainWaitSlots.GetValueOnGameThread(), 0)));
 	for (const FRequest& R : Requests)
 	{
 		if (InFlight.Num() >= Slots + Idle) { break; }
@@ -1686,16 +1696,22 @@ void UPlanetTerrainComponent::LaunchBuilds()
 int32 UPlanetTerrainComponent::CollectFinished()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Slonk_TerrainCollect);
+	const double Start = FPlatformTime::Seconds();
 	int32 Uploaded = 0;
-	for (int32 i = InFlight.Num() - 1; i >= 0; --i)
+	// Service the oldest ready builds first. A steady stream of new requests must
+	// not strand one sibling when only one upload fits in the time budget.
+	for (int32 i = 0; i < InFlight.Num() && Uploaded < Budget.Uploads;)
 	{
 		FNode* N = InFlight[i];
-		if (!N->Task.IsCompleted()) { continue; }
-		if (Uploaded >= MaxUploadsPerUpdate) { break; }
+		if (!N->Task.IsCompleted()) { ++i; continue; }
 		ApplyResult(*N);
 		++Uploaded;
-		InFlight.RemoveAtSwap(i);
+		InFlight.RemoveAt(i, 1, EAllowShrinking::No);
+		if (Budget.UploadMs > 0 && (FPlatformTime::Seconds() - Start) * 1000.0 >= Budget.UploadMs) { break; }
 	}
+	const double Ms = (FPlatformTime::Seconds() - Start) * 1000.0;
+	BudgetState.ObserveUploads(Ms, Uploaded);
+	if (SlonkPerf::IsRecording()) { SlonkPerf::Sample(TEXT("Terrain.UploadBatch.ms"), Ms); }
 	return Uploaded;
 }
 
@@ -1879,11 +1895,26 @@ void UPlanetTerrainComponent::UpdateView(const FVector& ViewLocationWorld, const
 	// Horizon from the camera, lowered by the relief so peaks past the geometric horizon still draw.
 	const double Rh = Params.RadiusCm - SlonkTerrain::LowestCm(Params);
 	const double HorizonCos = CamDist > Rh ? Rh / CamDist : 1.0;
+	const bool bAdaptive = CVarTerrainAdaptive.GetValueOnGameThread() != 0;
+	bool bPressure = false;
+	if (bAdaptive && UpdateStart - BudgetState.LastMemoryCheck >= 0.5)
+	{
+		BudgetState.LastMemoryCheck = UpdateStart;
+		const FPlatformMemoryStats Memory = FPlatformMemory::GetStats();
+		using EPressure = FGenericPlatformMemoryStats::EMemoryPressureStatus;
+		const EPressure Pressure = Memory.GetMemoryPressureStatus();
+		bPressure = Pressure == EPressure::Warning || Pressure == EPressure::Critical
+			|| (Memory.TotalPhysical > 0 && (Memory.UsedPhysical > Memory.TotalPhysical / 2 ||
+				(Memory.AvailablePhysical > 0 && Memory.AvailablePhysical < Memory.TotalPhysical / 16)));
+	}
+	BudgetState.Observe(UpdateStart, CamDist, bPressure, LastTerrainWorkMs);
+	Budget = SlonkTerrainBudget::Limits(BudgetState, BuildSlots(), MaxUploadsPerUpdate, FMath::Max(0, ParkedBudget),
+		FMath::Clamp(CVarTerrainUploadMs.GetValueOnGameThread(), 0.1f, 50.f), bAdaptive);
 	const int32 Uploaded = CollectFinished();
 	// The land's fine tiles about the ground under the view, asked for ahead of the chunks that will need them, nearest
 	// first and a few at a time, while the view is within 100 km of the ground: those within 60 km, as far as the chunks
 	// fine enough to carry them reach.
-	if (Params.Detail.IsValid()) { Params.Detail->PrefetchAbout(CamDir, CamDist - Params.RadiusCm); }
+	if (Params.Detail.IsValid()) { Params.Detail->PrefetchAbout(CamDir, CamDist - Params.RadiusCm, Budget.TilePrefetch); }
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Slonk_TerrainSelect);
 		for (int32 F = 0; F < 6; ++F)
@@ -1920,7 +1951,21 @@ void UPlanetTerrainComponent::UpdateView(const FVector& ViewLocationWorld, const
 	}
 	LaunchBuilds();
 	if ((Stamp % 8) == 0) { EvictParked(); }
+	// Hiding a component alone retains the whole CPU mesh. Leave a small hot
+	// pool for reuse and trim only detached, unused buffers, including after
+	// the descent has ended. Never touch the retained handoff surface.
+	int32 Trimmed = 0;
+	const int32 Reserve = Budget.bTrim ? 8 : 32;
+	while (bAdaptive && FreeMeshes.Num() > Reserve && Trimmed < 2)
+	{
+		UDynamicMeshComponent* Chunk = FreeMeshes.Pop(EAllowShrinking::No);
+		Chunk->GetDynamicMesh()->SetMesh(UE::Geometry::FDynamicMesh3());
+		MeshUploads.Remove(Chunk);
+		EmptyMeshes.Add(Chunk);
+		++Trimmed;
+	}
 	UpdateSolidRocks();
+	LastTerrainWorkMs = (FPlatformTime::Seconds() - UpdateStart) * 1000.0;
 	// The update's counts, for a trace's counter tracks and the benchmark flights' phases.
 	TRACE_INT_VALUE(TEXT("Slonk/Terrain/Pending"), PendingBuilds);
 	TRACE_INT_VALUE(TEXT("Slonk/Terrain/InFlight"), InFlight.Num());
@@ -1931,7 +1976,12 @@ void UPlanetTerrainComponent::UpdateView(const FVector& ViewLocationWorld, const
 	TRACE_INT_VALUE(TEXT("Slonk/Terrain/DetailDebt"), DetailDebt);
 	if (SlonkPerf::IsRecording())
 	{
-		SlonkPerf::Sample(TEXT("Terrain.UpdateView.ms"), (FPlatformTime::Seconds() - UpdateStart) * 1000.0);
+		SlonkPerf::Sample(TEXT("Terrain.UpdateView.ms"), LastTerrainWorkMs);
+		SlonkPerf::Sample(TEXT("Terrain.BuildLimit"), Budget.Builds);
+		SlonkPerf::Sample(TEXT("Terrain.UploadLimit"), Budget.Uploads);
+		SlonkPerf::Sample(TEXT("Terrain.ParkedLimit"), Budget.Parked);
+		SlonkPerf::Sample(TEXT("Terrain.Trimmed"), Trimmed);
+		SlonkPerf::Sample(TEXT("Terrain.ResidentMeshes"), Pool.Num() - EmptyMeshes.Num());
 		SlonkPerf::Sample(TEXT("Terrain.Pending"), PendingBuilds);
 		SlonkPerf::Sample(TEXT("Terrain.InFlight"), InFlight.Num());
 		SlonkPerf::Sample(TEXT("Terrain.Visible"), VisibleChunks);

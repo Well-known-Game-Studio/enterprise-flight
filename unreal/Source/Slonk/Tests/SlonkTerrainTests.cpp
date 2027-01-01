@@ -2,6 +2,7 @@
 // builds them, without a world. Under "Slonk.Terrain."; tools/run_tests.sh runs them headless.
 
 #include "Misc/AutomationTest.h"
+#include "HAL/IConsoleManager.h"
 #include "../PlanetTerrain.h"
 #include "../ScatterSpot.h"
 #include "../PlanetTerrainComponent.h"
@@ -632,7 +633,25 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 	// 0xf7310906, 0x932085ff, 0x3c5c07a5, 0x30671102, 0xb687326d and 0x37931af2. The other four worlds' stayed as they were. And those
 	// two again the same day, when each volcano came to have an outline of its own, where all of a size had one: with the one they are
 	// still 0x1af2e5f1, 0x85f970ed, 0x6e304d5e, 0x81f18fbe, 0x7d445800 and 0x09b884c7.
-	struct FWorld { const TCHAR* Name; FPlanetTerrainParams P; uint32 Golden[3]; };
+	// The historical reference covers the pre-outcrop terrain. Apple Silicon
+	// uses its own bit-exact reference, captured from the R166 sampler and
+	// independently verified with the optional detail switched off.
+	IConsoleVariable* Ribs = IConsoleManager::Get().FindConsoleVariable(TEXT("slonk.Terrain.Outcrops"));
+	if (!TestNotNull(TEXT("Outcrop control"), Ribs)) { return false; }
+	const float OriginalStrength = Ribs->GetFloat();
+	Ribs->SetWithCurrentPriority(0.f);
+	struct FWorld { const TCHAR* Name; FPlanetTerrainParams P; uint32 Golden[3]; uint32 Detailed[2] = {}; };
+#if PLATFORM_MAC && PLATFORM_CPU_ARM_FAMILY
+	const FWorld Worlds[] = {
+		{ TEXT("Earth-like"), EarthLike(6371.0), { 0x49a8df3au, 0x3639fa99u, 0x8f72dfe9u }, { 0x40095007u, 0x07d8b636u } },
+		{ TEXT("desert"), DesertLike(6371.0), { 0xb69543d7u, 0xab6a5e72u, 0xb6a093fcu } },
+		{ TEXT("ocean"), OceanLike(), { 0x0b5bfa3du, 0x71a84944u, 0xcefeb11cu }, { 0xd5f111beu, 0x928b0ee1u } },
+		{ TEXT("ice"), IceLike(), { 0xf4a6ddd8u, 0xdceed622u, 0xae78bb98u }, { 0xddd6874au, 0xc5ead201u } },
+		{ TEXT("lava"), LavaLike(), { 0x826090c4u, 0xb27c9754u, 0x54f01016u } },
+		{ TEXT("Mars"), MarsLike(), { 0xe1fd2586u, 0xe96afce6u, 0x5175e197u } },
+		{ TEXT("moon"), MoonLike(), { 0x15b4b0fbu, 0xad627b91u, 0xe8e69883u } },
+	};
+#else
 	const FWorld Worlds[] = {
 		{ TEXT("Earth-like"), EarthLike(6371.0), { 0x643ba3e7u, 0xeffecf50u, 0xc3d75364u } },
 		{ TEXT("desert"), DesertLike(6371.0), { 0x7f2f330au, 0x54c1b04bu, 0x12d8b5e3u } },
@@ -642,6 +661,7 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 		{ TEXT("Mars"), MarsLike(), { 0x97cde6ffu, 0xda87f78bu, 0xb5b33353u } },
 		{ TEXT("moon"), MoonLike(), { 0x7b81b441u, 0x12531cc1u, 0x2d845d08u } },
 	};
+#endif
 	const double Levels[3] = { 0.0, 2.0e4, 2.0e6 };
 	for (const FWorld& W : Worlds)
 	{
@@ -665,7 +685,11 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 	// all but 1 when the loose rocks and the grass on slopes took the ground's new colours, 2026-12-23 (SlonkScatter::RockShade,
 	// GrassOnSlope; with those two left out they build as they did: 0x23f50b0c, 0xe4be5dd2, 0x4d5f94e9, 0xf0d6bf79, 0x38620f02,
 	// 0x110f8c25, 0xecd235b3).)
+#if PLATFORM_MAC && PLATFORM_CPU_ARM_FAMILY
+	const uint32 GoldenChunks_[] = { 0x541efc89u, 0x2cac5173u, 0xc561f882u, 0xecf46308u, 0x24d2a291u, 0xe12fc9b9u, 0xb43cce8cu, 0x727fd0dfu };
+#else
 	const uint32 GoldenChunks_[] = { 0x74916790u, 0xadc9d66au, 0xbf3e59fau, 0xe3d47ee5u, 0xc511438du, 0x53728c55u, 0xd09596bdu, 0xa7269e05u };
+#endif
 	const TArray<FGoldenChunk> Chunks = GoldenChunks();
 	TestEqual(TEXT("the golden chunks"), Chunks.Num(), (int32)UE_ARRAY_COUNT(GoldenChunks_));
 	for (int32 i = 0; i < Chunks.Num() && i < (int32)UE_ARRAY_COUNT(GoldenChunks_); ++i)
@@ -675,6 +699,28 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 		AddInfo(FString::Printf(TEXT("chunk %d (f%d d%d %lld, %lld): 0x%08xu"), i, C.Face, C.Depth, C.X, C.Y, Crc));
 		TestEqual(FString::Printf(TEXT("chunk %d builds as it did"), i), Crc, GoldenChunks_[i]);
 	}
+#if PLATFORM_MAC && PLATFORM_CPU_ARM_FAMILY
+	// Also pin the new default. Only the two finer bands on wet worlds
+	// and the rocky chunk selected by the search change on this platform.
+	Ribs->SetWithCurrentPriority(1.f);
+	for (const FWorld& W : Worlds)
+	{
+		for (int32 L = 0; L < 3; ++L)
+		{
+			const uint32 Expected = L < 2 && W.Detailed[L] != 0 ? W.Detailed[L] : W.Golden[L];
+			TestEqual(FString::Printf(TEXT("%s with outcrops at %.0f cm"), W.Name, Levels[L]), CrcField(W.P, 4096, Levels[L]), Expected);
+		}
+	}
+	const TArray<FGoldenChunk> WithRibs = GoldenChunks();
+	TestEqual(TEXT("the detailed chunks"), WithRibs.Num(), (int32)UE_ARRAY_COUNT(GoldenChunks_));
+	for (int32 I = 0; I < WithRibs.Num() && I < (int32)UE_ARRAY_COUNT(GoldenChunks_); ++I)
+	{
+		const FGoldenChunk& C = WithRibs[I];
+		const uint32 Crc = UPlanetTerrainComponent::ChunkBuildCrcForTest(C.P, C.S, C.Face, C.Depth, C.X, C.Y);
+		TestEqual(FString::Printf(TEXT("chunk %d with outcrops"), I), Crc, I == 4 ? 0x2823ae32u : GoldenChunks_[I]);
+	}
+#endif
+	Ribs->SetWithCurrentPriority(OriginalStrength);
 	// The snowline is the old formula's, bit for bit, at any length of direction, and so is the latitude the searches
 	// steer by.
 	FRandomStream R(1234);

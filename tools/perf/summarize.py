@@ -47,6 +47,13 @@ ROWS = [
     ("  waiting for a worker", "Terrain.WorkerWait.ms", "median", "ms"),
     ("  built, waiting for an upload slot", "Terrain.UploadWait.ms", "median", "ms"),
     ("Uploads a frame (max)", "Terrain.Uploads", "max", ""),
+    ("Upload batch p95", "Terrain.UploadBatch.ms", "p95", "ms"),
+    ("Upload batch max", "Terrain.UploadBatch.ms", "max", "ms"),
+    ("Concurrent build limit", "Terrain.BuildLimit", "median", ""),
+    ("Upload count limit", "Terrain.UploadLimit", "median", ""),
+    ("Parked chunk target", "Terrain.ParkedLimit", "median", ""),
+    ("Resident mesh slots max", "Terrain.ResidentMeshes", "max", ""),
+    ("Idle mesh buffers discarded", "Terrain.Trimmed", "sum", ""),
     ("Chunks shown", "Terrain.Visible", "median", ""),
     ("Chunks shown max", "Terrain.Visible", "max", ""),
     ("Chunks built and kept", "Terrain.Built", "median", ""),
@@ -69,6 +76,10 @@ CSV_ROWS = [
     ("Frames over 1 s", "FrameTime", "over1000", ""),
     ("Graphics pipeline misses", "PSO/PSOMisses", "sum", ""),
     ("Compute pipeline misses", "PSO/PSOComputeMisses", "sum", ""),
+    ("Graphics PSO creation hitches", "PSO/GraphicsPSOHitch", "sum", ""),
+    ("Graphics PSO hitch time", "PSO/GraphicsPSOHitchTime", "sum", "ms"),
+    ("Compute PSO creation hitches", "PSO/ComputePSOHitch", "sum", ""),
+    ("Compute PSO hitch time", "PSO/ComputePSOHitchTime", "sum", "ms"),
     ("GPU memory in use max", "GPUMem/LocalUsedMB", "max", "MB"),
 ]
 
@@ -94,7 +105,8 @@ def figure(runs, phase, key, stat):
             vals.append(p["frames"])
         elif key in p["keys"]:
             vals.append(p["keys"][key][stat])
-        elif stat in ("count", "sum"):
+        # Trimmed is sampled even on frames with no trims. Older builds lack this gauge.
+        elif stat in ("count", "sum") and key != "Terrain.Trimmed":
             vals.append(0.0)
     return statistics.median(vals) if vals else None
 
@@ -305,7 +317,8 @@ def main():
                 label = "Chunk and set flips a second"
                 v = rate_of(runs, ph, key)
                 b = rate_of(bruns, ph, key) if base else None
-            row(label, b, v, unit, base)
+            if v is not None or b is not None:
+                row(label, b, v, unit, base)
         for label, key, unit in (("Adopt land max", "Terrain.AdoptLand.ms", "ms"),
                                  ("Provisional chunks retired", "Terrain.HandoffChunks", "")):
             v = figure(runs, ph, key, "max")

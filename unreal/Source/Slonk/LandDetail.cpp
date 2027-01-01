@@ -822,12 +822,12 @@ double FLandDetailTiles::MadeShare(const FVector& Dir, double MinWavelengthCm) c
 	return 1.0;
 }
 
-void FLandDetailTiles::PrefetchAbout(const FVector& Dir, double AltitudeCm) const
+void FLandDetailTiles::PrefetchAbout(const FVector& Dir, double AltitudeCm, int32 MaxInFlight) const
 {
 	// (The finest grid's out to 60 km from under 100 km up; each other's as many times further as its chunks are drawn.)
-	if (AltitudeCm < 1.0e7 * Out()) { Prefetch(Dir, 6.0e6 * Out(), 4); }
+	if (AltitudeCm < 1.0e7 * Out()) { Prefetch(Dir, 6.0e6 * Out(), MaxInFlight); }
 	if (Grounds.IsValid()) { Grounds->Rest(); }
-	if (Coarser.IsValid()) { Coarser->PrefetchAbout(Dir, AltitudeCm); }
+	if (Coarser.IsValid()) { Coarser->PrefetchAbout(Dir, AltitudeCm, MaxInFlight); }
 }
 
 FLandDetailTiles::FTileView FLandDetailTiles::MakeTileForCheck(int32 Face, int32 TX, int32 TY) const

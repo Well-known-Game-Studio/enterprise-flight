@@ -4,6 +4,12 @@
 #include "Engine/StreamableManager.h"
 #include "Engine/World.h"
 #include "Fog.h"
+#include "Precipitation.h"
+#include "FishSplash.h"
+#include "HerdDust.h"
+#include "PSOPrecache.h"
+#include "PipelineStateCache.h"
+#include "LocalVertexFactory.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/PackageName.h"
 #if WITH_EDITOR
@@ -13,6 +19,58 @@
 
 namespace SlonkPlanetPost
 {
+#if UE_WITH_PSO_PRECACHING
+	static TAutoConsoleVariable<int32> CVarPlanetPSO(TEXT("slonk.Terrain.Precache"), 1,
+		TEXT("Prepare terrain and atmospheric pipelines at game-world startup on supported RHIs."));
+	// DynamicMesh uses FLocalVertexFactory, but BaseDynamicMeshComponent doesn't
+	// collect precache data. Use its movable, non-lightmapped parameters here.
+	static constexpr const TCHAR* TerrainPath = TEXT("/Game/Slonk/Materials/M_PlanetTerrain.M_PlanetTerrain");
+	static constexpr const TCHAR* Layers[] = {
+		TerrainPath,
+		TEXT("/Game/Slonk/Materials/M_SlonkVolumetricCloud.M_SlonkVolumetricCloud"),
+		TEXT("/Game/Slonk/Materials/M_LF_CloudShadow.M_LF_CloudShadow"),
+		TEXT("/Game/Slonk/Materials/M_WorldClouds.M_WorldClouds"),
+		TEXT("/Game/Slonk/Materials/M_GiantDecks.M_GiantDecks")
+	};
+
+	static bool PrecacheEnabled()
+	{
+		return CVarPlanetPSO.GetValueOnGameThread() != 0 && PipelineStateCache::IsPSOPrecachingEnabled();
+	}
+
+	static void QueuePipelines()
+	{
+		FPSOPrecacheVertexFactoryDataList Factories;
+		Factories.Add(FPSOPrecacheVertexFactoryData(&FLocalVertexFactory::StaticType));
+		FGraphEventArray Jobs;
+		TArray<FMaterialPSOPrecacheRequestID> IDs;
+		for (const TCHAR* LayerPath : Layers)
+		{
+			UMaterialInterface* Layer = Cast<UMaterialInterface>(FSoftObjectPath(LayerPath).ResolveObject());
+			if (!Layer) { continue; }
+			FPSOPrecacheParams Params;
+			Params.bUsesIndirectLightingCache = false;
+			if (FCString::Strcmp(LayerPath, TerrainPath) == 0)
+			{
+				Params.SetMobility(EComponentMobility::Movable);
+				Params.bStaticLighting = false;
+				Params.bAnyMaterialHasWorldPositionOffset = Layer->IsUsingWorldPositionOffset_Concurrent(GMaxRHIShaderPlatform);
+			}
+			// The shadowed terrain request includes the unshadowed base and depth passes.
+			const int32 Before = Jobs.Num();
+			Jobs.Append(Layer->PrecachePSOs(Factories, Params, EPSOPrecachePriority::High, IDs));
+			UE_LOG(LogTemp, Log, TEXT("Planet PSO %s submitted, %d pending events"), *Layer->GetName(), Jobs.Num() - Before);
+		}
+		if (!Jobs.IsEmpty())
+		{
+			const double Start = FPlatformTime::Seconds();
+			FFunctionGraphTask::CreateAndDispatchWhenReady([Start]()
+			{
+				UE_LOG(LogTemp, Log, TEXT("Planet PSO requests completed asynchronously in %.2f ms"), (FPlatformTime::Seconds() - Start) * 1000.0);
+			}, TStatId(), &Jobs, ENamedThreads::GameThread);
+		}
+	}
+#endif
 	static const TCHAR* Path(UPlanetPostProcess::EPass Pass)
 	{
 		switch (Pass)
@@ -63,6 +121,31 @@ void UPlanetPostProcess::Initialize(FSubsystemCollectionBase& Collection)
 		const FSoftObjectPath Asset(SlonkPlanetPost::Path((EPass)I));
 		if (FPackageName::DoesPackageExist(Asset.GetLongPackageName())) { Paths.Add(Asset); }
 	}
+#if UE_WITH_PSO_PRECACHING
+	UE_LOG(LogTemp, Log, TEXT("Planet PSO engine=%d early=%d"), int32(PipelineStateCache::IsPSOPrecachingEnabled()), int32(SlonkPlanetPost::PrecacheEnabled()));
+	if (SlonkPlanetPost::PrecacheEnabled())
+	{
+		for (const TCHAR* Path : SlonkPlanetPost::Layers)
+		{
+			const FSoftObjectPath Asset(Path);
+			if (FPackageName::DoesPackageExist(Asset.GetLongPackageName())) { Paths.Add(Asset); }
+		}
+		// The first low-altitude view can reach synchronous loads for the
+		// spring decals and Niagara systems. Stream these with the atmosphere.
+		const TCHAR* SurfaceEffects[] = {
+			SlonkFauna::HerdDustPath, SlonkFauna::FishSplashPath, SlonkPrecip::PrecipPath,
+			TEXT("/Game/Slonk/Materials/M_HotGround.M_HotGround"),
+			TEXT("/Game/Slonk/Materials/M_HotSpring.M_HotSpring"),
+			TEXT("/Game/Slonk/Materials/M_Steam.M_Steam"),
+			TEXT("/Game/Slonk/Materials/M_LightningBolt.M_LightningBolt")
+		};
+		for (const TCHAR* Path : SurfaceEffects)
+		{
+			const FSoftObjectPath Asset(Path);
+			if (FPackageName::DoesPackageExist(Asset.GetLongPackageName())) { Paths.Add(Asset); }
+		}
+	}
+#endif
 	// Hold the streamable handle through GC, even between visits to planets.
 	if (!Paths.IsEmpty())
 	{
@@ -75,6 +158,9 @@ void UPlanetPostProcess::Initialize(FSubsystemCollectionBase& Collection)
 void UPlanetPostProcess::Loaded()
 {
 	bLoaded = true;
+#if UE_WITH_PSO_PRECACHING
+	if (SlonkPlanetPost::PrecacheEnabled()) { SlonkPlanetPost::QueuePipelines(); }
+#endif
 	for (uint8 I = 0; I < (uint8)EPass::Count; ++I)
 	{
 		if (UMaterialInterface* Mat = SlonkPlanetPost::Find((EPass)I))

@@ -160,7 +160,7 @@ public:
 	const FLandDetailTiles* GetCoarser() const { return Coarser.Get(); }
 	/** Asks for the tiles about the view (at a unit direction, AltitudeCm over the sea's level), each grid's as far out as the
 	 *  chunks that read it are drawn, for a view near enough to have them. */
-	void PrefetchAbout(const FVector& Dir, double AltitudeCm) const;
+	void PrefetchAbout(const FVector& Dir, double AltitudeCm, int32 MaxInFlight = 4) const;
 	~FLandDetailTiles();
 
 	/** Whether it was made for the world these params draw. */
