@@ -162,7 +162,7 @@ namespace SlonkOrders
 		AActor* At = K.Of ? K.Of : K.Us.Weapons->LockedTarget.Get(); const ASpaceVessel* Her = Cast<ASpaceVessel>(At); const UScienceScannerComponent* Eyes = K.Us.Scanner;
 		if (!Her || Her->Sectors.Sites.IsEmpty()) { return TEXT("There's no part of that to pick out, Captain."); }
 		if (Eyes && Eyes->HasSectorScan(Her)) { FString No; SlonkSectors::FindPart(Her->Sectors, Part, Where, Her->GetActorTransform().InverseTransformPosition(K.Us.GetActorLocation()), &No); return No; }
-		return Eyes && Eyes->IsBusy() && Eyes->GetTarget() == At ? FString() : Why(K.Us, FOrder(TEXT("scan.this"), At));
+		return Eyes && Eyes->IsBusy() && !Eyes->IsQuiet() && Eyes->GetTarget() == At ? FString() : Why(K.Us, FOrder(TEXT("scan.this"), At));
 	}
 	static FString RecordName(const FAsk& K);
 	/** Aim at it: now, if she has been scanned, or as soon as she has been. False when nothing comes of it. */
@@ -172,7 +172,7 @@ namespace SlonkOrders
 		UStarshipWeaponsComponent& Arms = *K.Us.Weapons; UScienceScannerComponent* Eyes = K.Us.Scanner; AActor* At = Arms.LockedTarget;
 		if (Arms.AimAt(Part, Where)) { Reply = FString::Printf(TEXT("Aiming at her %s."), *SlonkSectors::SaySector(CastChecked<ASpaceVessel>(At)->Sectors.Sites[Arms.SectorNumber() - 1])); return true; }
 		if (!Eyes || Eyes->HasSectorScan(At)) { Reply = TEXT("I can't get a fix on that, Captain."); return false; }
-		FString No; if (!(Eyes->IsBusy() && Eyes->GetTarget() == At) && !Eyes->BeginScan(At, RecordName(FAsk{ K.Us, K.Order, At, K.Hud }), No)) { Reply = No.Left(1).ToUpper() + No.Mid(1) + TEXT("."); return false; }
+		FString No; if (!(Eyes->IsBusy() && !Eyes->IsQuiet() && Eyes->GetTarget() == At) && !Eyes->BeginScan(At, RecordName(FAsk{ K.Us, K.Order, At, K.Hud }), No)) { Reply = No.Left(1).ToUpper() + No.Mid(1) + TEXT("."); return false; }
 		Arms.AimWhenScanned(Part, Where);
 		Reply = Eyes->Faces(At) ? FString::Printf(TEXT("Scanning her first, Captain. Then I'll have her %s."), *SlonkSectors::SayPart(Part, Where)) : FString(TEXT("I need a scan of her for that, Captain. Bring her ahead of us."));
 		return true;
@@ -238,6 +238,9 @@ namespace SlonkOrders
 		if (K.Hud) { if (const FNavObject* O = K.Hud->GetNavObjects().FindByPredicate([&](const FNavObject& X) { return X.Actor == K.Of; })) { return O->Label; } }
 		return K.Of ? K.Of->GetActorNameOrLabel() : FString();
 	}
+
+	/** The sensors are ready, and what they are to look at is not where they look. */
+	static FString NotAhead(const FAsk& K) { return K.Of->IsA<ASpaceVessel>() ? TEXT("She has to be ahead of us for that, Captain. I'll scan her when she is.") : TEXT("It has to be ahead of us for that, Captain. I'll scan it when it is."); }
 
 	static TArray<FKind> Make()
 	{
@@ -360,14 +363,31 @@ namespace SlonkOrders
 				EScanKind Kind; double Off, Reach;
 				if (K.Of->IsA<AGlassWorld>() || !UScienceScannerComponent::ClassifyTarget(K.Of, Kind)) { return FString(TEXT("The scanner makes nothing of it, Captain.")); }
 				if (K.AtWarp()) { return FString(TEXT("The sensors are blind at warp, Captain.")); }
-				if (K.Us.Scanner->IsBusy() && K.Us.Scanner->GetTarget() == K.Of) { return FString(TEXT("We're scanning it now, Captain.")); }
+				if (K.Us.Scanner->IsBusy() && !K.Us.Scanner->IsQuiet() && K.Us.Scanner->GetTarget() == K.Of) { return FString(TEXT("We're scanning it now, Captain.")); }
 				if (!K.Us.Scanner->InRange(K.Of, Kind, Off, Reach)) { return SlonkCloak::CanTrack(K.Of) ? FString::Printf(TEXT("Out of sensor range, Captain. We'd need to be within %s."), *SlonkWatch::SayRange(Reach)) : FString(TEXT("It's too faint for a scan, Captain.")); }
 				return FString();
 			},
 			[](const FAsk& K, FString& Reply)
 			{
+				// (She will know it, and some would rather not be looked at: the captain hears that before she says so herself.)
+				const AProceduralStarship* Her = Cast<AProceduralStarship>(K.Of); const bool bMinds = Her && Her->Conduct && Her->Conduct->ResentsScan();
 				FString No; const bool bOn = K.Of ? K.Us.Scanner->BeginScan(K.Of, RecordName(K), No) : K.Us.Scanner->BeginSurfaceSurvey(Cast<APlanetBody>(K.Us.Movement->GroundBody.Get()), No);
-				Reply = bOn ? FString(TEXT("Scanning.")) : Capital(No) + TEXT("."); return bOn;
+				Reply = !bOn ? Capital(No) + TEXT(".") : K.Of && !K.Us.Scanner->Faces(K.Of) ? NotAhead(K) : FString(bMinds ? TEXT("Scanning. They'll know it, Captain, and they may not like it.") : TEXT("Scanning.")); return bOn;
+			});
+		// By what comes from her of itself: slower, and it tells less, but she knows nothing of it.
+		Add(TEXT("scan.quiet"), Sci, TEXT("Scan her quietly"), [](const FAsk& K) { return K.Of ? FString::Printf(TEXT("Scan %s quietly"), *K.The()) : FString(TEXT("Scan her quietly")); },
+			[](const FAsk& K)
+			{
+				if (!K.Of) { return FString(TEXT("Scan whom, Captain?")); }
+				if (!K.Of->IsA<AProceduralStarship>()) { return FString(TEXT("There's nobody there to notice, Captain. An ordinary scan will do.")); }
+				if (K.Us.Scanner && K.Us.Scanner->IsQuiet() && K.Us.Scanner->GetTarget() == K.Of) { return FString(TEXT("We're at it now, Captain.")); }
+				if (const FString No = Why(K.Us, FOrder(TEXT("scan.this"), K.Of)); !No.IsEmpty()) { return No; }
+				return UContactWatchComponent::RangeCm(&K.Us, K.Of) < UScienceScannerComponent::QuietCm ? FString::Printf(TEXT("She'd notice from so near, Captain. Not within %s of her."), *SlonkWatch::SayRange(UScienceScannerComponent::QuietCm)) : FString();
+			},
+			[](const FAsk& K, FString& Reply)
+			{
+				FString No; const bool bOn = K.Us.Scanner->BeginScan(K.Of, RecordName(K), No, true);
+				Reply = !bOn ? Capital(No) + TEXT(".") : !K.Us.Scanner->Faces(K.Of) ? NotAhead(K) : FString(TEXT("Passive sensors only. It'll take a while, Captain.")); return bOn;
 			});
 		Add(TEXT("scan.stop"), Sci, TEXT("Stop the scan"), T(TEXT("Stop the scan")), [](const FAsk& K) { return K.Us.Scanner && K.Us.Scanner->IsBusy() ? FString() : FString(TEXT("There's no scan running, Captain.")); }, [](const FAsk& K, FString&) { K.Us.Scanner->Cancel(); return true; });
 		Add(TEXT("scan.sweep"), Sci, TEXT("Sweep"), T(TEXT("Sweep with the sensors")), [](const FAsk& K) { return !K.Us.Scanner ? FString(TEXT("We've nothing to sweep with.")) : K.Us.Scanner->SweepSecondsLeft() > 0.f ? FString::Printf(TEXT("The array is still recovering, Captain. %d seconds."), FMath::CeilToInt(K.Us.Scanner->SweepSecondsLeft())) : K.AtWarp() ? FString(TEXT("No sweep at warp, Captain.")) : FString(); },
@@ -970,6 +990,8 @@ namespace SlonkOrders
 		if (bShip)
 		{
 			Could = { FOrder(TEXT("hail.open"), Thing), FOrder(TEXT("scan.this"), Thing) };
+			// (To one who is at us there is nothing in being quiet about it.)
+			if (Thing->IsA<AProceduralStarship>() && !UShipConductComponent::IsAtUs(*Cast<AProceduralStarship>(Thing)) && !UFleetCompanyComponent::SideOf(&Us).Contains(Thing)) { Could.Add(FOrder(TEXT("scan.quiet"), Thing)); }
 			// (To fire on a ship is to have locked on her first: nobody is shot at by a slip of the hand.)
 			if (bLocked) { Could.Append({ FOrder(TEXT("weapons.phasers"), Thing), FOrder(TEXT("weapons.torpedo"), Thing), FOrder(TEXT("target.clear")) }); }
 			else if (!UFleetCompanyComponent::SideOf(&Us).Contains(Thing)) { Could.Add(FOrder(TEXT("target.this"), Thing)); }

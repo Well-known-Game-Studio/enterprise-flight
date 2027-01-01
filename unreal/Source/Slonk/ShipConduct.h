@@ -38,6 +38,12 @@ public:
 	bool Conduct(float Dt);
 	/** The ship was hit, and what it took of all that she can take. */
 	void Struck(float Share, AActor* By);
+	/** Our scan of her is done: all there is to know of her, and not by stealth. */
+	void Looked();
+	/** She would mind being scanned by us, and do something about it: none that has other things to think of, or is with us. */
+	bool ResentsScan() const;
+	/** She is keeping our sensors out as well as she can. */
+	bool IsJamming() const { return IsAboutUs() && Mind.IsJamming(); }
 	/** One of her side has been fired on near by. */
 	void Alarm(AActor* By);
 	/** Those of the victim's side near enough to help take it up with whoever did it. */

@@ -5293,6 +5293,15 @@ TArray<int32> UMissionSubsystem::WhoMight(const FMission& M, const FMissionOptio
 	return Out;
 }
 
+void UMissionSubsystem::NoteScan(const FString& Ship)
+{
+	for (FMission& M : Missions)
+	{
+		if (!M.IsOpen() || M.TargetName != Ship || !WantsScan(M) || IsScanned(M)) { continue; }
+		M.Marks.Add(FName(TEXT("Scanned"))); M.Log.Add(FString::Printf(TEXT("%.1f  She has been scanned: whoever deals with her knows what to look for."), Stardate())); Dirty();
+	}
+}
+
 float UMissionSubsystem::Odds(const FMission& M, const FMissionOption& O) const
 {
 	const UCrewRosterSubsystem* R = Roster();
@@ -5300,7 +5309,7 @@ float UMissionSubsystem::Odds(const FMission& M, const FMissionOption& O) const
 	const TArray<int32> Party = WhoGoes(M, O);
 	if (Party.Num() == 0) { return 0.f; }
 	// (Work already done carries without a check, as an order does: see Act.)
-	return O.bSure || O.bNeedsSurvey || O.bNeedsWorks ? 1.f : R->Chance(O.Skill, O.Difficulty, Party, 0.f, M.Group);
+	return O.bSure || O.bNeedsSurvey || O.bNeedsWorks ? 1.f : R->Chance(O.Skill, O.Difficulty, Party, FromScan(M), M.Group);
 }
 
 bool UMissionSubsystem::IsGuess(const FMission& M, const FMissionOption& O)
@@ -5439,7 +5448,7 @@ bool UMissionSubsystem::Act(int32 Id, int32 Option, FMissionOutcome& Out, FStrin
 	// (A wrong guess is wrong whoever makes it; and what is only an order given is carried as given.)
 	else if (O.bWrong) { C.bSuccess = false; C.Margin = -100.f; C.BestId = Party[0]; C.Summary = bLeviathan ? TEXT("Done as ordered. It was not what it wanted") : TEXT("Sent true, and in time. It was not the answer"); }
 	else if (O.bSure) { C.bSuccess = true; C.Margin = 100.f; C.BestId = Party[0]; C.Summary = TEXT("Done as ordered"); }
-	else { C = R->Check(O.Skill, O.Difficulty, Party, 0.f, M.Group); }
+	else { C = R->Check(O.Skill, O.Difficulty, Party, FromScan(M), M.Group); }
 	ActLead = Party[0]; ActSaid.Empty();
 	Out.bSuccess = C.bSuccess; Out.CheckSummary = C.Summary; Out.Text = C.bSuccess ? O.SuccessText : O.FailText;
 	M.Log.Add(FString::Printf(TEXT("%.1f  %s: %s %s"), Stardate(), *St->Title, *O.Text, C.bSuccess ? TEXT("- carried.") : TEXT("- failed.")));

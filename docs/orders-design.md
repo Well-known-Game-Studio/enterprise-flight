@@ -88,6 +88,11 @@ shields and the alert. That is one rule for all of these, and any other order in
 
 `ship say <words>` in the console gives one.
 
+**Scans** are of two kinds. "Scan her" is with all our sensors, and she notices. "Scan her quietly", "run a passive scan", "have a quiet
+look at her", "scan her without being noticed" is the other (`scan.quiet`); it is in the list of any ship that is not at us or with us.
+Science says beforehand when a ship is likely to object, and "stop the scan" is heard at any time. What is not ahead of us is scanned as
+soon as it is, and the answer says so. "Match phasers to her shields" and "find the frequency of her shields" are a scan by what it is for.
+
 ## 4. The helm
 
 Orders for the helm are the kind given on a bridge, never movements of a stick.

@@ -139,6 +139,13 @@ namespace SlonkCorner
 					.Does(Scan).Dull(!SlonkOrders::Why(Us,Scan).IsEmpty()));
 			}
 		}
+		// (Her shields: what our phasers are matched to, or may be.)
+		if (const AProceduralStarship* Her = Arms ? Cast<AProceduralStarship>(Arms->LockedTarget.Get()) : nullptr; Her && Us.Scanner && Her->bShieldsUp && Her->MaxShields > 0.f && Arms->CanSelectSector())
+		{
+			const FOrder Scan(TEXT("scan.this"), Arms->LockedTarget.Get());
+			if (Us.Scanner->IsMatchedTo(Her)) { Out.Row().Add(FCornerCell(TEXT("Phasers matched to her shields"), FString::Printf(TEXT("%.0f s"), FMath::CeilToFloat(Us.Scanner->GetMatchedFor())), Green).Lit(true)); }
+			else if (UShipConductComponent::IsAtUs(*Her)) { const bool bOn = Us.Scanner->IsBusy() && Us.Scanner->GetTarget() == Her; Out.Row().Add(FCornerCell(TEXT("Match phasers to her shields"), bOn ? TEXT("Scanning") : TEXT("Science"), Periwinkle).Does(Scan).Dull(!SlonkOrders::Why(Us, Scan).IsEmpty())); }
+		}
 		// (Once there they keep their places.)
 		const TArray<FSeen> Seen = SeenAbout(Us);
 		TArray<FCornerPlaces::FWho> All; for (const FSeen& S : Seen) { All.Add({ S.A, S.Rank, S.Far }); }
@@ -279,7 +286,7 @@ namespace SlonkCorner
 		const UScienceScannerComponent* Scan = Us.Scanner; AStarshipHUD* H = Us.PlayerHUD();
 		if (!Scan) { Out.Row().Add(Line(TEXT("There is nothing aboard to scan with"))); return; }
 		const bool bBusy = Scan->IsBusy(), bHeld = Scan->GetState() == EScanState::Held, bDown = Us.Movement && Us.Movement->bLanded;
-		if (bBusy) { Out.Row().Add(FCornerCell(FString::Printf(TEXT("Stop: %s"), *(Cast<ASpaceVessel>(Scan->GetTarget()) ? UContactWatchComponent::Label(&Us, Scan->GetTarget()) : Scan->GetTargetLabel())), bHeld ? Scan->GetStatusText() : Percent(Scan->GetProgress()), bHeld ? Orange : Sky).Gauge(Scan->GetProgress()).Does(FOrder(TEXT("scan.stop"))).Lit(true)); }
+		if (bBusy) { Out.Row().Add(FCornerCell(FString::Printf(TEXT("Stop: %s"), *(Cast<ASpaceVessel>(Scan->GetTarget()) ? UContactWatchComponent::Label(&Us, Scan->GetTarget()) : Scan->GetTargetLabel())), bHeld || Scan->IsJammed() ? Scan->GetStatusText() : Percent(Scan->GetProgress()), bHeld || Scan->IsJammed() ? Orange : Sky).Gauge(Scan->GetProgress()).Does(FOrder(TEXT("scan.stop"))).Lit(true)); }
 		else if (bDown) { const FOrder Ground(TEXT("scan.this")); Out.Row().Add(FCornerCell(TEXT("Survey the ground"), FString(), Gold).Does(Ground).Dull(!SlonkOrders::Why(Us, Ground).IsEmpty())); }
 		{
 			const FOrder Sweep(TEXT("scan.sweep")), Probe(TEXT("probe.send")); const float Left = Scan->SweepSecondsLeft(); FCornerRow& R = Out.Row();

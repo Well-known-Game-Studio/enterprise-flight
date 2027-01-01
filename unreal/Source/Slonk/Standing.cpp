@@ -140,6 +140,8 @@ FWorth WorthOf(EShipDeed Deed, EPower Power)
 	case EShipDeed::DroveThem: return { bProud ? 0.03f : -0.03f, bProud ? 0.1f : -0.1f, TEXT("we fought, and she broke it off") };
 	case EShipDeed::BeatUs: return { 0.f, 0.15f, TEXT("she had us at her mercy, and left us our lives") };
 	case EShipDeed::Doubted: return { 0.f, -0.35f, TEXT("she called for help, and we did not believe her") };
+	// (To look through her is the one insult that her people share with her: they have all something aboard that is nobody's business.)
+	case EShipDeed::Scanned: return { Power == EPower::Romulan || Power == EPower::Klingon ? -0.03f : -0.01f, -0.25f, TEXT("she told us not to scan her, and we did") };
 	case EShipDeed::Helped: return { 0.2f, 0.9f, TEXT("we came when she called") };
 	default: return {};
 	}

@@ -8,6 +8,7 @@
 #include "ScienceScannerComponent.generated.h"
 
 class APlanetBody;
+class ASpaceVessel;
 struct FPlanetTerrainParams;
 
 UENUM(BlueprintType)
@@ -41,12 +42,32 @@ public:
 	double SweepReachCm() const;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
-	/** Start scanning Target (its nav label is used for the record). False, with a reason in OutReason, if it cannot be scanned from here. */
-	bool BeginScan(AActor* Target, const FString& Label, FString& OutReason);
+	/** Start scanning Target (its nav label is used for the record). False, with a reason in OutReason, if it cannot be scanned from here.
+	 *  Of a ship, quietly: by what comes from her of itself, which takes four times as long, tells what she is and how she is, and not how
+	 *  she is put together; and she knows nothing of it. */
+	bool BeginScan(AActor* Target, const FString& Label, FString& OutReason, bool bInQuiet = false);
 	/** Survey the ground under a landed craft. */
 	bool BeginSurfaceSurvey(APlanetBody* Body, FString& OutReason);
 	void Cancel();
 	bool IsBusy() const { return State != EScanState::Idle; }
+	bool IsQuiet() const { return IsBusy() && bQuiet; }
+	/** Whoever is scanned keeps our sensors out as well as they can. */
+	bool IsJammed() const;
+	/** The sensors of some craft of ours are on this ship, for anybody aboard her to see. */
+	static bool IsOpenlyOn(const AActor& Ship);
+	/** No nearer to her than this (cm), or she notices a quiet one as well; and how many times as long it takes. */
+	static constexpr double QuietCm = 3.0e6;
+	static constexpr float QuietTimes = 4.f;
+	/** What is left of the sensors' speed against somebody who wants them kept out. */
+	static constexpr float Jammed = 0.4f;
+
+	/** Our phasers are matched to the shields of this ship, as we scanned them: so much more they take from them. */
+	static constexpr float Edge = 1.4f;
+	static constexpr float EdgeSeconds = 40.f;
+	bool IsMatchedTo(const AActor* Ship) const { return Ship && Matched.Get() == Ship && MatchedFor > 0.f; }
+	float GetMatchedFor() const { return MatchedFor; }
+	/** A beam of ours is on her shields: how much more it does there; and it is from now on that she can find out why. */
+	float EdgeOn(const AActor& Ship);
 	/** Whether a thing is far enough ahead of us for the sensors to work on it. */
 	bool Faces(const AActor* Actor) const;
 	/** A system was renamed under a scan in progress: the label the record will carry follows it (so the record
@@ -125,6 +146,13 @@ private:
 	float Duration() const;
 
 	EScanState State = EScanState::Idle;
+	bool bQuiet = false, bToldJammed = false;
+	/** Whose shields we have the measure of, for how much longer, and whether she has been hit with it yet. */
+	TWeakObjectPtr<AActor> Matched;
+	float MatchedFor = 0.f;
+	bool bEdgeUsed = false, bToldEdge = false;
+	void TickMatched(float DeltaTime);
+	void Match(ASpaceVessel& Ship);
 	TWeakObjectPtr<AActor> Target;
 	TWeakObjectPtr<AActor> Was;
 	double WasAt = -1.0e9;

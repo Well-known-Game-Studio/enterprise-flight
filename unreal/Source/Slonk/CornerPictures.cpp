@@ -35,7 +35,7 @@ namespace SlonkCorner::PictureDetail
 		struct FNow
 		{
 			TWeakObjectPtr<AStarshipPawn> Us; TArray<FBlip> Blips; double Reach = 3.0e8; float Share[4] = { 0.f, 0.f, 0.f, 0.f }; int32 Side[4] = { -1, -1, -1, -1 }; int32 Even = INDEX_NONE; bool bGuns = false; float Guns = 0.f; TArray<float> Tubes;
-			FString Name, About; bool bMadeOut = true; float Hull = -1.f, Shield = -1.f; FLinearColor Color = Orange; bool bNobody = false;
+			FString Name, About; bool bMadeOut = true, bMatched = false; float Hull = -1.f, Shield = -1.f; FLinearColor Color = Orange; bool bNobody = false;
 		};
 		const TSharedRef<FNow> N = MakeShared<FNow>(); N->Us = &Us; const UShipSystemsComponent* Sys = Us.Systems; const UStarshipWeaponsComponent* Arms = Us.Weapons; const UContactWatchComponent* Watch = UContactWatchComponent::Of(&Us);
 		constexpr float X = 222.f, Wide = W - X - 3.f; Out.HintAt = FSlateRect(2.f, H - 15.f, X - 6.f, H - 1.f);
@@ -82,7 +82,11 @@ namespace SlonkCorner::PictureDetail
 			{
 				const bool bScans = Us.Scanner && Us.Scanner->IsBusy() && Us.Scanner->GetTarget() == On, bKnown = Arms->CanSelectSector(); const FOrder Whole(TEXT("target.sector"), On, 0.0), Scan(TEXT("scan.this"), On);
 				FCornerCell C = bKnown ? FCornerCell(TEXT("Aim"), Arms->SectorReadout(), Orange).Does(Whole).Lit(Arms->SectorNumber() > 0) : Can(Us, bScans ? TEXT("Scanning") : TEXT("Scan sectors"), Scan, Lilac, Arms->IsToAim() ? First(Arms->AimText().Replace(TEXT(", once scanned"), TEXT(""))) : FString());
-				if (bScans) { C.Gauge(Us.Scanner->GetProgress()); } Out.Put(C, X, 178.f, Wide, 18.f, ECornerLook::Edge, 8.f);
+				// (In a fight her shields are worth a scan for themselves, and another when she has changed them. Side by side there is room for what
+				// we aim at, and not for the word as well.)
+				N->bMatched = Us.Scanner && Us.Scanner->IsMatchedTo(On); const bool bMatch = bKnown && !N->bMatched && V->bShieldsUp && V->MaxShields > 0.f && UShipConductComponent::IsAtUs(*V); const float Aim = bMatch ? Wide * 0.6f : Wide;
+				if (bMatch) { C.Text = Arms->SectorReadout(); C.Value.Reset(); } else if (bScans) { C.Gauge(Us.Scanner->GetProgress()); } Out.Put(C, X, 178.f, Aim, 18.f, ECornerLook::Edge, 8.f);
+				if (bMatch) { FCornerCell T = Can(Us, bScans ? TEXT("Scan") : TEXT("Match"), Scan, Lilac); if (bScans) { T.Gauge(Us.Scanner->GetProgress()); } Out.Put(T, X + Aim + 3.f, 178.f, Wide - Aim - 3.f, 18.f, ECornerLook::Edge, 8.f); }
 			}
 			Fire(Y0, High); const FOrder Hail(TEXT("hail.open"), On); Out.Put(Can(Us, TEXT("Hail"), Hail, Sky), X, Y1, Half, High); Out.Put(bDodge ? Dodge : Can(Us, TEXT("Release"), Free, Ink), X + Half + 3.f, Y1, Half, High);
 		}
@@ -157,8 +161,8 @@ namespace SlonkCorner::PictureDetail
 			if (!N->Name.IsEmpty())
 			{
 				Pen.Say(N->About, X, 143.f, Small, Dim, ESide::Left, Wide, false, false);
-				auto Bar = [&](float Y, const TCHAR* Of, float Share, const FLinearColor& C) { Pen.Say(Of, X, Y + 4.f, 7.f, Dim); if (Share < 0.f) { Pen.Say(N->bMadeOut ? TEXT("none") : TEXT("not known"), X + 40.f, Y + 4.f, 7.f, Dim); } else { Pen.Blocks(X + 40.f, Y, Wide - 40.f, 8.f, 10, Share, C); } };
-				Bar(153.f, TEXT("Shield"), N->Shield, Sky); Bar(166.f, TEXT("Hull"), N->Hull, Health(N->Hull));
+				auto Bar = [&](float Y, const TCHAR* Of, float Share, const FLinearColor& C, const FLinearColor& Word = Dim) { Pen.Say(Of, X, Y + 4.f, 7.f, Word); if (Share < 0.f) { Pen.Say(N->bMadeOut ? TEXT("none") : TEXT("not known"), X + 40.f, Y + 4.f, 7.f, Dim); } else { Pen.Blocks(X + 40.f, Y, Wide - 40.f, 8.f, 10, Share, C); } };
+				Bar(153.f, N->bMatched ? TEXT("Matched") : TEXT("Shield"), N->Shield, N->bMatched ? Gold : Sky, N->bMatched ? Gold : Dim); Bar(166.f, TEXT("Hull"), N->Hull, Health(N->Hull));
 			}
 			else if (N->bNobody) { Pen.Say(TEXT("Nobody within reach"), X, 128.f, Small, Dim, ESide::Left, Wide, false, false); }
 		};
@@ -332,7 +336,7 @@ namespace SlonkCorner::PictureDetail
 			// (The ground has an entry of its own, beside that of its world as it was scanned from afar. What was read last may be out of reach by
 			// now, and is in the log all the same.)
 			const bool bGround = P && (bJust ? Scan->GetTargetLabel() == P->GetDisplayName() + TEXT(" surface") : Of == Ground); const FScanRecord* R = Log && Of ? Log->Find(UScienceScannerComponent::KeyFor(Of, bGround ? P->GetDisplayName() + TEXT(" surface") : V ? V->GetDisplayName() : T ? T->Name : P ? P->GetDisplayName() : Scan->GetTargetLabel())) : nullptr; N->bDone = R && (bGround || (T ? T->Rank == 2 : !V || UContactWatchComponent::KnownOf(&Us, V) == EContactKnown::Name)); if (R && N->bDone) { N->Facts = R->Facts; }
-			N->About = N->bHeld ? Scan->GetStatusText() : N->bBusy ? FString(TEXT("being scanned")) : N->bDone && N->Facts.Num() ? N->Facts[0] : bGround ? FString(TEXT("not surveyed yet")) : T && T->Rank == 0 ? FString(TEXT("not in the log yet")) : T ? H_->FormatDistance(T->Far) + TEXT(" off") : FString();
+			N->About = N->bHeld || Scan->IsJammed() ? Scan->GetStatusText() : N->bBusy ? FString(Scan->IsQuiet() ? TEXT("quietly, by what she gives off") : TEXT("being scanned")) : N->bDone && N->Facts.Num() ? N->Facts[0] : bGround ? FString(TEXT("not surveyed yet")) : T && T->Rank == 0 ? FString(TEXT("not in the log yet")) : T ? H_->FormatDistance(T->Far) + TEXT(" off") : FString();
 			if (P) { N->bLight = true; BandsOf(*P, N->Bands); } else if (const AStarBody* Star = Cast<AStarBody>(Of)) { const AStarSystem* S = AStarSystem::Nearest(Us.GetWorld(), Star->GetActorLocation()); static const float K[] = { 3200.f, 4600.f, 5780.f, 6800.f, 9000.f, 14000.f, 5780.f }; N->bLight = true; N->Kelvin = K[FMath::Clamp(S ? (int32)S->StarClass : 2, 0, 6)]; }
 			if (N->bBusy) { Out.Put(FCornerCell(TEXT("Stop"), FString(), Orange).Does(FOrder(TEXT("scan.stop"))), X, 134.f, (Wide - 3.f) * 0.5f, 25.f); }
 			// (With what was found of the one still up, the button is for the next.)

@@ -12,6 +12,7 @@
 #include "PhaserBeam.h"
 #include "PhotonTorpedo.h"
 #include "PlanetBody.h"
+#include "ScienceScannerComponent.h"
 #include "ShipSystemsComponent.h"
 #include "Snare.h"
 #include "SnareComponent.h"
@@ -94,6 +95,7 @@ FOther UShipConductComponent::Look() const
 	if (const AStarshipPawn* Us = Cast<AStarshipPawn>(F))
 	{
 		O.bLocked = Us->Weapons && Us->Weapons->LockedTarget == S;
+		O.bScans = UScienceScannerComponent::IsOpenlyOn(*S);
 		O.bGone = (Us->WarpDrive && Us->WarpDrive->IsWarpEngaged()) || LowFor > 45.f || BlindFor > LostSeconds;
 		O.bBeaten = Us->HullIntegrity <= 1.01f || (Us->Systems && Us->Systems->IsCrippled() && !bDefied);
 		Theirs = MightOfUs(*Us);
@@ -186,6 +188,25 @@ void UShipConductComponent::Struck(float Share, AActor* By)
 	if (const AStarshipPawn* Us = Cast<AStarshipPawn>(By)) { bDefied = bDefied || (Us->Systems && Us->Systems->IsCrippled() && Us->HullIntegrity > 1.01f); }
 	Mind.Struck(Share);
 	RaiseAlarm(*S, By);
+}
+
+void UShipConductComponent::Looked()
+{
+	if (!bMinded || bCompany || Ship()->bStays || !Cast<AStarshipPawn>(Foe.Get())) { return; }
+	const EMood Was = Mind.GetMood();
+	if (!Mind.Looked(Look(), Self())) { return; }
+	if (UStandingSubsystem* Standing = UStandingSubsystem::Get(this)) { Standing->Note(EShipDeed::Scanned, *Ship(), SystemAt(GetWorld(), Ship()->GetActorLocation())); }
+	Follow(Was);
+}
+
+bool UShipConductComponent::ResentsScan() const
+{
+	const AProceduralStarship* S = Ship();
+	if (bCompany || S->bStays || IsEngaged() || IsLying() || S->IsInWarp() || S->HadStruck()) { return false; }
+	// (Before she has had a thought of us, she is what her captain is.)
+	FMind Mine; if (!Cast<AStarshipPawn>(Foe.Get())) { Mine.Begin(NatureOf(S->GetBuiltClass(), S->Seed), S->Seed); }
+	FOwn Own; Own.Regard = RegardForUs();
+	return (Cast<AStarshipPawn>(Foe.Get()) ? Mind : Mine).ResentsScan(Own);
 }
 
 void UShipConductComponent::Alarm(AActor* By)
@@ -282,7 +303,7 @@ void UShipConductComponent::Think(float Dt)
 	BlindFor = Behind.IsValid() && !Other.bTold ? BlindFor + Dt : 0.f;
 	if (S->bStays)
 	{
-		Other.bLocked = false;
+		Other.bLocked = Other.bScans = false;
 		// (She cannot go, so she has done with it when it has been quiet for a while.)
 		if (Mind.GetMood() == EMood::Leaving && Mind.SinceHit() > 15.f) { Other.bGone = true; }
 	}
@@ -308,7 +329,7 @@ void UShipConductComponent::Follow(EMood Was, bool bAgreed, bool bTalked)
 		if (Now == EMood::Leaving) { Parting = bWon ? EParting::BeatUs : EParting::Left; } else if (Now == EMood::Yielded) { Parting = EParting::Struck; }
 		else if (Now != EMood::Calm) { Parting = EParting::None; } else if (Was != EMood::Leaving) { Parting = Mind.Says.Contains(ESay::Truce) ? EParting::Agreed : EParting::LetGo; }
 	}
-	if (Was != Now && Now == EMood::Warning) { bAsked = !Mind.Says.Contains(ESay::Locked) && !Mind.Says.Contains(ESay::Protest); }
+	if (Was != Now && Now == EMood::Warning) { bAsked = !Mind.Says.Contains(ESay::Locked) && !Mind.Says.Contains(ESay::Protest) && !Mind.Says.Contains(ESay::Scanned); }
 	SayAll();
 	// Whatever either has in flight after the other goes no further, once it is settled: a torpedo takes half a minute, and one that
 	// was fired before she struck is no blow struck after it.
@@ -372,7 +393,7 @@ void UShipConductComponent::SayAll()
 	const AProceduralStarship* S = Ship();
 	for (const ESay Say : Said)
 	{
-		Utter(*Us, Speech(Mind.GetNature().Voice, Say, S->Seed + SaidCount++), Say == ESay::Fight || Say == ESay::Ambush || Say == ESay::KeepOff || Say == ESay::Betrayed || Say == ESay::Refuse);
+		Utter(*Us, Speech(Mind.GetNature().Voice, Say, S->Seed + SaidCount++), Say == ESay::Fight || Say == ESay::Ambush || Say == ESay::KeepOff || Say == ESay::Betrayed || Say == ESay::Refuse || Say == ESay::Looked || (Say == ESay::Scanned && Mind.IsJamming()));
 	}
 }
 

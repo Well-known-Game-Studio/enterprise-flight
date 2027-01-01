@@ -423,6 +423,14 @@ public:
 	/** The chance (0..1) that those who would go carry it off. For one answer of several (IsGuess) it is the chance that it is
 	 *  properly given: whether it is the right one is not in it, and nothing here tells. */
 	float Odds(const FMission& M, const FMissionOption& O) const;
+	/** A ship met on the way, that there is nothing known of but what can be seen: our sensors can tell those who deal with her what
+	 *  they are going into. Whether she has been scanned, and what it is worth to them. */
+	static constexpr float ScanWorth = 8.f;
+	static bool WantsScan(const FMission& M) { return M.Source == EMissionSource::Event && M.TargetKind == EMissionTarget::Vessel && (M.Kind == EMissionKind::Rescue || M.Kind == EMissionKind::Derelict || M.Kind == EMissionKind::Smuggler || M.Kind == EMissionKind::Contact); }
+	static bool IsScanned(const FMission& M) { return M.Marks.Contains(FName(TEXT("Scanned"))); }
+	static float FromScan(const FMission& M) { return WantsScan(M) && IsScanned(M) ? ScanWorth : 0.f; }
+	/** A ship of this name has been scanned, quietly or not. */
+	void NoteScan(const FString& Ship);
 	/** One of several answers, of which not all can be right. */
 	static bool IsGuess(const FMission& M, const FMissionOption& O);
 	/** An order that stands until it is taken back, and takes no time: how she is to meet an hour, how she puts her case. */

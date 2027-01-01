@@ -15,7 +15,7 @@ namespace SlonkMind
 	enum class EMood : uint8 { Calm, Warning, Fighting, Leaving, Yielded };
 	/** What the helm is to do: her own business; lie with her bow to them; attack; get away. */
 	enum class EMove : uint8 { Own, Stand, Attack, Away };
-	enum class ESay : uint8 { KeepOff, Locked, Protest, Fight, Help, Leave, Yield, Truce, Refuse, Satisfied, Won, Greet, Betrayed, Ambush, Caught, Count };
+	enum class ESay : uint8 { KeepOff, Locked, Protest, Fight, Help, Leave, Yield, Truce, Refuse, Satisfied, Won, Greet, Betrayed, Ambush, Caught, Scanned, Looked, Count };
 	/** What we can say to her: a greeting; that we mean no harm, or will hold our fire; that she is to stand down; that we are going;
 	 *  and that we strike to her. */
 	enum class EHail : uint8 { Greet, Peace, StandDown, Withdraw, Strike, Count };
@@ -63,6 +63,8 @@ namespace SlonkMind
 		double RangeCm = 1.0e12;
 		/** Her weapons are locked on us. */
 		bool bLocked = false;
+		/** Her sensors are on us, and she makes no secret of it. */
+		bool bScans = false;
 		/** At warp, or no longer to be seen. */
 		bool bGone = false;
 		/** Somebody who is at us with her has us in sight, and tells her. */
@@ -114,7 +116,17 @@ namespace SlonkMind
 		/** She has been found where she lay, and has to say something; or goes, if it is no longer worth her while. With no harm meant (she was
 		 *  only to watch), it comes to nothing worse than words. */
 		void Caught(const FOther& Other, bool bHarm = true);
+		/** She has been scanned from end to end. Whether that was against her word, and she has something to say of it. */
+		bool Looked(const FOther& Other, const FOwn& Own);
+		/** She would have something to say to being scanned: none of Starfleet's would, nor one who has given leave, nor a friend. (The
+		 *  easy-going have a word for anybody, and an ally may well wonder.) */
+		bool MindsScan(const FOwn& Own) const { return Nature.Voice != EVoice::Starfleet && !bLeave && Own.Regard < (IsEasy() || Nature.Voice == EVoice::Andorian ? 0.8f : 0.35f); }
+		/** And would do something about it, and not only remark on it. */
+		bool ResentsScan(const FOwn& Own) const { return MindsScan(Own) && !IsEasy() && Own.Regard < 0.35f; }
+		/** She does what she can to keep our sensors out. */
+		bool IsJamming() const { return Mood == EMood::Warning && bScanWarned && !bLooked; }
 		bool IsOrdered() const { return bOrdered; }
+		bool IsEasy() const { return Nature.Temper == ETemper::Steady || Nature.Temper == ETemper::Meek; }
 		/** It has been agreed that there is to be no more of it, or was let be. */
 		bool HasTruce() const { return Truce > 0.f && (Mood == EMood::Calm || Mood == EMood::Leaving); }
 		/** She has been hit, or one of her own has, and she has not thought about it yet. */
@@ -158,6 +170,9 @@ namespace SlonkMind
 		/** Her patience running out will come to something: she is not only telling us. */
 		bool bWillAct = false;
 		bool bStruck = false, bToldLocked = false, bAlarmed = false, bOrdered = false;
+		/** She has spoken of being scanned; it is what she warns us of; she was scanned all the same; and we may, as she has said since. */
+		bool bToldScanned = false, bScanWarned = false, bLooked = false, bLeave = false;
+		float ScannedFor = 0.f;
 		/** Found where she lay in wait, she has no surprise to count on, and waits to hear what we make of it. */
 		bool bCaught = false, bOnlyWatched = false;
 		/** How long the other has been out of her reach. */
