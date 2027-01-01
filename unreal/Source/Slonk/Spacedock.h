@@ -10,6 +10,9 @@ namespace SlonkDock
 	constexpr int32 Ports = 3;
 	constexpr double Deck = .429, Roof = .471, Mid = (Deck + Roof) / 2;
 	constexpr double LeafX = .393, HalfWidth = .041, Travel = .045;
+	/** The way in through the wall is narrower than its doors: its inner mouth, and half the way between its sides there, where it is
+	 *  narrowest. And the line across the apron that is as far from that wall as from the ends of the cradles. */
+	constexpr double MouthX = .3415, MouthHalf = .0336, CradleEnd = .252, ApronX = .2965;
 	constexpr double BerthX = .205;
 	constexpr double BerthY = .084;
 	constexpr double Slope = 2.5;
@@ -37,6 +40,8 @@ namespace SlonkDock
 		bool InFlight() const { return Clock>0. && Clock<70.; }
 		bool OwnsChannel() const { return (Clock>0. && Clock<32.) || Clock>44.; }
 		bool Alongside() const { return Clock<=2. || Clock>=70.; }
+		/** Coming about outside the doors, or about to, which she does without a look at who is there. */
+		bool ComesAbout() const { return Clock>24. && Clock<40.; }
 		int ReservedSide() const { return Clock>=32. && Clock<=44. ? 0 : Side; }
 		double Extension() const;
 		void Advance(double Seconds,bool Blocked,bool Clear);

@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
 #include "InputActionValue.h"
+#include "Orders.h"
 #include "StarshipPlayerController.generated.h"
 
 class UInputAction;
@@ -176,6 +177,8 @@ public:
 	void PickGlass(int32 Which, const FVector2f& On, const FVector2D& At);
 	/** What can be ordered of it, opened at a place in the view; with none given, beside the corner display. */
 	void OpenListOf(AActor* Thing, const FVector2D* At = nullptr);
+	/** What the bridge asks the captain about, with the answers there are to it, in the middle of the screen. */
+	void OfferOrders(const FString& Title, const TArray<SlonkOrders::FOrder>& Orders);
 	/** "pointer click 0.5 0.4 [right]", "pointer move 0.2 0.3", "pointer drag 0.5 0.5 200 0 right", "pointer pick Vulcan": the mouse's own
 	 *  events, at a place in the window (from 0 to 1), as if it had been moved and pressed. What there is to say against it. */
 	FString PointerCommand(const TArray<FString>& Args);

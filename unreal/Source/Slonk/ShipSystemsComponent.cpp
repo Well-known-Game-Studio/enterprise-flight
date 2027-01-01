@@ -7,6 +7,7 @@
 #include "ContactWatch.h"
 #include "CrewSpeech.h"
 #include "CrewRoster.h"
+#include "DockPilot.h"
 #include "GameClock.h"
 #include "PlanetBody.h"
 #include "EngineUtils.h"
@@ -365,6 +366,7 @@ void UShipSystemsComponent::TickMissions(float DeltaTime, const TArray<FString>&
 	if (Stop == EHelmStop::All && !St.bAtWarp && !(S->Movement && S->Movement->bLanded))
 	{
 		// (It stands where it is, and she would be past it in a breath: whoever set the throttle, it comes off.)
+		if (S->DockPilot) { S->DockPilot->Belay(); }
 		S->SetAutopilot(0, 0.0, 0.f);
 		S->SetOrbitHold(false);   // (nor held on anything that is itself under way)
 		if (S->GetPlace().Kind != AStarshipPawn::EHelmPlace::None) { S->BelayComeAbout(); }

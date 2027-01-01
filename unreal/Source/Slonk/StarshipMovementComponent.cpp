@@ -125,6 +125,16 @@ void UStarshipMovementComponent::TickComponent(float DeltaTime, ELevelTick TickT
 		}
 	}
 
+	if (bMoored)
+	{
+		bPulled = SteeringInput.GetAbsMax() > 0.4 || ThrusterInput.GetAbsMax() > 0.3 || FMath::Abs(VerticalInput) > 0.3f || !FMath::IsNearlyZero(Throttle, 0.001);
+		bGliding = bCruising = bOrbitHold = false; Throttle = 0.0; Velocity = FVector::ZeroVector; AngularVelocity = FRotator::ZeroRotator;
+		LastSteeringInput = LastThrusterInput = SteeringInput = ThrusterInput = FVector::ZeroVector; LastVerticalInput = VerticalInput = 0.f;
+		ApplyTerrainFloor(DeltaTime);
+		UpdateComponentVelocity();
+		return;
+	}
+
 	if (bGliding)
 	{
 		TickGlide(DeltaTime);
@@ -242,7 +252,7 @@ void UStarshipMovementComponent::TickComponent(float DeltaTime, ELevelTick TickT
 		if (Harbour.IsValid())
 		{
 			VerticalSpeed = FMath::Min(VerticalSpeed, HarbourMaxSpeed);
-			ImpulseSpeed = FMath::Clamp(ImpulseSpeed, -HarbourMaxSpeed, HarbourMaxSpeed);
+			ImpulseSpeed = FMath::Clamp(ImpulseSpeed, -HarbourMaxSpeed, HarbourLimit());
 		}
 		const FVector TargetVelocity = Forward * ImpulseSpeed + Up * (VerticalInput * VerticalSpeed) + Thrusters;
 		const FVector DeltaV = TargetVelocity - Velocity;

@@ -132,6 +132,40 @@ She comes no nearer to anybody than two and a half times their size and her own 
 station between them she waits, and the helm says what is in the way, though not more than once in twenty seconds. While a place is kept the clock is held to what the
 helm can fly at that distance (`PlaceClock`).
 
+### In and out of a dock
+
+`UDockPilotComponent` (`DockPilot.h`) is the helm in a Spacedock: it flies the ship through the same movement as a hand does, in
+the station's own frame, by the measures of the doors and the cradles in `Spacedock.h`. A run is *In*, *Out* or *Out on impulse*.
+
+- **In**: to a place before the entrance, in by the middle of the lane, across the apron, into the cradle, and the moorings are made
+  fast. She keeps out of the lane while the bay's own ship is in it or comes about before it. Told to come in while she is on her
+  way out, she turns on the apron or outside, never between the doors.
+- **Out**: the same the other way. She waits on the apron, nose to the doors, until they are open.
+- **Out on impulse**: as the doors open she goes for them from the apron. How near she passes to the door is settled as
+  she begins, by one check of the helm officer's skill: nearly the middle, close, or a scrape, which costs some hull. That check is
+  made once for each officer and each stay: belaying the order and giving it again changes nothing. Ordered when her bow is
+  already between the doors, impulse waits till she is through them. The station and the crew have seen it from the moment she is
+  in the doors, whatever is ordered after that.
+- **Another hand**: she can be given to a junior officer before she leaves, or on her way until she is lined up with the doors. The
+  course she was to take up stands. An order for impulse does too, but the new officer was not asked about it, and is.
+
+The officer may ask before an order to use impulse in there. The question stands beside the ship as a list of two, and is answered
+by a click, by "you heard the order" or "do it", by "thrusters, then", or by giving the order again. "That's an order" behind
+another order belongs to that one, and answers nothing. Left alone for twenty
+seconds it is dropped, and she goes on with what she was about. "Do it" means something only while a question stands. More impulse
+than was asked about is a new question.
+
+"Ahead" and "slow ahead" are on thrusters in there; more has to be said. "Belay that" stops her where she is.
+
+"Take us in" means the dock whose harbour she is in, or the one that is the target, or else one within 250,000 km. With an enemy near and no dock spoken of, the helm
+asks what is meant.
+
+Moored, she does not move, and the helm says so when a hand is on the stick or the throttle, or warp is ordered. A course given in a
+dock takes her out first. It is taken up when she is clear, and if the station lies in the way she goes round it. Near the station
+the helm keeps her until she cannot turn toward it, because the autopilot turns her with way on. An order for warp in that time is for
+the course, and a click beside it asks first, as on any leg. Another course laid
+in while she is bound for a dock is the one she is flown by after three seconds, and then she does not dock.
+
 Still to come: manoeuvres in a fight ("evasive", "put that moon between us").
 
 ## 5. Trying it

@@ -192,7 +192,7 @@ FNow USnareComponent::Now(float Dt)
 	// (One that is down in a world's air, or has her hands full, or has nothing left to take, is let be for now; and so is a ship with her
 	// captain out of her. But whoever calls for help goes on calling.)
 	const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
-	const bool bBusy = (S->Movement && (S->Movement->bLanded || S->Movement->IsLow())) || (S->Systems && S->Systems->IsCrippled()) || (S->Watch && S->Watch->IsThreatened()) || (Player && Player != S);
+	const bool bBusy = (S->Movement && (S->Movement->bLanded || S->Movement->IsLow() || S->Movement->Harbour.IsValid())) || (S->Systems && S->Systems->IsCrippled()) || (S->Watch && S->Watch->IsThreatened()) || (Player && Player != S);
 	// (And with something on her hands that nobody is to break in upon, nothing else goes on at all.)
 	const bool bCall = Snare.GetKind() == EKind::Call;
 	ElseTimer -= Dt; if (ElseTimer <= 0.f) { ElseTimer = 1.f; const ASpaceTraffic* T = bCall ? nullptr : Traffic(); bElsewhere = (T && T->IsElsewhere(*S)) || ASpaceTraffic::HasHandsFull(*S); }

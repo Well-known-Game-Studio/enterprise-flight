@@ -218,7 +218,7 @@ static bool AnyGrave(const TArray<SlonkOrders::FOrder>& All) { for (const SlonkO
 void UCaptainsVoice::Made(const FHeard& H, bool bCalled, double Began)
 {
 	AStarshipPawn* Us = Ship(); if (!Us || !Same() || How() == EVoiceOrders::Off) { return; }
-	const FString Words = H.Text();
+	FString Words = H.Text(); if (Asked.Num() > 0 && (Words == TEXT("do it") || Words == TEXT("yes do it"))) { Words = TEXT("yes"); }   // (to her own question, and not to one of the helm's)
 	if (Asked.Num() > 0 && (Words == TEXT("yes") || Words == TEXT("no")))
 	{
 		// (A yes has to be as sure as the order would have had to be, and to have been said since it was asked. A no costs nothing.)

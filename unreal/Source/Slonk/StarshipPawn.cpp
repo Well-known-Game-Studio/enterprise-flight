@@ -57,6 +57,7 @@
 #include "LcarsPanels.h"
 #include "CrewPanel.h"
 #include "ContactWatch.h"
+#include "DockPilot.h"
 #include "CloakContact.h"
 #include "Orders.h"
 #include "CaptainsVoice.h"
@@ -165,6 +166,7 @@ AStarshipPawn::AStarshipPawn()
 	Systems = CreateDefaultSubobject<UShipSystemsComponent>(TEXT("Systems"));
 	Watch = CreateDefaultSubobject<UContactWatchComponent>(TEXT("Watch"));
 	Company = CreateDefaultSubobject<UFleetCompanyComponent>(TEXT("Company"));
+	DockPilot = CreateDefaultSubobject<UDockPilotComponent>(TEXT("DockPilot"));
 	Snares = CreateDefaultSubobject<USnareComponent>(TEXT("Snares"));
 
 	// Chase camera on a spring arm. Location lag is deliberately off: at impulse speeds the lag
@@ -1401,6 +1403,7 @@ void AStarshipPawn::SetupHullLights()
 void AStarshipPawn::HandleCollision(const FHitResult& Hit)
 {
 	AddCameraShake(0.8f); bStruck = true;
+	if (DockPilot) { DockPilot->Struck(); }
 	if (ShieldUp <= 0.f)
 	{
 		// The shields are what a bump wears, when they are up. Down, it is the plating: a point for every kilometre a second she
@@ -1420,6 +1423,25 @@ void AStarshipPawn::HandleCollision(const FHitResult& Hit)
 	ShieldStrength = (ShieldFacing[0] + ShieldFacing[1] + ShieldFacing[2] + ShieldFacing[3]) * 0.25f;
 	ShieldRechargeTimer = ShieldRechargeDelay;
 }
+
+void AStarshipPawn::Graze(float Points)
+{
+	AddCameraShake(1.f); LastScrape = GetWorld()->GetTimeSeconds();
+	// (With the shields up it is they that are worn.)
+	if (ShieldUp > 0.f)
+	{
+		for (float& F : ShieldFacing) { F = FMath::Max(F - 4.f, 0.f); }
+		ShieldStrength = (ShieldFacing[0] + ShieldFacing[1] + ShieldFacing[2] + ShieldFacing[3]) * 0.25f; ShieldRechargeTimer = ShieldRechargeDelay;
+		if (Systems) { Systems->Report(EStation::Engineering, TEXT("We've scraped along something. The shields took it."), FLinearColor(1.f, 0.7f, 0.5f), EReportGrade::Urgent); }
+		return;
+	}
+	HullIntegrity = FMath::Max(HullIntegrity - Points, 1.f);
+	if (Systems) { Systems->Report(EStation::Engineering, FString::Printf(TEXT("We've scraped the hull along something. %d percent."), FMath::RoundToInt(HullIntegrity)), FLinearColor(1.f, 0.7f, 0.5f), EReportGrade::Urgent); }
+}
+
+void AStarshipPawn::HelmForTest(float DeltaTime) { TickHarbour(DeltaTime); TickClock(DeltaTime); TickAutopilot(DeltaTime); TickComeAbout(DeltaTime); TickHeight(DeltaTime); if (DockPilot) { DockPilot->Fly(DeltaTime); } }
+
+bool AStarshipPawn::DockHasHelm() const { return DockPilot && DockPilot->HasHelm(); }
 
 float AStarshipPawn::ShieldsStop(int32 Facing, float Damage)
 {
@@ -1760,6 +1782,7 @@ void AStarshipPawn::Tick(float DeltaTime)
 	TickComeAbout(DeltaTime);
 	TickHeight(DeltaTime);
 	TickAutopilot(DeltaTime);
+	if (DockPilot) { DockPilot->Fly(DeltaTime); }
 	if (DebugLookTime > 0.f)
 	{
 		DebugLookTime -= DeltaTime;
@@ -1930,6 +1953,47 @@ void AStarshipPawn::SnapCameraThisFrame()
 	CameraSnapFrames = 2;
 }
 
+double AStarshipPawn::DockArmFree(const FVector& Way, double Full) const
+{
+	const AActor* In = Movement->Harbour.Get(); const FVector From = ChaseArm->GetComponentLocation(); FCollisionQueryParams P(SCENE_QUERY_STAT(DockCamera), false, this); double Free = 1.0;
+	// (Only the station is a wall to it: a ship that passes between is seen to pass.)
+	for (int32 i = 0; i < 4; ++i)
+	{
+		FHitResult H; if (!GetWorld()->SweepSingleByChannel(H, From, From + Way * Full, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(FMath::Max(GetShipLengthCm() * 0.035, 50.0)), P)) { break; }
+		if (H.GetActor() == In) { Free = H.Distance / FMath::Max(Full, 1.0); break; }
+		P.AddIgnoredActor(H.GetActor());
+	}
+	return Free;
+}
+
+void AStarshipPawn::TickDockCamera(float DeltaTime)
+{
+	const bool bIn = Movement && Movement->Harbour.IsValid();
+	if (!bIn) { DockYawTo = 0.f; DockLook = 0.f; DockYaw = FMath::FInterpTo(DockYaw, 0.f, DeltaTime, 1.5f); DockArm = FMath::Min(DockArm + DeltaTime * 0.4f, 1.f); return; }
+	const FVector Arm(-ChaseArmBaseLength * ChaseZoom, 0.0, ChaseArmBaseSocketOffset.Z * ChaseZoom); const double Full = Arm.Size();
+	const ASpaceStation* In = Movement->Harbour.Get(); auto InDoorway = [In, Bay = DockPilot ? DockPilot->GetPort() : 0](const FVector& P) { return SlonkDock::Bearing(Bay).UnrotateVector(In->GetActorTransform().InverseTransformPosition(P) / FMath::Max((double)In->SizeCm, 1.0)).X - (SlonkDock::MouthX - 0.004); };
+	// While the helm has her, or she lies moored: she backs off to a ship's width from the wall, and comes about there. By hand the view stays behind her, for that is what one steers by.
+	const bool bSwings = !bFreeLook && DebugLookTime <= 0.f && !bCameraOrbit && (Movement->bMoored || DockHasHelm());
+	if (!bSwings) { if (!bFreeLook && DebugLookTime <= 0.f) { DockYawTo = 0.f; } }
+	else if ((DockLook -= DeltaTime) <= 0.f)
+	{
+		DockLook = 0.25f; double Best = -1.0; float To = DockYawTo;
+		for (int32 i = -6; i <= 6; ++i)
+		{
+			const float Yaw = i * 25.f; const FVector Way = GetActorQuat().RotateVector(FRotator(0.0, Yaw, 0.0).RotateVector(Arm)).GetSafeNormal();
+			double Is = DockArmFree(Way, Full) - 0.35 * FMath::Abs(Yaw) / 180.0 - 0.15 * FMath::Abs(Yaw - DockYawTo) / 180.0;
+			// (Not out in the doorway while she is within: one would look over the sill at her, with the stars above the roof.)
+			if (InDoorway(GetActorLocation()) <= 0.0 && InDoorway(ChaseArm->GetComponentLocation() + Way * Full) > 0.0) { Is -= 0.5; }
+			if (Is > Best) { Best = Is; To = Yaw; }
+		}
+		DockYawTo = To;
+	}
+	DockYaw = FMath::FInterpTo(DockYaw, DockYawTo, DeltaTime, 1.2f);
+	// In at once, and out again slowly. (Along the line that it is on, which lags behind the one that it is sent to.)
+	const FVector Is = ChaseCamera->GetComponentLocation() - ChaseArm->GetComponentLocation(); const double Free = Is.SizeSquared() > 1.0e4 ? DockArmFree(Is.GetSafeNormal(), Full) : 1.0;
+	DockArm = FMath::Clamp(FMath::Min((float)Free, DockArm + DeltaTime * 0.25f), 0.3f, 1.f);
+}
+
 void AStarshipPawn::UpdateCameras(float DeltaTime)
 {
 	// (The arm's lag back once it has been drawn a frame without it.)
@@ -1977,9 +2041,10 @@ void AStarshipPawn::UpdateCameras(float DeltaTime)
 	{
 	case EStarshipCameraMode::Chase:
 	{
-		ChaseArm->SetRelativeRotation(FRotator(FreeLookAngles.Y, FreeLookAngles.X, 0.f));
-		ChaseArm->TargetArmLength = ChaseArmBaseLength * ChaseZoom * (1.f + WarpArmLengthBoost * Streak);
-		ChaseArm->SocketOffset = ChaseArmBaseSocketOffset * ChaseZoom + ShakeOffset * Amp * LengthCm * 0.01f;
+		TickDockCamera(DeltaTime);
+		ChaseArm->SetRelativeRotation(FRotator(FreeLookAngles.Y, FreeLookAngles.X + DockYaw, 0.f));
+		ChaseArm->TargetArmLength = ChaseArmBaseLength * ChaseZoom * (1.f + WarpArmLengthBoost * Streak) * DockArm;
+		ChaseArm->SocketOffset = ChaseArmBaseSocketOffset * ChaseZoom * DockArm + ShakeOffset * Amp * LengthCm * 0.01f;
 		ChaseCamera->SetRelativeRotation(FRotator(0.f, 0.f, ShakeRoll));
 		ChaseCamera->SetFieldOfView(ChaseFOV + WarpFovBoost * Streak + 8.f * Flash);
 		// Near the ground the arm has nothing to probe (terrain chunks carry no collision), so lift the pivot
@@ -5551,7 +5616,7 @@ bool AStarshipPawn::StepOutside()
 	if (Movement && !Movement->bLanded)
 	{
 		// The craft parks while the crew is outside.
-		BelayComeAbout(); LeaveHeight();
+		if (DockPilot) { DockPilot->Belay(); } BelayComeAbout(); LeaveHeight();
 		Movement->SetThrottle(0.0);
 		Movement->ClearOrbitHold();
 		Movement->ClearTerrainFollow();
@@ -5817,8 +5882,10 @@ bool AStarshipPawn::GoOutside(APersonPawn* Person)
 		FString Why;
 		if (!CanStepOutside(Why)) { ScreenMessage(FString::Printf(TEXT("Airlock: %s"), *Why), FColor::Orange); return; }
 		SetInteriorRoom(EShipRoom::Count); // the hatch trace must not meet a wall
-		if (HelmPlace.Kind != EHelmPlace::None && Movement) { Movement->SetThrottle(0.0); }
-		BelayComeAbout(); LeaveHeight(); // (nor she be off after somebody with one of us on the hull)
+		if (DockPilot) { DockPilot->Belay(); }
+		if ((HelmPlace.Kind != EHelmPlace::None || AutopilotState != 0) && Movement) { Movement->SetThrottle(0.0); }
+		if (AutopilotState != 0) { SetAutopilot(0, 0.0, 0.f); }
+		BelayComeAbout(); LeaveHeight(); // (nor she be off after somebody, or to somewhere, with one of us on the hull)
 		const FTransform Airlock = GetAirlockTransform();
 		Who->BeginEVA(this, Airlock, PersonStartsOnHull() ? this : nullptr);
 		if (AStarshipHUD* H = PlayerHUD()) { H->SetNavTargetActor(this); }
@@ -6246,6 +6313,7 @@ bool AStarshipPawn::LaunchShuttle()
 		ScreenMessage(FString::Printf(TEXT("Shuttle launch: drop out of warp and slow below %.0f m/s first"), ShuttleLaunchMaxSpeed / 100.0), FColor::Orange);
 		return false;
 	}
+	if (DockPilot) { DockPilot->Belay(); }   // (nobody takes her anywhere while the captain is out)
 	if (Movement)
 	{
 		// The ship parks: the shuttle has to find the bay again.
@@ -6888,6 +6956,7 @@ void AStarshipPawn::Ship(const FString& Command)
 
 void AStarshipPawn::AllStop()
 {
+	if (DockPilot) { DockPilot->Belay(); }
 	if (AutopilotState != 0) { SetAutopilot(0, 0.0, 0.f); }
 	// (A place by another ship is kept with the throttle; a height over the ground is not, and one that she was on her way to is the one she has.)
 	if (HelmPlace.Kind != EHelmPlace::None) { BelayComeAbout(); }
@@ -6896,8 +6965,12 @@ void AStarshipPawn::AllStop()
 	if (WarpDrive && WarpDrive->IsWarpEngaged()) { WarpDrive->DisengageWarp(); }
 }
 
+bool AStarshipPawn::IsOnLeg() const { return AutopilotState != 0 || (DockPilot && DockPilot->LegMode() != 0); }
+
 void AStarshipPawn::ToggleAutopilot()
 {
+	// (Waiting till she is out of the dock, it is called off by the same hand as any other. She is taken out all the same.)
+	if (AutopilotState == 0 && DockPilot && DockPilot->HasCourse()) { DockPilot->DropCourse(); return; }
 	if (AutopilotState != 0)
 	{
 		SetAutopilot(0, 0.0, 0.f);
@@ -6917,7 +6990,7 @@ void AStarshipPawn::ToggleAutopilot()
 	// (Never at warp to a world under glass: she would be past it, and to go to warp by it is to have left it.)
 	if (Dist > WarpStandoffCm * 2.0 && WarpDrive && !Cast<AGlassWorld>(O.Actor))
 	{
-		SetAutopilot(1, WarpStandoffCm / 1.0e5, 1.f);
+		SetAutopilot(1, WarpStandoffCm / 1.0e5, 1.f); if (AutopilotState == 0) { return; }   // (from a dock she is taken out of it first)
 		ScreenMessage(FString::Printf(TEXT("AUTOPILOT  warp %.1f to %s, about %.0f s"), AutopilotCruiseFactor, *O.Label, FMath::Max(AutopilotRealSeconds, (float)(Dist / WarpDrive->GetWarpSpeedForFactor(AutopilotCruiseFactor) / (UGameClockSubsystem::Get(this) ? UGameClockSubsystem::Get(this)->MaxScale : 1.f)))), FColor::Cyan);
 	}
 	else
@@ -6984,6 +7057,7 @@ void AStarshipPawn::TickClock(float DeltaTime)
 		if (HarbourStill < 8.f) { Low(1.f, FString::Printf(TEXT("in harbour at %s"), *Dock->GetDisplayName())); }
 	}
 	else { HarbourStill = 0.f; }
+	if (DockHasHelm()) { Low(1.f, TEXT("docking")); }
 	// Going through a wormhole is flown in real seconds: the tides go by the speed, and the crossing is one frame.
 	if (Movement && Movement->GetWormhole()) { Low(1.f, TEXT("a wormhole")); }
 	// Anything we are closing on: a body ten real seconds away at the closing rate holds x1, a hundred seconds away
@@ -7044,7 +7118,7 @@ void AStarshipPawn::StepTimeScale(int32 Direction)
 
 void AStarshipPawn::ComeAbout(const FVector& Dir)
 {
-	BelayComeAbout(); bKeepsWay = false; NoseGoal.Reset(); NoseDelay = 0.f;
+	BelayComeAbout(); bKeepsWay = false; NoseGoal.Reset(); NoseDelay = 0.f; if (DockPilot) { DockPilot->Belay(); }
 	ComeAboutTo = Dir.GetSafeNormal();
 	ComeAboutTime = ComeAboutTo.IsNearlyZero() ? 0.f : 40.f;
 	ComeAboutWas = ComeAboutError();
@@ -7065,7 +7139,7 @@ void AStarshipPawn::SteerTo(const FVector& Dir, const FString& Goal, AActor* On)
 	if (To.IsNearlyZero()) { return; }
 	if (AutopilotState != 0) { SetAutopilot(0, 0.0, 0.f); }
 	SetOrbitHold(false);
-	BelayComeAbout(); bKeepsWay = true;
+	BelayComeAbout(); bKeepsWay = true; if (DockPilot) { DockPilot->Belay(); }
 	ComeAboutTo = To; ComeAboutWas = ComeAboutError(); NoseOn = On; bNoseKept = On != nullptr; NoseGoal = Goal;
 	// (At warp she answers the helm at a third of the rate: right round may take her a minute.)
 	ComeAboutTime = 120.f; NoseDelay = FMath::Lerp(0.9f, 0.15f, HelmWits());
@@ -7123,6 +7197,7 @@ void AStarshipPawn::TickComeAbout(float DeltaTime)
 
 void AStarshipPawn::SetAutopilot(int32 Mode, double StandoffKm, float Seconds)
 {
+	if (DockPilot && DockPilot->HoldsCourse(Mode, StandoffKm, Seconds)) { return; }
 	// (A leg that has had the drive engaged, called off there or on the approach after it: the throttle stands at what brings her in to the
 	// target, and nothing would now end that. One on impulse all the way is a helmsman's to take over as she goes.)
 	if (Mode == 0 && bAutopilotWasAtWarp && Movement) { Movement->SetThrottle(0.0); }
@@ -7459,6 +7534,8 @@ void AStarshipPawn::SetOrbitHold(bool bEnable)
 		Movement->ClearOrbitHold();
 		return;
 	}
+	if (Movement->Harbour.IsValid()) { HelmSays(TEXT("Not in harbour, Captain.")); return; }
+	if (DockPilot) { DockPilot->Belay(); }
 	// (Held in an orbit, or in formation, she keeps no place of her own by anybody.)
 	if (HelmPlace.Kind != EHelmPlace::None) { BelayComeAbout(); }
 	AActor* Body = nullptr;

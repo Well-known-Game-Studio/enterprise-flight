@@ -1,4 +1,5 @@
 #include "StarshipPlayerController.h"
+#include "DockPilot.h"
 
 #include "BridgeInteriorComponent.h"
 #include "CaptainsVoice.h"
@@ -717,12 +718,14 @@ void AStarshipPlayerController::PickAt(const FVector2D& At)
 	if (Ship->Leans() != EBridgeLean::Back) { Ship->LeanTo(EBridgeLean::Back); return; }
 	// (On the bridge only what is seen through the main viewer is a way to go: the ceiling is none.)
 	if (!H->IsOutside(At)) { return; }
+	// (In a dock there is nowhere to turn to by a click: what can be ordered there is asked about.)
+	if (L && Ship->DockPilot && Ship->DockPilot->GetDock() && Ship->Movement->Harbour == Ship->DockPilot->GetDock() && (Ship->DockPilot->IsMoored() || Ship->DockPilot->IsBusy())) { OpenListOf(Ship->DockPilot->GetDock(), &At); return; }
 	SlonkOrders::FOrder Turn(TEXT("helm.dir")); Turn.Dir = H->WayAt(At);
 	if (!SlonkOrders::Why(*Ship, Turn).IsEmpty()) { return; }   // (on the ground the view is there to be looked at)
 	// Free, she turns there. Holding an orbit, or on a leg, she is asked about first: a click is too little to end either by.
-	const bool bBusy = Ship->AutopilotState != 0 || Ship->Movement->bOrbitHold;
+	const bool bLeg = Ship->IsOnLeg(), bBusy = bLeg || Ship->Movement->bOrbitHold;
 	if (!bBusy) { SlonkOrders::Give(*Ship, Turn, false); return; }
-	if (L) { L->Open(nullptr, Ship->AutopilotState != 0 ? TEXT("Under way") : TEXT("Holding"), { Turn, SlonkOrders::FOrder(Ship->AutopilotState != 0 ? TEXT("helm.belay") : TEXT("orbit.leave")) }, At / FMath::Max(H->UnitScale(), 0.01)); }
+	if (L) { L->Open(nullptr, bLeg ? TEXT("Under way") : TEXT("Holding"), { Turn, SlonkOrders::FOrder(bLeg ? TEXT("helm.belay") : TEXT("orbit.leave")) }, At / FMath::Max(H->UnitScale(), 0.01)); }
 }
 
 void AStarshipPlayerController::PickGlass(int32 Which, const FVector2f& On, const FVector2D& At)
@@ -750,6 +753,14 @@ void AStarshipPlayerController::OpenListOf(AActor* Thing, const FVector2D* At)
 	if (Can.Num() == 0) { L->Shut(); return; }
 	const FVector2D Window = H->WindowUnits(), Corner(Window.X - UFlightDisplay::MapEdge - UFlightDisplay::MapIn(true) - UFlightDisplay::MapW, Window.Y - UFlightDisplay::MapEdge - UFlightDisplay::MapH - UFlightDisplay::MapHead);
 	L->Open(Thing, Name, Can, At ? *At / FMath::Max(H->UnitScale(), 0.01) : Corner, !At);
+}
+
+void AStarshipPlayerController::OfferOrders(const FString& Title, const TArray<SlonkOrders::FOrder>& Orders)
+{
+	const AStarshipHUD* H = Cast<AStarshipHUD>(GetHUD()); UOrderList* L = UIRoot ? UIRoot->GetOrders() : nullptr; if (!H || !L) { return; }
+	const FVector2D Window = H->WindowUnits();
+	// (Beside her, and not over her.)
+	L->Open(nullptr, Title, Orders, FVector2D(Window.X * 0.6, Window.Y * 0.42)); L->bQuestion = true;
 }
 
 void AStarshipPlayerController::OnSteerStick(const FInputActionValue& Value)
@@ -1067,7 +1078,10 @@ void AStarshipPlayerController::OnAutopilot()
 {
 	if (AStarshipPawn* Ship = GetStarship())
 	{
-		Ship->ToggleAutopilot();
+		const UDockPilotComponent* Pilot = Ship->DockPilot; const bool bHad = Pilot && Pilot->HasCourse(); Ship->ToggleAutopilot();
+		// (From a dock she is taken out first, and that is said; and so is that there is no course after all.)
+		const AStarshipHUD* H = Cast<AStarshipHUD>(GetHUD());
+		if (Pilot && bHad != Pilot->HasCourse()) { Ship->HelmSays(bHad ? FString(Pilot->IsInside() ? TEXT("Course belayed, Captain. I'll stop her outside the doors.") : TEXT("Course belayed, Captain. All stop.")) : Pilot->SayCourse(H && H->NavTarget.IsValid() ? SlonkOrders::Named(*Ship, H->NavTarget.Get()) : FString(TEXT("open space")))); }
 	}
 }
 

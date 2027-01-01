@@ -2,6 +2,7 @@
 
 #include "GameFramework/Actor.h"
 #include "StarshipMovementComponent.h"
+#include "StarshipPawn.h"
 
 UWarpDriveComponent::UWarpDriveComponent()
 {
@@ -85,6 +86,8 @@ void UWarpDriveComponent::EngageWarp()
 	{
 		return;
 	}
+	// None in a station's harbour.
+	if (const AStarshipPawn* S = Cast<AStarshipPawn>(GetOwner()); S && S->Movement && S->Movement->Harbour.IsValid()) { S->HelmSays(TEXT("Not in harbour, Captain.")); return; }
 	// None within a wormhole's reach.
 	if (Movement && Movement->GetWormhole())
 	{
