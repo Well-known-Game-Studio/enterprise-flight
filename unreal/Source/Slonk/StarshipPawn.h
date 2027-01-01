@@ -803,6 +803,8 @@ public:
 	/** How near is left to what it is: kept by whoever takes the leg up again for her (DockPilot.cpp). */
 	bool StandsOffByKind() const { return bStandoffByKind; }
 	void StandOffByKind(bool b) { bStandoffByKind = b; }
+	/** There is no more to go to: out of warp if she is in it, and all stop. */
+	void EndLeg();
 
 	/** All stop, and the helm brings her head round to lie along Dir; the stick is given back when it does, or as soon as it
 	 *  is touched. */

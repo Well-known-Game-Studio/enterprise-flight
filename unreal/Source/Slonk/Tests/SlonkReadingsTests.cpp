@@ -17,6 +17,7 @@
 #include "../SpaceTarget.h"
 #include "../StarfleetProbe.h"
 #include "../StarshipWeaponsComponent.h"
+#include "../WarpDriveComponent.h"
 #include "Engine/GameInstance.h"
 
 // (Inside the readings' own names: the snares have an EKind and an EEnd as well, and may be compiled in one piece with this.)
@@ -320,6 +321,8 @@ bool FSlonkReadingsKept::RunTest(const FString&)
 		M.Order(TEXT("scan.search")); M.Go(40.f); TestTrue(TEXT("On the list again"), M.One().IsListed()); M.Near(3000.0); TestTrue(TEXT("A probe to it"), M.Order(TEXT("probe.send"), It)); M.Go(2.f); M.Order(TEXT("reading.leave"), It); M.Go(40.f); TestTrue(TEXT("Nor of the probe"), M.One().bLet && M.One().State == EState::Noticed);
 		M.Order(TEXT("scan.search")); M.Go(40.f); M.Near(900.0); M.Hud->NavTarget = It; M.Us->ToggleAutopilot(); for (int32 i = 0; i < 48; ++i) { M.Frame(); } TestTrue(TEXT("Under way to it"), M.Us->AutopilotState == 2 && M.Us->Movement->Throttle > 0.0); M.Order(TEXT("reading.leave"), It); M.Frame(); TestTrue(TEXT("She stops, and has no course"), M.Us->AutopilotState == 0 && M.Us->Movement->Throttle == 0.0 && !M.Hud->NavTarget.IsValid());
 		M.Order(TEXT("scan.search")); M.Go(40.f); M.Near(40.0); M.Go(1.f); TestTrue(TEXT("Locked on"), M.Order(TEXT("target.this"), It) && M.Us->Weapons->LockedTarget == It); M.Order(TEXT("reading.leave"), It); TestTrue(TEXT("Weapons off it"), !M.Us->Weapons->LockedTarget);
+		// At warp to it, she comes out of it.
+		M.Order(TEXT("scan.search")); M.Go(40.f); M.Near(40.0); M.Hud->NavTarget = It; M.Us->SetAutopilot(1, 1.0e5, 1.f); M.Us->WarpDrive->EngageWarp(); TestTrue(TEXT("Her drive is going"), M.Us->WarpDrive->IsWarpEngaged()); M.Order(TEXT("reading.leave"), It); if (!TestTrue(TEXT("And is let go"), M.Us->AutopilotState == 0 && (!M.Us->WarpDrive->IsWarpEngaged() || M.Us->WarpDrive->GetState() == EWarpState::Dropping))) { return false; }
 		// And what turns out to be nothing is nowhere to go on to.
 		M.Lay(EKind::Ghost, 3); M.Order(TEXT("scan.search")); M.Go(40.f); M.Near(900.0); It = M.It(); if (!TestNotNull(TEXT("An echo"), It)) { return false; } M.Hud->NavTarget = It; M.Us->ToggleAutopilot(); for (int32 i = 0; i < 48; ++i) { M.Frame(); } TestTrue(TEXT("Under way to it"), M.Us->AutopilotState == 2 && M.Us->Movement->Throttle > 0.0); M.Found.MakeOutForTest(*It); M.Hud->GetNavObjects(true); M.Frame(); TestTrue(TEXT("It was nothing, and she stops"), M.Us->AutopilotState == 0 && M.Us->Movement->Throttle == 0.0);
 	}
@@ -329,7 +332,7 @@ bool FSlonkReadingsKept::RunTest(const FString&)
 		FStage M(TEXT("SlonkReadingsNearer")); M.Lay(bRock ? EKind::Rock : EKind::Wreck, 9); M.Order(TEXT("scan.search")); M.Go(40.f); M.Found.MakeOutForTest(*M.It()); M.Near(60.0); AActor* It = M.It(); const double Rock = bRock ? M.One().T.RadiusCm : 0.0;
 		auto Off = [&]() { return (FVector::Dist(It->GetActorLocation(), M.Us->GetActorLocation()) - Rock) / 1.0e5; }; auto There = [&]() { for (int32 i = 0; i < 24 * 120 && M.Us->AutopilotState != 0; ++i) { M.Frame(); } return M.Us->AutopilotState == 0; };
 		TestTrue(TEXT("Closer"), M.Order(TEXT("helm.range"), It, 20000.0) && M.Last().Contains(TEXT("closing to 20 kilometres")) && M.Us->AutopilotState == 2); TestTrue(*FString::Printf(TEXT("She is there: %.2f km"), Off()), There() && FMath::Abs(Off() - 20.0) < 1.1);
-		TestEqual(TEXT("No need of it twice"), M.Why(TEXT("helm.range"), It, 20000.0), FString(TEXT("We're as near as that already, Captain."))); TestFalse(TEXT("Nor to go back for it"), M.Order(TEXT("helm.range"), It, 50000.0));
+		TestEqual(TEXT("No need of it twice"), M.Why(TEXT("helm.range"), It, 20000.0), FString(TEXT("We're as near as that already, Captain."))); TestTrue(TEXT("Nor to go back for it"), M.Why(TEXT("helm.range"), It, 50000.0).Contains(TEXT("nearer than that")));
 		TestTrue(TEXT("Too close"), M.Order(TEXT("helm.range"), It, 50.0) && M.Last().Contains(TEXT("closer than I'd take her"))); TestTrue(*FString::Printf(TEXT("As near as is good for her: %.2f km"), Off()), There() && Off() > (bRock ? 1.4 : 0.15) && Off() < (bRock ? 2.6 : 2.0) && M.Us->HullIntegrity == 100.f);
 	}
 	// To shoot at what we have read is as bad as before we had.

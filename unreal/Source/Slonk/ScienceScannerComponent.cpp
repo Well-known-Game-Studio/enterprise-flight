@@ -149,7 +149,8 @@ FString UScienceScannerComponent::SystemNameAt(const UWorld* World, const FVecto
 FString UScienceScannerComponent::KeyFor(const AActor* Actor, const FString& Label)
 {
 	// (What was on no chart is known by where it was found: it is called one thing today and another tomorrow.)
-	if (const UReadingsComponent::FHeld* H = UReadingsComponent::FindIn(Actor, Actor); H && !H->T.Key.IsEmpty()) { return TEXT("find/") + H->T.Key; }
+	// (One that was put there by hand, for a film, has no place of its own.)
+	if (const UReadingsComponent::FHeld* H = UReadingsComponent::FindIn(Actor, Actor)) { return TEXT("find/") + (H->T.Key.IsEmpty() ? FString::Printf(TEXT("laid:%d:%d"), (int32)H->T.Kind, H->T.Seed) : H->T.Key); }
 	return UScienceLogSubsystem::MakeKey(SystemNameAt(Actor->GetWorld(), Actor->GetActorLocation()), Label);
 }
 

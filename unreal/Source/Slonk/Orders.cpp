@@ -616,7 +616,13 @@ namespace SlonkOrders
 			[Kept,TooFar,Still,Reach](const FAsk& K)
 			{
 				const bool bStill = Still(K); const FString No = K.Us.WhyNoPlace(K.Of, bStill ? EPlace::Side : Kept(K)); double Rock = 0.0; const double To = bStill ? Reach(K, Rock) : 0.0;
-				if (bStill && No.IsEmpty() && K.Order.A > 0.0 && FVector::Dist(K.Of->GetActorLocation(), K.Us.GetActorLocation()) < To + FMath::Min(1.0e5, To * 0.2)) { return FString(TEXT("We're as near as that already, Captain.")); }
+				if (bStill && No.IsEmpty() && K.Order.A > 0.0)
+				{
+					// (It is a leg to it, and there is none away from it.)
+					const double Now = FVector::Dist(K.Of->GetActorLocation(), K.Us.GetActorLocation()), About = FMath::Min(1.0e5, To * 0.2);
+					if (Now < To - About) { return FString(TEXT("We're nearer than that, Captain. Give me somewhere to go and I'll take her off.")); }
+					if (Now < To + About) { return FString(TEXT("We're as near as that already, Captain.")); }
+				}
 				return !No.IsEmpty() ? No : TooFar(K.Order.A) ? FString(SoFar) : K.Order.A <= 0.0 ? FString(TEXT("How far off, Captain?")) : Kept(K) == EPlace::Screen ? FString(TEXT("We're as far off as hides us best, Captain.")) : FString();
 			},
 			[Take,Kept,Still,Reach](const FAsk& K, FString& Reply)
@@ -627,7 +633,7 @@ namespace SlonkOrders
 					K.Us.BelayComeAbout(); K.Us.SetOrbitHold(false); K.Us.SetAutopilot(2, To / 1.0e5, 0.5f);
 					// (Of a tenth more than was said nothing is said.)
 					const bool bNear = To - Rock > K.Order.A * 110.0;
-					Reply = FString::Printf(TEXT("%s %s."), bNear ? TEXT("That's closer than I'd take her, Captain. Closing to") : TEXT("Aye, closing to"), *AStarshipPawn::SayRange(bNear ? To - Rock : K.Order.A * 100.0)); return K.Us.AutopilotState == 2;
+					Reply = FString::Printf(TEXT("%s %s."), bNear ? TEXT("That's closer than I'd take her, Captain. Closing to") : TEXT("Aye, closing to"), *AStarshipPawn::SayRange(bNear ? To - Rock : K.Order.A * 100.0)); return K.Us.AutopilotState == 2 || (K.Us.DockPilot && K.Us.DockPilot->HasCourse());
 				}
 				FPlace P; if (K.Us.GetNoseOn() == K.Of) { P.Bearing = K.Us.GetPlace().Bearing; P.bHers = K.Us.GetPlace().bHers; } P.Kind = Kept(K);
 				P.RangeCm = K.Order.A * 100.0; return Take(K, P, P.Kind == EPlace::Behind ? TEXT("following ") + K.The() : TEXT("keeping our place by ") + K.The(), Reply);

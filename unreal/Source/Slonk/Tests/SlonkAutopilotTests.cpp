@@ -395,6 +395,23 @@ bool FSlonkAutopilotRockTest::RunTest(const FString&)
 			TestTrue(*FString::Printf(TEXT("%s: clear of it (%.2f km)"), *What, (Near - R) / 1.0e5), Near > R + 8.0e4 && M.Us->HullIntegrity == 100.f);
 		}
 	}
+	// From wherever she lies, her nose wherever it is, to somewhere close behind it or beside it, or a long way off and a little to one side.
+	FHelmStage M(TEXT("SlonkHelmRocks")); FRandomStream Roll(7); int32 Bumps = 0, Lost = 0; double Least = TNumericLimits<double>::Max(); float Longest = 0.f; FString Worst;
+	ASpaceTarget* Rock = M.World->SpawnActorDeferred<ASpaceTarget>(ASpaceTarget::StaticClass(), FTransform::Identity, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn); Rock->Radius = 1.0e5f; Rock->MaxHealth = Rock->Health = 2.0e4f; Rock->FinishSpawning(FTransform::Identity);
+	AProceduralStarship* Mark = M.Add(EStarshipClass::Freighter, TEXT("Windfall"), FVector(0.0, 0.0, 1.0e6)); constexpr int32 Cases = 120;
+	for (int32 i = 0; i < Cases; ++i)
+	{
+		static const double Sizes[] = { 1.5, 2.5, 5.0, 9.0 }, Offs[] = { 2.0, 6.2, 12.0, 25.0, 40.0, 60.0 }; const double Km = Sizes[i % 4], R = Km * 1.0e5, From = Offs[(i / 4) % 6]; const bool bClose = i % 3 == 0, bNose = i % 2 == 0;
+		const FVector Out = Roll.GetUnitVector(), Here = Out * (R + From * 1.0e5), Side = FVector::CrossProduct(Out, Roll.GetUnitVector()).GetSafeNormal(); const double Deg = Roll.FRandRange(0.f, bClose ? 180.f : 40.f);
+		const FVector Way = -Out * FMath::Cos(FMath::DegreesToRadians(Deg)) + Side * FMath::Sin(FMath::DegreesToRadians(Deg)), There = bClose ? Way * (R + Roll.FRandRange(1.0e5f, 1.0e6f)) : Here + Way * (i % 3 == 1 ? 3.0e7 : 3.0e8); const double Stop = bClose ? 0.6 : 5.0;
+		Rock->Radius = (float)R; Rock->SetActorLocation(FVector::ZeroVector); Mark->SetActorLocation(There); M.Us->SetActorLocationAndRotation(Here, (bNose ? -Out : Roll.GetUnitVector()).ToOrientationQuat()); M.Us->Movement->Velocity = FVector::ZeroVector; M.Us->Movement->SetThrottle(0.0); M.Us->HullIntegrity = 100.f;
+		M.Hud->NavTarget = Mark; M.Us->SetAutopilot(2, Stop, 0.5f); M.Seconds = 0.f; double Near = TNumericLimits<double>::Max(); while (M.Us->AutopilotState == 2 && M.Seconds < 150.f) { M.Frame(); Near = FMath::Min(Near, M.Us->GetActorLocation().Size() - R); }
+		const bool bBump = Near < 2.0e4 || M.Us->HullIntegrity < 100.f, bLost = M.Us->AutopilotState != 0 || FVector::Dist(M.Us->GetActorLocation(), There) > (Stop + 1.1) * 1.0e5; Bumps += bBump; Lost += bLost; Least = FMath::Min(Least, Near); Longest = FMath::Max(Longest, M.Seconds);
+		if (bBump || bLost) { Worst += FString::Printf(TEXT("\n%d: a rock of %.1f km, %.1f km off, %s, %.0f degrees, %s: %.2f km from it, %.0f s, %.1f km from the mark"), i, Km, From, bNose ? TEXT("nose on") : TEXT("nose anywhere"), Deg, bClose ? TEXT("close by it") : TEXT("far off"), Near / 1.0e5, M.Seconds, FVector::Dist(M.Us->GetActorLocation(), There) / 1.0e5); }
+		M.Us->SetAutopilot(0, 0.0, 0.f);
+	}
+	AddInfo(FString::Printf(TEXT("%d ways round a rock: no nearer than %.2f km, and there in %.0f s at the longest"), Cases, Least / 1.0e5, Longest));
+	TestTrue(*FString::Printf(TEXT("Nobody runs into it, and everybody arrives (%d, %d)%s"), Bumps, Lost, *Worst), Bumps == 0 && Lost == 0);
 	return true;
 }
 

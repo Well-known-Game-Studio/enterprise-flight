@@ -7255,6 +7255,12 @@ void AStarshipPawn::SetAutopilot(int32 Mode, double StandoffKm, float Seconds)
 	UE_LOG(LogTemp, Log, TEXT("autopilot %d standoff %.0f km over %.1f s"), Mode, StandoffKm, Seconds);
 }
 
+void AStarshipPawn::EndLeg()
+{
+	if (AutopilotState == 0) { return; }
+	SetAutopilot(0, 0.0, 0.f); if (WarpDrive && WarpDrive->IsWarpEngaged()) { WarpDrive->DisengageWarp(); } if (Movement) { Movement->SetThrottle(0.0); }
+}
+
 void AStarshipPawn::TickAutopilot(float DeltaTime)
 {
 	NavDistanceKm = -1.f; bAutopilotClimb = false;
@@ -7263,7 +7269,7 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 	if (!H || !H->GetNavTargetInfo(O))
 	{
 		// (With nothing there any more there is nowhere to go.)
-		if (AutopilotState != 0) { const bool bStop = bLegForFind; SetAutopilot(0, 0.0, 0.f); if (bStop && Movement) { Movement->SetThrottle(0.0); } }
+		if (AutopilotState != 0) { if (bLegForFind) { EndLeg(); } else { SetAutopilot(0, 0.0, 0.f); } }
 		return;
 	}
 	bLegForFind = O.Kind == ENavObjectKind::Reading;
@@ -7301,13 +7307,16 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 	for (TActorIterator<AStarBody> It(GetWorld()); It; ++It) { Test(*It, It->GetRadiusCm()); }
 	for (TActorIterator<AGlassWorld> It(GetWorld()); It; ++It) { Test(*It, AGlassWorld::WallCm); }
 	// (And a rock that is some kilometres across, with room for her own length besides: from where she lies by one, the way to the next
-	// place is as often as not through it. Nothing brakes her before it, as a world does: with her nose on it she only turns.)
-	bool bNoseOn = false; const FVector Nose = GetActorForwardVector();
+	// place is as often as not through it. Nothing brakes her before it, as a world does; and there may be something close behind it, or
+	// beside it, that she is to go to: then it is in the way as far as to where she stops, and she passes it as near as that lies to it.)
+	const double ToStop = FMath::Max(Dist - AutopilotStandoffCm, 0.0);
+	TArray<TPair<FVector, double>, TInlineAllocator<8>> Rocks;
 	for (TActorIterator<ASpaceTarget> It(GetWorld()); It; ++It)
 	{
 		if (It->Radius < 1.0e5f || It->Health <= 0.f || *It == O.Actor) { continue; }
-		const double Rad = It->Radius + 1.0e5; Test(*It, Rad); const FVector To = It->GetActorLocation() - Here; const double Ahead = FVector::DotProduct(To, Nose);
-		bNoseOn |= Ahead > 0.0 && Ahead < Rad * 6.0 && (To - Nose * Ahead).SizeSquared() < FMath::Square(Rad * 1.2);
+		const double Rad = It->Radius + 1.0e5; const FVector Cc = It->GetActorLocation(); Rocks.Add({ Cc, Rad * 1.2 });
+		const double Clear = FMath::Min(Rad * 1.3, FMath::Max(It->Radius + 3.0e4, FVector::Dist(O.Location, Cc) * 0.9)), Tt = FMath::Min(FVector::DotProduct(Cc - Here, D), ToStop);
+		if (Tt > 1.0 && FVector::Dist(Here + D * Tt, Cc) < Clear && Tt < BlockT) { Block = *It; BlockC = Cc; BlockR = Rad; BlockT = Tt; }
 	}
 	FVector Aim = D, Goal = O.Location;
 	bool bClimb = false;
@@ -7462,7 +7471,20 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 	const double After = FMath::Max(FVector::DotProduct(WayOf(O.Actor), D), 0.0) * FMath::Max(FMath::Cos(FMath::DegreesToRadians(Off)), 0.0);
 	SetApproach(After + UStarshipMovementComponent::ImpulseLegSpeed(Dist - AutopilotStandoffCm, FVector::Dist(Goal, Here), Off, FMath::Min(Movement->MaxPitchRate, Movement->MaxYawRate) / Scale, Step,
 		Movement->ImpulseAcceleration, Movement->FullImpulseSpeed, AutopilotSeconds));
-	if (bNoseOn && Off > 3.0) { Movement->SetThrottle(0.0); }
+	// (With a rock in the way that her nose has to go round to it, she turns first: she would be at it before she is past it.)
+	if (Off > 3.0)
+	{
+		const FVector Nose = GetActorForwardVector(), Turn = FVector::CrossProduct(Nose, Aim).GetSafeNormal();
+		for (const TPair<FVector, double>& Rock : Rocks)
+		{
+			const FVector To = Rock.Key - Here; const double Far = To.Size(); if (Far > 1.0e8 || Far < 1.0) { continue; }
+			const FVector U = To / Far, On = (U - Turn * FVector::DotProduct(U, Turn)).GetSafeNormal();
+			// (How far off the arc that her nose goes by the middle of it lies, against how big it is from here.)
+			const bool bWithin = !Turn.IsNearlyZero() && FVector::DotProduct(FVector::CrossProduct(Nose, On), Turn) >= 0.0 && FVector::DotProduct(FVector::CrossProduct(On, Aim), Turn) >= 0.0;
+			const double Least = bWithin ? FVector::DotProduct(U, On) : FMath::Max(FVector::DotProduct(U, Nose), FVector::DotProduct(U, Aim));
+			if (FMath::Acos(FMath::Clamp(Least, -1.0, 1.0)) < FMath::Asin(FMath::Min(Rock.Value / Far, 1.0))) { Movement->SetThrottle(0.0); break; }
+		}
+	}
 }
 
 void AStarshipPawn::JumpToActor(AActor* Target, double TargetRadiusCm, float StandoffRadii)

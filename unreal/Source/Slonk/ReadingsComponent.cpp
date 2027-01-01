@@ -380,7 +380,7 @@ void UReadingsComponent::LeaveOff(const AActor* Of)
 	{
 		if (!By) { continue; } if (By->Scanner && By->Scanner->IsBusy() && By->Scanner->GetTarget() == Of) { By->Scanner->Cancel(); } if (By->Weapons && By->Weapons->LockedTarget == Of) { By->Weapons->ClearTarget(); }
 		AStarshipHUD* Hud = By->PlayerHUD(); if (!Hud || Hud->NavTarget != Of) { continue; }
-		if (By->AutopilotState != 0) { By->SetAutopilot(0, 0.0, 0.f); if (By->Movement) { By->Movement->SetThrottle(0.0); } } Hud->ClearNavTarget();
+		By->EndLeg(); Hud->ClearNavTarget();
 	}
 }
 
