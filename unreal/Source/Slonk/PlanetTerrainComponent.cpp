@@ -3653,7 +3653,7 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 			// rivers were rows of blue dots from orbit. It is drawn from how far across it the points lie, where that is had.)
 			// (But where its bed is cut under the sea's level, and its water is the sea's: by that at any size of cell.)
 			const bool bInRiver = S.bModelRiver || (FMath::Abs(S.RiverS) < 1.f && (LevelCellCm < 2.5e4 || S.HeightCm < 0.0));
-			Vid[j * GW + i] = AddVert(Pos[k], Nf, FVector2f(HeightN, Slope), FVector2f(S.Wet, S.Rock), FVector2f(S.Ice, S.Canyon), FVector2f(bLies ? -0.5f * (3.f + FMath::Clamp(S.Lie, -1.f, 1.f)) : P.Geology != EGeology::None ? S.Geo : S.Linea,
+			Vid[j * GW + i] = AddVert(Pos[k], Nf, FVector2f(HeightN, Slope), FVector2f(S.Wet, S.Rock), FVector2f(S.Ice, S.Glacier > 0.f && S.Canyon <= 0.f ? -S.Glacier : S.Canyon), FVector2f(bLies ? -0.5f * (3.f + FMath::Clamp(S.Lie, -1.f, 1.f)) : P.Geology != EGeology::None ? S.Geo : S.Linea,
 				// (Where that place says how the ground lies, a dune's sand goes under nought in the forest's: no wood stands on it.)
 				bLies && S.Linea > 0.f ? -S.Linea : Cover.IsValidIndex(j * GW + i) ? Cover[j * GW + i] : 0.f),
 				FVector2f(S.RiverS, OneRiver[j * GW + i] ? 1.f : 0.f), FVector2f(S.Salt, bInRiver ? 1.f : 0.f),

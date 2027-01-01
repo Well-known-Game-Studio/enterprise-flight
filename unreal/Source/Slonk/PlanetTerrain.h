@@ -266,6 +266,8 @@ struct FPlanetTerrainSample
 	/** How it lies in the land about it, where that is shaped by its water (LandShape.h): -1 high on a rib or a ridge, 1 low in a
 	 *  hollow or a valley, 0 on a plain or an even hillside, and everywhere else. The woods go by it (SlonkScatter::ForestAt). */
 	float Lie = 0.f;
+	/** Normalized thickness of sheltered alpine ice on the resolved mesh. */
+	float Glacier = 0.f;
 	/** The range's slope across the ground there (cm over cm, uphill; planet-local), as its gullies are steered by: worked
 	 *  out with it, where the ranges are worn (FMountainTune); zero elsewhere. */
 	FVector3f MountainSlope = FVector3f::ZeroVector;

@@ -49,22 +49,32 @@ namespace SlonkIce
 	template<typename FEmit>
 	void Berg(const FVector& Up, FRandomStream& Stream, double SpanCm, FEmit Emit)
 	{
-		const int32 Sides = Stream.RandRange(6, 10);
-		const double Radius = SpanCm * (0.034 + 0.097 * FMath::Square(Stream.FRand()));
-		const double Height = Radius * Stream.FRandRange(0.19f, 0.62f);
-		const double Width = Stream.FRandRange(0.48f, 0.91f);
-		const FVector East = FVector::CrossProduct(Up, FVector::XAxisVector).GetSafeNormal().RotateAngleAxis(Stream.FRand() * 360.0, Up);
+		// Tabular shelves, tilted wedges and high broken pinnacles. All
+		// rings share fracture directions so adjacent facets meet exactly.
+		const int32 Type = Stream.RandRange(0, 2);
+		const int32 Sides = Stream.RandRange(10, 16);
+		const double Radius = SpanCm * (0.041 + 0.11 * FMath::Square(Stream.FRand()));
+		const double Height = Radius * (Type == 0 ? Stream.FRandRange(0.14f, 0.28f) :
+			Type == 1 ? Stream.FRandRange(0.34f, 0.64f) : Stream.FRandRange(0.55f, 0.92f));
+		const double Width = Stream.FRandRange(0.39f, 0.94f);
+		const FVector Axis = FMath::Abs(Up.X) > 0.95 ? FVector::YAxisVector : FVector::XAxisVector;
+		const FVector East = FVector::CrossProduct(Up, Axis).GetSafeNormal().RotateAngleAxis(Stream.FRand() * 360.0, Up);
 		const FVector North = FVector::CrossProduct(Up, East);
-		const double Tilt = Stream.FRandRange(-0.36f, 0.36f);
-		FVector Foot[10], Rim[10], Cap[10];
+		const double Split = Stream.FRandRange(-0.8f, 0.8f);
+		FVector Foot[16], Lip[16], Rim[16], Cap[16], Spine[16];
 		for (int32 K = 0; K < Sides; ++K)
 		{
-			const double A = (K + Stream.FRandRange(-0.22f, 0.22f)) * (2.0 * UE_DOUBLE_PI / Sides);
-			const FVector Side = (East * FMath::Cos(A) + North * (Width * FMath::Sin(A))) * Radius * Stream.FRandRange(0.73f, 1.06f);
-			const double Top = Height * (0.85 + Tilt * FMath::Cos(A) + Stream.FRandRange(-0.12f, 0.12f));
-			Foot[K] = Side * 1.06 - Up * FMath::Max(900.0, Height * 0.45);
-			Rim[K] = Side + Up * Top * Stream.FRandRange(0.4f, 0.82f);
-			Cap[K] = Side * Stream.FRandRange(0.64f, 0.91f) + Up * Top;
+			const double A = (K + Stream.FRandRange(-0.21f, 0.21f)) * (2.0 * UE_DOUBLE_PI / Sides);
+			const double X = FMath::Cos(A), Y = FMath::Sin(A);
+			const double Fault = FMath::Abs(FMath::Sin(2.0 * A + Split));
+			const FVector Side = (East * X + North * (Width * Y)) * Radius * Stream.FRandRange(0.76f, 1.11f);
+			const double Crown = Type == 0 ? 0.95 + 0.07 * X : Type == 1 ? 0.83 + 0.47 * X : 0.65 + 0.52 * Fault;
+			const double Top = Height * Crown;
+			Foot[K] = Side * 1.11 - Up * FMath::Max(900.0, Height * 0.45);
+			Lip[K] = Side * 1.04 + Up * (Top * 0.1);
+			Rim[K] = Side + Up * (Top * Stream.FRandRange(0.26f, 0.54f));
+			Cap[K] = Side * (Type == 0 ? 0.93 : 0.76) + Up * (Top * (Type == 2 ? 0.62 : 0.91));
+			Spine[K] = Side * (Type == 0 ? 0.62 : 0.39) + Up * Top;
 		}
 		// Unreal's geometric normal uses (C - A) cross (B - A).
 		auto Face = [&](const FVector& A, const FVector& B, const FVector& C)
@@ -74,11 +84,16 @@ namespace SlonkIce
 		for (int32 K = 0; K < Sides; ++K)
 		{
 			const int32 Next = (K + 1) % Sides;
-			Face(Foot[K], Foot[Next], Rim[K]);
-			Face(Rim[K], Foot[Next], Rim[Next]);
-			Face(Rim[K], Rim[Next], Cap[K]);
-			Face(Cap[K], Rim[Next], Cap[Next]);
-			Face(Cap[K], Cap[Next], Up * Height);
+			auto Strip = [&](const FVector* Low, const FVector* High)
+			{
+				Face(Low[K], Low[Next], High[K]);
+				Face(High[K], Low[Next], High[Next]);
+			};
+			Strip(Foot, Lip);
+			Strip(Lip, Rim);
+			Strip(Rim, Cap);
+			Strip(Cap, Spine);
+			Face(Spine[K], Spine[Next], Up * Height);
 		}
 	}
 }

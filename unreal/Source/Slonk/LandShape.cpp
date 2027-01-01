@@ -1076,8 +1076,10 @@ TSharedPtr<const FLandGrounds::FGround, ESPMode::ThreadSafe> FLandGrounds::MakeG
 		if (Alpine[c] > 0.f)
 		{
 			const FVector Normal = (FaceC[Face] + FaceU[Face] * Su[I] + FaceV[Face] * Tv[J]).GetSafeNormal();
-			const double Rock = SlonkAlpine::Resistance(Normal * (World.RadiusCm * 1.e-5), World.Seed, CellCm * 1.e-5);
-			Strike[c] = (float)(Alpine[c] * Rock);
+			const FVector Km = Normal * (World.RadiusCm * 1.e-5);
+			const double Rock = SlonkAlpine::Resistance(Km, World.Seed, CellCm * 1.e-5);
+			const double Block = SlonkAlpine::Massif(Km, World.Seed);
+			Strike[c] = (float)(Alpine[c] * (Rock + 0.39 * Block - 0.055));
 			// Change the uplift target before routing water. The outlets
 			// remain fixed and each pass can drain around harder strata.
 			// Correct for the narrow crests lost to averaging on the 1.6 km grid.
@@ -1469,8 +1471,14 @@ int32 FLandGrounds::Shape(int32 Face, int32 X0, int32 Y0, int32 S, TArray<float>
 		if (It.V > Hh[It.K]) { continue; }
 		// The lower end sets the angle. Keep the original apron where
 		// rock meets a river, lake or shore, even below a steep wall.
-		const double SlopeLimit = SlonkAlpine::ScarpLimit(Tune.SlopeMax, Rock[It.K], 0.0);
 		const int32 I = It.K % W, J = It.K / W;
+		double Block = 0.0;
+		if (Rock[It.K] > 0.f)
+		{
+			const FVector D = (FaceC[Face] + FaceU[Face] * Su[I] + FaceV[Face] * Tv[J]).GetSafeNormal();
+			Block = SlonkAlpine::Massif(D * (World.RadiusCm * 1.e-5), World.Seed);
+		}
+		const double SlopeLimit = SlonkAlpine::ScarpLimit(Tune.SlopeMax, Rock[It.K], 1.26 * Block * Rock[It.K]);
 		const float* const FarHere = Far.At(I, J);
 		for (int32 n = 0; n < 8; ++n)
 		{

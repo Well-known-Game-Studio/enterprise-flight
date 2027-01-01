@@ -38,6 +38,27 @@ namespace SlonkAlpine
 		return FMath::Min(ReliefCm, 1.25e5) * (0.32 * Mountain + 0.72 * Strike);
 	}
 
+	// Broad weak saddles alternate with steep blocks along a fold.
+	// Vary the cap in both the erosion solve and its final slope limiter.
+	inline double Massif(const FVector& Km, const FVector& Seed)
+	{
+		const FVector Q = Km + 13.7 * Seed;
+		const double A = FVector::DotProduct(Q, FVector(0.51, 0.23, -0.32));
+		const double B = FVector::DotProduct(Q, FVector(-0.37, 0.72, 0.48));
+		return 0.64 * FMath::Sin(A + 1.1 * FMath::Sin(B * 0.47)) + 0.36 * FMath::Sin(1.37 * B - 0.25 * A);
+	}
+
+	// Ice thickens where the floor falls away below its surroundings.
+	// The fill never rises to the enclosing ridge. Taper down-valley
+	// below the snowline, and leave the coast and lowlands untouched.
+	inline double TongueCm(double BelowRimCm, double ElevationCm, double LineCm, double Moisture)
+	{
+		const double Snow = FMath::SmoothStep(-65000., 8000., ElevationCm - LineCm);
+		const double Supply = Snow * FMath::SmoothStep(0.12, 0.54, Moisture) * FMath::SmoothStep(4.e4, 1.7e5, ElevationCm);
+		const double Depth = FMath::Max(BelowRimCm - 1800., 0.);
+		return Supply * 7200. * Depth / (Depth + 11500.);
+	}
+
 	// Long, dipping belts of resistant rock broken up by a cross fold.
 	// Planet coordinates keep strike continuous across tiles and cube faces.
 	// Filter out the narrow limbs before the coarsest grid undersamples them.
@@ -46,8 +67,9 @@ namespace SlonkAlpine
 		const FVector Q = PositionKm + Seed * 13.7;
 		const double Along = FVector::DotProduct(Q, FVector(0.83, -0.41, 0.38));
 		const double Across = FVector::DotProduct(Q, FVector(0.32, 0.91, 0.26));
-		const double Fold = 0.48 * Along + 1.34 * FMath::Sin(0.21 * Across) + 0.48 * FMath::Sin(0.39 * Q.Z);
-		const double Limb = 1.0 - FMath::Abs(FMath::Sin(Fold));
+		const double Fold = 0.48 * Along + 0.65 * FMath::Sin(0.28 * Along - 0.4 * Across) + 1.34 * FMath::Sin(0.21 * Across) + 0.48 * FMath::Sin(0.39 * Q.Z);
+		const double Edge = FMath::Abs(FMath::Sin(Fold));
+		const double Limb = FMath::Lerp(1.0 - Edge, 1.0 - Edge * Edge, FMath::Square(FMath::Sin(0.26 * Across)) * 0.62);
 		const double Joint = 1.0 - FMath::Abs(FMath::Sin(1.37 * Across - 0.42 * Fold));
 		const double Detail = 1.0 - FMath::SmoothStep(0.35, 1.4, CellKm);
 		return Limb * Limb * (0.82 + 0.18 * Detail * Joint) + 0.12 * Detail * Joint - 0.25;
