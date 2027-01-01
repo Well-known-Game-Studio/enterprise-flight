@@ -214,7 +214,7 @@ namespace SlonkOrders
 				Add(TEXT("probe.send"), TEXT("send|launch|fire|deploy [out|another|one] probe [out]"));
 				Add(TEXT("scan.sweep"), TEXT("[sensor|long_range|full] sweep; sweep with sensors; [run|do|make|begin|start] [sensor|full] sweep; sweep [area|space|sensors]"));
 				// (There is but one scan to stop: of whom it is, if she is not named, is nothing to ask about.)
-				Add(TEXT("scan.stop"), TEXT("stop|quit|cancel|end|abort|belay [quiet|passive] scan|scanning|scans|survey [[of|on] her|them|him|it|target|ship]; break|call off [quiet|passive] scan|scans|survey [[of|on] her|them|him|it|target|ship]; stop|quit|cancel|end|abort|belay [quiet|passive] scan|scanning|scans|survey [of|on] <thing>; break|call off [quiet|passive] scan|scans|survey [of|on] <thing>"));
+				Add(TEXT("scan.stop"), TEXT("stop|quit|cancel|end|abort|belay [quiet|passive] scan|scanning|scans|survey [[of|on] [that|this] her|them|him|it|target|ship|vessel|contact]; break|call off [quiet|passive] scan|scans|survey [[of|on] [that|this] her|them|him|it|target|ship|vessel|contact]; stop|quit|cancel|end|abort|belay [quiet|passive] scan|scanning|scans|survey [of|on] that|this; break|call off [quiet|passive] scan|scans|survey [of|on] that|this; stop|quit|cancel|end|abort|belay [quiet|passive] scan|scanning|scans|survey [of|on] <thing>; break|call off [quiet|passive] scan|scans|survey [of|on] <thing>"));
 				Add(TEXT("scan.this"), TEXT("scan|survey ground|surface [below|here]"));
 				Add(TEXT("scan.quiet"), TEXT("scan [<thing>] quietly|passively|discreetly|secretly; quietly|discreetly|passively scan [<thing>]; [run|do|make|begin|start|try] quiet|passive|discreet scan [of|on <thing>]; passive sensors [only] [on <thing>]; [have|take|get] quiet|discreet look at <thing>; scan [<thing>] without being noticed|seen|detected; scan [<thing>] without [her|them|him|it|their] noticing|knowing")).Her();
 				Add(TEXT("scan.match"), TEXT("match|tune|set phasers|weapons to [<whose>] shield|shields [frequency|frequencies]; match|tune|set phasers|weapons to frequency|frequencies of [<whose>] shield|shields; find|get [me] [<whose>] shield frequency|frequencies; find|get [me] frequency|frequencies of [<whose>] shield|shields")).Her();
@@ -444,7 +444,7 @@ namespace SlonkOrders
 			/** Somebody or something that was named, and is not to be found. */
 			FString Unknown;
 			/** What is being tried is for the helm; it is to follow somebody; and what we do not know in it is not taken for a name ("stay on course"). */
-			bool bHelm = false, bFollows = false, bQuiet = false, bHides = false, bShips = false;
+			bool bHelm = false, bFollows = false, bQuiet = false, bHides = false, bShips = false, bTunes = false;
 			struct FCalled { FString Its; AActor* A; double Off; };
 			TArray<FCalled> Names; bool bNamed = false;
 
@@ -535,7 +535,7 @@ namespace SlonkOrders
 			AActor* Her(bool bShip = false, bool bReach = false) const
 			{
 				auto Fits = [this, bShip](const AActor* A) { return A && A != &Us && (!bShip || A->IsA<ASpaceVessel>()); };   // (whoever is outside has the course laid for the ship)
-				// (And for the sensors, whatever we are locked on; and of those who are about, one that they can make something of, that is not ours.)
+				// (And for the sensors, whatever we are locked on; and of those who are about, one that they can make something of: our own ship, from the shuttle, only if there is nobody else.)
 				auto InReach = [this](AActor* A) { EScanKind Kind; double Off, Far; return Us.Scanner && !A->IsA<AStarshipPawn>() && UScienceScannerComponent::ClassifyTarget(A, Kind) && Us.Scanner->InRange(A, Kind, Off, Far); };
 				if (bLost) { bWhich = true; return nullptr; }
 				if (Fits(Lately)) { return Lately; }
@@ -556,6 +556,8 @@ namespace SlonkOrders
 				if (Near && Second < First * 5.0) { bWhich = true; return nullptr; }
 				return Near;
 			}
+			/** The same for the sensors: who is within their reach, or failing that whoever there is. */
+			AActor* HerToScan(bool bShip) const { AActor* A = Her(bShip, true); return A || bWhich ? A : Her(bShip); }
 			static bool IsPronoun(const FString& S) { return Among(S, TEXT("her|them|him|it|that|this|target|that target|this target|ship|that ship|this ship|vessel|that vessel|contact|that contact|this contact")); }
 			/** What these words, all of them, are the name of. */
 			AActor* Named(const FString& S) const
@@ -687,7 +689,7 @@ namespace SlonkOrders
 							if (bCut && !bHas) { continue; } if (bCut) { W[To - 1] = Was.LeftChop(1); }
 							const FString Its = Text(i, To); const bool bHers = IsPronoun(Its) || Among(Its, TEXT("their|his|its|hers"));
 							if (Parted(i, To) || (bFoe && Its == TEXT("this ship")) || (Among(Its, TEXT("ship|vessel")) && (bFoe || Has(TEXT("our"), i, To)))) { W[To - 1] = Was; continue; }
-							G.Of = !bHers ? Among(Its, TEXT("enemy|enemy ship|enemy vessel")) ? Enemys(Thing(i, To, true)) : Thing(i, To, true) : bFoe ? Lately ? Lately : Us.Weapons ? Us.Weapons->LockedTarget.Get() : nullptr : Her(true); W[To - 1] = Was;
+							G.Of = !bHers ? Among(Its, TEXT("enemy|enemy ship|enemy vessel")) ? Enemys(Thing(i, To, true)) : Thing(i, To, true) : bFoe ? Lately ? Lately : Us.Weapons ? Us.Weapons->LockedTarget.Get() : nullptr : bTunes ? HerToScan(true) : Her(true); W[To - 1] = Was;
 							if (bHers && bLost) { bWhich = true; continue; }
 							if ((G.Of || (bHers && bFoe)) && Then(To, G)) { return true; }
 						}
@@ -944,10 +946,10 @@ namespace SlonkOrders
 				if (Lets(i, End, Out)) { return true; }
 				bool bTold = false; if (Tell(i, End, Out, bTold)) { return true; } if (bTold) { return false; }
 				const bool bAtWarp = Us.WarpDrive && Us.WarpDrive->IsWarpEngaged();
-				TGuardValue<bool> Helms(bHelm, false), Follows(bFollows, false), Quiet(bQuiet, false), Hides(bHides, false), Ships(bShips, false); const int32 First = Skip(i, End);
+				TGuardValue<bool> Helms(bHelm, false), Follows(bFollows, false), Quiet(bQuiet, false), Hides(bHides, false), Ships(bShips, false), Tunes(bTunes, false); const int32 First = Skip(i, End);
 				for (const FRule& R : Rules())
 				{
-					bShips = R.Id == TEXT("scan.quiet") || R.Id == TEXT("scan.this"); bHelm = R.Id.ToString().StartsWith(TEXT("helm.")); bFollows = R.Id == TEXT("helm.follow") || R.Id == TEXT("helm.nose") || R.Id == TEXT("helm.screen"); bHides = R.Id == TEXT("helm.screen") || R.Id == TEXT("helm.range") || (R.Id == TEXT("helm.follow") && Has(TEXT("behind"), i, End));
+					bShips = R.Id == TEXT("scan.quiet") || R.Id == TEXT("scan.this"); bTunes = R.Id == TEXT("scan.match"); bHelm = R.Id.ToString().StartsWith(TEXT("helm.")); bFollows = R.Id == TEXT("helm.follow") || R.Id == TEXT("helm.nose") || R.Id == TEXT("helm.screen"); bHides = R.Id == TEXT("helm.screen") || R.Id == TEXT("helm.range") || (R.Id == TEXT("helm.follow") && Has(TEXT("behind"), i, End));
 					bQuiet = bHelm && First < End && Among(W[First], TEXT("stay|keep|stick|hold|put|dont|do"));
 					FFound F; if (!Whole(R.Ways, i, End, F)) { continue; }
 					// ("Stop the fire on deck six" is for those with the water.)
@@ -964,7 +966,7 @@ namespace SlonkOrders
 					if (Out.Is(TEXT("helm.range")) && !F.bOf && (Us.KeepsHeight() || (!bByHer && Up >= 0.0 && Up < AStarshipPawn::MostHeightCm)) && First + 1 < End && Among(W[First], TEXT("hold|keep|stay")) && W[First + 1] == TEXT("at")) { Out.Id = TEXT("helm.height"); return true; }
 					if (Out.Is(TEXT("helm.height")) && F.bA && bByHer && (Up < 0.0 || Up >= AStarshipPawn::MostHeightCm) && First + 1 < End && Among(W[First], TEXT("come|go")) && W[First + 1] == TEXT("to")) { Out.Id = TEXT("helm.range"); Out.Of = Us.GetNoseOn(); return true; }
 					if (R.bHer && !F.bOf && bLost) { bWhich = true; return false; }
-					if (R.bHer && !F.bOf) { const bool bScan = Out.Is(TEXT("scan.this")); Out.Of = bScan && Us.Movement && Us.Movement->bLanded ? nullptr : Her(!bScan); }
+					if (R.bHer && !F.bOf) { const bool bScan = Out.Is(TEXT("scan.this")); Out.Of = bScan && Us.Movement && Us.Movement->bLanded ? nullptr : bScan || Out.Is(TEXT("scan.quiet")) ? HerToScan(!bScan) : Her(true); }
 					// (Hiding behind a world, it is from that world that we keep a distance, if it is not said from whom. But nobody closes in to what he hides behind: that is to her.)
 					if (Out.Is(TEXT("helm.range")) && !F.bOf && !IsNearer(First) && (!Lately || Lately == Us.GetNoseOn()) && Us.GetPlace().Kind == AStarshipPawn::EHelmPlace::Screen) { Out.Of = Us.GetNoseOn(); bWhich = false; }
 					// (To whom we turn our shields is whoever is at us, if there is anybody: of several the one that we are locked on.)

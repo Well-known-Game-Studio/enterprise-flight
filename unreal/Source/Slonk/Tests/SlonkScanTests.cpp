@@ -104,13 +104,20 @@ bool FSlonkScanQuiet::RunTest(const FString&)
 		FScanStage N(TEXT("SlonkScanAboard")); AProceduralStarship* S = N.Meet(C::Freighter, TEXT("Long Haul"), 60.0); S->bStays = true; S->Aboard = Aboard; Give(*N.Us, FOrder(TEXT("scan.this"), S)); N.Go(20.f); const FScanRecord* R = N.Log->GetRecords().FindByPredicate([](const FScanRecord& X) { return X.Label.Contains(TEXT("Long Haul")); });
 		TestEqual(TEXT("Whether there are shields to match"), Why(*N.Us, FOrder(TEXT("scan.match"), S)).Contains(TEXT("nothing there")), Aboard == 0); TestEqual(TEXT("and whether they are matched"), N.Eyes.IsMatchedTo(S), Aboard != 0); const FString All = R ? FString::Join(R->Facts, TEXT("; ")) : FString(); AddInfo(All); TestTrue(*FString::Printf(TEXT("%d: %s"), Aboard, *All), Aboard ? All.Contains(TEXT("; 11 aboard")) && All.Contains(TEXT("megahertz")) : All.Contains(TEXT("Nobody aboard")) && All.Contains(TEXT("no power")) && !All.Contains(TEXT("megahertz")) && !All.Contains(TEXT("drive")));
 	}
-	// "Belay that" is for the scan when nothing else is going on, or when she objects to it.
+	// "Belay that" is for the scan if that was ordered last, or if nothing else is going on.
 	{
 		FScanStage N(TEXT("SlonkScanBelay")); AProceduralStarship* S = N.Meet(C::D7, TEXT("IKS Kesh"), 100.0); N.Go(1.f, false); const FOrder Scan(TEXT("scan.this"), S), Belay(TEXT("helm.belay")); Give(*N.Us, Scan); TestTrue(TEXT("Belayed"), Give(*N.Us, Belay) && !N.Eyes.IsBusy());
 		// It is for what was ordered last. What the helm is doing is clicked on for the helm.
 		const FOrder Nose(TEXT("helm.nose"), S), Clicked(TEXT("helm.belay"), nullptr, 0.0, 2.0); auto Helm = [&] { return N.Us->GetNoseOn() == S; };
 		Give(*N.Us, Nose); Give(*N.Us, Scan); TestTrue(TEXT("The scan was last"), Helm() && N.Eyes.IsBusy() && Give(*N.Us, Belay) && !N.Eyes.IsBusy() && Helm() && N.Logged(TEXT("The scan is stopped"))); Give(*N.Us, Scan); Give(*N.Us, FOrder(TEXT("helm.belay"), nullptr, 0.0, 1.0)); Give(*N.Us, Nose); N.Go(3.f, false); TestTrue(TEXT("The helm was last, though she is jamming us"), N.Eyes.IsJammed() && Give(*N.Us, Belay) && N.Eyes.IsBusy() && !Helm());
 		Give(*N.Us, Nose); Give(*N.Us, Scan); N.Eyes.Cancel(); Give(*N.Us, Scan); TestTrue(TEXT("Clicked on, it is the helm's"), Helm() && Give(*N.Us, Clicked) && N.Eyes.IsBusy() && !Helm()); TestFalse(TEXT("and no more than that"), Why(*N.Us, Clicked).IsEmpty());
+		// Begun by a fire order, which has to wait for it, it was ordered last all the same; and an order that begins none is no scan.
+		N.Eyes.Cancel(); S->SetActorLocation(N.Us->GetActorLocation() + FVector(2.0e6, 0.0, 0.0)); N.Us->Weapons->LockedTarget = S; const FOrder Fire(TEXT("weapons.phasers"), S, 1.0); TestEqual(TEXT("She is in reach"), Why(*N.Us, Fire), FString()); Give(*N.Us, Nose); TestFalse(TEXT("Not fired yet"), Give(*N.Us, Fire)); TestTrue(TEXT("It waits for a scan"), N.Eyes.IsBusy() && Helm()); TestTrue(TEXT("which is belayed"), Give(*N.Us, Belay) && !N.Eyes.IsBusy() && Helm());
+		Give(*N.Us, Clicked); Give(*N.Us, Scan); Give(*N.Us, Nose); Give(*N.Us, FOrder(TEXT("scan.sweep"))); TestTrue(TEXT("A sweep is over as it is begun"), Give(*N.Us, Belay) && N.Eyes.IsBusy() && !Helm());
+		// An orbit is broken if it is the last thing that was ordered at all.
+		N.Eyes.Cancel(); auto Orbits = [&] { N.Us->Movement->SetOrbitHold(S, 1.0e4, TEXT("her")); N.Us->LastOrder = AStarshipPawn::ELasting::Orbit; }; auto Holds = [&] { return N.Us->Movement->bOrbitHold != 0; };
+		Orbits(); TestTrue(TEXT("Out of orbit"), Holds() && Give(*N.Us, Belay) && !Holds()); Orbits(); Give(*N.Us, FOrder(TEXT("shields.up"))); TestFalse(TEXT("Not for what was said of the shields"), Why(*N.Us, Belay).IsEmpty()); TestTrue(TEXT("She keeps it"), Holds());
+		Orbits(); Give(*N.Us, Scan); TestTrue(TEXT("nor for the scan"), Give(*N.Us, Belay) && !N.Eyes.IsBusy() && Holds()); N.Us->Movement->ClearOrbitHold();
 	}
 	// However it is begun, the captain hears that she may not like it.
 	for (int32 i = 0; i < 5; ++i)

@@ -525,9 +525,10 @@ namespace SlonkOrders
 		// ("Belay that" is said of what was ordered last: with a scan going on, and nothing ordered since, or nothing else to belay, it is for
 		// Science. 1 is for what was said of the autopilot and no more, 2 for whoever has clicked on it in a list of what the helm is doing.)
 		auto Scans = [](const FAsk& K) { return K.Order.B == 0.0 && K.Us.Scanner && K.Us.Scanner->IsBusy(); };
-		auto Last = [](const FAsk& K) { const FString Id = K.Us.LastOrder.ToString(); return Id.StartsWith(TEXT("scan.")) || Id == TEXT("target.part"); };
-		Add(TEXT("helm.belay"), Helm, TEXT("Belay that"), [](const FAsk& K) { return FString(K.Order.B != 1.0 ? TEXT("Belay that") : K.Us.AutopilotState != 0 ? TEXT("Cancel the autopilot") : TEXT("Stop following")); }, [Busy, Scans](const FAsk& K) { return Busy(K) || Scans(K) ? FString() : FString(TEXT("Belay what, Captain?")); },
-			[Charges, Busy, Scans, Last](const FAsk& K, FString& Reply) { if (Scans(K) && (Last(K) || !Busy(K))) { K.Us.Scanner->Cancel(); if (K.Us.Systems) { K.Us.Systems->Report(EStation::Science, TEXT("The scan is stopped, Captain.")); } return true; } const bool bDock = K.Us.DockHasHelm(); if (K.Us.DockPilot) { K.Us.DockPilot->Belay(); } if (bDock) { K.Us.Movement->SetThrottle(0.0); } K.Us.Evade(false); K.Us.BelayBreak(); if (Charges(K)) { K.Us.WarpDrive->DisengageWarp(); } K.Us.BelayComeAbout(); K.Us.LeaveHeight(); if (K.Us.AutopilotState != 0) { K.Us.SetAutopilot(0, 0.0, 0.f); } Reply = bDock ? TEXT("Belayed. All stop.") : TEXT("Belayed. Steady as she goes."); return true; });
+		auto Last = [](const FAsk& K) { return K.Us.LastOrder == AStarshipPawn::ELasting::Scan; };
+		auto Rounds = [](const FAsk& K) { return K.Order.B == 0.0 && K.Us.LastOrder == AStarshipPawn::ELasting::Orbit && K.Us.Movement && K.Us.Movement->bOrbitHold; };
+		Add(TEXT("helm.belay"), Helm, TEXT("Belay that"), [](const FAsk& K) { return FString(K.Order.B != 1.0 ? TEXT("Belay that") : K.Us.AutopilotState != 0 ? TEXT("Cancel the autopilot") : TEXT("Stop following")); }, [Busy, Scans, Rounds](const FAsk& K) { return Busy(K) || Scans(K) || Rounds(K) ? FString() : FString(TEXT("Belay what, Captain?")); },
+			[Charges, Busy, Scans, Last, Rounds](const FAsk& K, FString& Reply) { if (Rounds(K)) { K.Us.SetOrbitHold(false); Reply = TEXT("Belayed. Breaking orbit."); return true; } if (Scans(K) && (Last(K) || !Busy(K))) { K.Us.Scanner->Cancel(); if (K.Us.Systems) { K.Us.Systems->Report(EStation::Science, TEXT("The scan is stopped, Captain.")); } return true; } const bool bDock = K.Us.DockHasHelm(); if (K.Us.DockPilot) { K.Us.DockPilot->Belay(); } if (bDock) { K.Us.Movement->SetThrottle(0.0); } K.Us.Evade(false); K.Us.BelayBreak(); if (Charges(K)) { K.Us.WarpDrive->DisengageWarp(); } K.Us.BelayComeAbout(); K.Us.LeaveHeight(); if (K.Us.AutopilotState != 0) { K.Us.SetAutopilot(0, 0.0, 0.f); } Reply = bDock ? TEXT("Belayed. All stop.") : TEXT("Belayed. Steady as she goes."); return true; });
 
 		// ---- A place that she keeps by another ship, and a height over the ground (HelmPlaces.cpp).
 		using EPlace = AStarshipPawn::EHelmPlace; using FPlace = AStarshipPawn::FHelmPlace;
@@ -987,7 +988,12 @@ namespace SlonkOrders
 		if (!No.IsEmpty()) { Answer(Us, K->To, No, false); return false; }
 		UE_LOG(LogTemp, Log, TEXT("Order: %s"), *Say(Us, O));
 		FString Reply; const bool bDone = K->Do(Asked(Us, O), Reply);
-		const FString Id = O.Id.ToString(); for (const TCHAR* Of : { TEXT("helm."), TEXT("course."), TEXT("orbit."), TEXT("dock."), TEXT("scan."), TEXT("target.part") }) { if (bDone && Id.StartsWith(Of)) { Us.LastOrder = O.Id; } }
+		// (A scan says so itself, when it begins.)
+		if (bDone)
+		{
+			using EL = AStarshipPawn::ELasting; const FString Id = O.Id.ToString(); bool bHelms = Us.LastOrder == EL::Orbit; for (const TCHAR* Of : { TEXT("helm."), TEXT("course."), TEXT("orbit."), TEXT("dock.") }) { bHelms |= Id.StartsWith(Of); }
+			if (bHelms) { Us.LastOrder = O.Is(TEXT("orbit.hold")) ? EL::Orbit : EL::Helm; }
+		}
 		if (!Reply.IsEmpty() && (bAloud || !bDone)) { Answer(Us, K->To, Reply, bDone); }
 		return bDone;
 	}

@@ -5366,7 +5366,7 @@ void AStarshipPawn::ToggleScan()
 			}
 		}
 		const AProceduralStarship* Her = Cast<AProceduralStarship>(Candidate); const bool bMinds = Her && Her->Conduct && Her->Conduct->ResentsScan();
-		bOk = Scanner->BeginScan(Candidate, Label, Reason); if (bOk) { LastOrder = TEXT("scan.this"); }
+		bOk = Scanner->BeginScan(Candidate, Label, Reason);
 		if (bOk && bMinds && Systems) { Systems->Report(EStation::Science, TEXT("They'll know that we scan them, Captain, and they may not like it.")); }
 	}
 	if (!bOk)

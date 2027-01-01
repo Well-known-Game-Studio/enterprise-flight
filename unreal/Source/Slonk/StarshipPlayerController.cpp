@@ -864,6 +864,7 @@ void AStarshipPlayerController::OnWarpToggle()
 	{
 		// The player taking the drive back ends the autopilot's leg: left on, it would go to warp again.
 		if (Ship->AutopilotState != 0) { Ship->SetAutopilot(0, 0.0, 0.f); }
+		Ship->LastOrder = AStarshipPawn::ELasting::Helm;
 		if (Ship->WarpDrive)
 		{
 			Ship->WarpDrive->ToggleWarp();
@@ -1078,7 +1079,7 @@ void AStarshipPlayerController::OnAutopilot()
 {
 	if (AStarshipPawn* Ship = GetStarship())
 	{
-		const UDockPilotComponent* Pilot = Ship->DockPilot; const bool bHad = Pilot && Pilot->HasCourse(); Ship->ToggleAutopilot();
+		const UDockPilotComponent* Pilot = Ship->DockPilot; const bool bHad = Pilot && Pilot->HasCourse(); Ship->ToggleAutopilot(); Ship->LastOrder = AStarshipPawn::ELasting::Helm;
 		// (From a dock she is taken out first, and that is said; and so is that there is no course after all.)
 		const AStarshipHUD* H = Cast<AStarshipHUD>(GetHUD());
 		if (Pilot && bHad != Pilot->HasCourse()) { Ship->HelmSays(bHad ? FString(Pilot->IsInside() ? TEXT("Course belayed, Captain. I'll stop her outside the doors.") : TEXT("Course belayed, Captain. All stop.")) : Pilot->SayCourse(H && H->NavTarget.IsValid() ? SlonkOrders::Named(*Ship, H->NavTarget.Get()) : FString(TEXT("open space")))); }

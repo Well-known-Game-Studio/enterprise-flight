@@ -298,6 +298,7 @@ bool UScienceScannerComponent::BeginScan(AActor* NewTarget, const FString& Label
 	TargetLabel = Label;
 	Progress = 0.f;
 	State = EScanState::Scanning;
+	if (AStarshipPawn* By = Cast<AStarshipPawn>(GetOwner())) { By->LastOrder = AStarshipPawn::ELasting::Scan; }
 	Status = TEXT("scanning");
 	UE_LOG(LogTemp, Log, TEXT("Science: scanning %s%s (%s) at %s, %.0f s"), *Label, bQuiet ? TEXT(" quietly") : TEXT(""), UScienceLogSubsystem::KindName(K), *Km(Dist), Duration());
 	return true;
@@ -312,6 +313,7 @@ bool UScienceScannerComponent::BeginSurfaceSurvey(APlanetBody* Body, FString& Ou
 	SurfacePoint = GetOwner()->GetActorLocation();
 	Progress = 0.f;
 	State = EScanState::Scanning;
+	if (AStarshipPawn* By = Cast<AStarshipPawn>(GetOwner())) { By->LastOrder = AStarshipPawn::ELasting::Scan; }
 	Status = TEXT("sampling");
 	UE_LOG(LogTemp, Log, TEXT("Science: surface survey on %s, %.0f s"), *Body->GetDisplayName(), Duration());
 	return true;
