@@ -190,7 +190,8 @@ Four orders (`HelmFight.cpp`, and the places in `HelmPlaces.cpp`):
   then warp, at five or more or as it is ordered ("get us out of here, warp six"; "break off, ahead one half" is on impulse).
 
 By the mouse they stand in the list of whoever is at us, and the second in the list of a world or a station. The tactical corner has a
-key for "evasive" while somebody is at us; it is lit for as long as she evades, and ends it.
+key for "evasive" while somebody is at us; it is lit for as long as she evades, and ends it. It has the
+place of "release" then, which is in the list of whoever we are locked on as well.
 
 ## 5. Trying it
 

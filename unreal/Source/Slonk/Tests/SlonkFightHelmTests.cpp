@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Misc/AutomationTest.h"
 #include "SlonkHelmStage.h"
+#include "../ContactWatch.h"
 #include "../CornerDisplay.h"
 #include "../GunAim.h"
 #include "../Orders.h"
@@ -88,6 +89,7 @@ bool FSlonkFightWordsTest::RunTest(const FString&)
 {
 	FFight M(TEXT("SlonkFightWords"), 0.5f); AStarshipPawn& Us = *M.Us; APlanetBody* World = M.World->SpawnActor<APlanetBody>(FVector(0.0, 9.0e8, 0.0), FRotator::ZeroRotator); World->RadiusKm = 1500.f; World->PlanetName = TEXT("Vega Three"); AProceduralStarship* Hood = M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(0.0, -60.0, 0.0));
 	FOrder O; M.Hud->GetNavObjects(true); const FString Its = Named(Us, World);
+	TestEqual(TEXT("A world by its name, and not by what it is in the level"), UContactWatchComponent::Label(&Us, World), FString(TEXT("Vega Three")));
 	// With nobody at us.
 	TestFalse(TEXT("Nobody to get away from"), Why(Us, FOrder(TEXT("helm.away"))).IsEmpty()); TestFalse(TEXT("nor to hide from"), Why(Us, FOrder(TEXT("helm.screen"), World)).IsEmpty()); TestTrue(TEXT("but she may dance for practice"), Why(Us, FOrder(TEXT("helm.evade"))).IsEmpty());
 	// (The key for it in the tactical corner, as text and as it is drawn: which order it gives, and whether it lies over any other.)

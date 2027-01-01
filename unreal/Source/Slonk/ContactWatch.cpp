@@ -4,6 +4,7 @@
 #include "CloakContact.h"
 #include "PlanetBody.h"
 #include "Snare.h"
+#include "StarBody.h"
 #include "CrewRoster.h"
 #include "EngineUtils.h"
 #include "SpaceTarget.h"
@@ -425,6 +426,9 @@ FString UContactWatchComponent::Label(const UObject* Context, const AActor* A)
 	if (!A) { return FString(); }
 	if (const ASpaceTarget* T = Cast<ASpaceTarget>(A)) { return T->GetDisplayName(); }
 	const ASpaceVessel* V = Cast<ASpaceVessel>(A);
+	// (A world and a star by the names that they have been given, and not by what they are called in the level.)
+	if (const APlanetBody* World = Cast<APlanetBody>(A)) { return World->GetDisplayName(); }
+	if (const AStarBody* Star = Cast<AStarBody>(A); Star && !Star->StarName.IsEmpty()) { return Star->StarName; }
 	if (!V) { return A->GetActorNameOrLabel(); }
 	const UContactWatchComponent* W = V->Declares() ? nullptr : Of(Context);
 	if (!W) { return V->GetDisplayName(); }

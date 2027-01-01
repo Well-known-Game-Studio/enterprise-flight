@@ -538,12 +538,12 @@ void AStarshipHUD::ReadShip(const AStarshipPawn& Ship, FFlightReadout& Out)
 			}
 		}
 		if (Ship.IsEvading()) { const int32 Lost = Ship.GetEvading().Shaken; Helm.Add(TEXT("Evasive"), Ship.GetEvading().Alone > 2.f ? TEXT("NOBODY AT US") : TEXT("ON"), 0, Orange).With(Lost > 0 ? FString::Printf(TEXT("%d torpedo%s shaken off. Our own aim suffers for it."), Lost, Lost == 1 ? TEXT("") : TEXT("es")) : FString(TEXT("Thrown about against their fire. Our own aim suffers for it."))); }
-		if (Ship.IsBreakingOff()) { Helm.Add(TEXT("Breaking off"), TEXT("GETTING CLEAR"), 0, Orange); }
+		if (Ship.IsBreakingOff()) { Helm.Add(TEXT("Retreat"), TEXT("GETTING CLEAR"), 0, Orange); }
 		// A place that the helm keeps by somebody.
 		if (const AStarshipPawn::FHelmPlace& Place = Ship.GetPlace(); Place.Kind != AStarshipPawn::EHelmPlace::None && Ship.GetNoseOn())
 		{
 			const AActor* By = Ship.GetNoseOn(); const FString Who = UContactWatchComponent::Label(&Ship, By).ToUpper(); const bool bBehind = Place.Kind == AStarshipPawn::EHelmPlace::Behind, bSide = Place.Kind == AStarshipPawn::EHelmPlace::Side;
-			if (Place.Kind == AStarshipPawn::EHelmPlace::Screen) { Helm.Add(TEXT("In cover"), FString::Printf(TEXT("behind %s"), *Who), 0, Sky).With(Place.bThere ? TEXT("Out of their sight. The stick takes the helm back.") : TEXT("Going round it. The stick takes the helm back.")); }
+			if (Place.Kind == AStarshipPawn::EHelmPlace::Screen) { Helm.Add(Place.bThere ? TEXT("In cover") : TEXT("To cover"), FString::Printf(TEXT("BEHIND %s"), *Who), 0, Sky).With(Place.bThere ? TEXT("Out of their sight. The stick takes the helm back.") : TEXT("Going round it. The stick takes the helm back.")); }
 			else if (Place.bStrong) { Helm.Add(TEXT("Shield"), FString::Printf(TEXT("%s TO %s"), *UShipSystemsComponent::FacingName(Ship.StrongestTo(By)).ToUpper(), *Who), 0, Sky).With(TEXT("The strongest of them to her. The stick takes the helm back.")); }
 			else
 			Helm.Add(bBehind ? TEXT("Following") : bSide ? TEXT("Keeping") : TEXT("Alongside"), bSide ? FString::Printf(TEXT("%s %s"), *Who, *AStarshipPawn::SayPlace(Place.Bearing)) : Who, 0, Sky)
