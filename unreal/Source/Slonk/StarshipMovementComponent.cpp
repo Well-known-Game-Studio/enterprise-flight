@@ -205,7 +205,15 @@ void UStarshipMovementComponent::TickComponent(float DeltaTime, ELevelTick TickT
 			OrbitRadius = FMath::Max(FMath::Lerp(OrbitRadius, OrbitRadiusTarget, 1.0 - FMath::Exp(-1.2 * DeltaTime)), MinRadius);
 			const double Speed = GetOrbitSpeed();
 			const double Angle = Speed * SimDt / FMath::Max(OrbitRadius, 1.0);
-			const FVector NewRadial = Radial.RotateAngleAxisRad(Angle, OrbitAxis).GetSafeNormal();
+			FVector NewRadial = Radial.RotateAngleAxisRad(Angle, OrbitAxis).GetSafeNormal();
+			// (Evading, she is thrown about in it: a little higher or lower, sooner or later, or off to one side, and the orbit goes on from there.)
+			Thrown = Jink;
+			if (!Jink.IsZero())
+			{
+				const FVector Moved = NewRadial * OrbitRadius + Jink * DeltaTime; const double Now = FMath::Max(Moved.Size(), MinRadius);
+				OrbitRadiusTarget = FMath::Max(OrbitRadiusTarget + Now - OrbitRadius, MinRadius); OrbitRadius = Now; NewRadial = Moved.GetSafeNormal(UE_SMALL_NUMBER, NewRadial);
+				OrbitAxis = FVector::VectorPlaneProject(OrbitAxis, NewRadial).GetSafeNormal(UE_SMALL_NUMBER, OrbitAxis);
+			}
 			const FVector NewPos = Center + NewRadial * OrbitRadius;
 			Velocity = (NewPos - Here) / FMath::Max(SimDt, 1e-6f);
 			FQuat OrbitQuat = NewQuat;

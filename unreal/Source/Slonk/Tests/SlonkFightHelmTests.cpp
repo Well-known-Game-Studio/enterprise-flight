@@ -108,7 +108,9 @@ bool FSlonkFightWordsTest::RunTest(const FString&)
 		Us.Evade(true); TestEqual(*FString::Printf(TEXT("%s and evading, the key"), When), Key(false) + Key(true), FString(TEXT("helm.settlehelm.settle"))); Us.Evade(false);
 	}
 	Us.Weapons->LockedTarget = nullptr;
-	if (!TestTrue(TEXT("She is at us"), Us.AllAtUs().Contains(S) && Us.WhoIsAtUs() == S)) { return false; }
+	// (The watch has her on its list, and the display, as in a game.)
+	for (int32 i = 0; i < 60; ++i) { Us.Watch->TickComponent(0.05f, LEVELTICK_All, nullptr); } M.Hud->GetNavObjects(true);
+	if (!TestTrue(TEXT("She is at us"), Us.AllAtUs().Contains(S) && Us.WhoIsAtUs() == S && UContactWatchComponent::Has(&Us, S) && M.Hud->GetNavObjects().ContainsByPredicate([S](const FNavObject& X) { return X.Actor == S; }))) { return false; }
 	struct FSaid { const TCHAR* Words; const TCHAR* Id; AActor* Of; double A; };
 	for (const FSaid& X : { FSaid{ TEXT("Evasive maneuvers!"), TEXT("helm.evade"), nullptr, 0.0 }, { TEXT("Evasive manoeuvres"), TEXT("helm.evade"), nullptr, 0.0 }, { TEXT("Evasive"), TEXT("helm.evade"), nullptr, 0.0 }, { TEXT("Mr. Sulu, evasive action"), TEXT("helm.evade"), nullptr, 0.0 }, { TEXT("Take evasive action"), TEXT("helm.evade"), nullptr, 0.0 }, { TEXT("Helm, evasive pattern delta"), TEXT("helm.evade"), nullptr, 0.0 },
 		{ TEXT("Throw off their aim"), TEXT("helm.evade"), nullptr, 0.0 }, { TEXT("Dodge them"), TEXT("helm.evade"), nullptr, 0.0 }, { TEXT("Stop evading"), TEXT("helm.settle"), nullptr, 0.0 }, { TEXT("Cease evasive maneuvers"), TEXT("helm.settle"), nullptr, 0.0 }, { TEXT("Secure from evasive maneuvers"), TEXT("helm.settle"), nullptr, 0.0 },
@@ -131,6 +133,38 @@ bool FSlonkFightWordsTest::RunTest(const FString&)
 	for (const FOrder& X : { FOrder(TEXT("helm.evade")), FOrder(TEXT("helm.settle")), FOrder(TEXT("helm.screen"), World), FOrder(TEXT("helm.strong"), Hood), FOrder(TEXT("helm.away")), FOrder(TEXT("helm.away"), nullptr, 6.0) })
 	{
 		FOrder Back; const FString Said = Say(Us, X); TestTrue(*FString::Printf(TEXT("\"%s\" is what it was"), *Said), Read(Us, Said, Back) && Back == X);
+	}
+	// Several at once, as the ear and the hand write them; and a course is no number of a pattern.
+	auto Ids = [&](const TCHAR* Said) { TArray<FOrder> All; FString Is; if (ReadAll(Us, Said, All)) { for (const FOrder& X : All) { Is += (Is.IsEmpty() ? TEXT("") : TEXT(" ")) + X.Id.ToString(); } } return Is; };
+	struct FTwo { const TCHAR* Words; const TCHAR* Is; };
+	for (const FTwo& X : { FTwo{ TEXT("Evasive, course 270"), TEXT("helm.evade helm.to") }, { TEXT("Evasive maneuvers, course 180"), TEXT("helm.evade helm.to") }, { TEXT("Evasive, course two seven zero"), TEXT("helm.evade helm.to") }, { TEXT("Evasive pattern delta 5"), TEXT("helm.evade") }, { TEXT("Evasive maneuvers, pattern omega"), TEXT("helm.evade") }, { TEXT("Evasive pattern 4"), TEXT("helm.evade") }, { TEXT("No more evasive"), TEXT("helm.settle") },
+		{ TEXT("Put that planet between us and raise shields"), TEXT("helm.screen shields.up") }, { TEXT("Put that planet between us and the Klingons and raise shields"), TEXT("helm.screen shields.up") }, { TEXT("Let's retreat"), TEXT("helm.away") }, { TEXT("Retreat at warp six"), TEXT("helm.away") }, { TEXT("Take us out of range"), TEXT("helm.away") }, { TEXT("Could you get us out of here?"), TEXT("helm.away") }, { TEXT("Could you lose them?"), TEXT("helm.away") } })
+	{
+		TestEqual(*FString::Printf(TEXT("\"%s\""), X.Words), Ids(X.Words), FString(X.Is));
+	}
+	// What the other side is told to do, or our own people, is not done by the ship: with nobody on the channel, and with her on it.
+	auto Runs = [&](const TCHAR* Said) { TArray<FOrder> All; ReadAll(Us, Said, All); return All.ContainsByPredicate([](const FOrder& X) { return X.Is(TEXT("helm.away")) || X.Is(TEXT("helm.screen")) || X.Is(TEXT("helm.evade")); }); };
+	for (const bool bLine : { false, true })
+	{
+		M.Hud->OnChannel = bLine ? S : nullptr; Us.Weapons->LockedTarget = S; const TCHAR* const When = bLine ? TEXT("on the channel") : TEXT("nobody on it");
+		for (const TCHAR* Said : { TEXT("Tell them to stand down and withdraw"), TEXT("Tell them to cease fire and withdraw"), TEXT("Order them to stand down and withdraw"), TEXT("Tell them to stand down and take evasive action"), TEXT("Stand down and withdraw"), TEXT("Will you withdraw?"), TEXT("Would you break off?"), TEXT("Security, fall back"), TEXT("Tell security to fall back"), TEXT("All hands, take cover"), TEXT("Everyone, take cover"), TEXT("Tell the crew to take cover") }) { TestFalse(*FString::Printf(TEXT("\"%s\", %s, is not for us"), Said, When), Runs(Said)); }
+		if (bLine) { for (const TCHAR* Said : { TEXT("Will you break off the attack?"), TEXT("I want you to withdraw"), TEXT("Captain, withdraw"), TEXT("Break off, Captain"), TEXT("Commander, break off") }) { TestFalse(*FString::Printf(TEXT("\"%s\", %s, is not for us"), Said, When), Runs(Said)); } }
+		for (const TCHAR* Said : { TEXT("Get us out of here"), TEXT("Retreat!"), TEXT("Break off"), TEXT("Take cover"), TEXT("Mr. Sulu, evasive maneuvers"), TEXT("Could you get us out of here?"), TEXT("Tell them to stand down. Evasive maneuvers!") }) { TestTrue(*FString::Printf(TEXT("\"%s\", %s, is"), Said, When), Runs(Said)); }
+	}
+	M.Hud->OnChannel = nullptr;
+	// Behind a world "her" is who we hide from, and not the world; and to get behind her, when we follow somebody, is to follow her.
+	auto Of = [&](const TCHAR* Said, const TCHAR* Id, const AActor* A) { TArray<FOrder> All; FString No; const bool bRead = ReadAll(Us, Said, All, &No); TestTrue(*FString::Printf(TEXT("\"%s\" is %s of %s (%s %s%s)"), Said, Id, *Named(Us, A), All.Num() > 0 ? *All[0].Id.ToString() : TEXT("-"), All.Num() > 0 && All[0].Of.IsValid() ? *Named(Us, All[0].Of.Get()) : TEXT("-"), *No), bRead && All.Num() == 1 && All[0].Is(Id) && All[0].Of == A); };
+	Us.Weapons->LockedTarget = S; Give(Us, FOrder(TEXT("helm.screen"), World)); TestTrue(TEXT("In cover"), Us.GetPlace().Kind == EPlace::Screen);
+	Of(TEXT("Put our nose on her"), TEXT("helm.nose"), S); Of(TEXT("Keep her to starboard"), TEXT("helm.keep"), S); Of(TEXT("Circle her"), TEXT("helm.circle"), S); Of(TEXT("Follow her"), TEXT("helm.follow"), S);
+	Us.BelayComeAbout(); Give(Us, FOrder(TEXT("helm.follow"), Hood)); TestTrue(TEXT("Following the Hood"), Us.GetPlace().Kind == EPlace::Behind); Of(TEXT("Get behind her"), TEXT("helm.follow"), S); Of(TEXT("Keep our strongest shield to her"), TEXT("helm.strong"), S); Us.BelayComeAbout();
+	// Of two ships near by, the one that is at us is whom our shields are turned to.
+	Us.Weapons->LockedTarget = nullptr; M.Hud->NavTarget = nullptr; M.Hud->GetNavObjects(true); Of(TEXT("Keep our strongest shield to her"), TEXT("helm.strong"), S);
+	// "That station", as well as "that moon"; but of the two it is the world that hides us.
+	{
+		ASpaceStation* Base = M.World->SpawnActor<ASpaceStation>(FVector(0.0, -3.0e7, 0.0), FRotator::ZeroRotator); Base->VesselName = TEXT("Starbase 11"); Base->Health = Base->MaxHealth; M.Hud->GetNavObjects(true);
+		Of(TEXT("Put that station between us"), TEXT("helm.screen"), Base); Of(TEXT("Get behind that station"), TEXT("helm.screen"), Base); Of(TEXT("Take cover"), TEXT("helm.screen"), World);
+		const TArray<FOrder> Its_ = About(Us, Base); const int32 At = Its_.IndexOfByPredicate([](const FOrder& X) { return X.Is(TEXT("helm.screen")); }); TestTrue(*FString::Printf(TEXT("It is not what is offered first of a station (%d of %d)"), At, Its_.Num()), At > 0);
+		TestTrue(TEXT("and it is said what it is worth"), Give(Us, FOrder(TEXT("helm.screen"), Base)) && HelmSaid(Us, TEXT("won't lose us behind it"))); Us.BelayComeAbout(); Base->Destroy(); M.Hud->GetNavObjects(true);
 	}
 	// By the mouse: in her list, and in the world's.
 	M.Shields(false);
@@ -183,14 +217,17 @@ bool FSlonkFightTorpedoTest::RunTest(const FString&)
 	// Of so many that are fired at us, how many lose her; and steady, none.
 	for (const float Wits : { -1.f, 0.f, 1.f })
 	{
-		FFight M(TEXT("SlonkFightTorpedo"), FMath::Max(Wits, 0.f)); AProceduralStarship* S = M.Foe(EStarshipClass::D7, TEXT("Qor'vath"), FVector(15.0, 0.0, 0.0)); if (Wits >= 0.f) { M.Us->Evade(true); } int32 N = 0, Struck = 0, Shaken = 0; constexpr int32 Num = 40;
+		FFight M(TEXT("SlonkFightTorpedo"), FMath::Max(Wits, 0.f)); AProceduralStarship* S = M.Foe(EStarshipClass::D7, TEXT("Qor'vath"), FVector(15.0, 0.0, 0.0)); if (Wits >= 0.f) { M.Us->Evade(true); } int32 N = 0, Struck = 0, Shaken = 0; constexpr int32 Num = 40; int32 After = 0;
 		for (; N < Num; ++N)
 		{
 			FActorSpawnParameters P; P.Owner = S; const FVector Dir = FRotator(N * 7.0, N * 77.0, 0.0).Vector(); APhotonTorpedo* T = M.World->SpawnActor<APhotonTorpedo>(M.Us->GetActorLocation() + Dir * 1.0e5, (-Dir).Rotation(), P); T->Launch(-Dir, 0.0, M.Us, -Dir);
 			TWeakObjectPtr<APhotonTorpedo> Its = T; bool bLost = false; for (int32 k = 0; k < 40 && Its.IsValid(); ++k) { M.Go(0.2f); bLost |= Its.IsValid() && Its->GetSeekTarget() != M.Us; if (bLost) { break; } }
+			// (Lost, it goes on: by her, or into her after all.)
+			const int32 Said = M.Us->GetEvading().Shaken; if (bLost) { M.Go(2.5f); if (!Its.IsValid()) { ++After; } TestTrue(TEXT("Counted when it has gone by, and not if it has not"), (M.Us->GetEvading().Shaken > Said) == Its.IsValid()); }
 			(bLost ? Shaken : Struck) += 1; if (Its.IsValid()) { Its->Destroy(); }
 		}
-		AddInfo(FString::Printf(TEXT("%s: %d of %d lost her"), Wits < 0.f ? TEXT("Steady") : Wits > 0.5f ? TEXT("An ace") : TEXT("A novice"), Shaken, Num));
+		AddInfo(FString::Printf(TEXT("%s: %d of %d lost her, and %d of those struck her all the same"), Wits < 0.f ? TEXT("Steady") : Wits > 0.5f ? TEXT("An ace") : TEXT("A novice"), Shaken, Num, After));
+		TestTrue(TEXT("Hardly one that has lost her strikes her"), After <= FMath::CeilToInt(Shaken * 0.15));
 		TestTrue(TEXT("As many as it should be"), Wits < 0.f ? Shaken == 0 : Wits > 0.5f ? Shaken > Num * 0.45 && Shaken < Num * 0.85 : Shaken < Num * 0.35); if (Wits > 0.5f) { TestTrue(TEXT("The helm says so"), HelmSaid(*M.Us, TEXT("torpedo's lost us"))); }
 	}
 	return true;
@@ -223,6 +260,65 @@ bool FSlonkFightScreenTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkFightCoverTest, "Slonk.Fight.Cover", SLONK_TEST_FLAGS)
+bool FSlonkFightCoverTest::RunTest(const FString&)
+{
+	// One who is behind a world from us has not lost us while another with her sees us; and when he does not either, she has.
+	{
+		FFight M(TEXT("SlonkFightMates"), 0.5f); M.Us->Movement->SetThrottle(0.0); APlanetBody* World = M.World->SpawnActor<APlanetBody>(FVector(2.0e8, 0.0, 0.0), FRotator::ZeroRotator); World->RadiusKm = 1000.f;
+		AProceduralStarship* Far = M.Foe(EStarshipClass::D7, TEXT("Qor'vath"), FVector(20.0, 0.0, 0.0)); AProceduralStarship* Near = M.Foe(EStarshipClass::D7, TEXT("Hov'ruk"), FVector(-20.0, 0.0, 0.0), 8); M.Go(1.f);
+		const FVector Behind(4.0e8, 1.0e6, 0.0); FVector At(-3.0e6, 0.0, 0.0); float Most = 0.f;
+		M.Go(60.f, [&] { Far->SetActorLocation(Behind); Near->SetActorLocation(At); Most = FMath::Max(Most, Far->Conduct->GetBlindFor()); });
+		TestTrue(*FString::Printf(TEXT("She is told where we are (blind for %.1f s at the most)"), Most), Most < 1.f && M.Mood(Far) == EMood::Fighting);
+		// (He is gone: then there is nobody to tell her.)
+		Near->Destroy(); M.Ships.Remove(Near); Most = 0.f; M.Go(50.f, [&] { Far->SetActorLocation(Behind); Most = FMath::Max(Most, Far->Conduct->GetBlindFor()); });
+		TestTrue(*FString::Printf(TEXT("Alone she loses us (blind for %.0f s)"), Most), Most > 5.f && M.Mood(Far) != EMood::Fighting);
+	}
+	// Two who have both been left behind in the open do not keep each other at it.
+	{
+		FFight M(TEXT("SlonkFightOutrun"), 0.5f); AProceduralStarship* Both[] = { M.Foe(EStarshipClass::D7, TEXT("Qor'vath"), FVector(20.0, 0.0, 0.0)), M.Foe(EStarshipClass::D7, TEXT("Hov'ruk"), FVector(-20.0, 0.0, 0.0), 8) }; M.Go(1.f); float Gave = -1.f; M.Seconds = 0.f;
+		M.Go(60.f, [&] { for (int32 i = 0; i < 2; ++i) { Both[i]->SetActorLocation(FVector(1.5e8, 3.0e6 * i, 0.0)); } if (Gave < 0.f && M.Mood(Both[0]) != EMood::Fighting && M.Mood(Both[1]) != EMood::Fighting) { Gave = M.Seconds; } });
+		TestTrue(*FString::Printf(TEXT("Both have given it up after %.0f s"), Gave), Gave > 10.f && Gave < 55.f);
+	}
+	// With her engines gone she creeps round it.
+	double Goes[2] = { 0.0, 0.0 };
+	for (const bool bEngines : { true, false })
+	{
+		FFight M(TEXT("SlonkFightAdrift"), 0.5f); APlanetBody* World = M.World->SpawnActor<APlanetBody>(FVector(2.0e8, 0.0, 0.0), FRotator::ZeroRotator); World->RadiusKm = 1000.f; AProceduralStarship* S = M.Foe(EStarshipClass::D7, TEXT("Qor'vath"), FVector(20.0, 0.0, 0.0)); M.Go(1.f);
+		// (Her hull is not made here, and her sections are made from that.)
+		using SlonkSectors::ESystem; S->Sectors.Sites = { SlonkSectors::FSector{ TEXT("Port drive"), ESystem::Drive, FVector(-500.0, 0.0, 0.0), 100.0 }, SlonkSectors::FSector{ TEXT("Fore bank"), ESystem::Beam, FVector(500.0, 0.0, 0.0), 100.0 }, SlonkSectors::FSector{ TEXT("Fore tube"), ESystem::Launcher, FVector(500.0, 0.0, -50.0), 100.0 } }; S->Sectors.Sites[0].Integrity = bEngines ? 1.f : 0.f; TestEqual(TEXT("Engines"), S->HasDrive(), bEngines); S->SetActorLocation(FVector(4.0e8, 1.0e6, 0.0)); S->SetVelocityOf(FVector::ZeroVector); const FVector From = S->GetActorLocation();
+		// (For as long as the other is still on her way down to where she goes round.)
+		M.Go(3.f); Goes[bEngines ? 0 : 1] = FVector::Dist(From, S->GetActorLocation()) / 1.0e5;
+	}
+	TestTrue(*FString::Printf(TEXT("She has gone %.0f km with her engines, and %.0f without"), Goes[0], Goes[1]), Goes[0] > 300.0 && Goes[1] < Goes[0] * 0.25);
+	// It ends for what it ends for: destroyed, she has not lost us.
+	{
+		FFight M(TEXT("SlonkFightGone"), 1.f); APlanetBody* World = M.World->SpawnActor<APlanetBody>(FVector(1.3e8, 0.9e8, 0.0), FRotator::ZeroRotator); World->RadiusKm = 700.f; AProceduralStarship* S = M.Foe(EStarshipClass::D7, TEXT("Qor'vath"), FVector(-14.0, 4.0, 0.0)); M.Hud->GetNavObjects(true); TestTrue(TEXT("Given"), Hear(*M.Us, TEXT("Take cover"))); M.Go(3.f);
+		S->Destroy(); M.Ships.Remove(S); M.Go(6.f); TestTrue(TEXT("Nobody after us, and nobody who has lost us"), M.Us->GetPlace().Kind == EPlace::None && HelmSaid(*M.Us, TEXT("nobody after us any more")) && !HelmSaid(*M.Us, TEXT("lost us"))); TestTrue(TEXT("and no way on her"), FMath::IsNearlyZero(M.Us->Movement->Throttle, 1.0e-4));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkFightOrbitTest, "Slonk.Fight.Orbit", SLONK_TEST_FLAGS)
+bool FSlonkFightOrbitTest::RunTest(const FString&)
+{
+	// In an orbit she is thrown about within it, and not let go of with her nose on the world.
+	for (const double Throttle : { 0.0, 0.1, 0.3 })
+	{
+		FFight M(TEXT("SlonkFightOrbit"), 1.f); AStarshipPawn& Us = *M.Us; APlanetBody* World = M.World->SpawnActor<APlanetBody>(FVector(0.0, 6.5e8, 0.0), FRotator::ZeroRotator); World->RadiusKm = 6000.f; M.Hud->GetNavObjects(true); M.Hud->NavTarget = World; Us.SetOrbitHold(true); Us.Movement->SetThrottle(Throttle);
+		if (!TestTrue(TEXT("In orbit"), Us.Movement->bOrbitHold && Us.Movement->OrbitBody == World)) { continue; } M.Hud->NavTarget = nullptr; M.Go(5.f);
+		AProceduralStarship* S = M.Foe(EStarshipClass::D7, TEXT("Qor'vath"), (Us.GetActorLocation() + FVector(1.2e6, 2.0e5, 0.0)) / 1.0e5); M.bTheyLie = Throttle > 0.0; M.Go(0.5f);
+		auto High = [&] { return FVector::Dist(Us.GetActorLocation(), World->GetActorLocation()) - World->GetRadiusCm(); }; const double Was = High(); double Least = Was, Most = Was, Thrown = 0.0;
+		TestTrue(TEXT("Given"), Hear(Us, TEXT("Evasive maneuvers")) && Us.IsEvading() && HelmSaid(Us, TEXT("hold our orbit")));
+		M.Go(Throttle > 0.0 ? 30.f : 90.f, [&] { Least = FMath::Min(Least, High()); Most = FMath::Max(Most, High()); Thrown = FMath::Max(Thrown, Us.Movement->Thrown.Size()); });
+		AddInfo(FString::Printf(TEXT("Throttle %.1f: %.1f km up, then %.1f to %.1f; thrown at up to %.0f m/s; on us %.1f s, wide %.1f s"), Throttle, Was / 1.0e5, Least / 1.0e5, Most / 1.0e5, Thrown / 100.0, S->Conduct->GetOnUs(), S->Conduct->GetWide()));
+		TestTrue(TEXT("Still in it, and still at it"), Us.Movement->bOrbitHold && Us.IsEvading()); TestTrue(TEXT("as high as she was, near enough"), Least > Was - 3.0e5 && Most < Was + 3.0e5); TestTrue(TEXT("Thrown about"), Thrown > 1.0e4); if (Throttle == 0.0) { TestTrue(TEXT("and some of it goes wide"), S->Conduct->GetWide() > 5.0); }
+		// To turn our best side to her she has to be let go of; but then she lies still.
+		M.Hud->GetNavObjects(true); TestTrue(TEXT("Our best side"), Give(Us, FOrder(TEXT("helm.strong"), S)) && !Us.Movement->bOrbitHold && HelmSaid(Us, TEXT("Breaking orbit"))); Us.Evade(false); const double Then = High(); M.Go(15.f); TestTrue(*FString::Printf(TEXT("she does not go down (%.1f km)"), (High() - Then) / 1.0e5), FMath::Abs(High() - Then) < 5.0e5 && FMath::IsNearlyZero(Us.Movement->Throttle, 1.0e-4));
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkFightStrongTest, "Slonk.Fight.StrongSide", SLONK_TEST_FLAGS)
 bool FSlonkFightStrongTest::RunTest(const FString&)
 {
@@ -236,6 +332,8 @@ bool FSlonkFightStrongTest::RunTest(const FString&)
 	// That one is beaten down, and there is a better.
 	M.Seconds = 0.f; To = All = 0.0; M.Go(40.f, [&] { Set(0.2f, 0.3f, 0.3f, 0.9f); if (M.Seconds > 15.f) { All += 1.0; To += Us.ShieldFacingOf(S->GetActorLocation()) == 3 ? 1.0 : 0.0; } });
 	TestTrue(*FString::Printf(TEXT("Then it is the other (%.0f%%)"), To / All * 100.0), Us.GetPlace().bStrong && To / All > 0.75);
+	// (It is not her place to starboard that we keep, though it is there that she is.)
+	{ FString Words; for (const FOrder& X : { FOrder(TEXT("helm.keep"), S, 90.0) }) { Words = Why(Us, X); } TestTrue(*FString::Printf(TEXT("To keep her to starboard is another order (%s)"), *Words), Words.IsEmpty()); }
 	// The captain's speed is the captain's.
 	Hear(Us, TEXT("Ahead two percent")); M.Go(5.f, [&] { Set(0.2f, 0.3f, 0.3f, 0.9f); }); TestTrue(*FString::Printf(TEXT("She keeps to it under way (%.3f)"), Us.Movement->Throttle), FMath::IsNearlyEqual(Us.Movement->Throttle, 0.02, 1.0e-4) && Us.GetPlace().bStrong);
 	return true;
@@ -258,6 +356,16 @@ bool FSlonkFightAwayTest::RunTest(const FString&)
 	{
 		FFight M(TEXT("SlonkFightAwaySlow"), 0.5f); AStarshipPawn& Us = *M.Us; M.Foe(EStarshipClass::D7, TEXT("Qor'vath"), FVector(12.0, 1.0, 0.0)); M.bTheyLie = true; M.Go(1.f); Hear(Us, TEXT("Break off, ahead one half")); TestTrue(TEXT("As soon as she is round"), Us.IsBreakingOff() && HelmSaid(Us, TEXT("as soon as she's round"))); M.Seconds = 0.f; while (Us.Movement->Throttle < 0.4 && M.Seconds < 40.f) { M.Go(0.1f); }
 		M.Go(6.f); TestTrue(*FString::Printf(TEXT("On impulse, after %.0f s"), M.Seconds), FMath::IsNearlyEqual(Us.Movement->Throttle, 0.5, 1.0e-3) && !Us.WarpDrive->IsWarpEngaged());
+	}
+	// What is ordered of her speed while she is turning is for when she is round; and when she is, it is done at once. Belayed, it is over.
+	struct FThen { const TCHAR* First; const TCHAR* Then; bool bRound; double Throttle; bool bWarp, bGoesOn; };
+	for (const FThen& X : { FThen{ TEXT("Break off, ahead one half"), TEXT("Ahead full"), true, 1.0, false, true }, { TEXT("Break off, ahead one half"), TEXT("Warp six"), true, -1.0, true, true }, { TEXT("Break off, ahead one half"), TEXT("Go to warp"), true, -1.0, true, true }, { TEXT("Break off, ahead one half"), TEXT("Belay that"), true, 0.5, false, false }, { TEXT("Break off, ahead one half"), TEXT("Back her off"), false, -1.0, false, false },
+		{ TEXT("Break off, ahead one half"), TEXT("Go to warp"), false, -1.0, true, true }, { TEXT("Break off, ahead one half"), TEXT("Faster"), false, 0.6, false, true }, { TEXT("Retreat"), TEXT("Belay that"), true, 1.0, false, false }, { TEXT("Retreat"), TEXT("Half impulse"), true, 0.5, false, true } })
+	{
+		FFight M(TEXT("SlonkFightAwayThen"), 0.5f); AStarshipPawn& Us = *M.Us; M.Foe(EStarshipClass::D7, TEXT("Qor'vath"), FVector(12.0, 1.0, 0.0)); M.bTheyLie = true; M.Go(1.f); Hear(Us, X.First); const FString What = FString::Printf(TEXT("\"%s\", then \"%s\" %s"), X.First, X.Then, X.bRound ? TEXT("when she is round") : TEXT("on the way"));
+		M.Seconds = 0.f; while (X.bRound && Us.IsTurningAway() && M.Seconds < 40.f) { M.Go(0.1f); } if (!X.bRound) { M.Go(1.f); } TestTrue(*(What + TEXT(": as it should be before")), Us.IsBreakingOff() && Us.IsTurningAway() == !X.bRound);
+		TestTrue(*(What + TEXT(": taken")), Hear(Us, X.Then)); if (!X.bRound) { M.Seconds = 0.f; while (Us.IsTurningAway() && M.Seconds < 40.f) { M.Go(0.1f); } } M.Go(1.f);
+		TestTrue(*FString::Printf(TEXT("%s: at %.2f, %s, %s"), *What, Us.Movement->Throttle, Us.WarpDrive->IsWarpEngaged() ? TEXT("to warp") : TEXT("on impulse"), Us.IsBreakingOff() ? TEXT("getting clear") : TEXT("over")), (X.Throttle < 0.0 || FMath::IsNearlyEqual(Us.Movement->Throttle, X.Throttle, 1.0e-3)) && Us.WarpDrive->IsWarpEngaged() == X.bWarp && Us.IsBreakingOff() == X.bGoesOn);
 	}
 	for (const TCHAR* Said : { TEXT("Ninety degrees to port"), TEXT("All stop"), TEXT("Belay that") })
 	{

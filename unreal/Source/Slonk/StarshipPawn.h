@@ -839,6 +839,8 @@ public:
 		bool bStrong = false;
 		/** Away from whoever is at us, as seen from what is between us; and for how long there has been nobody (Screen). */
 		FVector Shade = FVector::ZeroVector, Axis = FVector::ZeroVector; float Alone = 0.f;
+		/** Who it was last; and she gave us up with that between us (Screen). */
+		TWeakObjectPtr<AActor> From; bool bLost = false;
 	};
 	const FHelmPlace& GetPlace() const { return HelmPlace; }
 	/** Keep it (RangeCm 0: as far off as we are, or near enough to see her by). And what there is against it. */
@@ -873,7 +875,8 @@ public:
 		float Alone = 0.f, Hand = 0.f, Quiet = 0.f;
 		/** How she leans: what the helm has put on, and what it is to be (degrees). */
 		float Bank = 0.f, BankRate = 0.f, BankTo = 0.f;
-		int32 Shaken = 0;
+		/** Torpedoes that have lost us and are not past us yet, and how many have gone by. */
+		TArray<TWeakObjectPtr<class APhotonTorpedo>> Astray; int32 Shaken = 0;
 	};
 	bool IsEvading() const { return Evading.bOn; }
 	const FEvade& GetEvading() const { return Evading; }
@@ -892,8 +895,14 @@ public:
 	/** Warp: at that factor (0: as the drive is set, and no slower than five). */
 	void BreakOff(float Warp = 0.f);
 	bool IsBreakingOff() const { return BreakFor >= 0.f; }
-	/** Ordered while her nose is still coming round: with so much of full impulse then, and not to warp. */
+	/** Her nose is still coming round for it: what is ordered of her speed now is how fast she goes when it is. After that she has it at once. */
+	bool IsTurningAway() const { return IsBreakingOff() && !bBreakAway; }
+	/** With so much of full impulse then, and not to warp; with so much more or less of it; or to warp after all. */
 	void BreakOnImpulse(double Share) { BreakShare = Share; bBreakWarps = false; }
+	double BreakFaster(double By) { return BreakShare = FMath::Clamp(BreakShare + By, 0.1, 1.0); }
+	void BreakToWarp() { BreakShare = 1.0; bBreakWarps = true; }
+	/** It is given up, with her nose wherever it is, and no going to warp if she is not there yet. */
+	void BelayBreak();
 	/** Which of our shields is the strongest; the one that is to her already, if it is as good as that. */
 	int32 StrongestTo(const AActor* Her) const;
 	static double BearingOfFacing(int32 Facing) { return Facing == 1 ? 180.0 : Facing == 2 ? -90.0 : Facing == 3 ? 90.0 : 0.0; }

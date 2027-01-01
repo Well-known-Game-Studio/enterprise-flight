@@ -114,7 +114,7 @@ public:
 	double GetOnUs() const { return OnUs; }
 	double GetWide() const { return Wide; }
 	/** A world that is between the two, if there is one. */
-	static APlanetBody* WorldBetween(const UWorld& World, const FVector& A, const FVector& B);
+	static AActor* WorldBetween(const UWorld& World, const FVector& A, const FVector& B);
 	/** How long she has had one between her and whom she is at; and so long, and she has lost them (seconds). */
 	float GetBlindFor() const { return BlindFor; }
 	static constexpr float LostSeconds = 45.f;
@@ -152,7 +152,9 @@ private:
 	void Fire(float Dt);
 	/** As fast as she goes by a world, so far from its middle (cm/s): she keeps an eye on the ground, and no faster than she can turn round it. So a
 	 *  ship with a good hand at the helm can leave her behind there, who in the open is never left. */
-	double MostBy(const APlanetBody& World, double R) const;
+	double MostBy(const AActor& World, double R) const;
+	/** Somebody who is at them together with her, and has them in sight, tells her where they are. */
+	bool IsToldOf(const AActor& Them) const;
 	/** Round the world that is between her and whom she is at: whether she flew so. */
 	bool GoRound(float Dt);
 	/** Under way out of here at warp, once she is clear. */
@@ -190,7 +192,7 @@ private:
 	SlonkAim::FTrack Track;
 	double OnUs = 0.0, Wide = 0.0;
 	float BlindFor = 0.f, RoundFor = 0.f;
-	TWeakObjectPtr<APlanetBody> Behind;
+	TWeakObjectPtr<AActor> Behind;
 	/** About which she goes round it, and how fast (cm/s). */
 	FVector RoundAxis = FVector::ZeroVector;
 	double RoundSpeed = 0.0;

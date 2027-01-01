@@ -39,7 +39,7 @@ public:
 	const AActor* GetSeekTarget() const { return SeekTarget.Get(); }
 	FVector GetWay() const;
 	/** It has lost whom it was after, and goes on as it goes. */
-	void LoseHer() { SeekTarget.Reset(); bSeeking = false; }
+	void LoseHer(const FVector& Toward = FVector::ZeroVector) { SeekTarget.Reset(); SeekDirection = Toward.GetSafeNormal(); bSeeking = !SeekDirection.IsZero(); }
 	/** (Each is tried to be shaken off once.) */
 	bool bTried = false;
 

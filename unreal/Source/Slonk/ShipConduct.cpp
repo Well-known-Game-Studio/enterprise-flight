@@ -16,6 +16,7 @@
 #include "Snare.h"
 #include "SnareComponent.h"
 #include "Standing.h"
+#include "StarBody.h"
 #include "StarSystem.h"
 #include "StarshipMovementComponent.h"
 #include "StarshipPawn.h"
@@ -275,10 +276,10 @@ void UShipConductComponent::Think(float Dt)
 	}
 	const AStarshipPawn* Us = Cast<AStarshipPawn>(Foe.Get());
 	LowFor = Us && Us->Movement && Us->Movement->IsLow() ? LowFor + Dt : 0.f;
-	// (With a world between us for long enough, and nobody on her side of it who sees us, she has lost us.)
+	// (With a world between us for long enough, and nobody with her who sees us, she has lost us.)
 	Behind = Us && IsEngaged() && !S->bStays ? WorldBetween(*S->GetWorld(), S->GetActorLocation(), Us->GetActorLocation()) : nullptr;
-	BlindFor = Behind.IsValid() ? BlindFor + Dt : 0.f;
-	FOther Other = Look();
+	FOther Other = Look(); Other.bTold = Us && IsEngaged() && (Behind.IsValid() || Other.RangeCm > 2.0e7) && IsToldOf(*Us);
+	BlindFor = Behind.IsValid() && !Other.bTold ? BlindFor + Dt : 0.f;
 	if (S->bStays)
 	{
 		Other.bLocked = false;
@@ -547,24 +548,35 @@ bool UShipConductComponent::Fly(float Dt)
 	return true;
 }
 
-APlanetBody* UShipConductComponent::WorldBetween(const UWorld& World, const FVector& A, const FVector& B)
+AActor* UShipConductComponent::WorldBetween(const UWorld& World, const FVector& A, const FVector& B)
 {
-	for (TActorIterator<APlanetBody> It(&World); It; ++It)
-	{
-		// (The edge of it hides nobody: it is a little less than all of it that does.)
-		if (FMath::PointDistToSegmentSquared(It->GetActorLocation(), A, B) < FMath::Square(It->GetRadiusCm() * 0.98)) { return *It; }
-	}
+	// (The edge of it hides nobody: it is a little less than all of it that does.)
+	auto Hides = [&](const AActor* W) { return FMath::PointDistToSegmentSquared(W->GetActorLocation(), A, B) < FMath::Square(AStarshipPawn::PlaceBaseCm(W) * 0.98); };
+	for (TActorIterator<APlanetBody> It(&World); It; ++It) { if (Hides(*It)) { return *It; } }
+	for (TActorIterator<AStarBody> It(&World); It; ++It) { if (Hides(*It)) { return *It; } }
 	return nullptr;
 }
 
-double UShipConductComponent::MostBy(const APlanetBody& World, double R) const
+bool UShipConductComponent::IsToldOf(const AActor& Them) const
 {
-	return FMath::Max(0.07 * Mind.GetNature().TurnRate * R, 1.0e6) + 0.5 * FMath::Max(R - 2.0 * World.GetRadiusCm(), 0.0);
+	const AProceduralStarship* S = Ship();
+	for (TActorIterator<AProceduralStarship> It(S->GetWorld()); It; ++It)
+	{
+		const UShipConductComponent* C = It->Conduct; if (*It == S || !C || !C->IsEngaged() || C->Foe.Get() != &Them || C->Behind.IsValid() || It->IsDying() || It->IsAway()) { continue; }
+		// (One who has been left behind as well has nothing to tell.)
+		if (SlonkPowers::AreTogether(**It, *S) && C->Look().RangeCm < C->Mind.GetNature().FarCm()) { return true; }
+	}
+	return false;
+}
+
+double UShipConductComponent::MostBy(const AActor& World, double R) const
+{
+	return FMath::Max(0.07 * Mind.GetNature().TurnRate * R, 1.0e6) + 0.5 * FMath::Max(R - 2.0 * AStarshipPawn::PlaceBaseCm(&World), 0.0);
 }
 
 bool UShipConductComponent::GoRound(float Dt)
 {
-	AProceduralStarship* S = Ship(); const AActor* F = Foe.Get(); const APlanetBody* World = Behind.Get();
+	AProceduralStarship* S = Ship(); const AActor* F = Foe.Get(); const AActor* World = Behind.Get();
 	if (!World || !F || Mind.GetMove() != EMove::Attack || bAbreast) { RoundFor = 0.f; RoundSpeed = 0.0; return false; }
 	const FVector C = World->GetActorLocation(), Out = S->GetActorLocation() - C, U = Out.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector), To = (F->GetActorLocation() - C).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
 	// The shorter way round, and once begun she keeps to it: whoever goes round before her is run after, and not met by turning back each time
@@ -575,10 +587,10 @@ bool UShipConductComponent::GoRound(float Dt)
 	Axis = Axis.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
 	if (RoundFor > 0.f && FVector::DotProduct(Axis, RoundAxis) < 0.0) { Axis = -Axis; } else if (RoundFor <= 0.f) { RoundFor = 20.f; }
 	RoundAxis = Axis;
-	const double R = Out.Size(), Low = World->GetRadiusCm() + FloorCm * 2.0;
-	// (Who does not see where we are gropes for us, and goes no faster than that.)
-	RoundSpeed = FMath::Min3((RoundSpeed > 0.0 ? RoundSpeed : S->Velocity.Size()) + 1.0e7 * Dt, 2.0e7, MostBy(*World, R) * 0.7);
-	const double Angle = RoundSpeed * Dt / FMath::Max(R, 1.0), High = R + (FMath::Max(Low, FMath::Min(R, World->GetRadiusCm() * 1.25)) - R) * FMath::Min(1.f, Dt * 0.5f);
+	const double R = Out.Size(), Base = AStarshipPawn::PlaceBaseCm(World), Low = Base + FloorCm * 2.0;
+	// (Who does not see where we are gropes for us, and goes no faster than that; nor faster than what is left of her engines takes her.)
+	RoundSpeed = FMath::Min3((RoundSpeed > 0.0 ? RoundSpeed : S->Velocity.Size()) + 1.0e7 * Dt, 2.0e7 * S->DriveOutput(), MostBy(*World, R) * 0.7 * S->DriveOutput());
+	const double Angle = RoundSpeed * Dt / FMath::Max(R, 1.0), High = R + (FMath::Max(Low, FMath::Min(R, Base * 1.25)) - R) * FMath::Min(1.f, Dt * 0.5f * S->DriveOutput());
 	const FVector Next = U.RotateAngleAxisRad(Angle, Axis), Way = FVector::CrossProduct(Axis, Next).GetSafeNormal();
 	S->SetVelocityOf(Way * RoundSpeed); Carried = FVector::ZeroVector;
 	S->SetActorLocationAndRotation(C + Next * High, FQuat::Slerp(S->GetActorQuat(), FRotationMatrix::MakeFromXZ(Way, Next).ToQuat(), FMath::Clamp(Mind.GetNature().TurnRate * 1.6f * Dt, 0.f, 1.f)));

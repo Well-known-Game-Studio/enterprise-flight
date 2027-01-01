@@ -291,8 +291,8 @@ void FMind::Think(float Dt, const FOther& Other, const FOwn& Own)
 		if (bOrdered && (Other.bBeaten || Other.bGone || Other.RangeCm > 3.0e8)) { Released(); return; }
 		if (Other.bBeaten) { Leave(ESay::Won); return; }
 		// (However far off they are, whoever is still hitting her is not gone.)
-		// (Nor is one who has only got ahead of her for a moment, or gone behind a world: she goes after them for as long as she has patience.)
-		FarFor = Other.RangeCm > Nature.SpaceCm * 1.5 + 2.0e7 && SinceStruck > 10.f ? FarFor + Dt : 0.f;
+		// (Nor is one who has only got ahead of her for a moment, or gone behind a world: she goes after them for as long as she has patience, and for as long as another with her has them in sight.)
+		FarFor = !Other.bTold && Other.RangeCm > Nature.FarCm() && SinceStruck > 10.f ? FarFor + Dt : 0.f;
 		if (!bOrdered && (Other.bGone || FarFor > Nature.Patience)) { Enter(EMood::Calm); Truce = 60.f; return; }
 		if (Own.Hull < Nature.YieldAt) { Yield(); return; }
 		if (Own.Hull < Nature.BreakAt || (Own.Shields < 0.15f && Other.Might > 2.2f)) { Leave(ESay::Leave); return; }

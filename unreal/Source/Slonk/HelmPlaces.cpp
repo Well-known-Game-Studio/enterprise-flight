@@ -92,6 +92,8 @@ void AStarshipPawn::KeepPlace(AActor* By, FHelmPlace Its)
 	if (!By || !Movement || Its.Kind == EHelmPlace::None) { return; }
 	const FVector Rel = By->GetActorLocation() - GetActorLocation(); const double Clear = PlaceClearCm(By), Dist = Rel.Size();
 	const double Own = OwnSpeed(); Its.bNamed = Its.RangeCm > 0.0; if (Its.bNamed) { Its.RangeCm += PlaceBaseCm(By); }
+	// (Out of an orbit the throttle is as it was for that, and she would go wherever her nose is, which is on the world: to turn our best side to somebody there is no need of it.)
+	if (Its.bStrong && Movement->bOrbitHold) { Movement->SetThrottle(0.0); }
 	LeaveHeight(); SteerTo(Rel.IsNearlyZero() ? GetActorForwardVector() : Rel, FString(), By);
 	// (As near in behind it as we go to it, and no further: the nearer, the more of the sky it covers. And to show her our best side we lie still and turn.)
 	if (Its.Kind == EHelmPlace::Screen) { Its.RangeCm = Clear; Its.Shade = -Rel.GetSafeNormal(); }
@@ -315,8 +317,15 @@ bool AStarshipPawn::TickPlace(float DeltaTime)
 		// Away from all who are at us, as it sees them, the nearer the more.
 		FVector Shade = FVector::ZeroVector; const FVector C = By->GetActorLocation();
 		for (const AActor* A : AllAtUs()) { const FVector Off = C - A->GetActorLocation(); const double D = FMath::Max(Off.Size(), 1.0); Shade += Off / D / D; }
-		if (!Shade.IsNearlyZero(1.0e-30)) { HelmPlace.Shade = Shade.GetSafeNormal(1.0e-60); HelmPlace.Alone = 0.f; }
-		else if ((HelmPlace.Alone += DeltaTime) > 3.f) { Movement->SetThrottle(0.0); return Over(TEXT("They've lost us, Captain. All stop.")); }
+		if (!Shade.IsNearlyZero(1.0e-30)) { HelmPlace.Shade = Shade.GetSafeNormal(1.0e-60); HelmPlace.Alone = 0.f; HelmPlace.From = WhoIsAtUs(); }
+		else
+		{
+			// Nobody is at us. They have lost us; or they have gone, or done with us, or been done with. And one who has cloaked may be anywhere: we stay where she cannot see us from where she was, for a while.
+			const ASpaceVessel* Last = Cast<ASpaceVessel>(HelmPlace.From.Get()); const AProceduralStarship* Hers = Cast<AProceduralStarship>(Last);
+			const bool bGone = !Last || Last->IsDying() || (Hers && (Hers->IsAway() || Hers->IsInWarp() || Hers->HadStruck())), bDark = !bGone && !SlonkCloak::CanTrack(Last);
+			if (HelmPlace.Alone == 0.f) { HelmPlace.bLost = !bGone && !bDark && UShipConductComponent::WorldBetween(*GetWorld(), Last->GetActorLocation(), GetActorLocation()) != nullptr; }
+			if ((HelmPlace.Alone += DeltaTime) > (bDark ? 60.f : 3.f)) { Movement->SetThrottle(0.0); return Over(bDark ? TEXT("No sign of them, Captain. All stop.") : HelmPlace.bLost ? TEXT("They've lost us, Captain. All stop.") : TEXT("There's nobody after us any more, Captain. All stop.")); }
+		}
 		const double Hold = HelmPlace.RangeCm, Way_ = Degrees(-To, HelmPlace.Shade); const FVector There = Rel + HelmPlace.Shade * Hold;
 		// There, we lie still till they have come so far round that it is time to go: then it is round again, and by no more than is needed.
 		const bool bLies = HelmPlace.bThere && Way_ < 22.0 && Dist < Hold * 1.15;

@@ -38,7 +38,10 @@ TArray<AActor*> AStarshipPawn::AllAtUs() const
 	TArray<AActor*> Out; const FVector Here = GetActorLocation();
 	for (TActorIterator<ASpaceVessel> It(GetWorld()); It; ++It)
 	{
-		if (It->GetPosture() == EVesselPosture::Passive || It->IsDying() || !SlonkCloak::CanTrack(*It)) { continue; }
+		if (It->IsDying() || !SlonkCloak::CanTrack(*It)) { continue; }
+		// (What she is to us is what she is to the Enterprise. In a shuttle it is who is after the shuttle.)
+		if (const AProceduralStarship* S = IsShuttle() ? Cast<AProceduralStarship>(*It) : nullptr) { if (!S->Conduct || !S->Conduct->IsEngaged() || S->Conduct->GetFoe() != this) { continue; } }
+		else if (It->GetPosture() == EVesselPosture::Passive) { continue; }
 		// (One who is after us is so however far behind she has been left, till she gives it up herself.)
 		if (!It->IsA<AProceduralStarship>() && FVector::DistSquared(It->GetActorLocation(), Here) > FMath::Square(UShipConductComponent::NoticeCm)) { continue; }
 		Out.Add(*It);
@@ -96,7 +99,8 @@ AActor* AStarshipPawn::NearestCover() const
 	AActor* Best = nullptr; double Least = TNumericLimits<double>::Max();
 	auto Look = [&](AActor* A) { const double Off = FVector::Dist(A->GetActorLocation(), GetActorLocation()) - PlaceClearCm(A); if (Off < Least && Off < MostPlaceCm) { Least = Off; Best = A; } };
 	for (TActorIterator<APlanetBody> It(GetWorld()); It; ++It) { Look(*It); }
-	for (TActorIterator<ASpaceStation> It(GetWorld()); It; ++It) { Look(*It); }
+	// (A station stops what is fired at us, but nobody loses us behind one. It will do where there is no world.)
+	if (!Best) { for (TActorIterator<ASpaceStation> It(GetWorld()); It; ++It) { Look(*It); } }
 	return Best;
 }
 
@@ -116,13 +120,10 @@ FString AStarshipPawn::WhyNoEvade() const
 void AStarshipPawn::Evade(bool bOn)
 {
 	if (bOn == Evading.bOn || (bOn && !WhyNoEvade().IsEmpty())) { return; }
-	if (bOn)
-	{
-		// (Held in an orbit she goes where the orbit goes, and nowhere else.)
-		if (Movement->bOrbitHold) { SetOrbitHold(false); }
-		if (EvadeRng.GetInitialSeed() == 0) { EvadeRng.Initialize(FMath::Rand() + 1); }
-	}
-	Evading = FEvade(); Evading.bOn = bOn; OwnAim.Forget(); if (Movement) { Movement->Jink = FVector::ZeroVector; Movement->Lean = 0.f; }
+	if (bOn && EvadeRng.GetInitialSeed() == 0) { EvadeRng.Initialize(FMath::Rand() + 1); }
+	// (What she leans is taken off her again when it is over.)
+	const float Bank = Evading.Bank, Rate = Evading.BankRate; Evading = FEvade(); Evading.bOn = bOn; Evading.Bank = Bank; Evading.BankRate = Rate;
+	OwnAim.Forget(); if (Movement) { Movement->Jink = FVector::ZeroVector; Movement->Lean = 0.f; }
 	// (As quick to begin as he is at putting the rudder over.)
 	if (bOn) { Evading.Left = FMath::Lerp(0.9f, 0.15f, HelmWits()); }
 }
@@ -160,13 +161,34 @@ void AStarshipPawn::Jinks(const FVector& Line, float Wits)
 void AStarshipPawn::TickEvade(float DeltaTime)
 {
 	using namespace SlonkEvade;
-	if (!Evading.bOn || !Movement) { return; }
-	if (!WhyNoEvade().IsEmpty() || Movement->IsGliding() || Movement->IsCruising() || Movement->bOrbitHold) { Evade(false); return; }
-	const float Wits = HelmWits(); const AActor* Foe = WhoIsAtUs(); FEvade& E = Evading;
+	if (!Movement) { return; }
+	FEvade& E = Evading;
+	// She leans into it, and by no more than is taken off again: what the helm puts on is reckoned as she answers to it. (Held in an orbit she lies as the orbit has her.)
+	auto LeanTo = [&](float To)
+	{
+		const float Dt = FMath::Min(DeltaTime, 0.1f); Movement->Lean = FMath::Clamp((To - E.Bank) * 0.05f - E.BankRate * 0.02f, -0.5f, 0.5f);
+		E.BankRate = FMath::Lerp(E.BankRate, Movement->Lean * Movement->MaxRollRate, 1.f - FMath::Exp(-Movement->AngularResponse * Dt)); E.Bank += E.BankRate * Dt;
+	};
+	const bool bFlown = !WhyNoEvade().IsEmpty() || Movement->IsGliding() || Movement->IsCruising();
+	if (!E.bOn || bFlown)
+	{
+		if (E.bOn) { Evade(false); }
+		if (E.Bank == 0.f && E.BankRate == 0.f) { return; }
+		if (bFlown || Movement->bOrbitHold || (FMath::Abs(E.Bank) < 0.2f && FMath::Abs(E.BankRate) < 0.2f)) { E.Bank = E.BankRate = 0.f; Movement->Lean = 0.f; } else { LeanTo(0.f); }
+		return;
+	}
+	const float Wits = HelmWits(); const AActor* Foe = WhoIsAtUs();
 	E.Hand = FMath::Max(E.Hand - DeltaTime, 0.f); E.Quiet = FMath::Max(E.Quiet - DeltaTime, 0.f); E.Left -= DeltaTime;
 	const FVector Line = Foe ? (Foe->GetActorLocation() - GetActorLocation()).GetSafeNormal() : GetActorForwardVector();
 	// A torpedo that is nearly on us: hard over, and its seeker may not come round with her.
 	bool bTorpedo = false;
+	// (One that has lost her may still be on its way to where she is. It is said when it has gone by.)
+	for (int32 i = E.Astray.Num() - 1; i >= 0; --i)
+	{
+		const APhotonTorpedo* T = E.Astray[i].Get(); if (T && FVector::DotProduct(GetActorLocation() - T->GetActorLocation(), T->GetWay() - Movement->Velocity) > 0.0) { continue; }
+		E.Astray.RemoveAtSwap(i); if (!T) { continue; }
+		++E.Shaken; if (E.Quiet <= 0.f) { E.Quiet = 15.f; HelmSays(TEXT("That torpedo's lost us, Captain.")); }
+	}
 	if (APhotonTorpedo::NumInFlight() > 0)
 	{
 		for (TActorIterator<APhotonTorpedo> It(GetWorld()); It; ++It)
@@ -174,10 +196,12 @@ void AStarshipPawn::TickEvade(float DeltaTime)
 			if (It->GetSeekTarget() != this) { continue; }
 			bTorpedo = true; const FVector To = GetActorLocation() - It->GetActorLocation(), Way = It->GetWay() - Movement->Velocity;
 			if (It->bTried || FVector::DotProduct(To, Way) <= 0.0 || To.Size() > Way.Size() * Break) { continue; }
+			// (With a hand on the thrusters it is what the captain does with them that throws it off.)
+			if (E.Hand > 0.f && Movement->Thrown.Size() < Movement->ThrusterMaxSpeed * 0.5) { continue; }
 			It->bTried = true; if (E.Hand <= 0.f) { Jinks(To.GetSafeNormal(), Wits); }
 			if (EvadeRng.FRand() >= FMath::Lerp(0.15f, 0.65f, Wits)) { continue; }
-			It->LoseHer(); ++E.Shaken;
-			if (E.Quiet <= 0.f) { E.Quiet = 15.f; HelmSays(TEXT("That torpedo's lost us, Captain.")); }
+			// (It goes on for where she was going, and she has been thrown the other way.)
+			It->LoseHer(It->GetWay().GetSafeNormal() - (E.Hand > 0.f ? Movement->Thrown : E.Way).GetSafeNormal() * 0.7); E.Astray.Add(*It);
 		}
 	}
 	E.Alone = Foe || bTorpedo ? 0.f : E.Alone + DeltaTime;
@@ -185,9 +209,7 @@ void AStarshipPawn::TickEvade(float DeltaTime)
 	if (E.Left <= 0.f) { Jinks(Line, Wits); }
 	// (With a hand on the thrusters they are the captain's.)
 	const FVector Way = E.Hand > 0.f ? FVector::ZeroVector : E.Way; Movement->Jink = Way; E.Off += Way * DeltaTime;
-	// She leans into it, and by no more than is taken off again: what the helm puts on is reckoned as she answers to it.
-	Movement->Lean = FMath::Clamp(((E.Hand > 0.f ? 0.f : E.BankTo) - E.Bank) * 0.05f - E.BankRate * 0.02f, -0.5f, 0.5f);
-	E.BankRate = FMath::Lerp(E.BankRate, Movement->Lean * Movement->MaxRollRate, 1.f - FMath::Exp(-Movement->AngularResponse * DeltaTime)); E.Bank += E.BankRate * DeltaTime;
+	if (Movement->bOrbitHold) { E.Bank = E.BankRate = 0.f; Movement->Lean = 0.f; } else { LeanTo(E.Hand > 0.f ? 0.f : E.BankTo); }
 	// Our own gunners know what is coming, and are out by less, and for less long.
 	OwnAim.Follow(DeltaTime, Way, FMath::Lerp(1.6, 4.0, Systems ? (double)Systems->WitsAt(EStation::Tactical) : 0.5));
 }
@@ -226,6 +248,13 @@ void AStarshipPawn::BreakOff(float Warp)
 	if (WarpDrive) { WarpDrive->SetWarpFactor(Warp >= 1.f ? Warp : FMath::Max(WarpDrive->WarpFactor, 5.f)); }
 }
 
+void AStarshipPawn::BelayBreak()
+{
+	if (BreakFor < 0.f) { return; }
+	if (bBreakAway && WarpDrive && WarpDrive->IsWarpEngaged() && WarpDrive->GetState() != EWarpState::AtWarp) { WarpDrive->DisengageWarp(); }
+	BreakFor = -1.f;
+}
+
 void AStarshipPawn::TickBreakOff(float DeltaTime)
 {
 	if (BreakFor < 0.f || !Movement) { return; }
@@ -242,8 +271,8 @@ void AStarshipPawn::TickBreakOff(float DeltaTime)
 		if (bBreakWarps && WarpDrive && WarpDrive->bEnabled && !Movement->GetWormhole()) { WarpDrive->EngageWarp(); }
 		return;
 	}
-	// (The captain has taken the way off her.)
-	if (!bWarp && Movement->Throttle < BreakShare * 0.5) { BreakFor = -1.f; return; }
+	// (The captain has taken the way off her, or she goes somewhere.)
+	if ((!bWarp && Movement->Throttle < BreakShare * 0.5) || AutopilotState != 0 || Movement->bOrbitHold || Movement->Harbour.IsValid() || Movement->bLanded) { BreakFor = -1.f; return; }
 	if (bWarp && WarpDrive->GetState() == EWarpState::AtWarp) { BreakFor = -1.f; HelmSays(FString::Printf(TEXT("We're clear, Captain, at warp %.3g. Where to?"), WarpDrive->WarpFactor)); }
 	else if (!bWarp && BreakFor > 4.f && AllAtUs().Num() == 0) { BreakFor = -1.f; HelmSays(TEXT("We're clear, Captain. Where to?")); }
 	else if (BreakFor > 60.f) { BreakFor = -1.f; HelmSays(TEXT("They're still with us, Captain.")); }

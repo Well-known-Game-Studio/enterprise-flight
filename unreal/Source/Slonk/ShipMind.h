@@ -45,6 +45,8 @@ namespace SlonkMind
 		FLinearColor Weapon = FLinearColor(1.f, 0.55f, 0.15f);
 		/** How soon her gunners have found one again that is thrown about (1/s, GunAim.h): the more, the less good it does. */
 		float Aim = 0.75f;
+		/** Whoever is further off than this has got away from her, unless she comes up with them again. */
+		double FarCm() const { return SpaceCm * 1.5 + 2.0e7; }
 		bool IsArmed() const { return BeamDps > 0.f || TorpedoDamage > 0.f; }
 		/** What she is worth in a fight, by what she deals and what she can take. */
 		float Might() const;
@@ -63,6 +65,8 @@ namespace SlonkMind
 		bool bLocked = false;
 		/** At warp, or no longer to be seen. */
 		bool bGone = false;
+		/** Somebody who is at us with her has us in sight, and tells her. */
+		bool bTold = false;
 		/** She can fight no more. */
 		bool bBeaten = false;
 		/** Her worth in a fight against ours, friends on both sides counted: 1 is even. */
