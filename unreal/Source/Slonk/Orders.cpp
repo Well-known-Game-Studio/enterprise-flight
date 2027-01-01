@@ -410,7 +410,7 @@ namespace SlonkOrders
 			});
 		// (Of something: of the course that was given in the same breath, and no other.)
 		Add(TEXT("course.engage"), Helm, TEXT("Engage"), [](const FAsk& K) { return K.Order.A >= 1.0 ? FString::Printf(TEXT("Engage, warp %.3g"), K.Order.A) : FString(TEXT("Engage")); },
-			[](const FAsk& K) { const FString No = WhyNoWay(K); return !No.IsEmpty() ? No : !K.Hud || !K.Hud->NavTarget.IsValid() || (K.Of && K.Hud->NavTarget != K.Of) ? FString(TEXT("No course is laid in, Captain.")) : InHarbour(K) && K.Us.Movement->Harbour == K.Hud->NavTarget ? FString(TEXT("We're there, Captain.")) : K.Us.AutopilotState != 0 && K.Order.A < 1.0 ? FString(TEXT("We're under way, Captain.")) : FString(); },
+			[](const FAsk& K) { const FString No = WhyNoWay(K); return !No.IsEmpty() ? No : !K.Hud || !K.Hud->NavTarget.IsValid() || (K.Of && K.Hud->NavTarget != K.Of) ? FString(TEXT("No course is laid in, Captain.")) : InHarbour(K) && K.Us.Movement->Harbour == K.Hud->NavTarget ? FString(TEXT("We're there, Captain.")) : K.Us.IsOnLeg() && K.Order.A < 1.0 ? FString(TEXT("We're under way, Captain.")) : FString(); },
 			[Off,Making](const FAsk& K, FString& Reply) { Reply = Making(K, Named(K.Us, K.Hud->NavTarget.Get())); return Off(K); });
 		Add(TEXT("course.clear"), Helm, TEXT("Clear the course"), T(TEXT("Clear the course")), [](const FAsk& K) { return K.Hud && K.Hud->NavTarget.IsValid() ? FString() : FString(TEXT("No course is laid in, Captain.")); },
 			[](const FAsk& K, FString& Reply) { if (K.Us.AutopilotState != 0) { K.Us.SetAutopilot(0, 0.0, 0.f); } K.Hud->ClearNavTarget(); Reply = TEXT("Course cleared."); return true; });
@@ -478,7 +478,7 @@ namespace SlonkOrders
 			[](const FAsk& K, FString& Reply)
 			{
 				// (Making for somewhere, to hold the course is to go on as we are.)
-				if (K.Us.AutopilotState != 0) { Reply = K.Hud && K.Hud->NavTarget.IsValid() ? FString::Printf(TEXT("Aye, holding our course for %s."), *Named(K.Us, K.Hud->NavTarget.Get())) : FString(TEXT("Aye, holding our course.")); return true; }
+				if (K.Us.IsOnLeg()) { Reply = K.Hud && K.Hud->NavTarget.IsValid() ? FString::Printf(TEXT("Aye, holding our course for %s."), *Named(K.Us, K.Hud->NavTarget.Get())) : FString(TEXT("Aye, holding our course.")); return true; }
 				K.Us.BelayComeAbout(); Reply = FString::Printf(TEXT("Steady on %s."), *SayHeading(K.Us.GetActorForwardVector())); return true;
 			});
 		Add(TEXT("helm.belay"), Helm, TEXT("Belay that"), T(TEXT("Belay that")), [](const FAsk& K) { return K.Us.IsComingAbout() || K.Us.KeepsHeight() || K.Us.AutopilotState != 0 || (K.Us.DockPilot && (K.Us.DockPilot->IsBusy() || K.Us.DockPilot->IsAsked())) ? FString() : FString(TEXT("Belay what, Captain?")); },
@@ -583,10 +583,11 @@ namespace SlonkOrders
 				K.Us.WarpDrive->SetWarpFactor((float)K.Order.A); Reply = FString::Printf(TEXT("Warp %.3g, aye."), K.Us.WarpDrive->WarpFactor);
 				// (Making for somewhere at warp it is how fast we go there, and not that we go somewhere else.)
 				if (K.Us.AutopilotState == 1) { K.Us.SetAutopilotCruise(K.Us.WarpDrive->WarpFactor); return true; }
+				if (K.Us.DockPilot && K.Us.DockPilot->LegMode() == 1) { K.Us.DockPilot->CourseAt((float)K.Order.A); return true; }
 				return ToWarp(K);
 			});
 		Add(TEXT("helm.warpon"), Helm, TEXT("Go to warp"), T(TEXT("Go to warp")), [Warps](const FAsk& K) { const FString No = Warps(K); return !No.IsEmpty() ? No : K.AtWarp() && K.Us.WarpDrive->GetState() != EWarpState::Dropping ? FString(TEXT("We're at warp, Captain.")) : FString(); },
-			[ToWarp](const FAsk& K, FString& Reply) { Reply = FString::Printf(TEXT("Warp %.3g, aye."), K.Us.WarpDrive->WarpFactor); return ToWarp(K); });
+			[ToWarp](const FAsk& K, FString& Reply) { Reply = FString::Printf(TEXT("Warp %.3g, aye."), K.Us.WarpDrive->WarpFactor); return K.Us.AutopilotState == 1 || (K.Us.DockPilot && K.Us.DockPilot->LegMode() == 1) || ToWarp(K); });   // (on a leg that is to be at warp she is about to)
 		Add(TEXT("helm.warpoff"), Helm, TEXT("Drop out of warp"), T(TEXT("Drop out of warp")), [](const FAsk& K) { return K.AtWarp() ? FString() : FString(TEXT("We're on impulse, Captain.")); },
 			[](const FAsk& K, FString& Reply) { if (K.Us.AutopilotState != 0) { K.Us.SetAutopilot(0, 0.0, 0.f); } K.Us.WarpDrive->DisengageWarp(); Reply = TEXT("Dropping to impulse, aye."); return true; });
 
@@ -947,7 +948,7 @@ namespace SlonkOrders
 		else { Could.Add(FOrder(TEXT("scan.this"), Thing)); if (bLocked) { Could.Append({ FOrder(TEXT("weapons.phasers"), Thing), FOrder(TEXT("weapons.torpedo"), Thing), FOrder(TEXT("target.clear")) }); } else if (Thing->IsA<ASpaceTarget>()) { Could.Add(FOrder(TEXT("target.this"), Thing)); } }
 		Could.Add(Us.TractorBeam && Us.TractorBeam->IsBeamActive() ? FOrder(TEXT("tractor.off")) : FOrder(TEXT("tractor.on"), Thing));
 		const AStarshipHUD* H = Us.PlayerHUD();
-		if (H && H->NavTarget == Thing) { Could.Append({ Us.AutopilotState != 0 ? FOrder(TEXT("helm.belay")) : FOrder(TEXT("course.engage")), FOrder(TEXT("course.clear")) }); }
+		if (H && H->NavTarget == Thing) { Could.Append({ Us.IsOnLeg() ? FOrder(TEXT("helm.belay")) : FOrder(TEXT("course.engage")), FOrder(TEXT("course.clear")) }); }
 		else if (!Us.Movement || Us.Movement->Harbour != Thing) { Could.Append({ FOrder(TEXT("course.go"), Thing), FOrder(TEXT("course.lay"), Thing) }); }
 		if (Us.Movement && Us.Movement->bOrbitHold && Us.Movement->OrbitBody == Thing) { Could.Add(FOrder(TEXT("orbit.leave"))); } else if (bShip || Thing->IsA<APlanetBody>() || Thing->IsA<ASpaceStation>()) { Could.Add(FOrder(TEXT("orbit.hold"), Thing)); }
 		Could.Add(FOrder(TEXT("helm.nose"), Thing));

@@ -162,7 +162,8 @@ asks what is meant.
 
 Moored, she does not move, and the helm says so when a hand is on the stick or the throttle, or warp is ordered. A course given in a
 dock takes her out first. It is taken up when she is clear, and if the station lies in the way she goes round it. Near the station
-she is not given to the autopilot until her nose is on the course, because the autopilot turns her with way on. Another course laid
+the helm keeps her until she cannot turn toward it, because the autopilot turns her with way on. An order for warp in that time is for
+the course, and a click beside it asks first, as on any leg. Another course laid
 in while she is bound for a dock is the one she is flown by after three seconds, and then she does not dock.
 
 Still to come: manoeuvres in a fight ("evasive", "put that moon between us").

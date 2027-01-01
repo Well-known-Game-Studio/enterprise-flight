@@ -788,6 +788,8 @@ public:
 	/** True while a debug "steer" command is driving the ship (the controller leaves steering alone). */
 	UFUNCTION(BlueprintPure, Category = "Starship")
 	/** The controller leaves the steering alone while a debug steer, an order to come about, a height that is kept or the autopilot owns it. */
+	/** Making for somewhere: by the autopilot, or by the helm round the station that she has just left. */
+	bool IsOnLeg() const;
 	bool IsDebugSteering() const { return DebugSteerTime > 0.f || ComeAboutTime > 0.f || AutopilotState != 0 || bKeepsHeight || DockHasHelm(); }
 	/** She is being taken into a berth or out of one: the stick, the lifters and the thrusters are the helm's. */
 	bool DockHasHelm() const;

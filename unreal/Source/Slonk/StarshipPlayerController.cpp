@@ -723,9 +723,9 @@ void AStarshipPlayerController::PickAt(const FVector2D& At)
 	SlonkOrders::FOrder Turn(TEXT("helm.dir")); Turn.Dir = H->WayAt(At);
 	if (!SlonkOrders::Why(*Ship, Turn).IsEmpty()) { return; }   // (on the ground the view is there to be looked at)
 	// Free, she turns there. Holding an orbit, or on a leg, she is asked about first: a click is too little to end either by.
-	const bool bBusy = Ship->AutopilotState != 0 || Ship->Movement->bOrbitHold;
+	const bool bLeg = Ship->IsOnLeg(), bBusy = bLeg || Ship->Movement->bOrbitHold;
 	if (!bBusy) { SlonkOrders::Give(*Ship, Turn, false); return; }
-	if (L) { L->Open(nullptr, Ship->AutopilotState != 0 ? TEXT("Under way") : TEXT("Holding"), { Turn, SlonkOrders::FOrder(Ship->AutopilotState != 0 ? TEXT("helm.belay") : TEXT("orbit.leave")) }, At / FMath::Max(H->UnitScale(), 0.01)); }
+	if (L) { L->Open(nullptr, bLeg ? TEXT("Under way") : TEXT("Holding"), { Turn, SlonkOrders::FOrder(bLeg ? TEXT("helm.belay") : TEXT("orbit.leave")) }, At / FMath::Max(H->UnitScale(), 0.01)); }
 }
 
 void AStarshipPlayerController::PickGlass(int32 Which, const FVector2f& On, const FVector2D& At)

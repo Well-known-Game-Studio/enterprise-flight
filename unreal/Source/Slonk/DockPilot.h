@@ -90,6 +90,8 @@ public:
 	bool HoldsCourse(int32 Mode, double StandoffKm, float Seconds);
 	bool HasCourse() const { return ThenMode != 0; }
 	void DropCourse() { ThenMode = 0; ThenWarp = 0.f; }
+	/** Out of the harbour and on that course, though the helm has her still: the autopilot's mode that it will be (0: no such course). To the captain it is a leg like any other. */
+	int32 LegMode() const { return bAround ? ThenMode : 0; }
 	/** What the helm says to a course that is given in there. */
 	FString SayCourse(const FString& Name) const;
 	void CourseAt(float Warp) { ThenWarp = Warp; }

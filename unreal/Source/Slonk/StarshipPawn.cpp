@@ -6965,6 +6965,8 @@ void AStarshipPawn::AllStop()
 	if (WarpDrive && WarpDrive->IsWarpEngaged()) { WarpDrive->DisengageWarp(); }
 }
 
+bool AStarshipPawn::IsOnLeg() const { return AutopilotState != 0 || (DockPilot && DockPilot->LegMode() != 0); }
+
 void AStarshipPawn::ToggleAutopilot()
 {
 	// (Waiting till she is out of the dock, it is called off by the same hand as any other. She is taken out all the same.)

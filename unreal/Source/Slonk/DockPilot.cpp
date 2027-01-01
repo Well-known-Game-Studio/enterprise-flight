@@ -155,9 +155,10 @@ bool UDockPilotComponent::InTheWay(FVector& Round) const
 {
 	const AStarshipPawn* S = Ship(); AStarshipHUD* H = S->PlayerHUD(); FNavObject Goal; if (!H || !Dock.IsValid() || !H->GetNavTargetInfo(Goal)) { return false; }
 	const FVector C = Dock->GetActorLocation(), P = S->GetActorLocation() - C, To = (Goal.Location - S->GetActorLocation()).GetSafeNormal(); const double D = Dock->SizeCm, T = -FVector::DotProduct(P, To);
-	if (T <= 0.0 || P.Size() > 9.0 * D || (P + To * T).Size() > D || FVector::Dist(Goal.Location, C) < 3.0 * D) { return false; }
+	if (T <= 0.0 || P.Size() > 9.0 * D || (P + To * T).Size() > D || T > FVector::Dist(Goal.Location, S->GetActorLocation()) || FVector::Dist(Goal.Location, C) < 1.3 * D) { return false; }
 	// (Over the top of it: the other entrances have their lanes at the sides.)
-	const FVector Up = Dock->GetActorUpVector(), Over = (Up - To * FVector::DotProduct(Up, To)).GetSafeNormal(); if (Over.IsNearlyZero()) { return false; }
+	// (What lies nearly straight over it or under it is not gone to over the top: then it is by the side that she is on already, or any.)
+	auto Across = [&To](const FVector& V) { return V - To * FVector::DotProduct(V, To); }; const FVector By = P + To * T; FVector Over = Across(Dock->GetActorUpVector()); if (Over.Size() < 0.5) { Over = By.Size() > 0.01 * D ? By : Across(Dock->GetActorForwardVector()); }
 	// (No nearer to the middle of it, on the way there, than one that only goes past.)
 	const FVector In = -P.GetSafeNormal(), Along = (Over - In * FVector::DotProduct(Over, In)).GetSafeNormal(); if (Along.IsNearlyZero()) { return false; }
 	const double A = FMath::Asin(FMath::Min(1.1 * D / FMath::Max(P.Size(), 1.0), 1.0)); Round = S->GetActorLocation() + (In * FMath::Cos(A) + Along * FMath::Sin(A)) * D; return true;
@@ -235,14 +236,16 @@ bool UDockPilotComponent::TakeOut(FString& Reply, bool bJunior, int32 Who)
 	const FCrewMember* M = bJunior ? (Who != INDEX_NONE && Roster() ? Roster()->Find(Who) : Junior()) : nullptr; if (bJunior && !M) { Reply = TEXT("There's nobody else fit to take her, Captain."); return false; }
 	// (Whoever would have her anyway is not given her for the occasion.)
 	const FCrewMember* const Now = Helmsman(); const int32 Had = Given; Given = INDEX_NONE; const bool bOwn = M && M == Helmsman(); Given = Had;
+	// (What has been ordered of whoever had her, and not been done yet.)
+	const double Share = Dash > 0.0 ? Dash : Again > 0.0 ? Again : IsAsked() ? Asked : 0.0;
 	if (M && Run == ERun::Out && Dock == At)
 	{
 		// Under way already, it is only another hand, and where she goes then stands as it was. On how much impulse is for the new one to say something about.
 		if (M == Now) { Reply = TEXT("I have her, Captain."); return true; }
-		Given = bOwn ? INDEX_NONE : M->Id; Again = Dash; Dash = Line = Query = Asked = 0.0; bRolled = bTold = false; Since = 0.f; Reply = FString::Printf(TEXT("%s, you have the helm."), *M->Styled()); return true;
+		Given = bOwn ? INDEX_NONE : M->Id; Again = Share; Dash = Line = Query = Asked = Off = 0.0; bRolled = bTold = false; Since = 0.f; Reply = FString::Printf(TEXT("%s, you have the helm."), *M->Styled()); return true;
 	}
 	if (bOwn) { M = nullptr; }
-	const bool bWas = IsMoored(); Begin(ERun::Out, *At); Given = M ? M->Id : INDEX_NONE;
+	const bool bWas = IsMoored(); Begin(ERun::Out, *At); Given = M ? M->Id : INDEX_NONE; Again = M ? Share : 0.0;
 	if (!M) { Reply = bWas ? TEXT("Clearing moorings. Thrusters ahead, aye.") : TEXT("Taking us out on thrusters, aye."); return true; }
 	// (Said by the officer who gives up the chair, and then by the one who has it.)
 	Reply = FString::Printf(TEXT("%s, you have the helm."), *M->Styled());
@@ -264,7 +267,7 @@ FString UDockPilotComponent::WhyNotImpulse() const { return Run == ERun::In && I
 bool UDockPilotComponent::AskImpulse(double Share, FString& Reply)
 {
 	AStarshipPawn* S = Ship(); ASpaceStation* At = S->Movement->Harbour.Get(); if (!At || Share <= 0.0) { return false; }
-	Share = FMath::Clamp(Share, 0.1, 1.0); const FString Says = SlonkOrders::SayShare(Share);
+	Share = FMath::Clamp(Share, 0.1, 1.0); Again = 0.0; const FString Says = SlonkOrders::SayShare(Share);
 	const FString Aye = Says.Left(1).ToUpper() + Says.Mid(1);
 	if (Reply = WhyNotImpulse(); !Reply.IsEmpty()) { return false; }
 	if (Dock != At) { Dock = At; Port = NearestPort(); } if (Run == ERun::None) { Port = NearestPort(); }
@@ -366,7 +369,7 @@ void UDockPilotComponent::Belay()
 
 void UDockPilotComponent::HandTakes() { if (!HasHelm()) { return; } Belay(); Ship()->HelmSays(TEXT("She's yours, Captain.")); }
 
-void UDockPilotComponent::Struck() { if (!HasHelm()) { return; } const FString Text = TEXT("We've touched something, Captain. All stop."); Says(Text); Belay(); }
+void UDockPilotComponent::Struck() { if (!HasHelm()) { return; } const FString Text = TEXT("We've touched something, Captain. All stop."); Says(Text); Belay(); Ship()->Movement->SetThrottle(0.0); }
 
 bool UDockPilotComponent::HoldsCourse(int32 Mode, double StandoffKm, float Seconds)
 {
@@ -396,7 +399,7 @@ FString UDockPilotComponent::Doing() const
 	if (IsMoored()) { return TEXT("MOORED"); }
 	if (IsAsked()) { return TEXT("AWAITING YOUR WORD"); }
 	if (Run == ERun::In) { return Strayed() ? TEXT("") : bByCourse ? TEXT("MAKING FOR THE DOCK") : TEXT("DOCKING"); }
-	return Run == ERun::Out ? (IsDashing() ? TEXT("OUT ON IMPULSE") : TEXT("LEAVING DOCK")) : FString();
+	return Run == ERun::Out ? (bAround ? TEXT("COMING ABOUT") : IsDashing() ? TEXT("OUT ON IMPULSE") : TEXT("LEAVING DOCK")) : FString();
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -554,11 +557,12 @@ void UDockPilotComponent::FlyOut(float DeltaTime)
 	if (bAround)
 	{
 		// Her course is through the station: round it, till it is not. (And so near it she is not given to the autopilot with her nose somewhere else: that turns her with way on her.)
-		FVector To = Here + Out * D; const bool bRound = InTheWay(To) || IsInside(); AStarshipHUD* H = S->PlayerHUD(); FNavObject Goal;
-		if (ThenMode == 0 || !H || !H->GetNavTargetInfo(Goal)) { TakeUpCourse(); return; } if (!bRound) { To = Goal.Location; }
-		const FVector Goes = (To - Here).GetSafeNormal(); const double Bow = FVector::DotProduct(S->GetActorForwardVector(), Goes), Has = Way.Size(); if (!bRound && (Bow > 0.94 || FVector::Dist(Here, Dock->GetActorLocation()) > 9.0 * D)) { TakeUpCourse(); return; }
+		FVector To; const bool bRound = InTheWay(To); AStarshipHUD* H = S->PlayerHUD(); FNavObject Goal; if (ThenMode == 0 || !H || !H->GetNavTargetInfo(Goal)) { TakeUpCourse(); return; } if (!bRound) { To = Goal.Location; }
+		const FVector Goes = (To - Here).GetSafeNormal(), From = Here - Dock->GetActorLocation(), Off1 = From.GetSafeNormal(), F = S->GetActorForwardVector(); const double Bow = FVector::DotProduct(F, Goes), Has = Way.Size();
+		// (With her stern to it, as she comes out of it, there is no way to turn that is toward it.)
+		if (!bRound && !IsInside() && (Bow > 0.94 || From.Size() > 9.0 * D || FVector::DotProduct(F, Off1) > 0.85)) { TakeUpCourse(); return; }
 		// (What way she has on her toward the walls is taken off her harder than she gathers it.)
-		Steer(Goes, 18.0); Push(Goes * (Bow > 0.7 ? InOpen : 1.0e4), FVector::DotProduct(Way, Goes) < 0.9 * Has ? FMath::Max(5.0e4, Has) : OpenEase, DeltaTime); return;
+		Steer(Goes, 18.0); Push(Bow > 0.7 ? Goes * InOpen : Off1 * 1.0e4, FVector::DotProduct(Way, Bow > 0.7 ? Goes : Off1) < 0.9 * Has ? FMath::Max(5.0e4, Has) : OpenEase, DeltaTime); return;
 	}
 	if (Away > 0.0)
 	{
