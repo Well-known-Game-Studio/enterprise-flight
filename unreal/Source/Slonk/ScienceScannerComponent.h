@@ -111,6 +111,8 @@ private:
 	TSet<TWeakObjectPtr<AActor>> SweepHits;
 	void Complete();
 	void Finish(const FString& Why);
+	/** However a scan ended. */
+	void Rest();
 	void BuildRecord(FScanRecord& R) const;
 	void FactsForWorld(const APlanetBody* P, FScanRecord& R) const;
 	void FactsForSurface(const APlanetBody* P, FScanRecord& R) const;

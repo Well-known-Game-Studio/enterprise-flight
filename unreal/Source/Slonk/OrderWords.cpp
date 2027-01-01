@@ -469,7 +469,7 @@ namespace SlonkOrders
 			 *  ship that is anywhere near. With bShip a ship it must be, and not the world that the course is for. */
 			AActor* Her(bool bShip = false) const
 			{
-				auto Fits = [bShip](const AActor* A) { return A && (!bShip || A->IsA<ASpaceVessel>()); };
+				auto Fits = [this, bShip](const AActor* A) { return A && A != &Us && (!bShip || A->IsA<ASpaceVessel>()); };   // (whoever is outside has the course laid for the ship)
 				if (bLost) { bWhich = true; return nullptr; }
 				if (Fits(Lately)) { return Lately; }
 				// (For the helm it is by whom we keep our place. But to follow her, when we follow somebody, is said of another that we are locked on.)

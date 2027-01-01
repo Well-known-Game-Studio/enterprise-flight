@@ -473,7 +473,8 @@ bool FSlonkOrdersAboutTest::RunTest(const FString& Parameters)
 		FHelmStage K(TEXT("SlonkOrdersAfoot"), 1.f); AProceduralStarship* By = K.Add(EStarshipClass::Freighter, TEXT("Long Haul"), FVector(20.0, 3.0, 0.0)); APersonPawn* Afoot = K.World->SpawnActor<APersonPawn>(); K.Us->ActivePerson = Afoot; K.Captain->Possess(Afoot); if (!K.World->GetFirstPlayerController()) { K.World->AddController(K.Captain); } K.Hud->GetNavObjects(true); for (int32 i = 0; i < 40; ++i) { K.Us->Watch->TickComponent(0.05f, LEVELTICK_All, nullptr); }
 		const FNavObject* Ours = K.Hud->GetNavObjects(true).FindByPredicate([&](const FNavObject& O) { return O.Actor == K.Us; }); if (TestNotNull(TEXT("She is one of them"), Ours))
 		{
-			const FString Name = Ours->Label; FOrder O; for (const TCHAR* Said : { TEXT("Scan the nearest ship"), TEXT("Hail the nearest ship"), TEXT("Follow the nearest ship"), TEXT("Hail her"), TEXT("Lock on that ship") }) { TestTrue(Said, Read(*K.Us, Said, O) && O.Of == By); }
+			const FString Name = Ours->Label; FOrder O; K.Hud->NavTarget = K.Us; for (const TCHAR* Said : { TEXT("Scan the nearest ship"), TEXT("Hail the nearest ship"), TEXT("Follow the nearest ship"), TEXT("Hail her"), TEXT("Lock on that ship") }) { TestTrue(Said, Read(*K.Us, Said, O) && O.Of == By); }
+			TestFalse(TEXT("No place is kept by herself"), K.Us->WhyNoPlace(K.Us, AStarshipPawn::EHelmPlace::Side).IsEmpty());
 			TestTrue(TEXT("Nor by her name"), !Read(*K.Us, TEXT("Scan the ") + Name, O) || O.Of != K.Us); const FAround Around = FAround::Of(*K.Us); TestTrue(TEXT("nor is it listened for"), Around.Things.Contains(TEXT("Long Haul")) && !Around.Things.Contains(Name));
 		}
 	}

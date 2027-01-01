@@ -214,7 +214,7 @@ namespace SlonkOrders
 	static AActor* Round(const FAsk& K)
 	{
 		if (K.Of || !K.Hud) { return K.Of; }
-		if (AActor* A = K.Hud->NavTarget.Get(); A && !A->IsA<ASpaceVessel>() && NearEnough(K.Us, A)) { return A; }
+		if (AActor* A = K.Hud->NavTarget.Get(); A && A != &K.Us && !A->IsA<ASpaceVessel>() && NearEnough(K.Us, A)) { return A; }
 		AActor* Best = nullptr; double Least = TNumericLimits<double>::Max();
 		for (const FNavObject& O : K.Hud->GetNavObjects())
 		{

@@ -150,9 +150,9 @@ void AStarshipHUD::DrawHUD()
 	DrawReticle(UIScale);
 	if (Ship) { DrawHelm(*Ship, UIScale); }
 
-	if (Ship && Ship->Weapons && Ship->Weapons->LockedTarget && SlonkCloak::CanTrack(Ship->Weapons->LockedTarget))
+	if (Ship && Ship->Weapons && Ship->Weapons->LockedTarget && SlonkCloak::CanTrack(Ship->Weapons->LockedTarget) && UContactWatchComponent::Has(Ship, Ship->Weapons->LockedTarget))
 	{
-		// The weapons' lock: the corners of a box.
+		// The weapons' lock: the corners of a box. (Not round one that nobody can see any more: it would say where she is.)
 		const FVector Screen = Project(Ship->Weapons->GetAimPoint());
 		if (Screen.Z > 0.f)
 		{
@@ -1650,6 +1650,6 @@ void AStarshipHUD::ReadScience(const AStarshipPawn& Ship, FFlightBlock& Into)
 		const bool bIn = Scanner->InRange(Candidate, Kind, Dist, Range);
 		// (A ship nobody has put a name to yet is not said to be in the log, though it may turn out that she is.)
 		const bool bDone = UContactWatchComponent::KnownOf(this, Candidate) == EContactKnown::Name && Log->IsScanned(UScienceScannerComponent::KeyFor(Candidate, Label));
-		Into.Add(TEXT("Scan"), (Cast<ASpaceVessel>(Candidate) ? UContactWatchComponent::Label(this, Candidate) : Label).ToUpper(), 1, bIn && !bDone ? Gold : Dim).With(bDone ? FString(TEXT("catalogued")) : bIn ? FString(TEXT("in range: Enter scans it")) : FString::Printf(TEXT("close to %s; %s now"), *FormatDistance(Range), *FormatDistance(FMath::Max(Dist, 0.0))));
+		Into.Add(TEXT("Scan"), (Cast<ASpaceVessel>(Candidate) ? UContactWatchComponent::Label(this, Candidate) : Label).ToUpper(), 1, bIn && !bDone ? Gold : Dim).With(bDone ? FString(TEXT("catalogued")) : bIn ? FString(TEXT("in range: Enter scans it")) : !UContactWatchComponent::Has(&Ship, Candidate) ? FString(TEXT("out of sight")) : FString::Printf(TEXT("close to %s; %s now"), *FormatDistance(Range), *FormatDistance(FMath::Max(Dist, 0.0))));
 	}
 }
