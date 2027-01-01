@@ -36,7 +36,8 @@ def positive_or(tokens, default):
     return value if math.isfinite(value) and value > 0 else default
 
 
-def land_file(path):
+def land_file(value):
+    path = Path(value)
     if path.is_dir():
         matches = [p for p in path.glob("*.land") if p.is_file()]
         if len(matches) != 1:

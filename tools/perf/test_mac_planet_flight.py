@@ -1,5 +1,7 @@
 import argparse
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -23,11 +25,18 @@ class FlightRunnerTest(unittest.TestCase):
             folder = Path(tmp)
             (folder / "pending.land.tmp").touch()
             with self.assertRaises(argparse.ArgumentTypeError):
-                land_file(folder)
+                land_file(str(folder))
             target = folder / "new-fingerprint.land"
             target.touch()
-            self.assertEqual(land_file(folder), target)
+            self.assertEqual(land_file(str(folder)), target)
+            # Exercise argparse with a real directory. Reject the invalid timeout
+            # before touching a Mac app, even on a machine with a staged build.
+            cmd = [sys.executable, str(HERE / "mac_planet_flight.py"), str(folder / "out"),
+                   "--land", str(folder), "--timeout", "nan"]
+            result = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("--timeout must be finite and positive", result.stderr)
             (folder / "old-fingerprint.land").touch()
             with self.assertRaises(argparse.ArgumentTypeError):
-                land_file(folder)
-            self.assertEqual(land_file(target), target)
+                land_file(str(folder))
+            self.assertEqual(land_file(str(target)), target)
