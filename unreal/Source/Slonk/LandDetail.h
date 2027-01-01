@@ -158,9 +158,9 @@ public:
 	static constexpr int32 Grids = 3;
 	/** The next coarser grid's tiles (none: this is the last, or these are the small valleys'). */
 	const FLandDetailTiles* GetCoarser() const { return Coarser.Get(); }
-	/** Asks for the tiles about the view (at a unit direction, AltitudeCm over the sea's level), each grid's as far out as the
-	 *  chunks that read it are drawn, for a view near enough to have them. */
-	void PrefetchAbout(const FVector& Dir, double AltitudeCm) const;
+	/** Asks for the tiles about the view (at a unit direction, AltitudeCm over the sea's level), nearest first, with a bias
+	 *  toward the visible side of the planet. */
+	void PrefetchAbout(const FVector& Dir, double AltitudeCm, int32 MaxInFlight, const FVector& ViewForward) const;
 	~FLandDetailTiles();
 
 	/** Whether it was made for the world these params draw. */
@@ -174,8 +174,9 @@ public:
 	/** Shaped: the land's height at a unit direction, cm, as fine as MinWavelengthCm asks, from the finest grid that is read
 	 *  at that and is made (the next coarser's standing in for one that is not); OutCover how much of it is had there, 0..1 (as At's; 0: none, and the height is nothing), and OutGround how much of that is ground, 0..1 (0 in
 	 *  the land model's water, whose bed stays as the model has it; easing between over a cell). With
-	 *  AboutCm, the mean over squares so wide of the same grid's land. */
-	double HeightAt(const FVector& Dir, double MinWavelengthCm, double& OutCover, double& OutGround, double AboutCm = 0.0) const;
+	 *  AboutCm, the mean over squares so wide of the same grid's land. OutSupply is the
+	 *  finest grid's downhill snow delivery, 0..1, faded with its coverage. */
+	double HeightAt(const FVector& Dir, double MinWavelengthCm, double& OutCover, double& OutGround, double AboutCm = 0.0, double* OutSupply = nullptr) const;
 
 	/** Shaped: whether the tiles of the grid that gives the land at a unit direction, as fine as MinWavelengthCm asks, are made
 	 *  there, 0..1 (1 where no grid is read at that, and for the other kind): under 1, HeightAt on the game thread stands in
@@ -184,7 +185,7 @@ public:
 
 	/** Asks for the tiles within RadiusCm of a unit direction (planet-local) to be made, the nearest first, on pool threads,
 	 *  no more than MaxInFlight at once (it returns at once): the ground about the view, ahead of the chunks that need it. */
-	void Prefetch(const FVector& Dir, double RadiusCm, int32 MaxInFlight) const;
+	void Prefetch(const FVector& Dir, double RadiusCm, int32 MaxInFlight, const FVector& ViewForward) const;
 
 	/** How many tiles it holds now, and how many it has made, and in how long (s), all told. */
 	int32 NumTiles() const;
@@ -207,8 +208,8 @@ private:
 	TSharedPtr<FTile, ESPMode::ThreadSafe> MakeShaped(int32 Face, int32 TX, int32 TY) const;
 	/** Makes a slot's tile and puts it out for the samples waiting on it, letting the least lately used go past MaxTiles. */
 	void Fill(const TSharedPtr<FSlot, ESPMode::ThreadSafe>& Slot, int32 Face, int32 TX, int32 TY) const;
-	double At(const FVector& Dir, double MinWavelengthCm, double& OutCover, double& OutGround, double AboutCm = 0.0) const;
-	double FaceAt(int32 Face, double U, double V, double Level, bool bMay, double& OutCover, double& OutGround) const;
+	double At(const FVector& Dir, double MinWavelengthCm, double& OutCover, double& OutGround, double AboutCm = 0.0, double* OutSupply = nullptr) const;
+	double FaceAt(int32 Face, double U, double V, double Level, bool bMay, double& OutCover, double& OutGround, double* OutSupply) const;
 
 	FLandDetailTiles(const FPlanetTerrainParams& World, int32 ChunkSteps, EKind Kind, int32 Grid, const TSharedPtr<const FLandValleys, ESPMode::ThreadSafe>& Shared);
 	FPlanetTerrainParams World;
@@ -234,6 +235,8 @@ private:
 	mutable TMap<uint64, TSharedPtr<FSlot, ESPMode::ThreadSafe>> Slots;
 	mutable std::atomic<int32> Made{ 0 };
 	mutable std::atomic<int64> MadeMicros{ 0 };
+	mutable std::atomic<int64> ShapeMicros{ 0 }, SnowMicros{ 0 }, QueueMicros{ 0 }, WaitMicros{ 0 };
+	mutable std::atomic<int32> Speculative{ 0 };
 	mutable std::atomic<int32> Prefetching{ 0 };
 };
 

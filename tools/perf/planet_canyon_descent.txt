@@ -1,0 +1,28 @@
+wait 4
+exec showhud
+exec DisableAllScreenMessages
+exec csvprofile start
+wait 1
+spawnplanet desert seed 5 day 24 storms none
+wait 12
+camera chase
+clock 1
+terrain goto dir:0.31932700,0.94461300,-0.07567600 400000 sun
+wait 9
+terrain goto dir:0.31932700,0.94461300,-0.07567600 6200 across
+camera orbit -19 -38 2
+wait 4
+waitterrain 320
+wait 2
+perf begin CanyonDescent
+camera orbit 24 -17 16
+terrain glide dir:0.318472,0.944901,-0.075746 240 along 16
+waitglide
+perf end
+waitterrain 260
+exec shot
+wait 2
+exec csvprofile stop
+perf report OUTPUT/report.json
+wait 3
+quit

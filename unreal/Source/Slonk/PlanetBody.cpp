@@ -1,5 +1,7 @@
 #include "PlanetBody.h"
 #include "Fog.h"
+#include "PlanetPostProcess.h"
+#include "Misc/QueuedThreadPool.h"
 #include "Misc/PackageName.h"
 #include "Components/PostProcessComponent.h"
 #include "PlanetTerrainComponent.h"
@@ -1263,9 +1265,8 @@ void APlanetBody::ApplyMaterials()
 		UMaterialInterface* Flash = GiantFlashMapMaterial.LoadSynchronous();
 		if (Decks && Map && Flash)
 		{
-			// (Its shaders made now if they are not yet, so the cloud layer never draws a fallback for it: the renderer's
-			// cloud passes assert on a material that is not a volume one.)
-			Decks->EnsureIsComplete();
+			// Queue the entire set together. UsesGiantDecks guards the volume and its map draws.
+			for (UMaterialInterface* Pass : { Decks, Map, Flash }) { UPlanetPostProcess::Prepare(*Pass, GetWorld()); }
 			GiantDecksMID = UMaterialInstanceDynamic::Create(Decks, this);
 			GiantDeckMapMID = UMaterialInstanceDynamic::Create(Map, this);
 			GiantFlashMapMID = UMaterialInstanceDynamic::Create(Flash, this);
@@ -1289,8 +1290,7 @@ void APlanetBody::ApplyMaterials()
 		}
 		if (Layer && Map && Flash)
 		{
-			// (As a giant's decks: its shaders made now, so the cloud layer never draws a fallback for it.)
-			Layer->EnsureIsComplete();
+			for (UMaterialInterface* Pass : { Layer, Map, Flash }) { UPlanetPostProcess::Prepare(*Pass, GetWorld()); }
 			WorldCloudsMID = UMaterialInstanceDynamic::Create(Layer, this);
 			WorldCloudMapMID = UMaterialInstanceDynamic::Create(Map, this);
 			// (The same material drawn a second time for the detail map, Pass 1, from an instance of its own.)
@@ -1298,7 +1298,10 @@ void APlanetBody::ApplyMaterials()
 			WorldDetailMapMID->SetScalarParameterValue(TEXT("CloudMapPass"), 1.f);
 			WorldFlashMapMID = UMaterialInstanceDynamic::Create(Flash, this);
 			// (The clouds' organisation's map, if its material is there: the layer is drawn without it otherwise.)
-			if (UMaterialInterface* Org = WorldOrgMapMaterial.LoadSynchronous()) { WorldOrgMapMID = UMaterialInstanceDynamic::Create(Org, this); }
+			if (UMaterialInterface* Org = WorldOrgMapMaterial.LoadSynchronous()) {
+				UPlanetPostProcess::Prepare(*Org, GetWorld());
+				WorldOrgMapMID = UMaterialInstanceDynamic::Create(Org, this);
+			}
 			else { UE_LOG(LogTemp, Warning, TEXT("%s: no world clouds organisation material (%s): the clouds in depth drawn without it"), *GetDisplayName(), *WorldOrgMapMaterial.ToString()); }
 		}
 		else
@@ -2107,14 +2110,16 @@ TArray<UMaterialInstanceDynamic*> APlanetBody::GiantMIDs() const
 bool APlanetBody::UsesGiantDecks() const
 {
 	// (With its map: the face is worn before it, but the decks are drawn only near, long after it is made.)
-	return UsesGiantFace() && WeatherMap && GiantDecksMID && GiantDeckMapMID && GiantFlashMapMID && CVarGiantDecks.GetValueOnGameThread() != 0;
+	return UsesGiantFace() && WeatherMap && GiantDecksMID && GiantDeckMapMID && GiantFlashMapMID && CVarGiantDecks.GetValueOnGameThread() != 0
+		&& UPlanetPostProcess::Prepare(*GiantDecksMID, GetWorld()) && UPlanetPostProcess::Prepare(*GiantDeckMapMID, GetWorld())
+		&& UPlanetPostProcess::Prepare(*GiantFlashMapMID, GetWorld());
 }
 
 UMaterialInterface* APlanetBody::GetGiantDecksMaterial() const
 {
 	if (!UsesGiantDecks()) { return nullptr; }
 	// Only a volume material used with the cloud layer (else the renderer falls back to the default surface material,
-	// and asserts on it); its shaders made when its instance was (UMaterialInterface::EnsureIsComplete).
+	// and asserts on it). UsesGiantDecks checks shader readiness before returning this instance.
 	const UMaterial* Base = GiantDecksMID->GetMaterial();
 	if (!Base || Base->MaterialDomain != MD_Volume || !Base->GetUsageByFlag(MATUSAGE_VolumetricCloud))
 	{
@@ -2806,7 +2811,9 @@ bool APlanetBody::UsesWorldClouds() const
 {
 	// (Once the flow map is in: the shell lays its clouds out along the wind from then, and the layer follows it.)
 	return !IsGiant() && Style.bClouds && Style.CloudThicknessKm > 0.f && WeatherMap && WeatherFlowMap && CloudMID
-		&& WorldCloudsMID && WorldCloudMapMID && WorldDetailMapMID && WorldFlashMapMID && CVarCloudsOurs.GetValueOnGameThread() != 0;
+		&& WorldCloudsMID && WorldCloudMapMID && WorldDetailMapMID && WorldFlashMapMID && CVarCloudsOurs.GetValueOnGameThread() != 0
+		&& UPlanetPostProcess::Prepare(*WorldCloudsMID, GetWorld()) && UPlanetPostProcess::Prepare(*WorldCloudMapMID, GetWorld())
+		&& UPlanetPostProcess::Prepare(*WorldFlashMapMID, GetWorld()) && (!WorldOrgMapMID || UPlanetPostProcess::Prepare(*WorldOrgMapMID, GetWorld()));
 }
 
 bool APlanetBody::HasWorldClouds() const
@@ -2976,6 +2983,7 @@ void APlanetBody::UpdateWorldClouds()
 	bool bMade = false;
 	if (!WorldCloudMap || WorldCloudMap->SizeX != Size)
 	{
+		if (!WorldCloudMap) { UE_LOG(LogTemp, Log, TEXT("%s: cloud layer shaders ready, drawing first maps"), *GetDisplayName()); }
 		WorldCloudMap = MakeCloudMapTarget(this, Size, RTF_RGBA16f, FLinearColor::Black);
 		WorldCloudsMID->SetTextureParameterValue(TEXT("CloudMap"), WorldCloudMap);
 		bMade = true;
@@ -3321,26 +3329,14 @@ UMaterialInterface* APlanetBody::GetCloudShadowLF(float Strength, float OpticalD
 	return CloudShadowLFMID;
 }
 
-// A flash pass's instance of the material Name (in /Game/Slonk/Materials) and its own post-process, unbound: over the whole
-// view while this world's clouds are drawn, off until it is fed. False (and Missing set, so it is not looked for again)
-// if the material is not there: the clouds then draw their own flashes.
-static bool MakeFlashPP(APlanetBody* Owner, const TCHAR* Name, const TCHAR* Whose, TObjectPtr<UMaterialInstanceDynamic>& MID,
+// Until the post-process is ready, the cloud material draws its own flashes.
+static bool MakeFlashPP(APlanetBody* Owner, UPlanetPostProcess::EPass Pass, TObjectPtr<UMaterialInstanceDynamic>& MID,
 	TObjectPtr<UPostProcessComponent>& PP, bool& bMissing)
 {
 	if (MID && PP) { return true; }
 	if (bMissing) { return false; }
-	const FString Package = FString::Printf(TEXT("/Game/Slonk/Materials/%s"), Name);
-	UMaterialInterface* Mat = FPackageName::DoesPackageExist(Package) ? LoadObject<UMaterialInterface>(nullptr, *FString::Printf(TEXT("%s.%s"), *Package, Name)) : nullptr;
-	if (!Mat)
-	{
-		bMissing = true;
-		UE_LOG(LogTemp, Log, TEXT("%s: %s not usable: %s draw their own flashes"), *Owner->GetDisplayName(), Name, Whose);
-		return false;
-	}
-	// An unbound flash pass can be visible as soon as the planet loads, even
-	// inside the ship. Prepare it before registration to avoid a frame of the
-	// default post-process material on the first lightning update.
-	Mat->EnsureIsComplete();
+	UMaterialInterface* Mat = UPlanetPostProcess::Ready(Owner->GetWorld(), Pass, bMissing);
+	if (!Mat) { return false; }
 	MID = UMaterialInstanceDynamic::Create(Mat, Owner);
 	PP = NewObject<UPostProcessComponent>(Owner, NAME_None, RF_Transient);
 	PP->bUnbound = true;
@@ -3354,12 +3350,12 @@ static bool MakeFlashPP(APlanetBody* Owner, const TCHAR* Name, const TCHAR* Whos
 
 bool APlanetBody::EnsureWorldFlashPP()
 {
-	return MakeFlashPP(this, TEXT("M_PP_CloudFlash"), TEXT("the clouds in depth"), WorldFlashPPMID, WorldFlashPP, bWorldFlashPPMissing);
+	return MakeFlashPP(this, UPlanetPostProcess::EPass::CloudFlash, WorldFlashPPMID, WorldFlashPP, bWorldFlashPPMissing);
 }
 
 bool APlanetBody::EnsureGiantFlashPP()
 {
-	return MakeFlashPP(this, TEXT("M_PP_GiantFlash"), TEXT("the giant's decks"), GiantFlashPPMID, GiantFlashPP, bGiantFlashPPMissing);
+	return MakeFlashPP(this, UPlanetPostProcess::EPass::GiantFlash, GiantFlashPPMID, GiantFlashPP, bGiantFlashPPMissing);
 }
 
 bool APlanetBody::UsesGiantFace() const
@@ -3933,7 +3929,9 @@ void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
 		CityFuture = TFuture<void>();
 		if (CityPending.IsValid() && CityPending->Generation == CityGeneration)
 		{
-			if (BuildingSets.Num() == 0)
+			// An empty survey still updates the paving mask below. Defer the
+			// material load and both component sets until a town actually appears.
+			if (BuildingSets.IsEmpty() && !CityPending->Towns.IsEmpty())
 			{
 				if (UMaterialInterface* Mat = SlonkMaterials::LoadOrFallback(BuildingMaterial, TEXT("Building"), false))
 				{
@@ -4538,6 +4536,7 @@ void APlanetBody::UpdateLandModel()
 			LandFuture = TFuture<void>();
 			if (LandPending.IsValid() && LandPending->IsValid() && LandPending->bAnyDelta)
 			{
+				const double AdoptStart = FPlatformTime::Seconds();
 				LandModel = LandPending;
 				const FLandTook& T = LandTook.IsValid() ? *LandTook : FLandTook();
 				if (T.bFromDisk)
@@ -4552,6 +4551,10 @@ void APlanetBody::UpdateLandModel()
 				if (bTerrainActive) { EnsureTerrain(); }
 				ClearCities();
 				if (WeatherSpec.bTerrain) { WeatherSpec.Terrain = MakeTerrainParams(); WeatherSpec.Ground.Reset(); }
+				const double AdoptMs = (FPlatformTime::Seconds() - AdoptStart) * 1000.0;
+				SlonkPerf::Sample(TEXT("Terrain.AdoptLand.ms"), AdoptMs);
+				UE_LOG(LogTemp, Log, TEXT("%s: adopted %s land in %.2f ms (%s)"), *GetDisplayName(),
+					T.bFromDisk ? TEXT("cached") : TEXT("generated"), AdoptMs, T.bOnWorker ? TEXT("worker") : TEXT("synchronous"));
 			}
 			LandPending.Reset();
 		}
@@ -4594,6 +4597,7 @@ void APlanetBody::UpdateLandModel()
 	auto Make = [Job, Took, P, N, KeepBytes]()
 	{
 		const double T0 = FPlatformTime::Seconds();
+		Took->bOnWorker = !IsInGameThread();
 		// Kept on the disk from a visit before: read back, the same model as made.
 		const uint64 Fp = SlonkLand::Fingerprint(P, N);
 		if (KeepBytes > 0 && SlonkLand::LoadCached(Fp, *Job))
@@ -4630,30 +4634,14 @@ void APlanetBody::UpdateLandModel()
 		UpdateLandModel();
 		return;
 	}
-	LandFuture = Async(EAsyncExecution::ThreadPool, MoveTemp(Make));
-}
-
-void APlanetBody::ReadLandFromDisk()
-{
-	if (bLandRequested || LandFuture.IsValid() || CVarLandErosion.GetValueOnGameThread() == 0 || CVarLandCacheMB.GetValueOnGameThread() <= 0) { return; }
-	UWorld* World = GetWorld();
-	APlayerController* PC = World && World->IsGameWorld() ? World->GetFirstPlayerController() : nullptr;
-	if (!PC) { return; }
-	FVector ViewLoc; FRotator ViewRot;
-	PC->GetPlayerViewPoint(ViewLoc, ViewRot);
-	if (FVector::Dist(ViewLoc, GetActorLocation()) > 60.0 * GetRadiusCm()) { return; }
-	FPlanetTerrainParams P = MakeTerrainParams();
-	P.Land.Reset();
-	if (!SlonkLand::Wears(P)) { return; }
-	const int32 N = FMath::Clamp(CVarLandCells.GetValueOnGameThread(), 64, 1024);
-	const double T0 = FPlatformTime::Seconds();
-	TSharedRef<FLandModel, ESPMode::ThreadSafe> L = MakeShared<FLandModel, ESPMode::ThreadSafe>();
-	if (!SlonkLand::LoadCached(SlonkLand::Fingerprint(P, N), *L) || !L->bAnyDelta) { return; }
-	LandModel = L;
-	P.Detail.Reset();
-	LandFor = P;
-	bLandRequested = true;
-	UE_LOG(LogTemp, Log, TEXT("%s: its worn land (6 x %d x %d cells) read from the disk in %.2f s, before its first chunks"), *GetDisplayName(), N, N, FPlatformTime::Seconds() - T0);
+	// In a packaged game GThreadPool uses the low-level task scheduler.
+	// Keep the long serial flood and erosion work off the workers used by
+	// visibility and render tasks. Unreal owns and drains the bounded pool.
+	if (GBackgroundPriorityThreadPool)
+	{
+		LandFuture = AsyncPool(*GBackgroundPriorityThreadPool, MoveTemp(Make));
+	}
+	else { LandFuture = Async(EAsyncExecution::ThreadPool, MoveTemp(Make)); }
 }
 
 void APlanetBody::UpdateLiquids()
@@ -4770,9 +4758,7 @@ void APlanetBody::EnsureTerrain()
 		Springs = NewObject<UPlanetSpringsComponent>(this, TEXT("Springs"));
 		Springs->RegisterComponent();
 	}
-	// A world near the player whose worn land is kept on the disk has it read now, before its first chunks are built, so
-	// they are built worn: nothing to swap a moment later, and nothing held while the view stands on its ground.
-	if (!bTerrainActive) { ReadLandFromDisk(); }
+	const bool bFirstActivation = !bTerrainActive;
 	FPlanetTerrainParams P = MakeTerrainParams();
 	// A land model made for the land as it was is let go of once the world's land is not that (its kind or genome changed
 	// for a debug view): made again on the next approach.
@@ -4793,12 +4779,17 @@ void APlanetBody::EnsureTerrain()
 	{
 		TerrainParams = P;
 		UMaterialInterface* Mat = SlonkMaterials::LoadOrFallback(TerrainMaterial, TEXT("PlanetTerrain"), true);
-		Terrain->Configure(P, Mat);
+		const bool bReplacingGround = !bFirstActivation && !Terrain->GetParams().Land.IsValid() && P.Land.IsValid();
+		Terrain->Configure(P, Mat, bReplacingGround);
 	}
 	bTerrainActive = true;
 	Terrain->SetTerrainVisible(true);
 	ApplyTerrainMaterialParams();
 	ConfigureFauna();
+
+	// Start the existing read-or-build job as soon as a nearby world activates. Its result
+	// is consumed on a subsequent LOD tick. Leave synchronous capture mode on its usual tick.
+	if (bFirstActivation && CVarLandSync.GetValueOnGameThread() == 0) { UpdateLandModel(); }
 }
 
 void APlanetBody::ConfigureFauna()
@@ -5245,6 +5236,7 @@ void APlanetBody::TickView(float DeltaTime)
 	// glow they take).
 	else if (!bBeyondHorizon)
 	{
+		FSlonkScopeTimer MapTimer(TEXT("UpdateWorldClouds"));
 		UpdateWorldClouds();
 	}
 }

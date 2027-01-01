@@ -38,7 +38,19 @@ float3 p = LP * sz + Seed * float3(371.0, 113.0, 257.0);
 // The mesh normal in that scaled frame: the inverse transpose of a diagonal scale.
 float3 n = normalize(LN / sz);
 float3 w = pow(abs(n), 4.0); w /= (w.x + w.y + w.z);
-const float tile = 220.0;
+// Layer is a bed index on canyon walls. Else negative codes identify the surface finish.
+float impactR = 1.0 - step(0.5, abs(Layer + 2.0));
+float basaltR = 1.0 - step(0.5, abs(Layer + 3.0));
+float iceR = 1.0 - step(0.5, abs(Layer + 4.0));
+float washR = 1.0 - step(0.5, abs(Layer + 5.0));
+float bedsR = max(step(0.0, Layer), 1.0 - step(0.5, abs(Layer + 6.0)));
+// Break up the long straight seams of a cliff sample on detached blocks.
+// Keep the relief in physical units and reduce vein width on small chips.
+float span = max(sz.x, max(sz.y, sz.z));
+float tile = lerp(28.0, 148.0, smoothstep(0.0, 1.55, span)) * (0.81 + 0.38 * Seed);
+tile *= 1.0 - 0.42 * impactR - 0.22 * basaltR;
+float3 phaseR = p.yzx * (11.0 / tile) + Seed * 23.0;
+p += tile * (0.027 * sin(phaseR + 0.7 * sin(phaseR.zxy * 2.34)) + 0.007 * sin(phaseR.zxy * 4.3));
 float2 uvX = p.zy / tile, uvY = p.xz / tile, uvZ = p.xy / tile;
 float4 cX = Texture2DSample(CliffBC, CliffBCSampler, uvX), cY = Texture2DSample(CliffBC, CliffBCSampler, uvY), cZ = Texture2DSample(CliffBC, CliffBCSampler, uvZ);
 float4 nX = Texture2DSample(CliffNR, CliffNRSampler, uvX), nY = Texture2DSample(CliffNR, CliffNRSampler, uvY), nZ = Texture2DSample(CliffNR, CliffNRSampler, uvZ);
@@ -54,23 +66,41 @@ tZ = float3(tZ.xy + n.xy, abs(tZ.z) * n.z);
 float3 nl = normalize(tX.zyx * w.x + tY.xzy * w.y + tZ.xyz * w.z);
 // The texture only modulates: the tint carries the colour, the set's own mean (its last mip) divided out.
 float3 mean = max(Texture2DSampleLevel(CliffBC, CliffBCSampler, float2(0.5, 0.5), 11.0).rgb, 0.02);
-float3 detail = lerp(1.0, min(bc / mean, 1.6), 0.8);
+float3 detail = clamp(bc / mean, 0.46, 1.60);
+float3 grit = Texture2DSample(CliffBC, CliffBCSampler, uvX.yx * 4.7 + Seed).rgb * w.x
+            + Texture2DSample(CliffBC, CliffBCSampler, uvY.yx * 4.7 + Seed).rgb * w.y
+            + Texture2DSample(CliffBC, CliffBCSampler, uvZ.yx * 4.7 + Seed).rgb * w.z;
+detail = lerp(detail, clamp(grit / mean, 0.42, 1.75), 0.48 + 0.28 * impactR + 0.20 * basaltR);
+detail = lerp(detail, 1.0, 0.44 * washR + 0.47 * iceR + 0.18 * impactR);
+detail *= 1.0 - 0.34 * basaltR * smoothstep(0.15, 0.58, 1.0 - nr.b);
+float stratum = (p.z + 0.095 * p.x + 0.043 * p.y) * (0.24 + Seed * 0.14);
+float bandR = (1.0 - smoothstep(0.38, 1.4, fwidth(stratum))) * (1.0 - abs(n.z));
+detail *= 1.0 + 0.16 * bedsR * bandR * sin(stratum + 1.4 * sin(stratum * 0.34));
+float foot = smoothstep(-36.0, 5.0, LP.z);
+detail *= lerp(0.72, 1.0, foot);
 float3 col = Tint;
 // A rock off a canyon wall is a piece of a bed above it, coloured as the terrain material colours that bed.
 if (Layer >= 0.0 && OnWall > 0.0)
 {
-    float lh = frac(sin(Layer * 12.9898 + 1.7) * 43758.5453);
-    float3 bed = lh < 0.3 ? float3(0.74, 0.66, 0.54) : (lh < 0.6 ? float3(0.60, 0.33, 0.22) : (lh < 0.82 ? float3(0.58, 0.44, 0.36) : float3(0.40, 0.38, 0.33)));
-    bed *= 0.9 + 0.2 * frac(sin(Layer * 7.31 + 3.1) * 23758.5453);
-    col = lerp(col, bed * 0.8 * (0.82 + 0.3 * frac(Seed * 7.77)), OnWall);
+    // Same eight mineral tones as terrain_material.py, independent of
+    // platform differences in sin() at high multipliers.
+    float lh = frac((Layer * (Layer * 47.0 + 83.0) + 37.0) / 251.0);
+    float3 bed = lerp(float3(0.63, 0.52, 0.40), float3(0.47, 0.255, 0.16), smoothstep(0.14, 0.68, lh));
+    bed = lerp(bed, float3(0.35, 0.315, 0.29), smoothstep(0.58, 0.95, lh));
+    col = lerp(col, bed * (0.71 + 0.24 * frac(Seed * 7.77)), OnWall);
 }
-col *= detail;
+// The underside gathers fines. Interrupt the contact with the sampled
+// rock grain so separate blocks do not share a horizontal tide mark.
+float depositR = bedsR * (1.0 - smoothstep(-34.0, 3.0, LP.z + 17.0 * (detail.r - 1.0)));
+col = lerp(col, Tint, depositR * 0.74);
+col *= lerp(detail, 0.46 + 0.54 * detail, depositR);
 // Snow lies on the faces that look up (the rock's z is near the ground's up), patchy with the texture.
 float snow = Snow * smoothstep(0.35, 0.75, n.z + 0.15 * (bc.r / mean.r - 1.0));
 col = lerp(col, IceColor, snow);
 // Out in the scaled frame divided by the scale, for the Instance to World transform that follows to undo.
-Nrm = lerp(nl, n, snow * 0.7) / sz;
-Rough = lerp(nr.a, 0.55, snow);
+Nrm = normalize(lerp(nl, n, saturate(0.48 + snow * 0.44 + 0.33 * washR + 0.29 * iceR - 0.25 * basaltR))) / sz;
+Rough = lerp(clamp(nr.a + 0.045 * Seed + 0.12 * depositR, 0.53, 0.96), 0.55, snow);
+Rough = lerp(Rough, 0.36, 0.92 * iceR + 0.46 * washR);
 AO = lerp(nr.b, 1.0, snow * 0.5);
 return col;
 """

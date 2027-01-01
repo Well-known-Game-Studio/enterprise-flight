@@ -1,11 +1,16 @@
 #include "SlonkGameMode.h"
+#include "Misc/App.h"
 #include "StarSystem.h"
 #include "Exploration.h"
 #include "Frontier.h"
 #include "Kismet/GameplayStatics.h"
 #include "StarshipPawn.h"
 #include "SlonkTiming.h"
+#include "SlonkPerf.h"
+#include "DynamicRHI.h"
+#include "RenderTimer.h"
 
+#include "Camera/CameraActor.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/SkyLight.h"
 #include "Components/SkyLightComponent.h"
@@ -52,6 +57,8 @@ static TAutoConsoleVariable<float> CVarGiantDeckSamples(TEXT("slonk.Giant.DeckSa
 	TEXT("Among a giant's decks with the sun 30 degrees up or more, the cloud layer's ViewSampleCountScale (of the renderer's 96 samples a ray; as 1/sin of the sun's height under that, up to 2.5 times from some 11.5 degrees down, eased back out between 3 and 9 degrees under the horizon; 0.3 from 300 km up as for any world)"));
 // Under and among a world's clouds a ray low in the sky runs a hundred km and more through their layer, its samples km apart:
 // a small cloud there was hit by one ray and missed by the next, and stood as a patch of dots. More of them there.
+static TAutoConsoleVariable<float> CVarCloudTargetMs(TEXT("slonk.Clouds.TargetGpuMs"), 33.3f,
+	TEXT("GPU frame time target in ms for adaptive low cloud samples. 0 keeps the authored counts."));
 static TAutoConsoleVariable<float> CVarCloudsLowSamples(TEXT("slonk.Clouds.LowSamples"), 3.f,
 	TEXT("Under and among a world's clouds in depth, the cloud layer's ViewSampleCountScale (of the renderer's 96 samples a ray), eased to 0.6 over the 20 km above them"));
 // The renderer smooths what is left over some frames, each taking its samples at other places. A view flying through the clouds
@@ -455,6 +462,9 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			AtmospherePlanet->SetCloudShellFade(1.f);
 		}
 		AtmospherePlanet = Best;
+		CloudBudget = {};
+		CloudViewFast = 0.f;
+		CloudViewOf.Reset();
 		UE_LOG(LogTemp, Log, TEXT("Sky atmosphere: %s"), Best ? *FString::Printf(TEXT("%s's (%.0f km), from %.1f of its radii off its centre"), *Best->GetDisplayName(), Best->RadiusKm, BestRadii) : TEXT("none"));
 		// (Not in the last world's deck any more: the new one's is read below.)
 		bSunHiddenInDeck = false;
@@ -559,7 +569,8 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 		VolumetricCloud->SetLayerBottomAltitude(CloudLayerBottomKm);
 		VolumetricCloud->SetLayerHeight(CloudLayerHeightKm);
 		VolumetricCloud->SetbUsePerSampleAtmosphericLightTransmittance(true);
-		VolumetricCloud->SetViewSampleCountScale(0.6f);
+		CloudViewSamples = 0.6f;
+		VolumetricCloud->SetViewSampleCountScale(CloudViewSamples);
 		VolumetricCloud->SetShadowViewSampleCountScale(0.5f);
 		VolumetricCloud->SetVisibility(false);
 		VolumetricCloud->RegisterComponent();
@@ -995,15 +1006,20 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			// degrees under the horizon (switched there in a frame, a ship hovering at it set the layer's count to and fro);
 			// and only among the decks, eased out over them as they are (from higher up it was not seen, nor measured): at 0.6
 			// some 0.55 ms at 60 km, at 1.5 some 1.25.)
-			float Near = 0.6f;
+			float Near = 0.6f, AuthoredNear = 0.6f;
 			if (WorldClouds)
 			{
 				const float TopKm = VolumetricCloud->LayerBottomAltitude + VolumetricCloud->LayerHeight;
 				// (Not over a deck world's deck, whose top has no small clouds to miss, nor in the haze on it.)
 				const float NoSmall = FMath::Max(FMath::SmoothStep(TopKm, TopKm + 20.f, (float)AltitudeKm), FMath::SmoothStep(0.8f, 1.f, S.CloudDeck));
 				float Low = CVarCloudsLowSamples.GetValueOnGameThread();
-				Low = FMath::Lerp(Low, FMath::Max(CVarCloudsAmongSamples.GetValueOnGameThread(), Low), AtmospherePlanet->WorldCloudsAmong(AltitudeKm));
-				Near = FMath::Lerp(FMath::Max(FMath::Lerp(Low, FMath::Max(CVarCloudsFastSamples.GetValueOnGameThread(), Low), FastThroughClouds(ViewLoc)), 0.05f), 0.6f, NoSmall);
+				const float Among = AtmospherePlanet->WorldCloudsAmong(AltitudeKm);
+				const float Fast = FastThroughClouds(ViewLoc);
+				Low = FMath::Lerp(Low, FMath::Max(CVarCloudsAmongSamples.GetValueOnGameThread(), Low), Among);
+				const float Authored = FMath::Max(FMath::Lerp(Low, FMath::Max(CVarCloudsFastSamples.GetValueOnGameThread(), Low), Fast), 0.05f);
+				CloudBudget.Update(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles(0)), FApp::GetDeltaTime(), CVarCloudTargetMs.GetValueOnGameThread());
+				Near = FMath::Lerp(CloudBudget.ViewSamples(Authored, Among, Fast), 0.6f, NoSmall);
+				AuthoredNear = FMath::Lerp(Authored, 0.6f, NoSmall);
 			}
 			if (Decks)
 			{
@@ -1018,6 +1034,11 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			{
 				CloudViewSamples = Samples;
 				VolumetricCloud->SetViewSampleCountScale(Samples);
+			}
+			if (WorldClouds && SlonkPerf::IsRecording())
+			{
+				SlonkPerf::Sample(TEXT("Cloud.AuthoredScale"), FMath::Lerp(FMath::Lerp(AuthoredNear, 0.3f, High), DeckSamples, DeckInside));
+				SlonkPerf::Sample(TEXT("Cloud.ViewScale"), CloudViewSamples);
 			}
 			const float CaptureSamples = FMath::Lerp(1.f, FMath::Min(DeckSamples / 0.6f, 1.f), DeckInside);
 			if (!FMath::IsNearlyEqual(CaptureSamples, CloudCaptureSamples, 0.02f))
@@ -1346,11 +1367,13 @@ void ASlonkGameMode::UpdateStarLighting()
 		{
 			// Casters beyond the dynamic shadow distance are culled; the level's 200 m is inside the chase camera's
 			// distance to the hull. On foot the range shrinks so the cascades can resolve a person (see the header).
-			const bool bOnFoot = Pawn->IsA<APersonPawn>();
 			const AStarshipPawn* Craft = Cast<AStarshipPawn>(Pawn);
+			// Ground and wildlife watch share a surface camera while the ship stays possessed.
+			const bool bSurfaceWatch = Craft && Craft->FaunaWatchCamera && PC->GetViewTarget() == Craft->FaunaWatchCamera.Get();
+			const bool bGroundView = Pawn->IsA<APersonPawn>() || bSurfaceWatch;
 			const bool bShuttle = Craft && Craft->IsShuttle();
-			const float WantedDistance = bOnFoot ? OnFootShadowDistanceCm : (bShuttle ? ShuttleShadowDistanceCm : SunShadowDistanceCm);
-			const int32 WantedFar = bOnFoot || bShuttle ? OnFootFarCascades : 0;
+			const float WantedDistance = bGroundView ? OnFootShadowDistanceCm : (bShuttle ? ShuttleShadowDistanceCm : SunShadowDistanceCm);
+			const int32 WantedFar = bGroundView || bShuttle ? OnFootFarCascades : 0;
 			if (!FMath::IsNearlyEqual(LightComp->DynamicShadowDistanceMovableLight, WantedDistance)
 				|| LightComp->FarShadowCascadeCount != WantedFar || !FMath::IsNearlyEqual(LightComp->FarShadowDistance, SunShadowDistanceCm))
 			{

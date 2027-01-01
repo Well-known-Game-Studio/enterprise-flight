@@ -2,8 +2,11 @@
 // models kept on the disk are made for the field as it is.)
 
 #include "PlanetTerrain.h"
+#include "AlpineTerrain.h"
+#include "WorldGenome.h"
 #include "IcePlumes.h"
 #include "LandModel.h"
+#include "SurfaceGeology.h"
 #include "LandDetail.h"
 #include "HAL/IConsoleManager.h"
 
@@ -897,6 +900,9 @@ namespace SlonkTerrain
 	static FAutoConsoleVariableRef CVarMountainGullies(TEXT("slonk.Terrain.Gullies"), GMountainGullies,
 		TEXT("1: the mountain ranges worn into gullies running down their slopes (the default); 0: their ridges alone, with nothing finer on them."), ECVF_Default);
 
+	static TAutoConsoleVariable<float> CVarMountainOutcrops(TEXT("slonk.Terrain.Outcrops"), 1.f,
+		TEXT("Rock ribs and exposed faces on alpine terrain. Set before terrain creation. 0 disables, 1 is normal."));
+
 	double SnowlineCm(const FPlanetTerrainParams& P, const FVector& Dir)
 	{
 		return SnowlineCm(P, Dir, P.SnowlineCm);
@@ -1038,9 +1044,9 @@ namespace SlonkTerrain
 		for (int32 n = 1; n < Num; ++n) { if (Weights[n] > Weights[Heaviest]) { Heaviest = n; } }
 		Out = *Samples[Heaviest];
 		double H = 0.0, G = 0.0, Wc = 0.0, Sh = 0.0, Rs = 0.0;
-		double F[25] = {};
-		float Lo[25], Hi[25];
-		for (int32 f = 0; f < 25; ++f) { Lo[f] = TNumericLimits<float>::Max(); Hi[f] = TNumericLimits<float>::Lowest(); }
+		double F[27] = {};
+		float Lo[27], Hi[27];
+		for (int32 f = 0; f < 27; ++f) { Lo[f] = TNumericLimits<float>::Max(); Hi[f] = TNumericLimits<float>::Lowest(); }
 		float RsLo = TNumericLimits<float>::Max(), RsHi = TNumericLimits<float>::Lowest();
 		FVector Ms = FVector::ZeroVector;
 		for (int32 n = 0; n < Num; ++n)
@@ -1048,9 +1054,9 @@ namespace SlonkTerrain
 			const FPlanetTerrainSample& S = *Samples[n];
 			const double Wt = Weights[n];
 			H += Wt * S.HeightCm; G += Wt * S.GroundCm; Wc += Wt * S.WaterCm; Sh += Wt * S.ShoreCm;
-			const float V[25] = { S.River, S.Rock, S.Wet, S.Canyon, S.Wall, S.Laid, S.CutCm, S.Table, S.Ice, S.Crater, S.Linea, S.Slope, S.Stratum, S.Badland,
-				S.Geo, S.Held, S.Salt, S.Bank, S.Marsh, S.Sheltered, S.Brackish, S.Mountain, S.Lie, S.ShoreW, S.LowerCm };
-			for (int32 f = 0; f < 25; ++f) { F[f] += Wt * V[f]; Lo[f] = FMath::Min(Lo[f], V[f]); Hi[f] = FMath::Max(Hi[f], V[f]); }
+			const float V[27] = { S.River, S.Rock, S.Wet, S.Canyon, S.Wall, S.Laid, S.CutCm, S.Table, S.Ice, S.Crater, S.Linea, S.Slope, S.Stratum, S.Badland,
+				S.Geo, S.Held, S.Salt, S.Bank, S.Marsh, S.Sheltered, S.Brackish, S.Mountain, S.Lie, S.ShoreW, S.LowerCm, S.Glacier, S.IceFlow };
+			for (int32 f = 0; f < 27; ++f) { F[f] += Wt * V[f]; Lo[f] = FMath::Min(Lo[f], V[f]); Hi[f] = FMath::Max(Hi[f], V[f]); }
 			Rs += Wt * S.RiverS; RsLo = FMath::Min(RsLo, S.RiverS); RsHi = FMath::Max(RsHi, S.RiverS);
 			Ms += Wt * FVector(S.MountainSlope);
 		}
@@ -1058,9 +1064,9 @@ namespace SlonkTerrain
 		// (The fields, unlike the heights, kept within what the points about them have: the curve's outer weights are below
 		// nought, and a mask laid between one point that has it and three that have none would fall under 0, or past 1 the
 		// other way.)
-		float* const Dst[25] = { &Out.River, &Out.Rock, &Out.Wet, &Out.Canyon, &Out.Wall, &Out.Laid, &Out.CutCm, &Out.Table, &Out.Ice, &Out.Crater, &Out.Linea,
-			&Out.Slope, &Out.Stratum, &Out.Badland, &Out.Geo, &Out.Held, &Out.Salt, &Out.Bank, &Out.Marsh, &Out.Sheltered, &Out.Brackish, &Out.Mountain, &Out.Lie, &Out.ShoreW, &Out.LowerCm };
-		for (int32 f = 0; f < 25; ++f) { *Dst[f] = FMath::Clamp((float)F[f], Lo[f], Hi[f]); }
+		float* const Dst[27] = { &Out.River, &Out.Rock, &Out.Wet, &Out.Canyon, &Out.Wall, &Out.Laid, &Out.CutCm, &Out.Table, &Out.Ice, &Out.Crater, &Out.Linea,
+			&Out.Slope, &Out.Stratum, &Out.Badland, &Out.Geo, &Out.Held, &Out.Salt, &Out.Bank, &Out.Marsh, &Out.Sheltered, &Out.Brackish, &Out.Mountain, &Out.Lie, &Out.ShoreW, &Out.LowerCm, &Out.Glacier, &Out.IceFlow };
+		for (int32 f = 0; f < 27; ++f) { *Dst[f] = FMath::Clamp((float)F[f], Lo[f], Hi[f]); }
 		// (How far across the nearest river laid between too, which the material reads between the vertices: where every point
 		// has one near (the same one: the caller lays only points whose stems agree), all on the same side of it, and kept
 		// within theirs. Else the heaviest point's: laid across its channel, the river would be drawn where none is.)
@@ -1243,6 +1249,38 @@ namespace SlonkTerrain
 							if (B > Cap) { CapSide = FMath::Lerp(CapSide, Side, SmoothStep(0.0, 0.05, B - Cap)); Cap = B; }
 						}
 					}
+					// A kilometre-high butte can rise several metres per horizontal
+					// metre. Shape the whole cap here, before measuring its slope.
+					// These broad benches survive when the finer beds are filtered out.
+					if (Cap > 0. && Cap < 1. && P.Strata > 0.2f)
+					{
+						const FLedgeTune& Tune = GLedgeTuneHere ? *GLedgeTuneHere : GLedgeTune;
+						const FLinearColor Region = SlonkSurface::Regime(P);
+						const double Layered = Tune.Amount * Tune.Formations * SmoothStep(0.2, 0.65, P.Strata)
+							* (1. - Region.R) * (1. - Region.G) * (1. - Region.B);
+						if (Layered > 0.)
+						{
+							const double Bedding = Fbm(Dir * (R / MesaCellCm * 1.8) + P.Seed * 3.75, 3);
+							const double Split = Fbm(Dir * (R / ButteCellCm * 3.4) + P.Seed * 7.1, 3);
+							// Two scales of retreat. Joints persist across the face,
+							// but recesses widen where adjacent beds have broken away.
+							const double JointCm = FMath::Max(42000., 0.12 * ButteCellCm);
+							const FVector BlockPos = Dir * (R / JointCm) + P.Seed * 1.28;
+							const double Joints = Fbm(BlockPos, 3);
+							const double Alcove = SmoothStep(0.03, 0.46, -Split + 0.62 * Joints);
+							const double Level = Cap + (0.24 * Bedding + 0.27 * Split + 0.12 * Joints
+								- 0.15 * Alcove) * Cap * (1. - Cap);
+							// Weights sum to one, keeping the top and foot fixed. The
+							// soft lower beds retreat further than the hard crown.
+							const double Profile = 0.12 * SmoothStep(0.035, 0.14, Level)
+								+ 0.18 * SmoothStep(0.21, 0.31, Level)
+								+ 0.15 * SmoothStep(0.36, 0.46, Level)
+								+ 0.32 * SmoothStep(0.51, 0.69, Level)
+								+ 0.23 * SmoothStep(0.81, 0.98, Level);
+							const double Exposure = SmoothStep(-0.34, 0.29, Bedding + 0.8 * Split);
+							Cap = FMath::Lerp(Cap, Profile, Layered * (0.39 + 0.49 * Exposure) * (1. - 0.65 * Alcove));
+						}
+					}
 					// The islands' tops are the bare caprock.
 					CapTop = SmoothStep(0.9, 1.0, Cap);
 					// The soft beds bared under the cap near the scarp: badlands, where it is dry enough (the biome below).
@@ -1320,11 +1358,48 @@ namespace SlonkTerrain
 			// parallel ledges.
 			const double Sh1 = FbmN(QW * F * 120.0 + FVector(2.0, 61.0, 17.0), OctavesFor(CellCm / 120.0, MinWavelengthCm, 3), 2.0, 0.5);
 			const double Sh2 = FbmN(QW * F * 250.0 + FVector(43.0, 3.0, 29.0), OctavesFor(CellCm / 250.0, MinWavelengthCm, 3), 2.0, 0.5);
+			const FLedgeTune& CanyonTune = GLedgeTuneHere ? *GLedgeTuneHere : GLedgeTune;
+			const FLinearColor Crust = SlonkSurface::Regime(P);
+			const double Beds = CanyonTune.Amount * CanyonTune.Formations * SmoothStep(0.2, 0.6, P.Strata)
+				* (1. - Crust.R) * (1. - Crust.G) * (1. - Crust.B);
 			auto StairAt = [&](double Tt, float& StratumOut) -> double
 			{
 				const int32 Layers = 8;
 				double Thick[8], Total = 0.0;
 				for (int32 L = 0; L < Layers; ++L) { Thick[L] = 0.5 + ((Hash3(L * 7 + 1, 13, (int64)(P.Seed.X * 10.0)) & 255) / 255.0) * 1.2; Total += Thick[L]; }
+				// Redistribute the horizontal run of each bed, keeping the original
+				// vertical thickness. Shared boundaries avoid a jump when two
+				// independently shifted strata would overlap or leave a gap.
+				if (Beds > 0.)
+				{
+					if (Tt <= 0.) { StratumOut = 0.f; return 0.; }
+					if (Tt >= 1.) { StratumOut = 0.999f; return 1.; }
+					double Span[8], Sum = 0.;
+					const double Bend = 4. * Tt * (1. - Tt);
+					const double Retreat = FMath::Clamp(Tt + Beds * Bend * (0.039 * Sh2 + 0.026 * Flute), 0., 1.);
+					for (int32 L = 0; L < Layers; ++L)
+					{
+						const uint32 Hs = Hash3(5 * L + 7, 43, 63);
+						const double Offset = ((Hs & 255) / 127.5 - 1.) * Sh1 + (((Hs >> 8) & 255) / 127.5 - 1.) * Sh2;
+						Span[L] = Thick[L] * (1. + Beds * FMath::Clamp(1.48 * Offset, -0.65, 0.85));
+						Sum += Span[L];
+					}
+					double From = 0., Below = 0.;
+					for (int32 L = 0; L < Layers; ++L)
+					{
+						if (Retreat * Sum <= From + Span[L] || L == Layers - 1)
+						{
+							const double Fr = FMath::Clamp((Retreat * Sum - From) / Span[L], 0., 1.);
+							const double Hard = StratumHardness(P, (float)L / Layers);
+							const double Break = SmoothStep(-0.18, 0.34, Flute + 0.47 * Sh2 + 0.22 * Sh1);
+							const double Rise = SlonkSurface::BeddedRise(Fr, Hard * P.Strata, Break);
+							StratumOut = (float)((L + Fr) / Layers);
+							return (Below + Thick[L] * Rise) / Total;
+						}
+						Below += Thick[L];
+						From += Span[L];
+					}
+				}
 				double Acc = 0.0, Y = 0.0;
 				for (int32 L = 0; L < Layers; ++L)
 				{
@@ -1604,13 +1679,14 @@ namespace SlonkTerrain
 		// (SoilOn: how far soil can lie on it, below: the same where a sample is too coarse to read that land, or it is not made, or
 		// the far ranges stood bare and turned green at a line some 500 km off; and up to the water, not by how much of it is
 		// ground there, or a rim of bare rock a cell wide stood round every lake in a rainy range.)
+		double SnowDelivery = 0.;
 		double Shaped = 0.0, ShapedGround = 0.0, ShapedCm = 0.0, SoilOn = 0.0;
 		if (P.bSmallValleys && P.Detail.IsValid() && P.Detail->IsShaped() && HeightCm > 0.0 && !P.bAirless)
 		{
 			const double Free = 1.0 - SmoothStep(0.0, 0.3, Tableland);
 			if (Free > 0.0)
 			{
-				ShapedCm = P.Detail->HeightAt(Dir, AskedWavelengthCm, Shaped, ShapedGround);
+				ShapedCm = P.Detail->HeightAt(Dir, AskedWavelengthCm, Shaped, ShapedGround, 0., &SnowDelivery);
 				SoilOn = Free * SmoothStep(0.0, 1000.0, HeightCm);
 				Shaped *= Free;
 			}
@@ -1686,19 +1762,35 @@ namespace SlonkTerrain
 			}
 			if (Change < 0.0 && P.Land.IsValid() && P.Land->HasWater()) { Change = P.Land->LakeHeldCut(Dir, HeightCm, Change); }
 			HeightCm += Change;
+			// Only the runtime detail tiles receive ice. The cached erosion
+			// field has no detail tiles. Height-only probes need the same top.
+			const bool bIce = P.bRained && !P.bAirless && !P.bLava && P.SnowlineCm > 0. &&
+				P.Solvent == static_cast<uint8>(ESolvent::Water) && HeightCm > 4.e4 && AskedWavelengthCm < 8.e4;
+			double Cv = 0.0, Gd = 0.0;
+			const double About = (!bHeightOnly || bIce) ? P.Detail->HeightAt(Dir, AskedWavelengthCm, Cv, Gd, 8.0e4) : 0.;
+			double SideCover = 0.;
+			const double Side = ((!bHeightOnly && !bGroundOnly) || (bIce && Cv > 0.99 && About > ShapedCm))
+				? P.Detail->HeightAt(Dir, AskedWavelengthCm, SideCover, Gd, 1.6e5) : 0.;
+			if (bIce && Cv > 0.99 && About > ShapedCm)
+			{
+				const double Free = Take * (1. - BedW) * (1. - FMath::Clamp(Banks, 0., 1.)) *
+					(1. - SmoothStep(0., 0.12, (double)River)) * (1. - SmoothStep(2.e4, 8.e4, AskedWavelengthCm));
+				const double Trough = SlonkAlpine::ConfinementCm(About - ShapedCm,
+					FMath::Lerp(About, Side, FMath::Clamp(SideCover, 0., 1.)) - ShapedCm);
+				const double IceCm = Free * SlonkAlpine::MovingIceCm(Trough, HeightCm, SnowlineCm(P, Dir), P.Moisture, SnowDelivery);
+				HeightCm += IceCm;
+				Out.Glacier = (float)SmoothStep(120., 5300., IceCm);
+				Out.IceFlow = (float)SnowDelivery;
+			}
 			if (!bHeightOnly)
 			{
-				// (Where it lies in a hollow or on a rib: by how far it stands under or over the land 800 m about it, for the snow.)
-				double Cv = 0.0, Gd = 0.0;
-				const double About = P.Detail->HeightAt(Dir, AskedWavelengthCm, Cv, Gd, 8.0e4);
 				if (Cv > 0.0) { Hollow = FMath::Lerp(Hollow, FMath::Clamp((About - ShapedCm) / 6000.0, -1.0, 1.0), Take); }
 				// (And how it lies in its hillside and in its valley, for the woods: against the land 1.6 km about it and, off the next
 				// grid, 6.4 km, 100 m and 300 m under or over them the most that counts.)
 				if (!bGroundOnly)
 				{
 					double Lies = 0.0;
-					const double Side = P.Detail->HeightAt(Dir, AskedWavelengthCm, Cv, Gd, 1.6e5);
-					if (Cv > 0.0) { Lies += 0.5 * FMath::Clamp((Side - ShapedCm) / 1.0e4, -1.0, 1.0); }
+					if (SideCover > 0.0) { Lies += 0.5 * FMath::Clamp((Side - ShapedCm) / 1.0e4, -1.0, 1.0); }
 					if (const FLandDetailTiles* Wider = P.Detail->GetCoarser())
 					{
 						const double Valley = Wider->HeightAt(Dir, AskedWavelengthCm, Cv, Gd, 6.4e5);
@@ -1706,6 +1798,54 @@ namespace SlonkTerrain
 					}
 					Out.Lie = (float)(FMath::Clamp(Lies, -1.0, 1.0) * Take);
 				}
+			}
+		}
+		// Two scales of jointed rock break up smooth alpine slopes. Sampling
+		// the warped field in planet space keeps ribs continuous across cube
+		// edges. The drainage model samples bSmallValleys=false. Here both
+		// collision queries and mesh samples see the same change before river
+		// channels and lake levels are applied.
+		// Resolved drainage owns the height. Extra noise over it can dam
+		// small channels and cut abrupt steps where floodplains begin.
+		// Derive the exposed rock and wind scour from the solved relief.
+		const double Alpine = Settled * SmoothStep(0.08, 0.33, MtnMask * Mtn)
+			* SmoothStep(0.08, 0.42, static_cast<double>(P.Moisture)) * SmoothStep(0.35, 0.80, HeightCm / FMath::Max(P.SnowlineCm, 2.e5));
+		const double Crest = Alpine * SmoothStep(0.15, 1.0, -Hollow);
+		double Exposure = Crest;
+		if (Shaped < 1.0 && P.bSmallValleys && P.bRained && bGullies && !P.bAirless && !P.bLava &&
+			MtnMask * Mtn > 0.09 && HeightCm > 6.0e4 && MinWavelengthCm < 1.35e5)
+		{
+			const double Strength = FMath::Clamp((double)CVarMountainOutcrops.GetValueOnAnyThread(), 0.0, 1.0);
+			const double Free = (1.0 - FMath::Clamp(Banks, 0.0, 1.0)) * (1.0 - BedW)
+				* (1.0 - SmoothStep(0.0, 0.15, (double)River)) * (1.0 - SmoothStep(0.0, 0.2, Tableland));
+			// Dry crater rims already carry relief. Fade in where enough
+			// moisture is available for alpine weathering.
+			const double Amount = (1.0 - Shaped) * Strength * Free * SmoothStep(0.06, 0.3, static_cast<double>(P.Moisture)) * SmoothStep(0.09, 0.40, MtnMask * Mtn)
+				* SmoothStep(6.0e4, 1.5e5, HeightCm) * SmoothStep(0.0, 3.0e5, P.ReliefCm);
+			if (Amount > 0)
+			{
+				const FVector Joint = Dir * (R / 1.35e5) + P.Seed * 5.7;
+				const double Warp = Noise3(Joint * 0.38 + FVector(3.7, 0.8, 7.1));
+				const FVector Fold = Joint + FVector(0.73, -0.54, 0.29) * Warp;
+				const double Wide = 1.0 - SmoothStep(3.0e4, 1.35e5, MinWavelengthCm);
+				const double Fine = 1.0 - SmoothStep(2.0e4, 5.0e4, MinWavelengthCm);
+				// Round the cusp at a joint so interpolation on the five-metre
+				// structure lattice follows the crest at ground level.
+				auto JointProfile = [](double N)
+				{
+					const double X = FMath::Abs(N);
+					constexpr double Width = 0.04;
+					return X < Width ? 0.5 * (X * X / Width + Width) : X;
+				};
+				const double Rib = JointProfile(Noise3(Fold));
+				const double Jointing = Fine > 0 ? JointProfile(Noise3(Fold * 2.7 + FVector(0.8, 3.5, 4.4))) : 0.0;
+				// Tight crests and wider aprons. Center each band so the mean
+				// height moves little as a coarser chunk refines.
+				const double Relief = Wide * 9500.0 * (0.22 - Rib) + Fine * 3300.0 * (0.22 - Jointing);
+				double Delta = Amount * Relief;
+				if (Delta < 0 && P.Land.IsValid() && P.Land->HasWater()) { Delta = P.Land->LakeHeldCut(Dir, HeightCm, Delta); }
+				HeightCm += Delta;
+				Exposure = FMath::Max(Crest, Amount * Wide * (1.0 - SmoothStep(0.06, 0.38, Rib)));
 			}
 		}
 		// Its lakes and rivers, where the model holds them (FLandModel::WaterAt), as fine as the sample asked: the valleys
@@ -1717,6 +1857,7 @@ namespace SlonkTerrain
 			const double Before = HeightCm;
 			LandWater = P.Land->WaterAt(Dir, AskedWavelengthCm, HeightCm, Settled);
 			HeightCm = LandWater.GroundCm;
+			Out.Glacier *= 1.f - FMath::Clamp(FMath::Max(LandWater.Banks, LandWater.Lake), 0.f, 1.f);
 			// (A delta's plain is its river's sediment, as deep as it raised the ground: over the sea, or a low coast, the
 			// field's rock and walls there are buried under it. The land shaped to it lies at its plain already: over the field's.)
 			Laid = (double)LandWater.Fan * SmoothStep(0.0, 200.0, HeightCm - UnshapedCm);
@@ -2026,7 +2167,7 @@ namespace SlonkTerrain
 		{
 			// (Not on the water: the sea's ice and a lake's by the cold alone, as before.)
 			if (!P.bSmallValleys || MTn.SnowLie <= 0.0 || Out.bWater) { return 0.0; }
-			double Shift = 1.5 * Band * Hollow;
+			double Shift = Band * (1.5 * Hollow + 0.40 * Alpine * FMath::Max(Hollow, 0.0) - 0.75 * Crest);
 			const double Lean = RangeGrad.Size();
 			if (Lean > 1.0e-6)
 			{
@@ -2073,7 +2214,8 @@ namespace SlonkTerrain
 			const double Band = SnowBandCm(Line);
 			Snow = P.bAirless || P.bLava || P.SnowlineCm <= 0.0 ? 0.0 : SmoothStep(Line - Band, Line + 2.0 * Band, Hs + SnowLieCm(Band)) * SnowFall;
 		}
-		Out.Ice = (float)FMath::Clamp(FMath::Max(Polar, Snow) * (P.bLava ? 0.0 : 1.0), 0.0, 1.0);
+		if (Out.bWater) { Out.Glacier = 0.f; }
+		Out.Ice = (float)FMath::Clamp(FMath::Max3(Polar, Snow, (double)Out.Glacier) * (P.bLava ? 0.0 : 1.0), 0.0, 1.0);
 		// (Where the land is shaped by its water, a range is not all rock: soil holds on its slopes and in its valleys as far as it
 		// rains there and up to where the woods give out, and leaves its ribs and crests bare: all of them in drier country, the
 		// sharpest alone where it rains the most (hills there are green over their tops). How steep the ground is as drawn, the
@@ -2088,6 +2230,15 @@ namespace SlonkTerrain
 		// (Where no rain ever carried it off, a range lies under what has been broken from it: bare on its steep walls alone, which
 		// the material sees for itself.)
 		Out.Rock = (float)(FMath::Clamp(FMath::Max(MtnMask * Mtn * (P.bRained ? 2.5 : 0.6) * (1.0 - 0.9 * Soil) + Wall + CraterShade * 0.5, CapTop * 0.6), 0.0, 1.0) * (1.0 - Laid));
+		if (Exposure > 0 && !Out.bWater)
+		{
+			const float BareRib = (float)(Exposure * (1.0 - Soil) * (1.0 - FMath::Clamp((double)Out.Held, 0.0, 1.0)));
+			Out.Rock = FMath::Lerp(Out.Rock, 1.f, BareRib * 0.75f);
+			// Ribs break through partial cover near the snowline. Leave the
+			// continuous snowpack above it and permanent polar ice intact.
+			const float Patchy = 1.f - FMath::SmoothStep(0.55f, 0.95f, Out.Ice);
+			Out.Ice = FMath::Max((float)Polar, Out.Ice * (1.f - 0.46f * BareRib * Patchy));
+		}
 		// (Nothing grows on a salt crust: less as it thickens, and none where it is whole (99 parts in 100 and more), as its
 		// edge fades in.)
 		Out.Wet = (float)(Wet * (1.0 - FMath::Clamp((double)Out.Salt / 0.99, 0.0, 1.0)));
@@ -2137,8 +2288,103 @@ namespace SlonkTerrain
 		return Out;
 	}
 
-	void Refine(const FPlanetTerrainParams& P, const FVector& Dir, double Slope, double MinWavelengthCm, FPlanetTerrainSample& S)
+	// A regional bed crosses multiple cliff faces. Its elevation changes slowly
+	// across the landscape, interrupted by shorter breaks and runoff paths.
+	// Keep its placement signals independent of the mesh's sampling interval.
+	static double FormationRelief(const FPlanetTerrainParams& P, const FVector& Dir, const FVector& Gradient,
+		double Slope, double Wavelength, double Amount, double LedgeHeap, FPlanetTerrainSample& S)
 	{
+		const double Strength = Amount * SmoothStep(0.20, 0.49, P.Strata);
+		if (Strength <= 0. || Wavelength >= 9500. || P.bLava || P.Crust == (uint8)ECrust::Lunar) { return 0.; }
+		const FLinearColor Regime = SlonkSurface::Regime(P);
+		const double Clear = (1. - FMath::Clamp(FMath::Max3((double)S.Laid, (double)S.Held, (double)S.Geo), 0., 1.))
+			* (1. - FMath::Clamp(FMath::Max3((double)S.Bank, (double)S.Salt, (double)S.Marsh), 0., 1.))
+			* (1. - FMath::Clamp(FMath::Max3((double)S.Ice, (double)S.Glacier, (double)S.River), 0., 1.));
+		const double Zone = Strength * Clear * (1. - Regime.B) * (1. - Regime.G) * (1. - Regime.R);
+		if (Zone <= 0.) { return 0.; }
+		const double Scar = FMath::Max3((double)S.Wall, (double)S.Table, (double)S.Badland);
+		const double Shoulder = SmoothStep(0.13, 0.35, Slope);
+		const double Bare = SmoothStep(0.10, 0.67, FMath::Max(Scar, (double)S.Rock) + 0.34 * Shoulder);
+		const double Ridge = Zone * Shoulder * (0.28 + 0.72 * Bare) * (1. - SmoothStep(1.3, 2.7, Slope));
+		// Loose rock also reaches the gentler toe of a tall cap.
+		const double Toe = SmoothStep(0.04, 0.35, S.Wall) * (1. - SmoothStep(0.38, 0.95, Slope));
+		S.Scree = (float)(Zone * FMath::Max(LedgeHeap, Toe));
+		// Break high scarps into offset blocks even where the slope is
+		// too steep to support the regular stack of ledges.
+		const double Sandstone = Zone * Scar * SmoothStep(0.35, 0.86, Slope);
+		if (Ridge + Sandstone < 0.001) { return 0.; }
+
+		const FVector Q = Dir * (P.RadiusCm / 24000.) + P.Seed * 1.89;
+		const double Dip = Fbm(Q * 0.31, 3);
+		const double Joint = Fbm(Q * 3.8 + FVector(5.7, 1.3, 2.6), 3);
+		double Fracture = 0.;
+		if (Sandstone > 0.001)
+		{
+			const double Break = Fbm(Q * 1.37 + FVector(11., 4., 21.), 2);
+			const double Notch = 1. - SmoothStep(0.015, 0.17, FMath::Abs(Joint + 0.31 * Break));
+			const double Block = SmoothStep(-0.11, 0.12, Joint - 0.38 * Break) - 0.5;
+			const double Face = 640. * Block + 610. * Break - 330. * (Notch - 0.21);
+			Fracture = Sandstone * Face * (1. - SmoothStep(240., 3200., Wavelength));
+		}
+		const double Course = 2700. + 480. * FMath::Sin(P.Seed.Y);
+		const double Bed = (S.HeightCm + Dip * 4200. + Joint * 390.) / Course;
+		// Smoothly vary the spacing without changing which beds meet across chunks.
+		const double Phase = Bed + 0.23 * FMath::Sin(1.51 * Bed + P.Seed.Z);
+		const double Index = FMath::FloorToDouble(Phase);
+		const double X = Phase - Index;
+		const double Hardness = 0.56 + 0.44 * FMath::Cos(Index * 4.1 + P.Seed.X);
+		const double Run = SmoothStep(-0.42, 0.22, Fbm(Q * 0.82 + FVector(Index * 1.7, 17., 3.), 2));
+		const double Lintel = Ridge * (0.42 + 0.58 * Hardness) * (0.14 + 0.86 * Run);
+		const double Fault = SmoothStep(-0.33, 0.12, Joint);
+		const double Width = 0.095 + 0.045 * (1. - Hardness);
+		const double Foot = 0.5 - Width;
+		const double Apron = SmoothStep(0.015, Foot, X) * (1. - SmoothStep(Foot, Foot + 0.10, X));
+		const double Lip = SmoothStep(0.5, 0.5 + Width, X) * (1. - SmoothStep(0.5 + Width, 0.92, X));
+
+		// Steer tributaries by the gradient of the larger channel. Use a
+		// normalized tangent in planet space so the network crosses cube edges.
+		double Cut = 0., Channel = 0.;
+		if (P.bRained && !P.bAirless && SlonkLand::Wears(P))
+		{
+			const FVector Lean = Gradient + FVector(S.MountainSlope) * 0.28;
+			const FVector Side = FVector::CrossProduct(Dir, Lean).GetSafeNormal();
+			if (!Side.IsNearlyZero())
+			{
+				double Main, Turn, Branch, SideTurn;
+				// Bend both drainage scales together, then turn the smaller
+				// channels into the larger troughs. Weather only the supplied
+				// side of a ridge and leave dry divides between catchments.
+				const FVector Drain = Q + FVector(Dip, Joint, Dip - Joint) * 0.066;
+				GullyOctave3(Drain * 2.6, Side, 13591, Main, Turn);
+				const FVector Fork = (Side + FVector::CrossProduct(Side, Dir) * (0.63 * Turn)).GetSafeNormal();
+				GullyOctave3(Drain * 7.4 + FVector(4., 1., 11.), Fork, 29363, Branch, SideTurn);
+				const double Supply = (0.34 + 0.66 * SmoothStep(0., 0.65, S.Wet + 0.30 * S.Lie))
+					* SmoothStep(0.06, 0.23, Lean.Size()) * FMath::Max(Ridge, 0.63 * Sandstone)
+					* (0.42 + 0.58 * SmoothStep(-0.27, 0.31, Dip + 0.6 * Joint + S.Lie))
+					* FMath::Min(1., (double)SlonkLand::SolventStrength(P, ERock::Sandstone));
+				const double Trunk = SmoothStep(0.23, 0.96, -Main);
+				const double Feeder = SmoothStep(0.35, 0.97, -Branch) * (1. - Trunk) * SmoothStep(-0.83, 0.24, -Main);
+				Channel = Supply * (Trunk + 0.64 * Feeder);
+				Cut = Supply * ((475. * Trunk - 61.) * (1. - SmoothStep(640., 5400., Wavelength))
+					+ 142. * Feeder * (1. - SmoothStep(220., 1800., Wavelength)));
+			}
+		}
+		S.Runoff = (float)Channel;
+		S.Shelf = (float)(Lintel * Lip * (1. - Channel));
+		S.Scree = (float)FMath::Max((double)S.Scree, Apron * Lintel * (0.67 + 0.33 * Fault));
+		// Zero displacement at both ends of each course even when neighbouring
+		// beds have different hardness. Broaden the riser on coarser meshes.
+		const double Riser = FMath::Clamp(Wavelength * Slope / Course, Width, 0.49);
+		const double Step = SmoothStep(0.5 - Riser, 0.5 + Riser, X) - X;
+		const double Show = 1. - SmoothStep(850., 9500., Wavelength);
+		const double Wall = 0.79 * Course * Lintel * Step * (1. - 0.64 * Channel);
+		const double FootFill = 144. * S.Scree * (1. - Channel) * (1. - SmoothStep(320., 2200., Wavelength));
+		return Show * Wall + FootFill - Cut + Fracture;
+	}
+
+	void Refine(const FPlanetTerrainParams& P, const FVector& Dir, double Slope, double MinWavelengthCm, FPlanetTerrainSample& S, const FVector& Gradient)
+	{
+		S.Shelf = S.Scree = S.Runoff = 0.f;
 		S.Slope = (float)FMath::Min(Slope, 4.0);
 		if (S.bWater || (MinWavelengthCm > 0.0 && MinWavelengthCm >= RefineStartCm)) { return; }
 		const double R = P.RadiusCm;
@@ -2226,6 +2472,10 @@ namespace SlonkTerrain
 				}
 			}
 		}
+		const FLedgeTune& SurfaceTune = GLedgeTuneHere ? *GLedgeTuneHere : GLedgeTune;
+		LedgeAdd += FormationRelief(P, Dir, Gradient, Slope, MinWavelengthCm,
+			SurfaceTune.Amount * SurfaceTune.Formations, LedgeHeap, S);
+
 		// Three regimes of the coarse slope: cliff (over about 40 degrees), the slopes under it, the flats.
 		const double Cliff = FMath::Max(SmoothStep(0.7, 1.3, Slope), LedgeFace * SmoothStep(0.7, 1.3, (double)S.Slope));
 		const double Talus = SmoothStep(0.18, 0.5, Slope) * (1.0 - Cliff);
@@ -2241,13 +2491,13 @@ namespace SlonkTerrain
 			const int32 Oct = OctavesFor(RefineStartCm / 4.0, MinWavelengthCm, 12, 2.0);
 			const double Rk = Ridged(Q * 4.0 + FVector(3.7, 1.1, 9.2), Oct, 2.0, 0.62, 0.8) - 0.45;
 			// (On a ledge's cliff less: its own height is no more than that.)
-			Add += Rk * 450.0 * Rocky * (1.0 - 0.65 * LedgeFace);
+			Add += Rk * 450.0 * Rocky * (1.0 - 0.65 * LedgeFace) * (1. - 0.72 * S.Shelf);
 		}
 		// Talus and colluvium: smooth lumps from 60 m down, with boulders where the cell can show them.
 		if (Talus > 0.002)
 		{
 			const int32 Oct = OctavesFor(RefineStartCm / 3.3, MinWavelengthCm, 10, 2.0);
-			Add += FbmN(Q * 3.3 + FVector(0.0, 5.5, 2.2), Oct, 2.0, 0.5) * 320.0 * Talus * Air;
+			Add += FbmN(Q * 3.3 + FVector(0.0, 5.5, 2.2), Oct, 2.0, 0.5) * 320.0 * Talus * Air * (1. - 0.65 * S.Shelf);
 			if (MinWavelengthCm > 0.0 && MinWavelengthCm < 800.0)
 			{
 				// Boulders (Boulders()): the crater field's feature points with an upturned profile, in two sizes, and only in
@@ -2407,6 +2657,34 @@ namespace SlonkTerrain
 			if (S.ShoreCm > 0.0) { LedgeAdd = FMath::Lerp(LedgeAdd, FMath::Max(LedgeAdd, -0.5 * FMath::Max(S.HeightCm - S.ShoreCm, 0.0)), SmoothStep(0.0, 0.3, (double)S.ShoreW)); }
 		}
 		Add += LedgeAdd;
+		// Shallow continuous ribs beneath the loose scatter. Use planet coordinates
+		// throughout and fade with the shortest wavelength supported by this chunk.
+		const double Detail = SurfaceTune.SurfaceRelief * SurfaceTune.Amount * (1. - SmoothStep(65., 620., MinWavelengthCm));
+		if (Detail > 0. && S.Geo < 1.f && S.Ice < 1.f)
+		{
+			const FLinearColor Regime = SlonkSurface::Regime(P);
+			const double Mantle = (1. - S.Laid) * (1. - S.Salt) * (1. - S.Marsh) * (1. - S.Bank)
+				* (1. - S.Geo) * (1. - S.Ice) * (1. - S.Held) * (1. - S.River);
+			const double Bare = SmoothStep(0.04, 0.50, Slope + 0.25 * S.Rock + 0.18 * Regime.G);
+			const FVector Bed = Dir * (R / 5200.) + P.Seed * 4.13;
+			const double Band = SmoothStep(-0.24, 0.23, Fbm(Bed, 3));
+			// Impact plains lack coherent beds. A low-strata lava field can
+			// still have continuous pressure ridges in its solidified crust.
+			const double Width = FMath::Max(SmoothStep(0.20, 0.47, (double)P.Strata), (double)Regime.G)
+				* (1. - Regime.R) * (1. - Regime.B);
+			const double Extent = Detail * Mantle * Bare * Band * Width;
+			if (Extent > 0.001)
+			{
+				const double Joint = Fbm(Bed * 8.8 + FVector(6., 13., 2.), 3);
+				const double Fault = Fbm(Bed * 2.3 + FVector(5., 2., 11.), 2);
+				const double Layers = P.Strata * (1. - Regime.G) * (1. - Regime.R);
+				const double Plane = (S.HeightCm + 116. * Joint + 630. * Fault) / 185.;
+				const double Rib = SmoothStep(-0.29, 0.38, FMath::Sin(Plane) + 0.65 * Joint);
+				const double Block = SmoothStep(-0.21, 0.16, Joint + 0.54 * Fault);
+				const double Fracture = Fbm(Bed * 34.0, 2) * (1. - SmoothStep(30., 180., MinWavelengthCm));
+				Add += Extent * Block * (39. + 72. * Layers * Rib + 44. * Regime.G + 28. * Fracture);
+			}
+		}
 		if (P.Volcanic > 0.f && !P.bRained)
 		{
 			double Bare = 0.0;
@@ -2425,6 +2703,11 @@ namespace SlonkTerrain
 		if (!P.bAirless) { Add *= SmoothStep(0.0, 600.0, S.HeightCm - S.ShoreCm); }
 		S.HeightCm += Add;
 		S.GroundCm += Add;
+		// Expose the lip, then grade into fine debris on the apron.
+		if (S.Shelf > 0.f || S.Scree > 0.f || S.Runoff > 0.f)
+		{
+			S.Rock = FMath::Max(S.Rock, FMath::Clamp(1.4f * S.Shelf + 0.28f * S.Scree + 0.42f * S.Runoff, 0.f, 1.f));
+		}
 		// (Not on a delta's plain, which buries it.)
 		S.Rock = (float)FMath::Clamp(FMath::Max((double)S.Rock, (Rocky * 0.9 + Talus * 0.35) * (1.0 - S.Laid)), 0.0, 1.0);
 		// Crystal and spire are bare rock, whatever ground they stand out of.
@@ -2463,7 +2746,7 @@ namespace SlonkTerrain
 		const double Hn1 = SampleStructureHeightCm(P, (Dir + N * (EpsCm / P.RadiusCm)).GetSafeNormal(), MinWavelengthCm);
 		const double Gx = (He1 - He0) / (2.0 * EpsCm), Gy = (Hn1 - Hn0) / (2.0 * EpsCm);
 		OutHill.Slope = E * Gx + N * Gy;
-		Refine(P, Dir, FMath::Sqrt(Gx * Gx + Gy * Gy), MinWavelengthCm, S);
+		Refine(P, Dir, FMath::Sqrt(Gx * Gx + Gy * Gy), MinWavelengthCm, S, OutHill.Slope);
 		return S;
 	}
 
@@ -2514,10 +2797,12 @@ namespace SlonkTerrain
 	double LedgeReliefCm(const FPlanetTerrainParams& P, const FPlanetTerrainSample& S)
 	{
 		// (By the slope as Refine leaves it, never gentler than the hillside's: every place that has any, and some that have none.
-		// Of 960 edges on steep rock between chunks a level apart, 2 stood over 20 m apart, 20.6 m at the most.)
+		// Account separately for local shelves on less rocky ground.)
 		const FLedgeTune& Tn = GLedgeTuneHere ? *GLedgeTuneHere : GLedgeTune;
 		if (Tn.Amount <= 0.0 || S.bWater) { return 0.0; }
-		return 3000.0 * Tn.Amount * SmoothStep(0.1, 0.3, (double)S.Slope) * SmoothStep(0.25, 0.4, (double)S.Rock) * SmoothStep(0.2, 0.3, (double)P.Strata);
+		const double Original = 3000.0 * Tn.Amount * SmoothStep(0.1, 0.3, (double)S.Slope) * SmoothStep(0.25, 0.4, (double)S.Rock) * SmoothStep(0.2, 0.3, (double)P.Strata);
+		// Regional beds also cross shoulders with little exposed rock.
+		return Original + 2100. * Tn.Amount * Tn.Formations * SmoothStep(0.1, 0.3, S.Slope) * SmoothStep(0.2, 0.4, P.Strata);
 	}
 
 	double MariaAt(const FPlanetTerrainParams& P, const FVector& Dir)

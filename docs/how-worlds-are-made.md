@@ -9,7 +9,7 @@ A world is a seed and a set of rules. The same seed makes the same world, to the
 Height is computed in double precision on the CPU, as a function of where you are. There are two stages:
 
 - **Structure**, down to 200 m: continents, ranges, tablelands, canyons, craters. What there is depends on the kind of world. Where no rain has ever worn a world there are blunt highlands under craters of every size, with shields, cones and lapped flows on one that lava makes.
-- **Refinement**, from there down to 25 cm, taken from the structure's own slope: fractured rock on cliffs, talus and boulders beneath them, hummocky soil on the flats.
+- **Refinement** uses the slope of the larger landforms to place fractured rock on cliffs, talus and boulders beneath them and hummocky soil on the flats.
 
 Relief is in proportion. An Earth-size world's highest ranges stand about 7 km. A smaller world, with its weaker gravity, holds up more for its size: relief goes as the square root of the radius, so one half an Earth's size keeps seven tenths of its mountains' height. Canyons go by the same root, 1.6 km deep and 16 km rim to rim on an Earth-size world.
 
@@ -28,7 +28,7 @@ The measurements this was judged by, against maps of real land, are in [research
 
 ## Drawing it
 
-The surface is a cube made round, and each face is a quadtree of mesh chunks that split toward the camera, from six in orbit down to 25 cm cells on the ground. Chunks are built on worker threads, those in view and nearest first. How fast, and what was done about it, is in [perf/terrain-speed.md](perf/terrain-speed.md).
+The surface is a cube made round, and each face is a quadtree of mesh chunks that split toward the camera, starting with six faces in orbit. Near the ground the default split threshold is 12.5 cm per cell. Actual spacing depends on the planet radius, the face location and the depth limit. Chunks are built on worker threads, those in view and nearest first. How fast, and what was done about it, is in [perf/terrain-speed.md](perf/terrain-speed.md).
 
 The sea is part of the same mesh. Within a few kilometres its vertices ride a swell of four Gerstner waves, so the horizon and the ship's shadow move with it. On top of that it is shaded with wind waves at two scales, sand shows through the first metres, and there is foam along the shore and on the crests.
 
@@ -36,7 +36,7 @@ The sea is part of the same mesh. Within a few kilometres its vertices ride a sw
 
 https://github.com/user-attachments/assets/1dfca947-af25-40f8-b6fa-7b444f17250c
 
-Down the inner gorge of a canyon on the Earth-like world at 250 m/s, 150 m above the floor. The walls are a stack of strata of hashed thickness and hardness: hard layers stand as cliffs, soft ones slump into scree, and each bench wanders along the canyon on its own. Side canyons cut into the walls every few kilometres from a second, denser line field held to the ones that run into the trunk rather than along it; each reaches a varying distance into the plateau and ends in an amphitheatre where its floor climbs back through the strata.
+Down the inner gorge of a canyon on the Earth-like world at 250 m/s, 150 m above the floor. The canyon has eight beds. Each has a seeded thickness and hardness. Where the rock is layered, adjacent beds share their boundaries. A bench can widen as the next one narrows without opening a gap. A hard bed keeps a steep lip until a fracture wears it back. Softer layers grade into the slope below. Side canyons cut across the beds and end in amphitheatres where the floor climbs back toward the plateau.
 
 The ground is dressed with four tileable texture sets (bedded cliff, talus, desert soil, scrub) baked in Blender from procedural shaders on a 4-D torus so they wrap, packed to colour + height and normal + occlusion + roughness, and chosen per pixel by slope, rock and moisture. They are laid down in 20 m hashed cells of a planet-local lattice, each with its own heading in a frame tied to the ground and projected triplanar within it, so 5 m tiles never line up into a quilt and the beds stay horizontal on the cliffs; the sets modulate the procedural colour rather than replace it. `tools/planet_materials/bake_terrain_textures.py` bakes them and `import_terrain_textures.py` imports them headless.
 
@@ -46,11 +46,31 @@ https://github.com/user-attachments/assets/9fcfa463-ebdb-42cd-8770-73718401e19d
 
 https://github.com/user-attachments/assets/49ab1990-8066-4a10-9c2d-077e42233f7e
 
-The ground is strewn with rock to match. Boulders, stones and pebbles are placed over each terrain chunk as it is built, from the chunk's own height grid, so every one sits on the triangles that are drawn, a fifth of its height buried and more on a slope. They come in four shapes cut by procedural breaks (fractured talus, blocks jointed off bedded cliffs, slabs a bed thick, water-worn cobbles), each a mesh with three levels of detail and convex collision, sized, tipped and turned per rock.
+The surface generator samples the rock beneath a location from the planet’s land model. Where no stored model exists, it uses the same crust and mineral provinces that build that model. [SurfaceGeology.h](../unreal/Source/Slonk/SurfaceGeology.h) combines the result with hardness, solubility, slope, local river and bank coverage, and the effect of the world’s solvent. The land model’s height change distinguishes places that erosion has cut down from places where sediment has accumulated.
 
-Where they lie follows the fields the ground is painted from: fans of boulders below the cliffs among the ones the refinement raises in the height field, rockfall at the foot of a canyon wall in the colour of the bed it fell from, cobbles along the river in the gorge, ejecta round the craters of the airless moons, pebble pavements on dry flats, few on wet ground, and none under the snow, in the water or on a town's streets.
+| Ground | What to look for |
+| --- | --- |
+| Lunar impact fields | Angular ejecta, splinters and pale dust, with darker fragments in basalt basins |
+| Fresh lava flows | Porous clinker and jointed blocks with a darker rind |
+| Sedimentary plateaus | Shelves, standing fins and flakes along the bedding |
+| Ice crust | Pale shards where ice forms the bedrock, with exposed stone in some ranges |
+| Floodplains and channels | More rounded cobbles and flat shingle where liquid has carried material |
 
-Each size class has a lattice of candidates nested in the quadtree, so a rock a coarse chunk carries is carried again, in the same place, by the finer chunks that replace it on the way down; boulders show from about a kilometre, stones from a hundred and fifty, pebbles within thirty-five. The ones big enough to matter are solid round the crew on foot: a low rock is stepped up onto, a big one walked round. `ship terrain rocks` counts them; `ship terrain rocks off` and `ship terrain rocks density <x>` switch and thin them, and `ship terrain rocks check` traces the crew's channel down through the solid ones nearest you. The rock material is built by `tools/planet_materials/ground_rock_material.py`, from the terrain's own cliff texture set laid in centimetres of rock, so a pebble and a boulder have the same grain.
+The [terrain material](../tools/planet_materials/terrain_material.py) blends neighbouring mineral colours across each boundary. It filters narrow joints as they shrink on screen. The [loose rock material](../tools/planet_materials/ground_rock_material.py) uses the same mineral palette for fallen blocks and blends toward the local tint at their bases. On sheltered slopes, fine soil softens the transition between exposed rock and scree.
+
+A mesa’s hard cap and softer lower beds form broad benches. The top and foot stay at the same elevations while the intervening profile changes. On exposed slopes, smaller shelves follow gently dipping layers across terrain chunks. Where rain has worn the rock, downhill channels and smaller tributaries interrupt those shelves. These local cuts use the slope and moisture of the terrain. They do not change the drainage network that supplies rivers and lakes.
+
+The terrain passes the positions of shelf edges, rubble aprons and channels to the rock generator. Embedded slabs follow the contour of the lip. Fallen blocks concentrate near the foot, chips spread farther downslope and runoff clears some of the loose material. Lunar, icy and fresh volcanic crusts retain their own surface treatments.
+
+The surface mesh rises into shallow, fractured ribs at walking distances. The ribs and debris sample the same planet coordinates across chunk boundaries. Bands of exposed rock break up into pockets of rubble and grit. Salt pans, marshes, dunes and snow suppress loose rock. On steep slopes, the local rock’s angle of repose limits how much debris stays put. The rock field represents the results of erosion. Individual stones stay in place during play.
+
+Each chunk places stones directly on its rendered triangles. Eleven profiles each have three independently seeded meshes. All three levels of detail share the same fracture planes for a given mesh, with 5,120, 1,280 and 80 triangles respectively. Collision uses a convex approximation built from the coarsest mesh. The smallest chips start at 2.3 cm before abrasion and exposed beds can span 9.4 m.
+
+Each size class has its own nested lattice. When the terrain refines, most large rocks stay in place while finer fragments appear. Nearby stones at least 45 cm across can block the crew on foot. Use `ship terrain rocks` for counts, `ship terrain rocks off` or `ship terrain rocks density <x>` to control coverage, and `ship terrain rocks check` to trace collision near the player.
+
+To compare the same slopes after a change, run [the mesa](../tools/perf/planet_mesa_shelves.txt), [the cliff base](../tools/perf/planet_cliff_debris.txt) and [the wetter hillside](../tools/perf/planet_rock_channels.txt) with [the Mac flight runner](../tools/perf/mac_planet_flight.py). These inspection routes use a synchronous 64×64 land model per face for repeatable captures. The game keeps its usual settings. Camera heights are relative to the generated ground. For a moving view, fly the [canyon descent](../tools/perf/planet_canyon_descent.txt) with the usual land settings.
+
+The [rock material](../tools/planet_materials/ground_rock_material.py) adds bands to bedded stone, dark cavities to clinker and smoother highlights to water-worn stones and ice. The [terrain material](../tools/planet_materials/terrain_material.py) receives impact dust, volcanic and ice weights through the GroundRegime vector. The [Mars](../tools/perf/planet_mars_rocks.txt) and [moon](../tools/perf/planet_moon_rocks.txt) flight scripts each capture four views, including one near eye height. The [lava](../tools/perf/planet_lava_rocks.txt), [ice](../tools/perf/planet_ice_rocks.txt) and [hazy moon](../tools/perf/planet_titan_rocks.txt) routes start from seed 15 and use the same two low views as the rocky moon. The hazy moon command tries consecutive seeds until the moon has an atmosphere. Run any of them with `tools/perf/mac_planet_flight.py` and its `--script` option against a staged Development build. The surface and wildlife watch cameras use the on-foot shadow range even when you control a ship.
 
 ## Plants
 

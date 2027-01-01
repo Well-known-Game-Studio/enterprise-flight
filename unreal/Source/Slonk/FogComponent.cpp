@@ -10,7 +10,7 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "Misc/PackageName.h"
+#include "PlanetPostProcess.h"
 #include "PersonPawn.h"
 #include "PlanetBody.h"
 #include "PlanetTerrain.h"
@@ -118,18 +118,8 @@ bool UPlanetFogComponent::EnsureMaterial()
 {
 	if (MID) { return true; }
 	if (bMissing) { return false; }
-	UMaterialInterface* Mat = nullptr;
-	if (FPackageName::DoesPackageExist(SlonkFog::FogMaterialPackage)) { Mat = LoadObject<UMaterialInterface>(nullptr, SlonkFog::FogMaterialPath); }
-	if (!Mat)
-	{
-		bMissing = true;
-		UE_LOG(LogTemp, Log, TEXT("Weather: %s not usable, no fog is drawn about the camera."), SlonkFog::FogMaterialPath);
-		return false;
-	}
-	// The fog may first be needed on the frame of a landing. With on-demand shaders,
-	// the first draw would otherwise use DefaultPostProcessMaterial for a frame.
-	// Prepare the base shader once when loading this world's fog, before registration.
-	Mat->EnsureIsComplete();
+	UMaterialInterface* Mat = UPlanetPostProcess::Ready(GetWorld(), UPlanetPostProcess::EPass::Fog, bMissing);
+	if (!Mat) { return false; }
 	MID = UMaterialInstanceDynamic::Create(Mat, this);
 	// Its own post-process, unbound: drawn wherever the camera is while this world is looked at from close by.
 	Post = NewObject<UPostProcessComponent>(GetOwner(), NAME_None, RF_Transient);

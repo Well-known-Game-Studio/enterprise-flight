@@ -44,6 +44,7 @@ namespace SlonkScatter
 	/** What a point of the chunk stands on: the chunk's fields there, bilinear, and its place on the drawn mesh. */
 	struct FSpot
 	{
+		double Shelf = 0., Scree = 0., Runoff = 0.;
 		double Slope = 0, Rock = 0, Wet = 0, Ice = 0, Canyon = 0, Wall = 0, Crater = 0, Table = 0, River = 0, HeightCm = 0, Stratum = 0;
 		/** A strange world's own geology there (FPlanetTerrainSample::Geo): nothing grows on it. */
 		double Geo = 0;
@@ -136,6 +137,9 @@ namespace SlonkScatter
 			const FPlanetTerrainSample& SC = G.Samples[kC]; const FPlanetTerrainSample& SD = G.Samples[kD];
 			if (SA.bWater || SB.bWater || SC.bWater || SD.bWater) { return false; }
 			auto Bi = [&](double a, double b, double c, double d) { return FMath::Lerp(FMath::Lerp(a, b, fx), FMath::Lerp(c, d, fx), fy); };
+			S.Shelf = Bi(SA.Shelf, SB.Shelf, SC.Shelf, SD.Shelf);
+			S.Scree = Bi(SA.Scree, SB.Scree, SC.Scree, SD.Scree);
+			S.Runoff = Bi(SA.Runoff, SB.Runoff, SC.Runoff, SD.Runoff);
 			S.Slope = Bi(SA.Slope, SB.Slope, SC.Slope, SD.Slope);
 			S.Rock = Bi(SA.Rock, SB.Rock, SC.Rock, SD.Rock);
 			S.Wet = Bi(SA.Wet, SB.Wet, SC.Wet, SD.Wet);

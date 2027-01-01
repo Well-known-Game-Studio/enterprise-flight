@@ -1,0 +1,53 @@
+wait 4
+exec showhud
+exec DisableAllScreenMessages
+exec csvprofile start
+wait 1
+spawnplanet terrestrial seed 5 day 24
+wait 25
+camera chase
+clock 1
+terrain goto dir:0.293036,0.651817,0.699474 400000 sun
+wait 15
+terrain goto dir:0.293036,0.651817,0.699474 2700 across
+terrain watch dir:0.293036,0.651817,0.699474 1450 4500 90 2
+waitterrain 325
+perf begin Delta
+wait 6
+perf end
+exec shot
+wait 2
+terrain watch dir:0.293036,0.651817,0.699474 1650 1600 235 2
+waitterrain 65
+wait 5
+exec shot
+wait 2
+terrain watch dir:0.293036,0.651817,0.699474 1450 4500 90 2
+waitterrain 38
+exec r.ScreenPercentage
+exec r.ScreenPercentage 100
+wait 4
+perf begin DeltaFull
+wait 7
+perf end
+exec r.VolumetricCloud 0
+wait 4
+perf begin DeltaNoCloud
+wait 7
+perf end
+exec r.VolumetricCloud 1
+exec r.ScreenPercentage 70
+wait 4
+perf begin DeltaReduced
+wait 7
+perf end
+exec r.ScreenPercentage 100
+wait 4
+perf begin DeltaReturn
+wait 7
+perf end
+terrain watch off
+exec csvprofile stop
+perf report OUTPUT/report.json
+wait 3
+quit
