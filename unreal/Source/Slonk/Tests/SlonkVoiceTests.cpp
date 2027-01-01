@@ -196,7 +196,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkVoiceNetTest, "Slonk.Voice.Net", SLONK_TE
 bool FSlonkVoiceNetTest::RunTest(const FString&)
 {
 	double T = FPlatformTime::Seconds(); const TSharedPtr<SlonkEar::FNet> Net = SlonkEar::FNet::Load(); TestTrue(TEXT("The net is there"), Net.IsValid()); if (!Net) { return false; }
-	const double Here = FPlatformTime::Seconds() - T; TestTrue(TEXT("and runs"), Net->Wait()); if (!Net->IsReady()) { return false; } AddInfo(FString::Printf(TEXT("%.0f ms on this thread, ready after %.0f"), Here * 1000.0, (FPlatformTime::Seconds() - T) * 1000.0));
+	const double Here = FPlatformTime::Seconds() - T; const bool bRuns = Net->Wait(); if (!TestTrue(FString::Printf(TEXT("and runs (after %.0f s: %s)"), FPlatformTime::Seconds() - T, Net->Stage()), bRuns)) { return false; } AddInfo(FString::Printf(TEXT("%.0f ms on this thread, ready after %.0f"), Here * 1000.0, (FPlatformTime::Seconds() - T) * 1000.0));
 	// The rising pitch once more: no words, and it says so.
 	TArray<float> X; X.SetNum(8000); for (int32 i = 0; i < X.Num(); ++i) { const double S = i / 16000.0; X[i] = (float)(0.3 * FMath::Sin(2.0 * UE_DOUBLE_PI * (200.0 * S + 1500.0 * S * S)) * (0.2 + 0.8 * (i % 2000) / 2000.0)); }
 	TArray<float> L; const int32 V = Net->Pieces().Its.Num(); TestTrue(TEXT("It has listened"), Net->Likely(X, L)); TestEqual(TEXT("Thirteen steps"), L.Num(), 13 * V); if (L.Num() != 13 * V) { return false; }

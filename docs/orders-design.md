@@ -166,7 +166,43 @@ the helm keeps her until she cannot turn toward it, because the autopilot turns 
 the course, and a click beside it asks first, as on any leg. Another course laid
 in while she is bound for a dock is the one she is flown by after three seconds, and then she does not dock.
 
-Still to come: manoeuvres in a fight ("evasive", "put that moon between us").
+### In a fight
+
+Four orders (`HelmFight.cpp`, and the places in `HelmPlaces.cpp`):
+
+- **"Evasive"**: a manner and not a course. Whatever else she is doing, and whoever steers her, the helm throws her about with the
+  thrusters across the line of fire. It works because of how other ships aim (`GunAim.h`): her course, her speed and her turns
+  are on a gunner's plot, but what her thrusters do to her he sees a moment late, and his beam goes where he points it. A ship
+  that lies still, goes straight on or turns as hard as she likes is hit every time. One that is thrown this way and that is
+  missed for part of it, and the beam is seen to go by. No dice are rolled for this. How
+  much is missed depends on the helm officer's skill, on how good that people's gunners are, on the range, and on whether the
+  shields are up, for they stand well out from the hull. A torpedo that is nearly on us has one chance to lose her, by the officer's
+  skill, and the helm says so when it has gone by. It costs some of our own aim, and small parts of a ship suffer most by that. Held in
+  an orbit she is thrown about within it, and the orbit goes on. A cube's beam follows us whatever we do, and the helm says that too. It ends by "stop evading", "steady as she
+  goes", "belay that" or "all stop", at warp, in harbour, or when nobody has been at us for twenty seconds. A hand on the
+  thrusters has them for as long as it is there, but in an orbit, where it only makes the orbit higher or lower.
+- **"Put that moon between us"**, "take cover": a place on the far side of a world or a station from all who are at us. She goes
+  round it as they do. In the open nobody who is after us is ever left behind, but close by a world they go no faster than they can
+  turn round it, and that is what makes a far side of it. How soon we are there is the helm officer's skill. They come round after us
+  for as long as they have patience; out of sight for three quarters of a minute, and with nobody of theirs who sees us, they have lost
+  us. A station stops part of what they fire, but nobody is lost behind one: it is taken only where there is no world, or by name.
+  Once one of them has cloaked we stay there for a minute, since she may be anywhere. How near we lie to it is the helm's: "hold at 500 kilometres" does not
+  take us out of there, but "close to 500 kilometres" does, for that is to the enemy.
+- **"Keep our strongest shield to her"**: she is turned so, and turned again when another side is clearly the better. No way is
+  put on her for it.
+- **"Get us out of here"**, "break off", "retreat": round to where there is nobody and nothing, full impulse as her nose comes on, and
+  then warp, at five or more or as it is ordered ("get us out of here, warp six"; "break off, ahead one half" is on impulse). What is ordered of her speed while she is still
+  turning is for when she is round; after that it is done at once. "Belay that" ends it, and warp that is still charging, whoever ordered that.
+  From low over a world it is up and away from it, by as much as 15 degrees over the horizon: the lower, the steeper. "Stop following her" and "cancel the autopilot"
+  end that alone, and not warp that was ordered besides.
+
+"Withdraw", "break off" and "take cover" are also what one says to the other side, or to one's own people. In a message ("tell them to
+stand down and withdraw"), in a question to whoever is on the channel ("will you withdraw?"), to "Captain" with a channel open, or to
+security or the crew, whether they are named before it or after it, they are not done by us. With "us" or "our" in it they always are.
+
+By the mouse they stand in the list of whoever is at us, and the second in the list of a world or a station. The tactical corner has a
+key for "evasive" while somebody is at us; it is lit for as long as she evades, and ends it. It has the
+place of "release" then, which is in the list of whoever we are locked on as well.
 
 ## 5. Trying it
 

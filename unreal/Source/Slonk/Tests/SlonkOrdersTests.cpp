@@ -101,7 +101,7 @@ bool FSlonkOrdersWordsTest::RunTest(const FString& Parameters)
 		TEXT("Tell the captain to stand down"), TEXT("Tell all ships to lower their shields"), TEXT("Tell the Hood to raise shields"), TEXT("Tell the crew of the Long Haul we will help"), TEXT("Tell them we will not surrender"), TEXT("Tell her not to fire on us or we will fire"),
 		TEXT("Go ahead"), TEXT("Right"), TEXT("All right"), TEXT("Up"), TEXT("Down"), TEXT("Back"), TEXT("No"), TEXT("Negative, raise shields"),
 		// (Nor with one word left over that something is ordered with, or that is somebody else's name.)
-		TEXT("Lower shields and surrender"), TEXT("Stand down and surrender"), TEXT("Lower the shields and weapons"), TEXT("Raise shields, retreat"), TEXT("Red alert. Surrender!"), TEXT("Shields up, sensors"), TEXT("Raise the shields, Hood"), TEXT("Hood, open fire"), TEXT("Hood, raise the shields"), TEXT("Red alert. Hood, stand down"),
+		TEXT("Lower shields and surrender"), TEXT("Stand down and surrender"), TEXT("Lower the shields and weapons"), TEXT("Raise shields, evacuate"), TEXT("Red alert. Surrender!"), TEXT("Shields up, sensors"), TEXT("Raise the shields, Hood"), TEXT("Hood, open fire"), TEXT("Hood, raise the shields"), TEXT("Red alert. Hood, stand down"),
 		TEXT("Stand down, Klingon"), TEXT("Klingons, stand down"), TEXT("You stand down"), TEXT("Will you stand down?"), TEXT("Cease fire?") })
 	{
 		TArray<FOrder> All; const bool bRead = ReadAll(Us, Said, All); FString Is; for (const FOrder& X : All) { Is += X.Id.ToString() + TEXT(" "); } TestFalse(*FString::Printf(TEXT("\"%s\" is no order (%s)"), Said, *Is), bRead);

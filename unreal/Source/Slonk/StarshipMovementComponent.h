@@ -120,6 +120,13 @@ public:
 		ThrusterInput = FVector(FMath::Clamp(ForwardRightUp.X, -1.0, 1.0), FMath::Clamp(ForwardRightUp.Y, -1.0, 1.0), FMath::Clamp(ForwardRightUp.Z, -1.0, 1.0));
 	}
 
+	/** Evasive (AStarshipPawn::Evade): the helm throws her about with the thrusters, this way in the world (cm/s), on top of whatever she
+	 *  is doing and whoever steers her; and leans her into it by so much roll. They stand till they are changed. */
+	FVector Jink = FVector::ZeroVector;
+	/** What the thrusters carry her at, whoever works them (the world's way, cm/s). */
+	FVector Thrown = FVector::ZeroVector;
+	float Lean = 0.f;
+
 	/** While holding orbit the ship circles OrbitBody at OrbitRadius; the throttle sets the tangential speed. */
 	UPROPERTY(BlueprintReadOnly, Category = "Orbit")
 	bool bOrbitHold = false;

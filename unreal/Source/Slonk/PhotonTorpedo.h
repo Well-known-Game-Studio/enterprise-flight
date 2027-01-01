@@ -36,6 +36,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Starship|Weapons")
 	void Launch(const FVector& Direction, double InheritedSpeed, AActor* HomingTarget, const FVector& AimDirection);
 	void SetLocalAim(const FVector& Local) { SeekOffset = Local; }
+	const AActor* GetSeekTarget() const { return SeekTarget.Get(); }
+	FVector GetWay() const;
+	/** It has lost whom it was after, and goes on as it goes. */
+	void LoseHer(const FVector& Toward = FVector::ZeroVector) { SeekTarget.Reset(); SeekDirection = Toward.GetSafeNormal(); bSeeking = !SeekDirection.IsZero(); }
+	/** (Each is tried to be shaken off once.) */
+	bool bTried = false;
 
 	/** Direct strikes follow the flight path. Other victims of the same explosion use the radial direction. */
 	bool StruckDirectly(const AActor* Victim) const { return Victim && Victim == DirectVictim.Get(); }

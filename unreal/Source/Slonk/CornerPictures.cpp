@@ -63,6 +63,8 @@ namespace SlonkCorner::PictureDetail
 		}
 		N->bNobody = Seen.Num() == 0;
 		const FOrder Beam(TEXT("weapons.phasers")), Tube(TEXT("weapons.torpedo")), Free(TEXT("target.clear")); const float Half = (Wide - 3.f) * 0.5f;
+		// (Evasive, while there is somebody at us or she is thrown about still: it has the place of the key that is wanted least then, and that is in her list as well.)
+		const bool bDodges = Us.IsEvading(), bDodge = bDodges || Us.WhoIsAtUs() != nullptr; const FCornerCell Dodge = Can(Us, TEXT("Evasive"), FOrder(bDodges ? TEXT("helm.settle") : TEXT("helm.evade")), Periwinkle).Lit(bDodges);
 		auto Fire = [&](float Y, float High) { if (!Arms) { return; } if (Arms->IsFiringPhasers()) { Out.Put(FCornerCell(TEXT("Cease fire"), FString(), Orange).Does(FOrder(TEXT("weapons.cease"))).Lit(true), X, Y, Half, High); } else { Out.Put(Can(Us, TEXT("Fire"), Beam, Gold), X, Y, Half, High); } Out.Put(Can(Us, TEXT("Torpedo"), Tube, Salmon), X + Half + 3.f, Y, Half, High); };
 		if (On)
 		{
@@ -82,11 +84,11 @@ namespace SlonkCorner::PictureDetail
 				FCornerCell C = bKnown ? FCornerCell(TEXT("Aim"), Arms->SectorReadout(), Orange).Does(Whole).Lit(Arms->SectorNumber() > 0) : Can(Us, bScans ? TEXT("Scanning") : TEXT("Scan sectors"), Scan, Lilac, Arms->IsToAim() ? First(Arms->AimText().Replace(TEXT(", once scanned"), TEXT(""))) : FString());
 				if (bScans) { C.Gauge(Us.Scanner->GetProgress()); } Out.Put(C, X, 178.f, Wide, 18.f, ECornerLook::Edge, 8.f);
 			}
-			Fire(Y0, High); const FOrder Hail(TEXT("hail.open"), On); Out.Put(Can(Us, TEXT("Hail"), Hail, Sky), X, Y1, Half, High); Out.Put(Can(Us, TEXT("Release"), Free, Ink), X + Half + 3.f, Y1, Half, High);
+			Fire(Y0, High); const FOrder Hail(TEXT("hail.open"), On); Out.Put(Can(Us, TEXT("Hail"), Hail, Sky), X, Y1, Half, High); Out.Put(bDodge ? Dodge : Can(Us, TEXT("Release"), Free, Ink), X + Half + 3.f, Y1, Half, High);
 		}
 		else
 		{
-			TArray<FCornerPlaces::FWho> All; for (const FSeen& S : Seen) { All.Add({ S.A, S.Rank, S.Far }); } constexpr int32 Room = 4; const int32 Shown = All.Num() > Room ? Room - 1 : All.Num(); float Y = 118.f;
+			TArray<FCornerPlaces::FWho> All; for (const FSeen& S : Seen) { All.Add({ S.A, S.Rank, S.Far }); } const int32 Room = bDodge ? 3 : 4; const int32 Shown = All.Num() > Room ? Room - 1 : All.Num(); float Y = 118.f;
 			for (const AActor* A : Settle(Us, ECornerTab::Tactical, All, Shown, Out.Places))
 			{
 				const FSeen& S = *Seen.FindByPredicate([A](const FSeen& Q) { return Q.A == A; }); const FOrder Lock(TEXT("target.this"), S.A);
@@ -94,7 +96,7 @@ namespace SlonkCorner::PictureDetail
 				Y += 24.f;
 			}
 			if (Shown < All.Num()) { Out.Put(FCornerCell(TEXT("On the board"), FString::Printf(TEXT("%d more"), All.Num() - Shown), Dim).Does(FOrder(TEXT("board"), nullptr, 1)), X, Y, Wide, 21.f, ECornerLook::Edge, 8.f); }
-			Fire(214.f, 23.f);
+			if (bDodge) { Out.Put(Dodge, X, 190.f, Wide, 21.f); } Fire(214.f, 23.f);
 		}
 
 		Out.Picture = [N](FOkudaInk& Pen, const TArray<FCornerCell>& Things)

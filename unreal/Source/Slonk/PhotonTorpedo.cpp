@@ -87,6 +87,8 @@ APhotonTorpedo::APhotonTorpedo()
 
 int32 APhotonTorpedo::InFlight = 0;
 
+FVector APhotonTorpedo::GetWay() const { return Movement ? Movement->Velocity : FVector::ZeroVector; }
+
 void APhotonTorpedo::BeginPlay()
 {
 	Super::BeginPlay();

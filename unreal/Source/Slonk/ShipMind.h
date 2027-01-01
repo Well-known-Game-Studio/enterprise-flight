@@ -43,6 +43,10 @@ namespace SlonkMind
 		/** What is left of the hull when she breaks off, and when she gives in (0: she never does). */
 		float BreakAt = 0.35f, YieldAt = 0.f;
 		FLinearColor Weapon = FLinearColor(1.f, 0.55f, 0.15f);
+		/** How soon her gunners have found one again that is thrown about (1/s, GunAim.h): the more, the less good it does. */
+		float Aim = 0.75f;
+		/** Whoever is further off than this has got away from her, unless she comes up with them again. */
+		double FarCm() const { return SpaceCm * 1.5 + 2.0e7; }
 		bool IsArmed() const { return BeamDps > 0.f || TorpedoDamage > 0.f; }
 		/** What she is worth in a fight, by what she deals and what she can take. */
 		float Might() const;
@@ -61,6 +65,8 @@ namespace SlonkMind
 		bool bLocked = false;
 		/** At warp, or no longer to be seen. */
 		bool bGone = false;
+		/** Somebody who is at us with her has us in sight, and tells her. */
+		bool bTold = false;
 		/** She can fight no more. */
 		bool bBeaten = false;
 		/** Her worth in a fight against ours, friends on both sides counted: 1 is even. */
@@ -154,6 +160,8 @@ namespace SlonkMind
 		bool bStruck = false, bToldLocked = false, bAlarmed = false, bOrdered = false;
 		/** Found where she lay in wait, she has no surprise to count on, and waits to hear what we make of it. */
 		bool bCaught = false, bOnlyWatched = false;
+		/** How long the other has been out of her reach. */
+		float FarFor = 0.f;
 		float Taken = 0.f, SinceFirst = 1000.f, SinceStruck = 1000.f, InMood = 0.f, Patience = 0.f, ArmLeft = 0.f;
 		float LockedFor = 0.f, Content = 0.f, Truce = 0.f, Deaf = 0.f, CloakLeft = 0.f;
 		/** Seconds for which nothing she carries has been fit to fire. */

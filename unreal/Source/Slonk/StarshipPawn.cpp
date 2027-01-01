@@ -1439,7 +1439,7 @@ void AStarshipPawn::Graze(float Points)
 	if (Systems) { Systems->Report(EStation::Engineering, FString::Printf(TEXT("We've scraped the hull along something. %d percent."), FMath::RoundToInt(HullIntegrity)), FLinearColor(1.f, 0.7f, 0.5f), EReportGrade::Urgent); }
 }
 
-void AStarshipPawn::HelmForTest(float DeltaTime) { TickHarbour(DeltaTime); TickClock(DeltaTime); TickAutopilot(DeltaTime); TickComeAbout(DeltaTime); TickHeight(DeltaTime); if (DockPilot) { DockPilot->Fly(DeltaTime); } }
+void AStarshipPawn::HelmForTest(float DeltaTime) { TickHarbour(DeltaTime); TickClock(DeltaTime); TickAutopilot(DeltaTime); TickComeAbout(DeltaTime); TickHeight(DeltaTime); if (DockPilot) { DockPilot->Fly(DeltaTime); } TickBreakOff(DeltaTime); TickEvade(DeltaTime); }
 
 bool AStarshipPawn::DockHasHelm() const { return DockPilot && DockPilot->HasHelm(); }
 
@@ -1783,6 +1783,8 @@ void AStarshipPawn::Tick(float DeltaTime)
 	TickHeight(DeltaTime);
 	TickAutopilot(DeltaTime);
 	if (DockPilot) { DockPilot->Fly(DeltaTime); }
+	TickBreakOff(DeltaTime);
+	TickEvade(DeltaTime);
 	if (DebugLookTime > 0.f)
 	{
 		DebugLookTime -= DeltaTime;
@@ -6960,6 +6962,7 @@ void AStarshipPawn::AllStop()
 	if (AutopilotState != 0) { SetAutopilot(0, 0.0, 0.f); }
 	// (A place by another ship is kept with the throttle; a height over the ground is not, and one that she was on her way to is the one she has.)
 	if (HelmPlace.Kind != EHelmPlace::None) { BelayComeAbout(); }
+	Evade(false); if (IsBreakingOff()) { BreakFor = -1.f; BelayComeAbout(); }
 	if (bKeepsHeight && !bHeightThere && Movement) { if (Movement->AltitudeAGLCm > MostHeightCm) { LeaveHeight(); } else { HeightCm = FMath::Max(Movement->AltitudeAGLCm, Movement->GroundClearanceCm); } }
 	if (Movement) { Movement->EndScriptedFlight(); Movement->SetThrottle(0.0); }
 	if (WarpDrive && WarpDrive->IsWarpEngaged()) { WarpDrive->DisengageWarp(); }
@@ -7139,7 +7142,7 @@ void AStarshipPawn::SteerTo(const FVector& Dir, const FString& Goal, AActor* On)
 	if (To.IsNearlyZero()) { return; }
 	if (AutopilotState != 0) { SetAutopilot(0, 0.0, 0.f); }
 	SetOrbitHold(false);
-	BelayComeAbout(); bKeepsWay = true; if (DockPilot) { DockPilot->Belay(); }
+	BreakFor = -1.f; BelayComeAbout(); bKeepsWay = true; if (DockPilot) { DockPilot->Belay(); }
 	ComeAboutTo = To; ComeAboutWas = ComeAboutError(); NoseOn = On; bNoseKept = On != nullptr; NoseGoal = Goal;
 	// (At warp she answers the helm at a third of the rate: right round may take her a minute.)
 	ComeAboutTime = 120.f; NoseDelay = FMath::Lerp(0.9f, 0.15f, HelmWits());
