@@ -318,6 +318,19 @@ bool FSlonkConsolesChosenTest::RunTest(const FString& Parameters)
 		// On the map it can be clicked, as in the corner.
 		Us.LeanTo(EBridgeLean::Mine); Turn(2.f); Click(TEXT("The world on the map"), EConsole::Plot, [World](const FCornerCell& X) { return X.Thing == World; }); TestTrue(TEXT("It is read still"), Us.Leans() == EBridgeLean::Mine); World->Destroy(); H.GetNavObjects(true);
 	}
+	// On the scope the one that matters is over whoever is beside her, and it is she who is clicked.
+	{
+		const FVector Here = Us.GetActorLocation() / 1.0e5; AProceduralStarship* Foe = M.Add(EStarshipClass::D7, TEXT("Kor"), Here + FVector(40.0, 0.0, 0.0)); AProceduralStarship* Other = M.Add(EStarshipClass::Freighter, TEXT("Beside"), Here + FVector(41.0, 0.2, 0.0)); H.GetNavObjects(true); auto Has = [&Us](const AActor* A) { return UContactWatchComponent::Has(&Us, A); }; for (int32 i = 0; i < 400 && !(Has(Foe) && Has(Other)); ++i) { Us.Watch->TickComponent(0.05f, LEVELTICK_All, nullptr); }
+		auto Whose = [](const FCornerCell& X) -> const AActor* { return X.Thing.IsValid() ? X.Thing.Get() : X.Order.Of.Get(); };
+		for (AProceduralStarship* Locked : { Foe, Other })
+		{
+			const AProceduralStarship* Beside = Locked == Foe ? Other : Foe; Us.Weapons->LockedTarget = Locked; Us.Displays.Mine = EBridgePanel::Scope; Us.LeanTo(EBridgeLean::Mine); Turn(2.f); int32 Hers = 0, Theirs = 0;
+			TestTrue(TEXT("Both are on the scope"), Find(EConsole::Plot, [&](const FCornerCell& X) { return Whose(X) == Locked; }).IsSet() && Find(EConsole::Plot, [&](const FCornerCell& X) { return Whose(X) == Beside; }).IsSet());
+			for (float U = 0.02f; U < 1.f; U += 0.01f) { for (float W = 0.2f; W < 1.f; W += 0.01f) { if (const TOptional<FCornerCell> X = C.TouchAt(Us, Index(EConsole::Plot), FVector2f(U, W))) { Hers += Whose(*X) == Locked ? 1 : 0; Theirs += Whose(*X) == Beside ? 1 : 0; } } }
+			TestTrue(*FString::Printf(TEXT("%s is met on the scope (%d), and the other only beside her (%d)"), *Locked->VesselName, Hers, Theirs), Hers > 20 && Theirs * 4 < Hers);
+		}
+		Us.Weapons->LockedTarget = nullptr; Foe->Destroy(); M.Ships.Remove(Foe); Other->Destroy(); M.Ships.Remove(Other); H.GetNavObjects(true); Us.LeanTo(EBridgeLean::Back); Turn(2.f);
+	}
 	// Looked down from there, the captain does not stand on their head.
 	Us.AddLookInput(0.f, -80.f); Us.SetFreeLook(true); Turn(0.1f); TestTrue(TEXT("The right way up"), Us.GetActiveCamera()->GetRelativeRotation().Pitch > -89.0 && Us.GetActiveCamera()->GetRelativeTransform().TransformVectorNoScale(FVector::UpVector).Z > 0.0); Us.AddLookInput(0.f, 80.f); Us.SetFreeLook(false); Turn(1.f);
 	// In windows of other shapes all of it is there to be read.
@@ -337,8 +350,12 @@ bool FSlonkConsolesChosenTest::RunTest(const FString& Parameters)
 		Us.Displays.PutOnViewer(EP::Map, 0); Us.Displays.PutOnViewer(EP::Map, 1); Hear(TEXT("Take the map off the port side of the main viewer")); TestTrue(TEXT("The one to port"), !Us.Displays.Viewer[0] && Us.Displays.Viewer[1] == EP::Map); Hear(TEXT("Take the map off the port side of the main viewer")); TestTrue(TEXT("It is not there, and the other stays"), Us.Displays.Viewer[1] == EP::Map && Said(TEXT("isn't on the port side")));
 		Us.Displays.PutOnViewer(EP::Map, 0); Hear(TEXT("Take the map off the main viewer")); TestFalse(TEXT("Both of them"), Us.Displays.IsViewerUp()); Us.Displays.Mine = EP::Power; TestEqual(TEXT("Two orders in a breath"), Hear(TEXT("Tactical on my display and put that on the main viewer")), 2); TestTrue(TEXT("What was asked for just before"), Us.Displays.Mine == EP::Tactical && Us.Displays.Viewer[1] == EP::Tactical); Us.Displays.ClearViewer();
 	}
-	// Of two places that reach into each other it is the nearer; of two in one place the first, and not the one that hides it.
-	{ FOkudaInk Pen; Pen.Touch(0, FVector2f(10.f, 10.f), 0.f, 8.f); Pen.Touch(1, FVector2f(10.4f, 10.f), 0.f, 8.f); Pen.Touch(2, FVector2f(16.f, 10.f), 0.f, 8.f); auto At = [&Pen](float X) { const FOkudaInk::FSpot* S = Pen.SpotAt(FVector2f(X, 10.f)); return S ? S->Which : INDEX_NONE; }; TestTrue(TEXT("The nearest"), At(10.f) == 0 && At(10.5f) == 0 && At(12.5f) == 0 && At(13.9f) == 2 && At(16.f) == 2 && At(30.f) == INDEX_NONE); Pen.Touch(3, 8.f, 8.f, 4.f, 4.f); TestTrue(TEXT("A key over them is over them"), At(10.f) == 3 && At(13.9f) == 2); }
+	// On the map it is the nearest that is met, and of two in one place the bigger, whichever was drawn first. Everywhere else what was drawn last is over the rest.
+	{
+		FOkudaInk Pen; auto At = [&Pen](float X) { const FOkudaInk::FSpot* S = Pen.SpotAt(FVector2f(X, 10.f)); return S ? S->Which : INDEX_NONE; };
+		Pen.TouchNear(4, FVector2f(10.05f, 10.f), 8.f, 1.5f); Pen.TouchNear(0, FVector2f(10.f, 10.f), 8.f, 3.4f); Pen.TouchNear(1, FVector2f(10.1f, 10.f), 8.f, 2.2f); Pen.TouchNear(2, FVector2f(11.5f, 10.f), 8.f, 2.2f); TestTrue(TEXT("The nearest"), At(10.f) == 0 && At(10.2f) == 0 && At(7.f) == 0 && At(11.5f) == 2 && At(13.f) == 2 && At(30.f) == INDEX_NONE);
+		Pen.Touch(3, 8.f, 8.f, 2.5f, 4.f); TestTrue(TEXT("A key over them is over them"), At(10.f) == 3 && At(11.5f) == 2); Pen.Touch(5, FVector2f(40.f, 10.f), 0.f, 9.f); Pen.Touch(6, FVector2f(41.f, 10.f), 0.f, 9.f); TestTrue(TEXT("On a scope whoever was drawn last"), At(40.f) == 6 && At(41.f) == 6 && At(31.5f) == 5);
+	}
 	// With the panels' motion off there is no leaning on the way.
 	Us.LeanTo(EBridgeLean::Back); Turn(2.f); Lcars::SetMotion(ELcarsMotion::Off); Us.LeanTo(EBridgeLean::Mine); Turn(0.03f); Settled(TEXT("With the motion off, at once"), { EConsole::Plot }, 0.45);
 	// The other bridges have no such displays.

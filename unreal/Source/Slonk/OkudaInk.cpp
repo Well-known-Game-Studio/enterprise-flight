@@ -104,12 +104,9 @@ bool FOkudaInk::FSpot::Has(const FVector2f& P) const
 
 const FOkudaInk::FSpot* FOkudaInk::SpotAt(const FVector2f& P) const
 {
-	auto Round = [](const FSpot& S) { return S.bRing && S.From <= 0.f && S.B - S.A >= 360.f; }; const FSpot* Best = nullptr;
-	for (int32 i = Spots.Num() - 1; i >= 0; --i)
-	{
-		const FSpot& S = Spots[i]; if (!S.Has(P)) { continue; } if (!Best) { Best = &S; if (!Round(S)) { break; } continue; }
-		if (Round(S) && ((S.At - P).Size() < (Best->At - P).Size() || (S.At - Best->At).Size() < 1.5f)) { Best = &S; }
-	}
+	const int32 Last = Spots.FindLastByPredicate([&P](const FSpot& S) { return S.Has(P); }); if (Last == INDEX_NONE) { return nullptr; } const FSpot* Best = &Spots[Last]; if (Best->Weight <= 0.f) { return Best; }
+	float Least = (Best->At - P).Size(); for (const FSpot& S : Spots) { if (S.Weight > 0.f && S.Has(P)) { Least = FMath::Min(Least, (S.At - P).Size()); } }
+	Best = nullptr; for (const FSpot& S : Spots) { if (S.Weight > 0.f && S.Has(P) && (S.At - P).Size() <= Least + 0.4f && (!Best || S.Weight > Best->Weight)) { Best = &S; } }
 	return Best;
 }
 

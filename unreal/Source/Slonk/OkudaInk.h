@@ -44,7 +44,7 @@ public:
 	/** A place that can be clicked: a box, or a part of a ring. Which: the drawing's own number for what is there. */
 	struct FSpot
 	{
-		int32 Which = INDEX_NONE; bool bRing = false; FSlateRect Box; FVector2f At = FVector2f::ZeroVector; float From = 0.f, To = 0.f, A = 0.f, B = 360.f;
+		int32 Which = INDEX_NONE; bool bRing = false; FSlateRect Box; FVector2f At = FVector2f::ZeroVector; float From = 0.f, To = 0.f, A = 0.f, B = 360.f, Weight = 0.f;
 		bool Has(const FVector2f& P) const;
 		/** A place in the middle of it. */
 		FVector2f Middle() const;
@@ -137,7 +137,9 @@ public:
 
 	void Touch(int32 Which, float X, float Y, float W, float H) { FSpot& S = Spots.AddDefaulted_GetRef(); S.Which = Which; S.Box = FSlateRect(X, Y, X + W, Y + H); }
 	void Touch(int32 Which, const FVector2f& At, float From, float To, float A = 0.f, float B = 360.f) { FSpot& S = Spots.AddDefaulted_GetRef(); S.Which = Which; S.bRing = true; S.At = At; S.From = From; S.To = To; S.A = A; S.B = B; }
-	/** What is there: what was drawn last is over the rest. But of round ones that reach into each other it is the nearest, and of two in one place the first. */
+	/** As the round one, where many lie close together and none is over another: of these it is the nearest that is met, and of those in one place the weightiest. */
+	void TouchNear(int32 Which, const FVector2f& At, float To, float Weight) { Touch(Which, At, 0.f, To); Spots.Last().Weight = FMath::Max(Weight, 0.01f); }
+	/** What is there: what was drawn last is over the rest. */
 	const FSpot* SpotAt(const FVector2f& P) const;
 
 	/** All of it into a window's list of things to draw. */

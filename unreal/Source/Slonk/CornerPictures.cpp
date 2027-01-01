@@ -460,7 +460,7 @@ namespace SlonkCorner
 				if (bStar && !B.bFaint) { Pen.Glow(B.At, 19.f, FLinearColor(1.f, 0.62f, 0.2f, 0.95f)); Pen.Disc(B.At, Dot, FLinearColor(1.f, 0.9f, 0.62f)); }
 				else if (bStar || P) { Pen.Disc(B.At, Dot, C); }
 				else { Pen.Box(B.At.X - Dot, B.At.Y - Dot, Dot * 2.f, Dot * 2.f, C, 0.8f); }
-				const int32 Its = (int32)(&B - M->Bodies.GetData()); const bool bPointed = B.bPointed || (N->Own && Pen.Under == Its); if (N->Own && B.Of.IsValid()) { Pen.Touch(Its, B.At, 0.f, FMath::Max(Dot + 3.5f, 8.f)); }
+				const int32 Its = (int32)(&B - M->Bodies.GetData()); const bool bPointed = B.bPointed || (N->Own && Pen.Under == Its); if (N->Own && B.Of.IsValid()) { Pen.TouchNear(Its, B.At, FMath::Max(Dot + 3.5f, 8.f), Dot); }
 				if (B.bTo) { Pen.Ring(B.At, Dot + 4.5f, Orange, 1.4f); } else if (bPointed) { Pen.Ring(B.At, Dot + 3.5f, Lcars::Ink, 1.2f); }
 				Pen.Keep(FSlateRect(B.At.X - Dot - 1.5f, B.At.Y - Dot - 1.5f, B.At.X + Dot + 1.5f, B.At.Y + Dot + 1.5f)); if (B.bTo || bPointed || bStar || bWorld) { Names.Add({ &B, Dot, B.bTo ? Orange : bPointed ? Lcars::Ink : bStar ? Hex(0xFFD98A) : FMath::Lerp(C, Lcars::Ink, 0.25f), B.bTo ? 0 : bPointed ? 1 : bStar ? 3 : 4 }); }
 			}

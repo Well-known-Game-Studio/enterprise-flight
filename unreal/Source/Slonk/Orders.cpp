@@ -803,7 +803,7 @@ namespace SlonkOrders
 		auto Told = [](const FAsk& K, const FString& What, FString& Reply) { if (!K.Us.SitsOnBridge()) { Reply = What; } return true; };
 		Add(TEXT("panel.mine"), Ops, TEXT("On my display"), [Panel](const FAsk& K) { return Panel(K) + TEXT(" on my display"); }, Dark,
 			[Panel, Told](const FAsk& K, FString& Reply) { K.Us.ShowOnMine(SlonkPanels::Of(K.Order.A)); return Told(K, Panel(K) + TEXT(" is on your display, Captain."), Reply); });
-		Add(TEXT("panel.viewer"), Ops, TEXT("On the main viewer"), [Panel, Half](const FAsk& K) { return FString::Printf(TEXT("%s on %s"), *Panel(K), On[Half(K)]); }, Dark,
+		Add(TEXT("panel.viewer"), Ops, TEXT("On the main viewer"), [Panel, Half](const FAsk& K) { return K.Order.A < 0.0 ? FString::Printf(TEXT("Put that on %s"), On[Half(K)]) : FString::Printf(TEXT("%s on %s"), *Panel(K), On[Half(K)]); }, Dark,
 			[Panel, Half, Told, Which](const FAsk& K, FString& Reply) { K.Us.Displays.PutOnViewer(Which(K), Half(K) - 1); return Told(K, FString::Printf(TEXT("%s is on %s, Captain."), *Panel(K), On[Half(K)]), Reply); });
 		// (With nothing left there to be read whoever leans to it sits back.)
 		auto Taken = [](AStarshipPawn& Us, int32 Its) { Us.Displays.ClearViewer(Its); if (Us.Leans() == EBridgeLean::Viewer && !Us.Displays.IsViewerUp()) { Us.LeanTo(EBridgeLean::Back); } };
@@ -854,7 +854,7 @@ namespace SlonkOrders
 		if (O.Is(TEXT("helm.nose")) && IsVessel(O.Of.Get())) { return TEXT("Put our nose on her"); }
 		if (O.Is(TEXT("helm.match")) && O.A > 0.0) { return TEXT("Come alongside"); }
 		// (And where a panel goes is told by where the list is.)
-		if (O.Is(TEXT("panel.viewer")) || O.Is(TEXT("panel.mine"))) { return SlonkPanels::Name(SlonkPanels::Of(O.A)); }
+		if (O.Is(TEXT("panel.viewer")) || O.Is(TEXT("panel.mine"))) { return SlonkPanels::Name(O.A < 0.0 ? Us.Displays.Mine : SlonkPanels::Of(O.A)); }
 		if (O.Is(TEXT("viewer.clear")) && O.B > 0.0) { return TEXT("Clear this side"); }
 		return O.Of.IsValid() && !O.Is(TEXT("hail.say")) ? FString(K->Word) : K->Say(Asked(Us, O));
 	}
