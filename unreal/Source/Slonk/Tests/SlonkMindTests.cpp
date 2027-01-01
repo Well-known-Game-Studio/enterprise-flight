@@ -66,6 +66,8 @@ bool FSlonkMindScanned::RunTest(const FString&)
 		FHead H(C::D7); H.Own.Regard = -0.3f; H.Other.bLocked = true; Scan(H, 2.f); TestTrue(TEXT("Of the scan first"), H.Heard(ESay::Scanned) && !H.Heard(ESay::Locked)); H.Other.bScans = false; H.Run(3.f); TestTrue(TEXT("Then of the lock"), H.Heard(ESay::Locked) && H.Mind.GetMood() == EMood::Warning && H.Mind.AwaitsAnswer());
 		H.Run(6.f); TestTrue(TEXT("There is time to put it right"), H.Mind.GetMood() == EMood::Warning); H.Other.bLocked = !bOff; H.Run(bOff ? 9.f : 30.f); TestTrue(bOff ? TEXT("and then it is settled") : TEXT("and she does not wait for ever"), H.Mind.GetMood() == (bOff ? EMood::Calm : EMood::Fighting)); TestEqual(TEXT("It is said once"), H.Said.FilterByPredicate([](ESay X) { return X == ESay::Locked; }).Num(), 1);
 	}
+	// Who leaves it at that, having been scanned to the end, has the lock against us still.
+	{ FHead H(C::D7); H.Own.Regard = -0.05f; H.Other.bLocked = true; Scan(H, 2.f); H.Other.bScans = false; H.Run(3.f); TestTrue(TEXT("Of the lock"), H.Heard(ESay::Locked)); Scan(H, 2.f); TestTrue(TEXT("Scanned to the end"), H.Mind.Looked(H.Other, H.Own) && H.Mind.GetMood() == EMood::Calm); H.Other.bScans = false; H.Said.Reset(); H.Run(1.f); TestTrue(TEXT("she says so again"), H.Heard(ESay::Locked) && H.Mind.GetMood() == EMood::Warning); }
 	// A fight later it is all new: neither what was said of it counts any more, nor the leave that was given.
 	for (const bool bPeace : { false, true })
 	{

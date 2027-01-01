@@ -58,8 +58,8 @@ said back: "Fire on the Potemkin" is answered with "I know of no Potemkin", and 
   again. A stop in the middle changes nothing: "Stop! Fire!" is somebody short of breath.
 - **Nobody fires in the breath that held it.** "Hold your fire until they shoot. Then fire at will" holds fire and asks
   for the rest again: what is to be done *then* is not done now.
-- **"Belay that"** takes back all that was said before it in the same breath, whatever it was. Said by itself it is for the
-  helm.
+- **"Belay that"** takes back all that was said before it in the same breath, whatever it was. Said by itself it is for
+  what was ordered last: the helm, or a scan.
 - **Manners** are passed over: "please", "Mister Sulu", "now", "would you". Any other question is no order. A name that we
   do not know is somebody of ours if commas set it off ("Worf, raise the shields"); a word that something is ordered with
   never is, so "lower shields and surrender" is asked for again.
@@ -88,15 +88,17 @@ shields and the alert. That is one rule for all of these, and any other order in
 
 `ship say <words>` in the console gives one.
 
-**Scans** are of two kinds. "Scan her" is with all our sensors, and she notices. "Scan her quietly", "run a passive scan", "have a quiet
-look at her", "scan her without being noticed" is the other (`scan.quiet`); it is in the list of a ship that is not at us or with us, if it can be done from where we are.
-Science says beforehand when a ship is likely to object. "Stop the scan" and "call off the scan" are heard at any time, and "belay that" is
-for the scan when she is jamming us or when there is nothing else to belay. What is not ahead of us is scanned as
-soon as it is, and the answer says so. "Match phasers to her shields" and "find the frequency of her shields" (`scan.match`) are a scan by what it is for.
+**Scans** are of two kinds. "Scan her" is with all our sensors, and she notices. "Scan her quietly", "run a passive scan", "have a
+quiet look at her", "scan her without being noticed" is the other (`scan.quiet`); it is in the list of a ship that is not at us or
+with us, if it can be done from where we are. Science says beforehand when a ship is likely to object. "Stop the scan" and "call off
+the scan" are heard at any time, and "belay that" is for the scan if that was ordered last, or if there is nothing else to belay. What
+is not ahead of us is scanned as soon as it is, and the answer says so. "Match phasers to her shields" and "find the frequency of her
+shields" (`scan.match`) are a scan by what it is for.
 
-A ship can be named by what sort she is, once that has been made out: "the freighter", "that cruiser", "the bird of prey". Of several it is
-the one we are about or locked on, then one that is at us, then the one everybody calls so, then the nearest. For the sensors a
-world is "it" and "her" is a ship, if there is one: "scan her" with a course laid for a world is not about the world.
+A ship can be named by what sort she is, once that has been made out: "the freighter", "that cruiser", "the bird of prey". Of several
+it is the one we are about or locked on, then one that is at us, then the one everybody calls so, then the nearest. For the sensors a
+world is "it" and "her" is a ship, if there is one within their reach: "scan her" with a course laid for a world is not about the
+world.
 
 ## 4. The helm
 

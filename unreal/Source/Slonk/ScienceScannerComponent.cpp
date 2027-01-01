@@ -425,9 +425,9 @@ void UScienceScannerComponent::Complete()
 	const bool bOpen = !bQuiet;
 	if (AProceduralStarship* Craft = bOpen ? Cast<AProceduralStarship>(T) : nullptr)
 	{
-		if (Craft->MaxShields > 0.f) { Match(*Craft); }
+		const bool bPower = Craft->MaxShields > 0.f && Craft->Aboard != 0; if (bPower) { Match(*Craft); }
 		const bool bAtUs = UShipConductComponent::IsAtUs(*Craft);
-		if (Ship->Systems && Craft->MaxShields > 0.f && (bForShields || (bAtUs && Craft->bShieldsUp))) { bToldEdge = true; Ship->Systems->Report(EStation::Science, TEXT("I have the frequency of her shields, Captain. Our phasers are matched to it.")); }
+		if (Ship->Systems && bPower && (bForShields || (bAtUs && Craft->bShieldsUp))) { bToldEdge = true; Ship->Systems->Report(EStation::Science, TEXT("I have the frequency of her shields, Captain. Our phasers are matched to it.")); }
 		if (Craft->Conduct) { Craft->Conduct->Looked(); }
 	}
 	if (Vessel && bOpen && !Vessel->Sectors.Sites.IsEmpty())
@@ -456,8 +456,14 @@ void UScienceScannerComponent::Complete()
 		}
 	}
 	// (What was learned of her with all our sensors, and cannot be had quietly, is not lost for a glance at her since: who is aboard, and how
-	// she is put together. How she is, is how she is now; and what her shields were is nothing to go by.)
-	if (const FScanRecord* Old = bQuiet && bRepeat ? Log->Find(R.Key) : nullptr) { for (const FString& F : Old->Facts) { if (F.EndsWith(TEXT(" aboard")) || (F.Len() > 0 && FChar::IsDigit(F[0]))) { R.Facts.Add(F); } } }
+	// she is put together, though not what each part of her was good for then. How she is, is how she is now; and what her shields were is
+	// nothing to go by.)
+	if (const FScanRecord* Old = bQuiet && bRepeat ? Log->Find(R.Key) : nullptr)
+	{
+		auto IsPart = [](const FString& F) { int32 k = 0; while (k < F.Len() && FChar::IsDigit(F[k])) { ++k; } return k > 0 && F.Mid(k, 2) == TEXT("  "); };
+		for (const FString& F : Old->Facts) { if (F.EndsWith(TEXT(" aboard"))) { R.Facts.Add(F); } }
+		if (Vessel && Old->Facts.ContainsByPredicate(IsPart)) { const auto& Sites = Vessel->Sectors.Sites; for (int32 I = 0; I < Sites.Num(); I += 2) { R.Facts.Add(FString::Printf(TEXT("%d  %s"), I + 1, *Sites[I].Id.ToString()) + (Sites.IsValidIndex(I + 1) ? FString::Printf(TEXT("     %d  %s"), I + 2, *Sites[I + 1].Id.ToString()) : FString())); } }
+	}
 	const int32 Earned = Log->Add(R);
 	UGameInstance* GI = GetWorld() ? GetWorld()->GetGameInstance() : nullptr;
 	if (UMissionSubsystem* Missions = !Vessel ? nullptr : GI ? GI->GetSubsystem<UMissionSubsystem>() : UMissionSubsystem::StandIn.Get()) { Missions->NoteScan(Vessel->GetDisplayName()); }

@@ -97,22 +97,25 @@ bool FSlonkScanQuiet::RunTest(const FString&)
 		for (const FCornerReadout* R : { &Drawn, &Scope }) { for (const FCornerCell& X : R->Things) { Look(X); } } for (const FCornerReadout* R : { &Written, &Names }) { for (const FCornerRow& Row : R->Rows) { for (const FCornerCell& X : Row.Cells) { Look(X); } } }
 		TestEqual(TEXT("It is said on both tactical tabs"), Said, 2); TestTrue(TEXT("and a click has the list of her"), Opens >= 4); M.Us->Weapons->SetLockedTarget(nullptr);
 	}
-	M.Go(60.f); const TArray<FString> Now = Facts(); auto Has = [&Now](const TCHAR* Of) { return Now.ContainsByPredicate([Of](const FString& F) { return F.Contains(Of); }); }; TestTrue(TEXT("how she is, is how she is now"), Has(TEXT("Hull 40%")) && !Has(TEXT("Hull 100%")) && !Has(TEXT("megahertz"))); TestTrue(TEXT("and who is aboard is not forgotten"), Has(TEXT("aboard"))); TestEqual(TEXT("nor anything else that is so still"), Now.Num(), Many.Num() - 1);
+	M.Go(60.f); const TArray<FString> Now = Facts(); auto Has = [&Now](const TCHAR* Of) { return Now.ContainsByPredicate([Of](const FString& F) { return F.Contains(Of); }); }; TestTrue(TEXT("how she is, is how she is now"), Has(TEXT("Hull 40%")) && !Has(TEXT("Hull 100%")) && !Has(TEXT("megahertz"))); TestTrue(TEXT("and who is aboard is not forgotten"), Has(TEXT("aboard"))); TestEqual(TEXT("nor anything else that is so still"), Now.Num(), Many.Num() - 1); TestFalse(TEXT("What each part of her was good for then is not said as if it were so now"), Now.ContainsByPredicate([](const FString& F) { return F.Len() > 0 && FChar::IsDigit(F[0]) && F.Contains(TEXT("%")); }));
 	// Nobody is aboard a derelict, and a mission that says how many there are is believed.
 	for (const int32 Aboard : { 0, 11 })
 	{
 		FScanStage N(TEXT("SlonkScanAboard")); AProceduralStarship* S = N.Meet(C::Freighter, TEXT("Long Haul"), 60.0); S->bStays = true; S->Aboard = Aboard; Give(*N.Us, FOrder(TEXT("scan.this"), S)); N.Go(20.f); const FScanRecord* R = N.Log->GetRecords().FindByPredicate([](const FScanRecord& X) { return X.Label.Contains(TEXT("Long Haul")); });
-		const FString All = R ? FString::Join(R->Facts, TEXT("; ")) : FString(); AddInfo(All); TestTrue(*FString::Printf(TEXT("%d: %s"), Aboard, *All), Aboard ? All.Contains(TEXT("; 11 aboard")) && All.Contains(TEXT("megahertz")) : All.Contains(TEXT("Nobody aboard")) && All.Contains(TEXT("no power")) && !All.Contains(TEXT("megahertz")) && !All.Contains(TEXT("drive")));
+		TestEqual(TEXT("Whether there are shields to match"), Why(*N.Us, FOrder(TEXT("scan.match"), S)).Contains(TEXT("nothing there")), Aboard == 0); TestEqual(TEXT("and whether they are matched"), N.Eyes.IsMatchedTo(S), Aboard != 0); const FString All = R ? FString::Join(R->Facts, TEXT("; ")) : FString(); AddInfo(All); TestTrue(*FString::Printf(TEXT("%d: %s"), Aboard, *All), Aboard ? All.Contains(TEXT("; 11 aboard")) && All.Contains(TEXT("megahertz")) : All.Contains(TEXT("Nobody aboard")) && All.Contains(TEXT("no power")) && !All.Contains(TEXT("megahertz")) && !All.Contains(TEXT("drive")));
 	}
 	// "Belay that" is for the scan when nothing else is going on, or when she objects to it.
 	{
 		FScanStage N(TEXT("SlonkScanBelay")); AProceduralStarship* S = N.Meet(C::D7, TEXT("IKS Kesh"), 100.0); N.Go(1.f, false); const FOrder Scan(TEXT("scan.this"), S), Belay(TEXT("helm.belay")); Give(*N.Us, Scan); TestTrue(TEXT("Belayed"), Give(*N.Us, Belay) && !N.Eyes.IsBusy());
-		N.Us->SetAutopilot(1, 0.0, 0.f); if (TestTrue(TEXT("Under way"), N.Us->AutopilotState != 0)) { Give(*N.Us, Scan); TestTrue(TEXT("it is for the helm"), Give(*N.Us, Belay) && N.Eyes.IsBusy() && N.Us->AutopilotState == 0); N.Us->SetAutopilot(1, 0.0, 0.f); N.Go(3.f, false); TestTrue(TEXT("but for Science when she is jamming us"), N.Eyes.IsJammed() && Give(*N.Us, Belay) && !N.Eyes.IsBusy() && N.Us->AutopilotState != 0); }
+		// It is for what was ordered last. What the helm is doing is clicked on for the helm.
+		const FOrder Nose(TEXT("helm.nose"), S), Clicked(TEXT("helm.belay"), nullptr, 0.0, 2.0); auto Helm = [&] { return N.Us->GetNoseOn() == S; };
+		Give(*N.Us, Nose); Give(*N.Us, Scan); TestTrue(TEXT("The scan was last"), Helm() && N.Eyes.IsBusy() && Give(*N.Us, Belay) && !N.Eyes.IsBusy() && Helm()); Give(*N.Us, Scan); Give(*N.Us, FOrder(TEXT("helm.belay"), nullptr, 0.0, 1.0)); Give(*N.Us, Nose); N.Go(3.f, false); TestTrue(TEXT("The helm was last, though she is jamming us"), N.Eyes.IsJammed() && Give(*N.Us, Belay) && N.Eyes.IsBusy() && !Helm());
+		Give(*N.Us, Nose); Give(*N.Us, Scan); N.Eyes.Cancel(); Give(*N.Us, Scan); TestTrue(TEXT("Clicked on, it is the helm's"), Helm() && Give(*N.Us, Clicked) && N.Eyes.IsBusy() && !Helm()); TestFalse(TEXT("and no more than that"), Why(*N.Us, Clicked).IsEmpty());
 	}
 	// However it is begun, the captain hears that she may not like it.
-	for (int32 i = 0; i < 4; ++i)
+	for (int32 i = 0; i < 5; ++i)
 	{
-		FScanStage N(TEXT("SlonkScanWarned")); AProceduralStarship* S = N.Meet(C::D7, TEXT("IKS Kesh"), i == 1 ? -100.0 : 100.0); N.Go(1.f, false); N.Us->Weapons->SetLockedTarget(S); FOrder O; if (i == 0) { N.Us->ToggleScan(); } else if (i == 1) { Give(*N.Us, FOrder(TEXT("scan.this"), S)); } else if (i == 2) { Give(*N.Us, FOrder(TEXT("scan.match"), S)); } else { Read(*N.Us, TEXT("Target her port engine"), O); Give(*N.Us, O); }
+		FScanStage N(TEXT("SlonkScanWarned")); AProceduralStarship* S = N.Meet(C::D7, TEXT("IKS Kesh"), i == 1 || i == 4 ? -100.0 : 100.0); N.Go(1.f, false); N.Us->Weapons->SetLockedTarget(S); FOrder O; if (i == 0) { N.Us->ToggleScan(); } else if (i == 1) { Give(*N.Us, FOrder(TEXT("scan.this"), S)); } else if (i == 2) { Give(*N.Us, FOrder(TEXT("scan.match"), S)); } else { Read(*N.Us, TEXT("Target her port engine"), O); Give(*N.Us, O); }
 		TestTrue(*FString::Printf(TEXT("Way %d: it runs, and it is said"), i), N.Eyes.IsBusy() && !N.Eyes.IsQuiet() && N.Logged(TEXT("may not like it")));
 	}
 	// From near by she would notice, and a scan that comes to be from near by is given up.
@@ -148,6 +151,12 @@ bool FSlonkScanMatched::RunTest(const FString&)
 		for (const bool bOn : { true, false }) { if (!bOn) { Eyes.ForgetMatch(); } FCornerReadout R; SlonkCorner::Read(*M.Us, ECornerTab::Tactical, R); bool bSaid = false, bThere = false; for (const FCornerRow& Row : R.Rows) { for (const FCornerCell& X : Row.Cells) { bSaid |= X.Text == (bOn ? TEXT("Matched") : TEXT("Match phasers")); } } for (const FCornerCell& X : R.Rows.Last().Cells) { bThere |= !X.Order.Is(TEXT("target.sector")); } TestTrue(*FString::Printf(TEXT("Written out as well (%d rows)"), R.Height()), bSaid && bThere && R.Height() <= SlonkCorner::Rows); }
 		TestTrue(TEXT("Asked for it, Science says when there is an answer"), Give(*M.Us, Ask.Order)); M.Go(20.f); TestTrue(TEXT("Once is enough"), Why(*M.Us, Ask.Order).Contains(TEXT("matched")));
 		TestTrue(TEXT("and it goes when they are"), Cell(TEXT("Match")).Order.Id.IsNone() && Cell(TEXT("Aim")).Value == TEXT("Center mass"));
+	}
+	// Asked for, it is told of one who is at peace with us too; and so it is when it was asked for with a scan going on.
+	for (const bool bFirst : { true, false })
+	{
+		FScanStage N(TEXT("SlonkScanAsked")); AProceduralStarship* Hood2 = N.Meet(C::Excelsior, TEXT("USS Hood"), 60.0, 9); N.Go(1.f, false); const FOrder Scan(TEXT("scan.this"), Hood2), Tune(TEXT("scan.match"), Hood2); if (!bFirst) { Give(*N.Us, Scan); N.Go(1.f, false); } const float Was = N.Eyes.GetProgress();
+		TestTrue(TEXT("Asked for"), Give(*N.Us, Tune) && N.Eyes.GetProgress() == Was); TestFalse(TEXT("Once is enough"), Why(*N.Us, Tune).IsEmpty()); N.Go(20.f); TestTrue(TEXT("Science has it"), N.Logged(TEXT("I have the frequency")) && N.Eyes.IsMatchedTo(Hood2));
 	}
 	// One who is not ahead of us is scanned when she is, and the captain hears that.
 	Kesh->SetActorLocation(FVector(-3.0e6, 0.0, 0.0)); Give(*M.Us, FOrder(TEXT("scan.this"), Kesh)); TestTrue(TEXT("Behind us"), M.Logged(TEXT("has to be ahead of us")) && M.Eyes.IsBusy()); M.Go(1.f, false); TestEqual(TEXT("nothing is seen of her"), M.Eyes.GetProgress(), 0.f); M.Eyes.Cancel(); Kesh->SetActorLocation(FVector(3.0e6, 0.0, 0.0));

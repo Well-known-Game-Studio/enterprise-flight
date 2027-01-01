@@ -55,6 +55,7 @@ public:
 	bool IsQuietlyOn(const AActor* A) const { return A && IsQuiet() && Target.Get() == A; }
 	/** It is for the frequency of her shields that she is scanned: the captain hears when we have it. */
 	void TellOfShields() { bForShields = true; }
+	bool IsForShields() const { return IsBusy() && bForShields; }
 	/** What we knew of anybody's shields is no more good. */
 	void ForgetMatch() { Matched = nullptr; MatchedFor = 0.f; }
 	/** Whoever is scanned keeps our sensors out as well as they can. */

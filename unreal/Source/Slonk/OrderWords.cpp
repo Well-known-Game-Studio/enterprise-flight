@@ -10,6 +10,7 @@
 #include "FleetAid.h"
 #include "FleetCompany.h"
 #include "SectorNames.h"
+#include "ScienceScannerComponent.h"
 #include "ShipConduct.h"
 #include "ShipMind.h"
 #include "SpaceTraffic.h"
@@ -212,7 +213,8 @@ namespace SlonkOrders
 				Add(TEXT("hail.open"), TEXT("hail [<thing>]; open hailing frequencies [to|with <thing>]; hailing frequencies [open]; open channel [to|with <thing>]; get|raise <thing> on channel")).Her();
 				Add(TEXT("probe.send"), TEXT("send|launch|fire|deploy [out|another|one] probe [out]"));
 				Add(TEXT("scan.sweep"), TEXT("[sensor|long_range|full] sweep; sweep with sensors; [run|do|make|begin|start] [sensor|full] sweep; sweep [area|space|sensors]"));
-				Add(TEXT("scan.stop"), TEXT("stop|quit|cancel|end|abort|belay [quiet|passive] scan|scanning|scans|survey [[of|on] <thing>]; break|call off [quiet|passive] scan|scans|survey [[of|on] <thing>]"));
+				// (There is but one scan to stop: of whom it is, if she is not named, is nothing to ask about.)
+				Add(TEXT("scan.stop"), TEXT("stop|quit|cancel|end|abort|belay [quiet|passive] scan|scanning|scans|survey [[of|on] her|them|him|it|target|ship]; break|call off [quiet|passive] scan|scans|survey [[of|on] her|them|him|it|target|ship]; stop|quit|cancel|end|abort|belay [quiet|passive] scan|scanning|scans|survey [of|on] <thing>; break|call off [quiet|passive] scan|scans|survey [of|on] <thing>"));
 				Add(TEXT("scan.this"), TEXT("scan|survey ground|surface [below|here]"));
 				Add(TEXT("scan.quiet"), TEXT("scan [<thing>] quietly|passively|discreetly|secretly; quietly|discreetly|passively scan [<thing>]; [run|do|make|begin|start|try] quiet|passive|discreet scan [of|on <thing>]; passive sensors [only] [on <thing>]; [have|take|get] quiet|discreet look at <thing>; scan [<thing>] without being noticed|seen|detected; scan [<thing>] without [her|them|him|it|their] noticing|knowing")).Her();
 				Add(TEXT("scan.match"), TEXT("match|tune|set phasers|weapons to [<whose>] shield|shields [frequency|frequencies]; match|tune|set phasers|weapons to frequency|frequencies of [<whose>] shield|shields; find|get [me] [<whose>] shield frequency|frequencies; find|get [me] frequency|frequencies of [<whose>] shield|shields")).Her();
@@ -530,15 +532,17 @@ namespace SlonkOrders
 			}
 			/** "Her": whoever was spoken of just before, the one we are locked on, the one we speak to, the one we steer for; or the only
 			 *  ship that is anywhere near. With bShip a ship it must be, and not the world that the course is for. */
-			AActor* Her(bool bShip = false) const
+			AActor* Her(bool bShip = false, bool bReach = false) const
 			{
 				auto Fits = [this, bShip](const AActor* A) { return A && A != &Us && (!bShip || A->IsA<ASpaceVessel>()); };   // (whoever is outside has the course laid for the ship)
+				// (And for the sensors, whatever we are locked on; and of those who are about, one that they can make something of, that is not ours.)
+				auto InReach = [this](AActor* A) { EScanKind Kind; double Off, Far; return Us.Scanner && !A->IsA<AStarshipPawn>() && UScienceScannerComponent::ClassifyTarget(A, Kind) && Us.Scanner->InRange(A, Kind, Off, Far); };
 				if (bLost) { bWhich = true; return nullptr; }
 				if (Fits(Lately)) { return Lately; }
 				// (For the helm it is by whom we keep our place. But to follow her, when we follow somebody, is said of another that we are locked on;
 				// and what we are hiding behind is nobody.)
 				if (AActor* By = bHelm && Us.GetPlace().Kind != AStarshipPawn::EHelmPlace::None && Us.GetPlace().Kind != AStarshipPawn::EHelmPlace::Screen ? Us.GetNoseOn() : nullptr; By && !(bFollows && Us.GetPlace().Kind == AStarshipPawn::EHelmPlace::Behind && Us.Weapons && Us.Weapons->LockedTarget && Us.Weapons->LockedTarget != By)) { return By; }
-				if (Us.Weapons && Fits(Us.Weapons->LockedTarget)) { return Us.Weapons->LockedTarget; }
+				if (Us.Weapons && (Fits(Us.Weapons->LockedTarget) || (bReach && Us.Weapons->LockedTarget))) { return Us.Weapons->LockedTarget; }
 				if (!Hud) { return nullptr; }
 				if (Fits(Hud->OnChannel.Get())) { return Hud->OnChannel.Get(); }
 				if (Fits(Hud->NavTarget.Get())) { return Hud->NavTarget.Get(); }
@@ -546,7 +550,7 @@ namespace SlonkOrders
 				AActor* Near = nullptr; double First = TNumericLimits<double>::Max(), Second = First; const FVector Here = Us.GetActorLocation();
 				for (const FNavObject& O : Hud->GetNavObjects())
 				{
-					if (!IsThere(O) || (O.Kind != ENavObjectKind::Ship && O.Kind != ENavObjectKind::Stranger && O.Kind != ENavObjectKind::Hostile)) { continue; }
+					if (!IsThere(O) || (O.Kind != ENavObjectKind::Ship && O.Kind != ENavObjectKind::Stranger && O.Kind != ENavObjectKind::Hostile) || (bReach && !InReach(O.Actor))) { continue; }
 					const double Off = FVector::Dist(O.Location, Here); if (Off < First) { Second = First; First = Off; Near = O.Actor; } else { Second = FMath::Min(Second, Off); }
 				}
 				if (Near && Second < First * 5.0) { bWhich = true; return nullptr; }
@@ -587,7 +591,7 @@ namespace SlonkOrders
 				{
 					if (Among(Is, TEXT("ship|vessel")) && Has(TEXT("our"), i, End)) { return nullptr; }
 					// (For the sensors a world is "it", and "her" is a ship, if there is one.)
-					if (bShips && !Among(Is, TEXT("it|that|this"))) { if (AActor* A = Her(true); A || bWhich) { return A; } }
+					if (bShips && !Among(Is, TEXT("it|that|this"))) { if (AActor* A = Her(true, true); A || bWhich) { return A; } }
 					return Her();
 				}
 				// "The Klingon": the one that we are about, if she is one, or the nearest that is known to be. ("Vulcan" by itself is a world.)

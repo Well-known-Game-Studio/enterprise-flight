@@ -180,7 +180,7 @@ void FMind::Enter(EMood To)
 	// (Whatever had been agreed is not worth much now.)
 	if (To == EMood::Fighting) { Truce = 0.f; bLeave = false; }
 	// It is over, and what comes after is another matter.
-	if (To == EMood::Calm) { bToldScanned = false; bWeBegan = bSpared = bBetrayed = false; Promises = 0; }
+	if (To == EMood::Calm) { bToldScanned = bToldLocked = false; bWeBegan = bSpared = bBetrayed = false; Promises = 0; }
 }
 
 void FMind::Warn(ESay What, bool bAct)

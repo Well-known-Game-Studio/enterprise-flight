@@ -811,6 +811,8 @@ public:
 	/** So far up and to starboard (degrees) of a heading, by the ship's own axes. */
 	FVector HeadingOff(const FVector& From, const FVector2D& UpAndOver) const;
 	/** What her head is kept on, if anything. */
+	/** What was ordered last of what goes on for a while, for a captain who says "belay that". */
+	FName LastOrder;
 	AActor* GetNoseOn() const { return bNoseKept && IsComingAbout() ? NoseOn.Get() : nullptr; }
 	/** A place by another ship that the helm keeps, wherever she goes, till another order or a hand on the stick (HelmPlaces.cpp). Behind
 	 *  her, nose on her, so far off. With her on one side of us (Bearing, degrees from our nose and to starboard): round one that lies still

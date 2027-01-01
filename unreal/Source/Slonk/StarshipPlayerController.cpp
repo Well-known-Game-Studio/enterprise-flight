@@ -725,7 +725,7 @@ void AStarshipPlayerController::PickAt(const FVector2D& At)
 	// Free, she turns there. Holding an orbit, or on a leg, she is asked about first: a click is too little to end either by.
 	const bool bLeg = Ship->IsOnLeg(), bBusy = bLeg || Ship->Movement->bOrbitHold;
 	if (!bBusy) { SlonkOrders::Give(*Ship, Turn, false); return; }
-	if (L) { L->Open(nullptr, bLeg ? TEXT("Under way") : TEXT("Holding"), { Turn, SlonkOrders::FOrder(bLeg ? TEXT("helm.belay") : TEXT("orbit.leave")) }, At / FMath::Max(H->UnitScale(), 0.01)); }
+	if (L) { L->Open(nullptr, bLeg ? TEXT("Under way") : TEXT("Holding"), { Turn, SlonkOrders::FOrder(bLeg ? TEXT("helm.belay") : TEXT("orbit.leave"), nullptr, 0.0, bLeg ? 2.0 : 0.0) }, At / FMath::Max(H->UnitScale(), 0.01)); }
 }
 
 void AStarshipPlayerController::PickGlass(int32 Which, const FVector2f& On, const FVector2D& At)

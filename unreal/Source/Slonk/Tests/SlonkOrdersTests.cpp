@@ -8,6 +8,8 @@
 #include "../PersonPawn.h"
 #include "../PlanetBody.h"
 #include "../StarshipPlayerController.h"
+#include "../ScienceScannerComponent.h"
+#include "../SpaceTarget.h"
 #include "../StarshipWeaponsComponent.h"
 #include "../TractorBeamComponent.h"
 #include "../WarpDriveComponent.h"
@@ -322,6 +324,14 @@ bool FSlonkOrdersWordsTest::RunTest(const FString& Parameters)
 	{
 		FHelmStage N(TEXT("SlonkOrdersWorldHer"), 1.f); AProceduralStarship* One = N.Add(EStarshipClass::D7, TEXT("IKS Kesh"), FVector(60.0, 0.0, 0.0)); APlanetBody* World = N.World->SpawnActor<APlanetBody>(FVector(0.0, 5.0e9, 0.0), FRotator::ZeroRotator); World->RadiusKm = 6000.f; N.Us->Watch->TickComponent(0.25f, LEVELTICK_All, nullptr); N.Hud->GetNavObjects(true); N.Hud->NavTarget = World;
 		for (const TCHAR* Of : { TEXT("Scan her"), TEXT("Scan that ship"), TEXT("Scan her quietly"), TEXT("Match phasers to her shields") }) { { const bool b = Read(*N.Us, Of, O); TestTrue(*FString::Printf(TEXT("%s: %s"), Of, O.Of.IsValid() ? *O.Of->GetName() : TEXT("nobody")), b && O.Of == One); } } TestTrue(TEXT("It is what we steer for that is scanned"), Read(*N.Us, TEXT("Scan it"), O) && O.Of == World); One->Destroy(); N.Hud->GetNavObjects(true); TestTrue(TEXT("With no ship about, a world may be her"), Read(*N.Us, TEXT("Scan her"), O) && O.Of == World);
+	}
+	// A ship out of reach of the sensors is not meant, nor ours from the shuttle; what we are locked on is, whatever it is. And of two about as near one has to be asked which, but not to stop the one scan there is.
+	{
+		FHelmStage N(TEXT("SlonkOrdersScanWhat"), 1.f); AProceduralStarship* Far = N.Add(EStarshipClass::Freighter, TEXT("Windfall"), FVector(9.0e5, 0.0, 0.0)); APlanetBody* World = N.World->SpawnActor<APlanetBody>(FVector(0.0, 5.0e9, 0.0), FRotator::ZeroRotator); World->RadiusKm = 6000.f; N.Us->Watch->TickComponent(0.25f, LEVELTICK_All, nullptr); N.Hud->GetNavObjects(true); N.Hud->NavTarget = World;
+		TestTrue(TEXT("The world, not her at the other end of the system"), Read(*N.Us, TEXT("Scan her"), O) && O.Of == World && N.Hud->GetNavObjects().ContainsByPredicate([Far](const FNavObject& X) { return X.Actor == Far; }));
+		AProceduralStarship* One = N.Add(EStarshipClass::Freighter, TEXT("Long Haul"), FVector(60.0, 0.0, 0.0), 8), *Two = N.Add(EStarshipClass::Freighter, TEXT("Red Sky"), FVector(0.0, 70.0, 0.0), 9); N.Us->Watch->TickComponent(0.25f, LEVELTICK_All, nullptr); N.Hud->GetNavObjects(true);
+		TestFalse(TEXT("Which of them?"), Read(*N.Us, TEXT("Scan her"), O)); Give(*N.Us, FOrder(TEXT("scan.this"), One)); for (const TCHAR* Off : { TEXT("Stop scanning her"), TEXT("Call off the scan of her"), TEXT("Stop scanning the Long Haul") }) { TestTrue(Off, Read(*N.Us, Off, O) && O.Is(TEXT("scan.stop"))); } TestTrue(TEXT("And it stops"), Hear(*N.Us, TEXT("Stop scanning her")) && !N.Us->Scanner->IsBusy());
+		ASpaceTarget* Rock = N.World->SpawnActor<ASpaceTarget>(FVector(4.0e6, 0.0, 0.0), FRotator::ZeroRotator); N.Us->Weapons->LockedTarget = Rock; for (const TCHAR* Of : { TEXT("Scan the target"), TEXT("Scan her"), TEXT("Scan it") }) { TestTrue(Of, Read(*N.Us, Of, O) && O.Of == Rock); } (void)Two;
 	}
 	// By the sort of ship that she is: the one that we are about, or that is at us, before another that happens to be nearer.
 	{
