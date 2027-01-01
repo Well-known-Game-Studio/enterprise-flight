@@ -121,12 +121,14 @@ namespace SlonkWatch
 		for (FHeld& H : Held) { H.Answered = FMath::Max(H.Answered, H.Level()); H.Noticing = H.Since = 0.f; }
 	}
 
-	void FWatch::Struck(int32 Facing, uint32 By, float Left, bool bShieldsUp)
+	void FWatch::Struck(int32 Facing, uint32 By, float Left, bool bShieldsUp, bool bBlast)
 	{
 		bStruck = true; Quiet = 0.f;
 		if (Facing < 0 || Facing > 3) { return; }
 		// (The first of a burst is the one told of: where it began.)
-		if (!bStruckPlaced) { bStruckPlaced = true; StruckFacing = Facing; StruckBy = By; bStruckBare = !bShieldsUp; }
+		if (!bStruckPlaced) { bStruckPlaced = true; StruckFacing = Facing; StruckBy = By; bStruckBare = !bShieldsUp; bStruckBlast = true; }
+		// (Fired on besides, it is that which is told of.)
+		bStruckBlast = bStruckBlast && bBlast;
 		FacingLeft[Facing] = Left;
 	}
 
@@ -247,7 +249,7 @@ namespace SlonkWatch
 				const FString More = bOrdered ? FString() : Raise(Ship);
 				if (bTell)
 				{
-					const FString By = bKnown ? FString(bStruckBare || FacingLeft[StruckFacing] <= 0.02f ? TEXT("") : TEXT(" The shields are holding.")) : Who && !Who->bTrace ? TEXT(" ") + Who->Subject() + TEXT(" is firing on us.") : FString(TEXT(" I can't see who's firing."));
+					const FString By = bKnown ? FString(bStruckBare || FacingLeft[StruckFacing] <= 0.02f ? TEXT("") : TEXT(" The shields are holding.")) : Who && !Who->bTrace ? TEXT(" ") + Who->Subject() + TEXT(" is firing on us.") : FString(bStruckBlast ? TEXT("") : TEXT(" I can't see who's firing."));
 					Say(EStation::Tactical, FString::Printf(TEXT("We're hit %s%s.%s%s"), Where[StruckFacing], bStruckBare ? TEXT(", with the shields down") : TEXT(""), *By, *More), 2);
 					// (Said once: that she fires is not told of again as something seen.)
 					if (Who) { FHeld& H = Held[(int32)(Who - Held.GetData())]; H.Answered = ELevel::Firing; H.Since = 0.f; }
@@ -477,11 +479,11 @@ const SlonkWatch::FHeld* UContactWatchComponent::Threat(AActor** OutActor) const
 	return H;
 }
 
-void UContactWatchComponent::Struck(int32 Facing, const AActor* By, float Left, bool bShieldsUp)
+void UContactWatchComponent::Struck(int32 Facing, const AActor* By, float Left, bool bShieldsUp, bool bBlast)
 {
 	// (A torpedo's owner fired it.)
 	const AActor* Who = By && !By->IsA<ASpaceVessel>() && By->GetOwner() ? By->GetOwner() : By;
-	Watch.Struck(Facing, Who ? Note(Who).Id : 0, Left, bShieldsUp);
+	Watch.Struck(Facing, Who ? Note(Who).Id : 0, Left, bShieldsUp, bBlast);
 }
 
 void UContactWatchComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)

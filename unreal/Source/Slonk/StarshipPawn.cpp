@@ -1570,7 +1570,7 @@ void AStarshipPawn::TakeHit(float Applied, const FDamageEvent& DamageEvent, AAct
 		LastPenetration.Drive = UHullScarComponent::DriveAt(this, LastPenetration.LocalPoint);
 		UHullScarComponent::Strike(ShipMesh, Source, Path, Applied - Absorbed, bBlast, &DamageEvent);
 	}
-	if (Watch) { Watch->Struck(Struck, DamageCauser, Struck >= 0 ? ShieldFacing[Struck] / FMath::Max(ShieldFacingMax[Struck], 1.f) : 1.f, ShieldUp > 0.5f); }
+	if (Watch) { Watch->Struck(Struck, DamageCauser, Struck >= 0 ? ShieldFacing[Struck] / FMath::Max(ShieldFacingMax[Struck], 1.f) : 1.f, ShieldUp > 0.5f, bBlast && !DamageCauser); }
 	if (Systems)
 	{
 		if (bLocated)
@@ -7300,6 +7300,15 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 	for (TActorIterator<APlanetBody> It(GetWorld()); It; ++It) { Test(*It, It->GetRadiusCm()); }
 	for (TActorIterator<AStarBody> It(GetWorld()); It; ++It) { Test(*It, It->GetRadiusCm()); }
 	for (TActorIterator<AGlassWorld> It(GetWorld()); It; ++It) { Test(*It, AGlassWorld::WallCm); }
+	// (And a rock that is some kilometres across, with room for her own length besides: from where she lies by one, the way to the next
+	// place is as often as not through it. Nothing brakes her before it, as a world does: with her nose on it she only turns.)
+	bool bNoseOn = false; const FVector Nose = GetActorForwardVector();
+	for (TActorIterator<ASpaceTarget> It(GetWorld()); It; ++It)
+	{
+		if (It->Radius < 1.0e5f || It->Health <= 0.f || *It == O.Actor) { continue; }
+		const double Rad = It->Radius + 1.0e5; Test(*It, Rad); const FVector To = It->GetActorLocation() - Here; const double Ahead = FVector::DotProduct(To, Nose);
+		bNoseOn |= Ahead > 0.0 && Ahead < Rad * 6.0 && (To - Nose * Ahead).SizeSquared() < FMath::Square(Rad * 1.2);
+	}
 	FVector Aim = D, Goal = O.Location;
 	bool bClimb = false;
 	if (Block)
@@ -7453,6 +7462,7 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 	const double After = FMath::Max(FVector::DotProduct(WayOf(O.Actor), D), 0.0) * FMath::Max(FMath::Cos(FMath::DegreesToRadians(Off)), 0.0);
 	SetApproach(After + UStarshipMovementComponent::ImpulseLegSpeed(Dist - AutopilotStandoffCm, FVector::Dist(Goal, Here), Off, FMath::Min(Movement->MaxPitchRate, Movement->MaxYawRate) / Scale, Step,
 		Movement->ImpulseAcceleration, Movement->FullImpulseSpeed, AutopilotSeconds));
+	if (bNoseOn && Off > 3.0) { Movement->SetThrottle(0.0); }
 }
 
 void AStarshipPawn::JumpToActor(AActor* Target, double TargetRadiusCm, float StandoffRadii)

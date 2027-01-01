@@ -12,6 +12,7 @@
 #include "../GameClock.h"
 #include "../PlanetBody.h"
 #include "../Sentry.h"
+#include "../SpaceTarget.h"
 #include "../SpaceVessel.h"
 #include "../StarshipHUD.h"
 #include "../StarshipMovementComponent.h"
@@ -372,6 +373,27 @@ bool FSlonkAutopilotImpulseLegTest::RunTest(const FString& Parameters)
 		FHelmStage M(TEXT("SlonkHelmForm")); AProceduralStarship* S = M.Add(EStarshipClass::Freighter, TEXT("Windfall"), FVector(5.0, 0.0, 0.0)); S->SetVelocityOf(FVector(2.5e6, 0.0, 0.0));
 		M.Hud->NavTarget = S; M.Us->Movement->SetOrbitHold(S, 1.0e4, TEXT("Windfall")); for (int32 i = 0; i < 200; ++i) { M.Frame(); if (i == 60) { M.Least = 1.0e9f; } }
 		TestTrue(*FString::Printf(TEXT("Astern of her: x%.0f at the least, %.1f km off"), M.Least, M.Km(S)), M.Least > 59.f && M.Km(S) < 200.0);
+	}
+	return true;
+}
+
+/** From where she lies by a rock, her nose on it, to somewhere on the other side: round it, and not through it. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkAutopilotRockTest, "Slonk.Autopilot.RoundARock", SLONK_TEST_FLAGS)
+bool FSlonkAutopilotRockTest::RunTest(const FString&)
+{
+	using namespace SlonkTest;
+	for (const double Km : { 1.5, 5.0, 9.0 })
+	{
+		for (const double Deg : { 0.0, 20.0, 45.0, 80.0 })
+		{
+			FHelmStage M(TEXT("SlonkHelmRock")); const double R = Km * 1.0e5; const FString What = FString::Printf(TEXT("A rock of %.1f km, %.0f degrees off"), Km, Deg);
+			const FVector At(R + 6.2e5, 0.0, 0.0), Way(FMath::Cos(FMath::DegreesToRadians(Deg)), FMath::Sin(FMath::DegreesToRadians(Deg)), 0.0);
+			ASpaceTarget* Rock = M.World->SpawnActorDeferred<ASpaceTarget>(ASpaceTarget::StaticClass(), FTransform(At), nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn); Rock->Radius = (float)R; Rock->MaxHealth = Rock->Health = 2.0e4f; Rock->FinishSpawning(FTransform(At));
+			AProceduralStarship* Mark = M.Add(EStarshipClass::Freighter, TEXT("Windfall"), Way * 4.9e6); M.Hud->NavTarget = Mark; M.Us->SetAutopilot(2, 5.0, 0.5f);
+			double Near = TNumericLimits<double>::Max(); while (M.Us->AutopilotState == 2 && M.Seconds < 200.f) { M.Frame(); Near = FMath::Min(Near, FVector::Dist(M.Us->GetActorLocation(), At)); }
+			TestTrue(*FString::Printf(TEXT("%s: she is there (%.0f s)"), *What, M.Seconds), M.Us->AutopilotState == 0 && FVector::Dist(M.Us->GetActorLocation(), Mark->GetActorLocation()) < 7.0e5);
+			TestTrue(*FString::Printf(TEXT("%s: clear of it (%.2f km)"), *What, (Near - R) / 1.0e5), Near > R + 8.0e4 && M.Us->HullIntegrity == 100.f);
+		}
 	}
 	return true;
 }
