@@ -23,7 +23,12 @@ bool FSlonkAlpineTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Bounded uplift"), Hard >= -0.25 && Hard <= 0.87);
 	}
 	const double Wet = Strength(55000., 0.6);
-	TestTrue(TEXT("Steep headwaters"), FallFactor(0.02, Wet) > 1.15);
+	TestTrue(TEXT("A small spur stands above a tributary"), FallFactor(0.02, Wet) > 2.0 * FallFactor(0.5, Wet));
+	TestEqual(TEXT("Lowlands keep their profile"), Exposure(12000., 3.e5, 80000., 0.6), 0.);
+	TestEqual(TEXT("Valley floors keep the slope cap"), ScarpLimit(0.84, 0., 0.), 0.84);
+	TestTrue(TEXT("Rock can stand above the debris angle"), ScarpLimit(0.84, Wet, -0.25) > 1.25);
+	TestTrue(TEXT("Hard layers rise higher"), UpliftCm(80000., Wet, 0.6) > UpliftCm(80000., Wet, -0.25));
+	TestEqual(TEXT("Relief is capped at extreme uplift"), UpliftCm(9.e5, Wet, 0.6), UpliftCm(1.25e5, Wet, 0.6));
 	TestTrue(TEXT("Gentle main stem"), FallFactor(10., Wet) < 0.94);
 	return true;
 }

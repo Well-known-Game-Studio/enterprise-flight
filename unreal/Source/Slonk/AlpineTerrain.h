@@ -15,7 +15,27 @@ namespace SlonkAlpine
 	// grades the valley into a gentler floor. Area is in square kilometres.
 	inline double FallFactor(double AreaKm2, double Mountain)
 	{
-		return 1.0 + Mountain * (0.25 / (1.0 + AreaKm2 * 2.5) - 0.08);
+		// The sharp falloff separates narrow rock spurs from the channels
+		// between them. Large streams retain shallow longitudinal grades.
+		return 1.0 + Mountain * (1.72 / (1.0 + AreaKm2 * 16.0) - 0.12);
+	}
+
+	inline double Exposure(double TargetCm, double SnowlineCm, double ReliefCm, double Moisture)
+	{
+		const double Band = FMath::SmoothStep(0.25, 0.75, TargetCm / FMath::Max(SnowlineCm, 2.e5));
+		return Band * Strength(ReliefCm, Moisture);
+	}
+
+	// Intact rock can hold a steep scarp. Loose debris at the base still
+	// settles at the original angle. Strike includes the exposure mask.
+	inline double ScarpLimit(double BaseSlope, double Mountain, double Strike)
+	{
+		return BaseSlope * (1.0 + 0.75 * Mountain + 0.45 * Strike);
+	}
+
+	inline double UpliftCm(double ReliefCm, double Mountain, double Strike)
+	{
+		return FMath::Min(ReliefCm, 1.25e5) * (0.32 * Mountain + 0.72 * Strike);
 	}
 
 	// Long, dipping belts of resistant rock broken up by a cross fold.

@@ -77,6 +77,20 @@ python3 tools/perf/mac_planet_flight.py /tmp/ridges/run1 --script tools/perf/pla
 
 The [terrain material source](../../tools/planet_materials/terrain_material.py) uses the mesh's hollow and ridge channel for sheltered snow and exposed stone. Its tilted beds and joints use periodic coordinates for continuity across chunks. Pixel derivatives soften snow margins and filter thin fractures. As one pixel approaches the width of a five-metre texture tile, or snow covers the surface, the material fades out the fine triplanar projections. Regenerate `M_PlanetTerrain` after editing the material source and recook before packaging. The whole-planet erosion cache remains compatible.
 
+## Compare mountain ranges
+
+Use [the range route](../../tools/perf/planet_ranges.txt) for a wide view of the terrain geometry. It reuses the pass from the ridge route. At each camera it calls `waitterrain` with a timeout, measures five seconds, then captures a frame. Check the log for `waitterrain:` and compare `Terrain.Visible` and `Terrain.DetailDebt` before judging the apparent sharpness of a ridge. A coarse placeholder can remain in view when the timeout expires. Compare flight performance separately with the descent route.
+
+The same route logs three 16 km elevation profiles in the directions across the sunlight, toward the sun and away from it. Each `Terrain ahead` trace includes 401 points at 40 m spacing. The samples wait for terrain and run outside the timed phases. They read the height field directly, independent of the surface material. Keep the planet seed, time of day and direction the same when comparing runs.
+
+```sh
+python3 tools/perf/mac_planet_flight.py /tmp/ranges/run1 --script tools/perf/planet_ranges.txt --land /tmp/cloud-first/run1/user/Saved/LandCache/dcfd49d5b8fefc64.land
+```
+
+The erosion solve varies uplift, the slope limit and soil creep according to altitude, local relief, rainfall and rock resistance. Small drainage basins hold steep spurs and larger streams grade the channels between them. The final slope limiter uses the lower cell to keep an apron beside water. On the finest grid, smoothing can leave hollows between watersheds. A bounded search from each low point raises the basin to its local spillway, using the unmodified tile and its margin. Mapped water, valley floors and lake beds are fixed. These changes affect local tiles. The planet-wide erosion file stays reusable.
+
+The camera's speculative terrain budget is shared across the 100 m, 400 m and 1.6 km grids. A tile's priority comes from its closest probe. A chunk that needs a tile directly can still build it, and exact height queries can still block while the ground is being generated.
+
 ## Metal stalls on descent
 
 `Config/Mac/MacEngine.ini` sets `r.AsyncPipelineCompile=2` at startup. In UE 5.8 the Mac branch of `FCompilePipelineStateTask::GetDesiredThread` schedules live pipeline work on background workers. Large river and terrain jobs also use these workers. The render thread can end up waiting for a missing pipeline while those jobs are still running. Mode 2 keeps file-cache precompilation asynchronous and handles on-demand misses inline. This is independent of requesting planet materials early. It does not eliminate pipeline misses.

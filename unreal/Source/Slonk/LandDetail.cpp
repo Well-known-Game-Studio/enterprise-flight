@@ -619,7 +619,7 @@ TSharedPtr<FLandDetailTiles::FTile, ESPMode::ThreadSafe> FLandDetailTiles::Find(
 				{
 					TSharedRef<const FLandDetailTiles, ESPMode::ThreadSafe> Self = AsShared();
 					const TSharedPtr<FSlot, ESPMode::ThreadSafe> Asked = Slot;
-					Slot->Task = UE::Tasks::Launch(TEXT("SlonkLandDetailTile"), [Self, Asked, Face, TX, TY]() { Self->Fill(Asked, Face, TX, TY); });
+					Slot->Task = UE::Tasks::Launch(TEXT("SlonkLandDetailTile"), [Self, Asked, Face, TX, TY]() { Self->Fill(Asked, Face, TX, TY); }, UE::Tasks::ETaskPriority::BackgroundNormal);
 				}
 				Slots.Add(Key, Slot);
 				bMine = true;
@@ -682,7 +682,13 @@ void FLandDetailTiles::Prefetch(const FVector& Dir, double RadiusCm, int32 MaxIn
 			int32 F = 0, Tx = 0, Ty = 0;
 			TileOf((Up + (E1 * (i * Step) + E2 * (j * Step)) / R).GetSafeNormal(), F, Tx, Ty);
 			const uint64 Key = DetailKey(F, Tx, Ty);
-			if (!Want.ContainsByPredicate([Key](const FWant& W) { return W.Key == Key; })) { Want.Add({ Key, F, Tx, Ty, D }); }
+			// A tile can span several probes. The first probe is often
+			// on its far edge, even for the tile under the camera.
+			if (FWant* Existing = Want.FindByPredicate([Key](const FWant& W) { return W.Key == Key; }))
+			{
+				Existing->D = FMath::Min(Existing->D, D);
+			}
+			else { Want.Add({ Key, F, Tx, Ty, D }); }
 		}
 	}
 	Want.Sort([](const FWant& A, const FWant& B) { return A.D < B.D; });
@@ -824,10 +830,25 @@ double FLandDetailTiles::MadeShare(const FVector& Dir, double MinWavelengthCm) c
 
 void FLandDetailTiles::PrefetchAbout(const FVector& Dir, double AltitudeCm, int32 MaxInFlight) const
 {
-	// (The finest grid's out to 60 km from under 100 km up; each other's as many times further as its chunks are drawn.)
-	if (AltitudeCm < 1.0e7 * Out()) { Prefetch(Dir, 6.0e6 * Out(), MaxInFlight); }
-	if (Grounds.IsValid()) { Grounds->Rest(); }
-	if (Coarser.IsValid()) { Coarser->PrefetchAbout(Dir, AltitudeCm, MaxInFlight); }
+	// The budget covers the entire stack. Giving it to every grid in
+	// turn could queue twelve concurrent erosion solves on descent.
+	// Count work already running on distant grids even when the camera
+	// moves out of range. Chunks can still request missing tiles directly.
+	int32 Free = MaxInFlight;
+	for (const FLandDetailTiles* T = this; T; T = T->GetCoarser())
+	{
+		Free -= T->Prefetching.load();
+	}
+	for (const FLandDetailTiles* T = this; T; T = T->GetCoarser())
+	{
+		if (Free > 0 && AltitudeCm < 1.0e7 * T->Out())
+		{
+			const int32 Before = T->Prefetching.load();
+			T->Prefetch(Dir, 6.0e6 * T->Out(), Before + Free);
+			Free -= FMath::Max(0, T->Prefetching.load() - Before);
+		}
+		if (T->Grounds.IsValid()) { T->Grounds->Rest(); }
+	}
 }
 
 FLandDetailTiles::FTileView FLandDetailTiles::MakeTileForCheck(int32 Face, int32 TX, int32 TY) const
