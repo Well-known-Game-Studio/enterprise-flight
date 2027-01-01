@@ -1697,11 +1697,16 @@ namespace SlonkTerrain
 				P.Solvent == static_cast<uint8>(ESolvent::Water) && HeightCm > 4.e4 && AskedWavelengthCm < 8.e4;
 			double Cv = 0.0, Gd = 0.0;
 			const double About = (!bHeightOnly || bIce) ? P.Detail->HeightAt(Dir, AskedWavelengthCm, Cv, Gd, 8.0e4) : 0.;
-			if (bIce && Cv > 0.99)
+			double SideCover = 0.;
+			const double Side = ((!bHeightOnly && !bGroundOnly) || (bIce && Cv > 0.99 && About > ShapedCm))
+				? P.Detail->HeightAt(Dir, AskedWavelengthCm, SideCover, Gd, 1.6e5) : 0.;
+			if (bIce && Cv > 0.99 && About > ShapedCm)
 			{
 				const double Free = Take * (1. - BedW) * (1. - FMath::Clamp(Banks, 0., 1.)) *
 					(1. - SmoothStep(0., 0.12, (double)River)) * (1. - SmoothStep(2.e4, 8.e4, AskedWavelengthCm));
-				const double IceCm = Free * SlonkAlpine::TongueCm(About - ShapedCm, HeightCm, SnowlineCm(P, Dir), P.Moisture);
+				const double Trough = SlonkAlpine::ConfinementCm(About - ShapedCm,
+					FMath::Lerp(About, Side, FMath::Clamp(SideCover, 0., 1.)) - ShapedCm);
+				const double IceCm = Free * SlonkAlpine::TongueCm(Trough, HeightCm, SnowlineCm(P, Dir), P.Moisture);
 				HeightCm += IceCm;
 				Out.Glacier = (float)SmoothStep(120., 2900., IceCm);
 			}
@@ -1713,8 +1718,7 @@ namespace SlonkTerrain
 				if (!bGroundOnly)
 				{
 					double Lies = 0.0;
-					const double Side = P.Detail->HeightAt(Dir, AskedWavelengthCm, Cv, Gd, 1.6e5);
-					if (Cv > 0.0) { Lies += 0.5 * FMath::Clamp((Side - ShapedCm) / 1.0e4, -1.0, 1.0); }
+					if (SideCover > 0.0) { Lies += 0.5 * FMath::Clamp((Side - ShapedCm) / 1.0e4, -1.0, 1.0); }
 					if (const FLandDetailTiles* Wider = P.Detail->GetCoarser())
 					{
 						const double Valley = Wider->HeightAt(Dir, AskedWavelengthCm, Cv, Gd, 6.4e5);

@@ -3760,20 +3760,14 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 			// of beds, shallow shelves, river mouths and closed basins.
 			if (!SlonkIce::Offshore(SlonkTerrain::Sample(P, Up, 1.e4))) { return; }
 			const FVector Centre = Up * R - Origin;
-			SlonkIce::Berg(Up, Stream, SpanCm, [&](const FVector& A, const FVector& B, const FVector& C, double Height)
+			SlonkIce::Berg(Up, Stream, SpanCm, [&](const FVector& Offset, const FVector& Normal, double Height)
 			{
-				const FVector Normal = FVector::CrossProduct(C - A, B - A).GetSafeNormal();
 				const FVector2f Zero(0.f, 0.f);
-				auto Point = [&](const FVector& Offset)
-				{
-					Bounds += Centre + Offset;
-					const float Elevation = static_cast<float>(FVector::DotProduct(Offset, Up) / Height);
-					return AddVert(Centre + Offset, FVector3f(Normal), FVector2f(0.f, 1.f - static_cast<float>(FVector::DotProduct(Normal, Up))),
-						Zero, FVector2f(2.f, Elevation), Zero, Zero, Zero, Zero, Zero, FVector4f(0.f, 0.f, 0.f, 0.f));
-				};
-				const int32 Va = Point(A), Vb = Point(B), Vc = Point(C);
-				AddTri(Va, Vb, Vc);
-			});
+				Bounds += Centre + Offset;
+				const float Elevation = static_cast<float>(FVector::DotProduct(Offset, Up) / Height);
+				return AddVert(Centre + Offset, FVector3f(Normal), FVector2f(0.f, 1.f - static_cast<float>(FVector::DotProduct(Normal, Up))),
+					Zero, FVector2f(2.f, Elevation), Zero, Zero, Zero, Zero, Zero, FVector4f(0.f, 0.f, 0.f, 0.f));
+			}, AddTri);
 		});
 	}
 	Out.Mesh = MoveTemp(M);

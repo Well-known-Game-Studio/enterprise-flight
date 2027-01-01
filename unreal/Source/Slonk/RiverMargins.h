@@ -22,6 +22,13 @@ namespace SlonkMargins
 			1.0 - 0.53 * Outer + 0.82 * Bar, Bar };
 	}
 
+	// Fade a subordinate channel before the vertex spacing is too
+	// wide to distinguish the bar separating it from its parent.
+	inline double ArmDetail(double WavelengthCm, double WidthCm)
+	{
+		return 1. - FMath::SmoothStep(0.58, 1.45, WavelengthCm / FMath::Max(1., WidthCm));
+	}
+
 	// Cross section of a secondary braid. The arm leaves and rejoins
 	// its parent tangentially, travelling around a long depositional bar.
 	inline double BraidOffset(double Fraction, double LengthCm, double WidthCm)

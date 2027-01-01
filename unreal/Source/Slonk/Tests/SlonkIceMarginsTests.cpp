@@ -40,11 +40,19 @@ bool FSlonkPackIceTest::RunTest(const FString& Parameters)
 	SlonkIce::VisitCells(P, 4, 9, 256, 256, [&](const FVector& Up, FRandomStream& Stream, double Span)
 	{
 		Parent.Add(Up);
-		SlonkIce::Berg(Up, Stream, Span, [&](const FVector& A, const FVector& B, const FVector& C, double H)
+		TArray<FVector> Vertices;
+		SlonkIce::Berg(Up, Stream, Span, [&](const FVector& Pos, const FVector& Normal, double H)
 		{
+			if (H <= 0. || !Normal.IsNormalized() || Normal.ContainsNaN()) { ++Invalid; }
+			return Vertices.Add(Pos);
+		}, [&](int32 I, int32 J, int32 K)
+		{
+			const FVector& A = Vertices[I];
+			const FVector& B = Vertices[J];
+			const FVector& C = Vertices[K];
 			const FVector Normal = UE::Geometry::VectorUtil::Normal(A, B, C);
 			++Facets;
-			if (H <= 0. || Normal.ContainsNaN() || FVector::DotProduct(Normal, A + B + C) <= 0.) { ++Invalid; }
+			if (Normal.ContainsNaN() || FVector::DotProduct(Normal, A + B + C) <= 0.) { ++Invalid; }
 		});
 	});
 	for (int64 X = 512; X < 514; ++X)

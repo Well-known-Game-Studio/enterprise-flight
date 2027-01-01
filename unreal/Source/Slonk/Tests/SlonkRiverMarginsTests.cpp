@@ -20,9 +20,15 @@ bool FSlonkRiverMarginsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Mouth continues across sea level"), Mouth(0., 25000., 0., 1.), 1.);
 	TestEqual(TEXT("Beyond the plume"), Mouth(50000., 25000., 0., 1.), 0.);
 	TestEqual(TEXT("Deep shelf unmodified"), Mouth(0., 25000., 4000., 1.), 0.);
+	TestEqual(TEXT("Skip unresolved branches"), ArmDetail(2000., 1000.), 0.);
+	TestEqual(TEXT("Resolved branches keep their water"), ArmDetail(500., 1000.), 1.);
+	TestTrue(TEXT("Arm fades between levels"), ArmDetail(1000., 1000.) > 0. && ArmDetail(1000., 1000.) < 1.);
 	using namespace SlonkAlpine;
 	TestEqual(TEXT("No ice on a crest"), TongueCm(-2000., 5.e5, 4.e5, 1.), 0.);
 	TestEqual(TEXT("No ice below terminus"), TongueCm(25000., 3.e5, 4.e5, 1.), 0.);
+	TestEqual(TEXT("No ice across a ridge between tributaries"), ConfinementCm(-100., 30000.), 0.);
+	TestTrue(TEXT("Trunk gets more ice than isolated hanging hollow"),
+		ConfinementCm(8000., 24000.) > ConfinementCm(8000., -4000.));
 	const double Toe = TongueCm(25000., 3.7e5, 4.e5, 1.);
 	const double Head = TongueCm(25000., 5.e5, 4.e5, 1.);
 	TestTrue(TEXT("Bounded tongue thinning below snowline"), Toe > 0. && Toe < Head && Head < 7200.);

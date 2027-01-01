@@ -1,0 +1,43 @@
+wait 4
+exec showhud
+exec DisableAllScreenMessages
+exec csvprofile start
+wait 1
+spawnplanet terrestrial seed 5 day 24
+wait 25
+camera chase
+clock 1
+terrain goto dir:0.313270,0.648492,0.693772 400000 sun
+wait 15
+terrain goto dir:0.313270,0.648492,0.693772 1500 across
+terrain watch dir:0.313270,0.648492,0.693772 890 680 295 10
+waitterrain 305
+perf begin River
+wait 6
+perf end
+exec shot
+wait 2
+terrain watch dir:0.313270,0.648492,0.693772 315 142 295 4
+waitterrain 78
+wait 4
+exec shot
+wait 2
+exec shot
+wait 2
+terrain watch dir:0.313270,0.648492,0.693772 203 24 295 3
+waitterrain 36
+wait 3
+exec shot
+wait 2
+exec shot
+wait 2
+terrain watch dir:0.313270,0.648492,0.693772 204 17 322 3
+waitterrain 24
+wait 3
+exec shot
+wait 2
+terrain watch off
+exec csvprofile stop
+perf report OUTPUT/report.json
+wait 3
+quit

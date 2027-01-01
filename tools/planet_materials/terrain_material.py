@@ -803,18 +803,23 @@ float glacial = alpineMask * smoothstep(0.53, 0.96, ice) * smoothstep(0.03, 0.75
 float iceDepth = saturate(tongue + tongue * (1.0 - tongue) * (0.58 * weathered + 0.19 * fb0));
 float iceBody = smoothstep(0.025, 0.62, iceDepth) * (1.0 - smoothstep(0.15, 0.39, slope));
 glacial = max(glacial, iceBody);
-float iceBand = dot(foldUV, float3(51.0, -43.0, 23.0)) + 4.0 * cn + 1.7 * weathered + 0.45 * fb0;
+// Fractures cross descending icefalls, keyed to true elevation. Break
+// their spacing with weathering and fade them on the flat glacier bed.
+float iceBand = hN * ReliefCm / 3100.0 + 3.8 * weathered + 0.68 * fb0 + 6.0 * cn;
 float groove = abs(frac(iceBand + 0.5) - 0.5);
 float iceCut = (1.0 - smoothstep(0.012, 0.073, groove)) * (1.0 - smoothstep(0.05, 0.48, fwidth(iceBand)));
-iceCut *= smoothstep(-0.16, 0.13, weathered + 0.36 * fb0);
+iceCut *= smoothstep(0.025, 0.22, weathered + 0.51 * fb0 + 0.18 * (val[3] - 0.5) * wgt[3]) * smoothstep(0.018, 0.17, slope);
 float moraine = smoothstep(0.38, 0.74, lie) * (1.0 - smoothstep(0.74, 0.89, lie)) * smoothstep(0.45, 0.65, cn + 0.24 * fb0);
 float3 compactIce = IceColor * lerp(float3(0.50, 0.76, 0.87), float3(0.84, 0.93, 0.98), powder);
 // Debris collects in broken patches below exposed rock, fading under powder.
 float till = (1.0 - smoothstep(0.02, 0.75, iceDepth)) * smoothstep(0.025, 0.18, slope)
            * smoothstep(0.01, 0.23, weathered + 0.39 * fb0) * (1.0 - 0.78 * powder);
-float3 blueIce = IceColor * lerp(float3(0.19, 0.47, 0.61), float3(0.66, 0.86, 0.93), saturate(0.35 + 0.53 * iceDepth + 0.41 * weathered + 0.2 * fb0));
+float abrasion = saturate(0.41 + 0.72 * weathered + 0.42 * fb0 + 0.24 * powder - 0.38 * slope);
+float3 blueIce = IceColor * lerp(float3(0.18, 0.43, 0.56), float3(0.83, 0.94, 0.99), abrasion);
 compactIce = lerp(compactIce, blueIce, iceBody);
-compactIce *= 1.0 - (0.13 + 0.32 * fineSnow) * iceCut - 0.15 * moraine;
+compactIce *= 1.0 - (0.34 + 0.27 * fineSnow) * iceCut - 0.24 * moraine;
+float rockDust = smoothstep(0.14, 0.35, weathered + 0.31 * fb0 + 0.16 * dipWave);
+compactIce = lerp(compactIce, debris, rockDust * iceBody * (0.12 + 0.27 * moraine));
 compactIce = lerp(compactIce, debris, 0.41 * iceBody * till);
 land = lerp(land, compactIce, glacial);
 float3 dpx = ddx(p), dpy = ddy(p);
@@ -869,7 +874,9 @@ float river = max(still, inChan);
 // Do not cross the mapped banks. Break the uniform edge with
 // narrow exposed shallows only where an individual stem is resolved.
 float bankDetail = (1.0 - smoothstep(0.08, 0.55, rPx)) * saturate(UV4.y * 8.0);
-float bankInset = saturate(0.018 + 0.05 * weathered + 0.04 * fb0) * bankDetail;
+// A scalloped wet margin on the slow side, bounded inside the mapped bed.
+float shoalSide = saturate(0.48 + sign(rS) * (2.05 * weathered + 0.94 * (cn - 0.5)));
+float bankInset = clamp(0.024 + 0.065 * fb0 + shoalSide * shoalSide * (0.16 + 0.09 * fb0), 0.0, 0.24) * bankDetail;
 float bankCov = saturate(0.5 + (1.0 - bankInset - abs(rS)) / rPx);
 if (wD <= 0.0 && UV4.y > 1e-4) { water = lerp(water, bankCov, bankDetail); }
 // (Up a wide estuary its water turns to the sea's as it grows salt, so no line lies across its mouth: UV6.y, one and how salt
@@ -902,26 +909,37 @@ float floodMud = shelterMask * (1.0 - smoothstep(0.004, 0.05, slope)) * (1.0 - s
 float3 deposit = lerp(sand * float3(0.81, 0.72, 0.57), land * float3(0.67, 0.77, 0.75), saturate(wet + 0.3 * weathered));
 land = lerp(land, deposit, 0.58 * floodMud * exp(-2.0 * reedD));
 float channel = saturate(UV4.y * 12.0) * inChan * (1.0 - smoothstep(0.6, 2.0, rPx));
-float bank = smoothstep(0.28, 1.02, abs(rS + (pointBar - 0.5) * 0.48) + 0.095 * fb0);
 float shelf = saturate(0.52 + (pointBar - 0.5) * sign(rS));
 // Exposed gravel tapers off towards the vegetated floodplain. Use
 // the same signed channel distance as the water and preserve dry bars.
-float bankWidth = 0.18 + 0.71 * shelf + 0.10 * fb0;
+float bankWidth = max(0.07, 0.21 + 0.83 * shoalSide + 0.24 * fb0);
 float margin = bankDetail * (1.0 - smoothstep(0.94, 1.0 + bankWidth, abs(rS))) * (1.0 - snowy) * (1.0 - salt);
 float barPatch = smoothstep(0.13, 0.81, shelf + 0.25 * fb0 + 0.14 * dipWave);
-float3 gravel = sand * lerp(float3(0.40, 0.39, 0.34), float3(1.1, 1.0, 0.81), barPatch);
-land = lerp(land, gravel, margin * (0.36 + 0.52 * barPatch));
+float3 gravel = sand * lerp(float3(0.29, 0.25, 0.21), float3(1.24, 1.16, 0.97), barPatch);
+float strand = abs(rS) + bankInset - 1.0;
+float wetLip = 1.0 - smoothstep(0.0, 0.092 + 0.07 * shoalSide, abs(strand + 0.024 * fb0));
+float scrollPhase = 6.0 * strand + 1.6 * weathered + 0.22 * fb0;
+float scrollMark = (0.5 + 0.5 * cos(6.283185 * scrollPhase)) * (1.0 - smoothstep(0.06, 0.5, fwidth(scrollPhase)));
+gravel *= (1.0 - 0.42 * wetLip - 0.15 * scrollMark * shoalSide) * (1.01 + 0.56 * fb0);
+// Salt marsh, exposed tidal mud and low levees interleave on the delta plain.
+float marshPatch = smoothstep(-0.20, 0.18, 1.26 * weathered + 0.82 * (cn - 0.5) + 0.38 * fb0);
+float3 tidalFlat = lerp(sand * float3(0.64, 0.56, 0.42), land * float3(0.25, 0.46, 0.32), marshPatch);
+land = lerp(land, tidalFlat, saturate(0.86 * floodMud * (1.0 - reedD)));
+land = lerp(land, gravel, margin * saturate(0.51 + 0.52 * barPatch + 0.45 * wetLip));
 float brineMix = saturate(UV6.y - 1.0);
 float mixing = saturate(4.0 * brineMix * (1.0 - brineMix) + plume * (1.0 - plume) * 2.0);
-float silt = saturate(mixing * (0.65 + weathered + 0.23 * fb0) + 0.41 * shelterMask * murk * (0.35 + pointBar));
-float3 siltColor = lerp(fresh, sand * float3(0.56, 0.49, 0.38), 0.45);
-sea = lerp(sea, siltColor, 0.62 * silt);
-// Keep a cool skylight component on wide channels, especially
-// where the low-resolution suspended load map is nearly black.
-float3 channelTint = lerp(ShallowColor, OceanColor, 0.36 + 0.43 * murk);
-sea = lerp(sea, channelTint, 0.51 * channel * (1.0 - brineMix));
-sea *= lerp(1.0, 0.78 + 0.22 * bank, channel);
-sea = lerp(sea, sand * float3(0.67, 0.68, 0.60), channel * bank * (0.04 + 0.69 * barPatch) * (1.0 - brineMix));
+float silt = saturate(mixing * (0.57 + 0.31 * weathered + 0.18 * fb0) + 0.38 * shelterMask * murk * (0.68 + 0.31 * pointBar));
+// Suspended sediment persists beyond the mapped shoreline. Keep the
+// thalweg darker, with mineral-green shoals over the shallow margins.
+float3 siltColor = lerp(fresh, sand * float3(0.69, 0.55, 0.35), 0.72);
+float bankHaze = saturate(0.51 + 0.76 * weathered + 0.17 * fb0);
+float3 deepRun = lerp(OceanColor, ShallowColor, 0.19 + 0.24 * bankHaze);
+float3 streamTint = lerp(deepRun, siltColor, saturate(0.08 + 0.57 * murk + 0.38 * silt));
+float3 barBed = lerp(ShallowColor * float3(0.52, 0.89, 0.75), sand * float3(0.91, 0.82, 0.57), 0.23 + 0.47 * barPatch);
+float shoalCover = smoothstep(0.85 - 0.55 * shoalSide, 1.02, abs(rS) + 0.11 * fb0);
+streamTint = lerp(streamTint, barBed, shoalCover * (0.24 + 0.67 * shoalSide));
+sea = lerp(sea, streamTint, 0.83 * channel * (1.0 - brineMix));
+sea = lerp(sea, siltColor, saturate(0.62 * silt + 0.23 * mixing * bankHaze));
 // Night on the ground: the side turned from the sun, with a little of the twilight.
 float night = saturate(-dot(Nn, normalize(SunDirection)) * 6.0 + 0.1);
 // ---- The sea surface. Wind waves from a baked normal (T_Water_NR: normal xy, foam in A) at two scales that
@@ -931,6 +949,12 @@ float night = saturate(-dot(Nn, normalize(SunDirection)) * 6.0 + 0.1);
 // foam lines the shore and rides the crests, and rivers get smaller ripples. On a living world (PlanktonGlow,
 // ShoalDensity) shoals swim under the surface and the plankton glow where the sea is stirred at night; a ship
 // hovering low over it (ShipStir) stirs it. All three are 0 on every other world, which skips them.
+// Reconstruct the tangent to the signed cross-section. Stop advection
+// at junctions, in unresolved channels and on the open sea. Two moving
+// normal layers trade places when their local offsets wrap.
+float3 streamAxis = dpx * ddy(rS) - dpy * ddx(rS);
+streamAxis *= sign(dot(cross(dpx,dpy), U)) * rsqrt(max(dot(streamAxis, streamAxis), 1.e-12));
+float flowMask = bankDetail * channel * (1.0 - brineMix) * (1.0 - smoothstep(1.5e5, 6.e5, dist));
 float3 waterN = 0; float foam = 0; float plankton = 0.0; float rBars = 0.0;
 if (water > 0.001)
 {
@@ -940,16 +964,29 @@ if (water > 0.001)
     else if (aU.y >= aU.z) { pu = p.xz; dux = dpx.xz; duy = dpy.xz; Tw = float3(1, 0, 0); Bw = float3(0, 0, 1); }
     else { pu = p.xy; dux = dpx.xy; duy = dpy.xy; Tw = float3(1, 0, 0); Bw = float3(0, 1, 0); }
     float waveFade = 1.0 - smoothstep(300000.0, 2000000.0, dist);
-    float tile1 = lerp(600.0, 180.0, river), tile2 = lerp(3500.0, 900.0, river);
+    float tile1 = lerp(600.0, 276.0, river), tile2 = lerp(3500.0, 1180.0, river);
     // The second scale is turned 37 degrees so the two lattices never line up into a grid of glints.
     const float2x2 Rot = float2x2(0.7986, -0.6018, 0.6018, 0.7986);
     float2 pu2 = mul(Rot, pu), dux2 = mul(Rot, dux), duy2 = mul(Rot, duy);
     float2 uv1 = pu / tile1 + Time * float2(0.030, 0.011);
     float2 uv2 = pu2 / tile2 - Time * float2(0.006, 0.014);
+    float2 current = float2(dot(streamAxis, Tw), dot(streamAxis, Bw)) * (235.0 - 158.0 * shoalCover);
+    // Warp the two ripple patterns independently with filtered noise.
+    // Stagger their phases in space so the whole reach never shows the
+    // same wave tile at once. Keep derivatives independent of time wrap.
+    float4 eddy = (float4(val[0],val[1],val[2],val[3]) - 0.5) * float4(wgt[0],wgt[1],wgt[2],wgt[3]);
+    float chop = max(river, saturate(ice)) * (1.0 - smoothstep(1.e5, 3.e5, dist));
+    uv1 += chop * (1.23 * eddy.yz + 0.45 * eddy.zw + 0.21 * eddy.wx);
+    uv2 += chop * mul(Rot, 0.81 * eddy.xy + 0.27 * eddy.yz + 0.19 * eddy.zw);
+    float tFlow = frac(Time * 0.27 + 0.17 * weathered + 0.77 * eddy.x + 0.24 * eddy.y);
+    float tOther = frac(tFlow + 0.5);
+    uv1 -= flowMask * current * (tFlow - 0.5) / tile1;
+    uv2 -= flowMask * mul(Rot, current) * (tOther - 0.5) / tile2;
     float4 w1 = Texture2DSampleGrad(WaterNR, WaterNRSampler, uv1, dux / tile1, duy / tile1);
     float4 w2 = Texture2DSampleGrad(WaterNR, WaterNRSampler, uv2, dux2 / tile2, duy2 / tile2);
     float2 n2 = mul(float2x2(0.7986, 0.6018, -0.6018, 0.7986), w2.rg * 2.0 - 1.0);
-    float2 nxy = (w1.rg * 2.0 - 1.0) * 0.55 + n2 * 0.45;
+    float flowBlend = lerp(0.55, 1.0 - abs(tFlow * 2.0 - 1.0), saturate(flowMask * 10.0));
+    float2 nxy = lerp(n2, w1.rg * 2.0 - 1.0, flowBlend);
     // (How far a sea is stirred at all, by its swell: whole from some 45 cm. One that hardly swells, as liquid methane lies, has next to no
     // ripples, and no surf.)
     float stirred = smoothstep(10.0, 45.0, SwellCm);
@@ -1000,8 +1037,12 @@ if (water > 0.001)
     }
     float sandyBed = (1.0 - smoothstep(0.0, 270.0 + 260.0 * pointBar, depthCm)) * exposure;
     sea = lerp(sea, sand, sandyBed * (0.14 + 0.33 * pointBar));
-    float turbidity = outflow * (1.0 - smoothstep(120.0, 1500.0, depthCm)) * saturate(Col.g);
-    sea = lerp(sea, lerp(ShallowColor, siltColor, 0.43 + 0.29 * pointBar), (0.32 + 0.35 * pointBar) * turbidity);
+    float turbidity = outflow * (1.0 - smoothstep(190.0, 2350.0, depthCm)) * saturate(Col.g);
+    // Most of the colour follows the deflected outlet. Local differences
+    // in bed material should only break up the edge of the plume.
+    float suspended = saturate(0.76 * brineMix + 0.40 * plume + 0.21 * mixing);
+    turbidity *= saturate(0.85 + 0.24 * weathered + 0.15 * fb0);
+    sea = lerp(sea, lerp(ShallowColor, siltColor, 0.22 + 0.57 * suspended + 0.14 * pointBar), 0.68 * turbidity);
     // A river narrower than a pixel or two, with the bars of dry sand along it in the same pixel: what shows a small river
     // from orbit, whose water may be as dark as the ground (rPx: a pixel, in its half-widths). None from nearer, where its
     // water is seen and its banks are the land's; nor on a lake, nor where rivers meet, which only great ones are drawn at
@@ -1253,15 +1294,15 @@ float packDetail = 1.0 - smoothstep(4.e5, 2.4e6, dist);
 float packField = 0.0;
 [branch] if (packMask > 0.0 && packDetail > 0.0)
 {
-    float2 plateP = float2(foldUV.x + foldUV.y, foldUV.y - foldUV.x) * 23.0;
-    plateP += float2(2.1 * cn + 0.52 * weathered, 0.32 * weathered - 1.61 * cn) + 0.067 * fb0;
+    float2 plateP = float2(foldUV.x + foldUV.y, foldUV.y - foldUV.x) * 37.0;
+    plateP += float2(3.1 * cn + 0.84 * weathered, 0.67 * weathered - 2.6 * cn) + 0.139 * fb0;
     float2 originP = floor(plateP);
     float2 innerP = plateP - originP;
     float nearestP = 9.0, secondP = 9.0, chosenP = 0.0;
     [unroll] for (int ip = 0; ip < 9; ++ip)
     {
         float2 offP = float2(ip % 3 - 1, ip / 3 - 1);
-        int2 cellP = (((int2)(originP + offP) % 23) + 23) % 23;
+        int2 cellP = (((int2)(originP + offP) % 37) + 37) % 37;
         uint idP = (uint)cellP.x * 73856093u ^ (uint)cellP.y * 19349663u ^ 0x9e3779b9u;
         idP = (idP ^ (idP >> 13)) * 0x5bd1e995u; idP ^= idP >> 15;
         float2 jitterP = float2(idP & 1023u, (idP >> 10) & 1023u) / 1023.0;
@@ -1272,16 +1313,21 @@ float packField = 0.0;
         nearestP = min(nearestP, dP);
     }
     float gapP = sqrt(secondP) - sqrt(nearestP);
-    float cracksP = 0.012 + 0.08 * (1.0 - ice) + 0.06 * chosenP + 0.063 * fb0 + 0.10 * weathered;
-    float breakupP = 0.47 * weathered + 0.72 * (cn - 0.5) + 0.43 * (ice - 0.67) + 0.36 * (chosenP - 0.5) + 0.13 * fb0;
-    // Dense pack fuses into sheets. Open leads break the thinner margins.
-    float weldP = smoothstep(0.54, 0.86, cn + 0.56 * weathered + 0.4 * (ice - 0.8));
-    packField = min(gapP - cracksP + 0.39 * weldP, breakupP);
+    // Stress fractures only cut some plates. Vary the scale of the
+    // leads with local ice cover so the cellular partition disappears.
+    float cracksP = 0.022 + 0.12 * (1.0 - ice) + 0.14 * fb0;
+    float jointP = smoothstep(0.09, 0.31, weathered + 0.27 * fb0 + 0.11 * chosenP);
+    float breakupP = 0.93 * weathered + 1.1 * (cn - 0.5) + 0.51 * (ice - 0.66) + 0.28 * fb0;
+    float floeP = breakupP + (chosenP - 0.51) * smoothstep(0.0, 0.34, gapP) * 0.34;
+    packField = min(floeP, gapP - cracksP + 0.29 * jointP + 0.64 * max(breakupP - 0.14, 0.0));
 }
 float floeEdge = clamp(fwidth(packField), 0.009, 0.22);
 float floeCover = packMask * lerp(0.53, smoothstep(-floeEdge, floeEdge, packField), packDetail);
 float seaIce = saturate(solidCap * smoothstep(0.4, 0.7, ice) + floeCover) * water;
 float3 packTint = lerp(float3(0.47, 0.74, 0.82), float3(0.97, 0.99, 1.0), smoothstep(0.0, 0.082, packField));
+float slush = (1.0 - smoothstep(0.0, 0.19, abs(packField))) * packMask * packDetail;
+base = lerp(base, ShallowColor * float3(0.48, 0.88, 0.95), 0.54 * slush * water);
+packTint *= saturate(0.94 + 0.20 * fb0 + 0.22 * weathered);
 base = lerp(base, IceColor * lerp(lerp(0.82, 1.0, smoothstep(0.7, 1.0, ice)).xxx, packTint, packMask * packDetail), seaIce);
 
 // Detail bump from the analytic gradient, scaled by a height that grows with rockiness, plus the texture normals.
@@ -1307,6 +1353,7 @@ Rough = lerp(Rough, 0.07, geoGloss);
 Rough = lerp(Rough, 0.35, seaIce);
 Rough = lerp(Rough, 0.30 + 0.13 * powder, glacial * (1.0 - water));
 Rough = lerp(Rough, 0.46, floodMud * (1.0 - water) * 0.54);
+Rough = lerp(Rough, 0.23, margin * wetLip * (1.0 - water));
 AO = lerp(1.0, texOrm.r, nearFade * (1.0 - water) * (1.0 - geoGloss));
 
 float lowland = 1.0 - saturate(hN * ReliefCm / 250000.0);
@@ -1514,14 +1561,25 @@ if (berg > 0.5)
     float topIce = smoothstep(0.43, 0.88, UV2.y + fb0 * 0.11) * (1.0 - smoothstep(0.13, 0.57, slope));
     // Pale band where surf cuts the foot, with compressed blue laminae above it.
     float waveLine = 1.0 - smoothstep(0.012, 0.071, abs(UV2.y - 0.066 + fb0 * 0.071));
-    float strataPhase = UV2.y * 6.0 + 0.28 * fb0 + 0.8 * weathered;
-    float strata = (1.0 - smoothstep(0.01, 0.13, abs(frac(strataPhase) - 0.5))) * (1.0 - smoothstep(0.12, 0.45, fwidth(strataPhase)));
-    float3 flank = lerp(float3(0.07, 0.36, 0.56), float3(0.71, 0.87, 0.95), saturate(UV2.y + 0.16 + 0.15 * fb0));
-    flank *= 1.0 - 0.20 * strata;
-    flank = lerp(flank, float3(0.70, 0.91, 1.0), 0.7 * waveLine);
-    base = IceColor * lerp(flank, float3(0.97, 0.99, 1.0), topIce) * (1.0 - 0.18 * iceCut);
-    Nrm = normalize(Nn - 14.0 * gfb);
-    Rough = lerp(0.23, 0.66, topIce);
+    // Two sets of shear planes cut into the flank. Integer directions
+    // preserve the wrapped noise period. Break each plane into short
+    // segments and feather the cuts as they become smaller than a pixel.
+    float2 planesIce = float2(dot(foldUV, float3(607, -267, 123)), dot(foldUV, float3(193, 451, -74)));
+    planesIce += float2(0.14, -0.22) * fb0 + float2(0.48, 0.27) * weathered;
+    float2 grooveIce = abs(frac(planesIce + 0.5) - 0.5);
+    float2 footprintIce = max(fwidth(planesIce), 0.003);
+    float2 cutsIce = (1.0 - smoothstep(0.002, 0.012 + footprintIce, grooveIce)) * saturate(0.015 / footprintIce);
+    float fracture = max(cutsIce.x * smoothstep(0.52, 0.84, val[1]), cutsIce.y * smoothstep(0.57, 0.88, val[0]));
+    fracture *= 1.0 - 0.84 * topIce;
+    float strata = smoothstep(0.30, 0.71, val[0] + 0.56 * fb0 + 0.19 * weathered);
+    float3 flank = lerp(float3(0.055, 0.43, 0.62), float3(0.84, 0.96, 1.0),
+                        saturate(0.17 + 0.79 * UV2.y + 0.37 * fb0 + 0.24 * weathered));
+    flank *= 0.91 + 0.12 * strata;
+    flank = lerp(flank, float3(0.73, 0.93, 1.0), 0.50 * waveLine);
+    float3 frost = lerp(float3(0.74, 0.87, 0.94), float3(1.0, 0.99, 1.0), saturate(0.56 + 1.45 * fb0));
+    base = IceColor * lerp(flank, frost, topIce) * lerp(float3(1,1,1), float3(0.43,0.71,0.81), fracture);
+    Nrm = normalize(Nn - (70.0 + 45.0 * strata) * gfb);
+    Rough = lerp(0.19 + 0.16 * strata, 0.69, topIce);
     AO = 1.0;
     Emis = float3(0, 0, 0);
 }

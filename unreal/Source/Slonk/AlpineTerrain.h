@@ -48,6 +48,17 @@ namespace SlonkAlpine
 		return 0.64 * FMath::Sin(A + 1.1 * FMath::Sin(B * 0.47)) + 0.36 * FMath::Sin(1.37 * B - 0.25 * A);
 	}
 
+	// A small depression on a broad crest traps snow, but is a poor
+	// glacier bed. Give a trunk trough a wider, flatter cross section
+	// where both the 800 m and 1.6 km surroundings rise above the bed.
+	inline double ConfinementCm(double LocalCm, double WideCm)
+	{
+		const double Basin = FMath::SmoothStep(-3000., 14500., WideCm);
+		const double Local = FMath::Max(0., LocalCm);
+		return FMath::Min(Local * 1.75, Local * (0.15 + 0.85 * Basin) +
+			0.32 * Basin * FMath::Max(0., WideCm - Local));
+	}
+
 	// Ice thickens where the floor falls away below its surroundings.
 	// The fill never rises to the enclosing ridge. Taper down-valley
 	// below the snowline, and leave the coast and lowlands untouched.
