@@ -209,7 +209,16 @@ namespace SlonkOrders
 				Add(TEXT("clock.one"), TEXT("time as it is; [set|put|return|back] [time|clock] [back] to normal time; time|clock [back] to normal|one|1; normal time"));
 				Add(TEXT("board.close"), TEXT("close|dismiss [it|that|this|panel|board|display|menu|screen]; put it|that|this away; close <board> [board|panel|display|list|screen]"));
 				Add(TEXT("board"), TEXT("open <board> [board|panel|display|list|screen|station]"));
-				Add(TEXT("show"), TEXT("show|open|display [me] <tab> [tab|display|screen|status]; bring|call|put|pull up <tab> [tab|display|screen|status]; bring|call|put|pull <tab> [tab|display] up; [put] <tab> on screen; on screen <tab>"));
+				Add(TEXT("show"), TEXT("show|open|display [me] <tab> [tab|display|screen|status]; bring|call|put|pull up <tab> [tab|display|screen|status]; bring|call|put|pull <tab> [tab|display] up"));
+				Add(TEXT("panel.mine"), TEXT("[put|show|display|bring|call|pull|give|throw|switch] [me] [up] <panel> [tab|display|panel|status|readout] [up] on|to my display|screen|panel|console; switch|change|set|turn my display|screen|panel|console [over] to <panel> [tab|display|panel|status|readout]; my display|screen|panel|console on|to <panel> [tab|display|panel|status|readout]"));
+				Add(TEXT("panel.viewer"), TEXT("[put|show|display|bring|call|pull|give|throw|switch] [me] [up] <panel> [tab|display|panel|status|readout] [up] on|to [<half>] [side|half] [of] viewer|main_viewer|viewscreen|view_screen|main_screen|main_view_screen|main_viewscreen|forward_viewer|big_screen [to|on] [<half>] [side|half]; switch|change|set|turn viewer|main_viewer|viewscreen|view_screen|main_screen|main_view_screen|main_viewscreen|forward_viewer|big_screen [over] to <panel> [tab|display|panel|status|readout]"));
+				Add(TEXT("panel.screen"), TEXT("[put|show|display|bring|call|pull|give|throw|switch] [me] [up] <panel> [tab|display|panel|status|readout] [up] on screen; on screen <panel>"));
+				// (Whoever is on the channel.)
+				Add(TEXT("panel.screen"), TEXT("[put|get|bring] [her|them|him|it|that] [up] on screen"), (double)EBridgePanel::Comms);
+				Add(TEXT("viewer.clear"), TEXT("clear|blank|empty [<half>] [side|half] [of] viewer|main_viewer|viewscreen|view_screen|main_screen|main_view_screen|main_viewscreen|forward_viewer|big_screen [to|on] [<half>] [side|half]; clear|blank screen; viewer|main_viewer|viewscreen|view_screen|main_screen|main_view_screen|main_viewscreen|forward_viewer|big_screen off; turn|switch off viewer|main_viewer|viewscreen|view_screen|main_screen|main_view_screen|main_viewscreen|forward_viewer|big_screen; turn|switch viewer|main_viewer|viewscreen|view_screen|main_screen|main_view_screen|main_viewscreen|forward_viewer|big_screen off; take|get that|it|everything off viewer|main_viewer|viewscreen|view_screen|main_screen|main_view_screen|main_viewscreen|forward_viewer|big_screen|screen; [put] forward view [back] on viewer|main_viewer|viewscreen|view_screen|main_screen|main_view_screen|main_viewscreen|forward_viewer|big_screen|screen; put view ahead|forward [back] on viewer|main_viewer|viewscreen|view_screen|main_screen|main_view_screen|main_viewscreen|forward_viewer|big_screen|screen"));
+				Add(TEXT("look.mine"), TEXT("let me see|have|read my display|screen|panel|console; show me my display|screen|panel|console; look|lean at|to|into my display|screen|panel|console"));		// (Not "lean in": the ear finds it in "Klingon".)
+				Add(TEXT("look.viewer"), TEXT("let me see|have|read viewer|main_viewer|viewscreen|view_screen|main_screen|main_view_screen|main_viewscreen|forward_viewer|big_screen; show me viewer|main_viewer|viewscreen|view_screen|main_screen|main_view_screen|main_viewscreen|forward_viewer|big_screen; look|lean at|to|into viewer|main_viewer|viewscreen|view_screen|main_screen|main_view_screen|main_viewscreen|forward_viewer|big_screen"));
+				Add(TEXT("look.back"), TEXT("sit|lean back"));
 				Add(TEXT("board"), TEXT("show|display [me] <board> [board|panel|display|list|screen|station]; bring|call|put|pull up <board> [board|panel|display|list|screen|station]"));
 				Add(TEXT("view.next"), TEXT("next|another|other|change|switch view|views|camera"));
 				Add(TEXT("view.reset"), TEXT("view ahead|forward; reset view|camera; look ahead"));
@@ -655,6 +664,8 @@ namespace SlonkOrders
 							if (!Is(k, S)) { continue; }
 							// Keep both endpoints in either word order.
 							if (Slot == TEXT("from")) { G.B = k; }
+							// (The half of the main viewer, beside what is to be on it: counted from one, for 0 is either.)
+							else if (Slot == TEXT("half")) { G.B = k + 1; }
 							else { G.A = k; G.bA = true; }
 							if (Then(To, G)) { return true; }
 						}
@@ -663,6 +674,8 @@ namespace SlonkOrders
 				};
 				if (Slot == TEXT("side")) { return Listed(4, [](int32 k, const FString& S) { return Among(S, Sides[k]); }); }
 				if (Slot == TEXT("tab")) { return Listed((int32)ECornerTab::Count, [](int32 k, const FString& S) { return Among(S, SlonkCorner::TabWords((ECornerTab)k)); }); }
+				if (Slot == TEXT("panel")) { return Listed((int32)EBridgePanel::Count, [](int32 k, const FString& S) { return Among(S, SlonkPanels::Words((EBridgePanel)k)); }); }
+				if (Slot == TEXT("half")) { return Listed(2, [](int32 k, const FString& S) { return Among(S, k == 0 ? TEXT("port|left") : TEXT("starboard|right")); }); }
 				if (Slot == TEXT("board")) { return Listed(NumBoards(), [](int32 k, const FString& S) { return Among(S, BoardWords(k)); }); }
 				if (Slot == TEXT("sys") || Slot == TEXT("from"))
 				{
@@ -1190,6 +1203,8 @@ namespace SlonkOrders
 			}
 			else if (Is(TEXT("sys")) || Is(TEXT("from"))) { for (const TCHAR* X : Heard::Systems) { Any(F, T, X); } }
 			else if (Is(TEXT("tab"))) { for (int32 k = 0; k < (int32)ECornerTab::Count; ++k) { Any(F, T, SlonkCorner::TabWords((ECornerTab)k)); } }
+			else if (Is(TEXT("panel"))) { for (int32 k = 0; k < (int32)EBridgePanel::Count; ++k) { Any(F, T, SlonkPanels::Words((EBridgePanel)k)); } }
+			else if (Is(TEXT("half"))) { Any(F, T, TEXT("port|starboard|left|right")); }
 			else if (Is(TEXT("board"))) { for (int32 k = 0; k < NumBoards(); ++k) { Any(F, T, BoardWords(k)); } }
 			// (Till when, or what else will happen. It may be anything, and these are what the ear knows of it.)
 			else if (Is(TEXT("all"))) { Any(F, T, TEXT("i say so|i say otherwise|i give the word|i give the order|further orders|further notice|my mark|my order|my signal|my command|they fire|she fires|they fire first|she fires first|they shoot|we are clear|we know more|we will fire|we open fire|we will destroy you|be destroyed|else")); }

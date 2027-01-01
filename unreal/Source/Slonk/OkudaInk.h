@@ -55,10 +55,12 @@ public:
 	/** Anew, with the room that it had. */
 	void Begin(float InPixels, double InNow, const FVector2f& InCorner)
 	{
-		Pixels = FMath::Max(InPixels, 0.05f); Now = InNow; Corner = InCorner; bMoves = true; Under = Held = INDEX_NONE; Points.Reset(); Tris.Reset(); Words.Reset(); Spots.Reset(); Kept.Reset(); RimR = 0.f;
+		Pixels = FMath::Max(InPixels, 0.05f); Now = InNow; Corner = InCorner; bMoves = true; bOnGlass = false; Under = Held = INDEX_NONE; Points.Reset(); Tris.Reset(); Words.Reset(); Spots.Reset(); Kept.Reset(); RimR = 0.f;
 	}
 
 	float Pixels = 1.f;
+	/** Drawn on a screen in the world, whose dark is darker than the display's own: what can be clicked there, and what is under the pointer, has to be told from it all the same. */
+	bool bOnGlass = false;
 	/** Seconds, for what moves. */
 	double Now = 0.0;
 	/** Whether anything moves that need not (the settings' motion). */

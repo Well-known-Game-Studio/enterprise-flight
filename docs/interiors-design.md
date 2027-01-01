@@ -76,6 +76,12 @@ eye is set against where the bridge stood in the frame before. `slonk.Bridge.Liv
 writes all that have been live to `Saved/Consoles`. The keys below them, the helm's two pads and the screens of the other rooms are
 still the painted textures, and so are all of them where nothing can be drawn.
 
+Two of them are for the captain to choose (`BridgeDisplays`): the one in front of the chair, and the main viewer, over
+whose opening two sheets of glass stand that are hidden unless there is something on them. What can be chosen is one list
+of panels (`EBridgePanel`), and each is drawn by the same function wherever it stands. To read one the camera leans to
+where it fills the view; where that is, and what a ray from the eye meets, is worked out on the bridge as it was modelled,
+so nothing depends on where the ship is in that frame. What was drawn where can be clicked comes from the drawing itself.
+
 ## 6. Console
 
 `ship lift <bridge|airlock|mess|quarters|crew|sick|trans|rec|torp|eng|bay|cargo>` or `ship lift deck <letter>`

@@ -234,7 +234,7 @@ namespace SlonkConsole
 {
 	const TCHAR* Name(EConsole Which)
 	{
-		static const TCHAR* const Names[(int32)EConsole::Count] = { TEXT("Weapons"), TEXT("Tactical"), TEXT("Science"), TEXT("Engineering"), TEXT("Environment"), TEXT("Navigation"), TEXT("Sensors"), TEXT("Communications"), TEXT("Science"), TEXT("Operations"), TEXT("Tactical"), TEXT("Master situation"), TEXT("Engineering"), TEXT("Plot"), TEXT("Helm"), TEXT("Course") };
+		static const TCHAR* const Names[(int32)EConsole::Count] = { TEXT("Weapons"), TEXT("Tactical"), TEXT("Science"), TEXT("Engineering"), TEXT("Environment"), TEXT("Navigation"), TEXT("Sensors"), TEXT("Communications"), TEXT("Science"), TEXT("Operations"), TEXT("Tactical"), TEXT("Master situation"), TEXT("Engineering"), TEXT("Plot"), TEXT("Helm"), TEXT("Course"), TEXT("Main viewer"), TEXT("Main viewer") };
 		return Names[FMath::Clamp((int32)Which, 0, (int32)EConsole::Count - 1)];
 	}
 
@@ -243,7 +243,7 @@ namespace SlonkConsole
 		switch (Which)
 		{
 		case EConsole::ScienceAft: case EConsole::Operations: case EConsole::TacticalAft: case EConsole::Situation: case EConsole::EngineeringAft: return FVector2f(645.f, 344.f);
-		case EConsole::Plot: return FVector2f(240.f, 240.f); case EConsole::Helm: case EConsole::Course: return FVector2f(344.f, 172.f); default: return FVector2f(344.f, 344.f);
+		case EConsole::Plot: return FVector2f(344.f, 336.f); case EConsole::ViewerPort: case EConsole::ViewerStarboard: return FVector2f(344.f, 265.f); case EConsole::Helm: case EConsole::Course: return FVector2f(344.f, 172.f); default: return FVector2f(344.f, 344.f);
 		}
 	}
 
@@ -257,13 +257,30 @@ namespace SlonkConsole
 		{
 			const TSharedRef<FCornerReadout> R = MakeShared<FCornerReadout>(); R->Tab = T; R->bUp = true; R->Places = &Places;
 			if (T != ECornerTab::Map) { SlonkCorner::Draw(Us, T, *R); } else if (AStarshipHUD* Hud = Us.PlayerHUD()) { SlonkCorner::DrawMap(*Hud, S, *R, Hud->MapFor(S)); }
-			R->Places = nullptr; Add(X, Y, Scale, [S, R](FOkudaInk& Pen) { SlonkCorner::Paint(Pen, *R, S); });
+			R->Places = nullptr; Add(X, Y, Scale, [S, R](FOkudaInk& Pen) { SlonkCorner::Paint(Pen, *R, S); }); Out.Parts.Last().Cells = TSharedPtr<const TArray<FCornerCell>>(R, &R->Things);
 		};
-		auto Title = [&](const FLinearColor& Its) { Add(0.f, 0.f, 1.f, [S, Size, Which, Its](FOkudaInk& Pen) { HeadOf(Pen, *S, Size, Name(Which), Its); }); };
+		auto Named = [&](float Y, const TCHAR* Its, const FLinearColor& Color) { Add(0.f, Y, 1.f, [S, Size, Its, Color](FOkudaInk& Pen) { HeadOf(Pen, *S, Size, Its, Color); }); };
+		auto Title = [&](const FLinearColor& Its) { Named(0.f, Name(Which), Its); };
 		auto Latest = [&](std::initializer_list<EStation> Of, float X, float Y, float Wide, float High)
 		{
 			uint32 Bits = 0; for (const EStation E : Of) { Bits |= 1u << (uint32)E; } const int32 Whose = Of.size() ? (int32)*Of.begin() : -1; if (!Bits) { Bits = MAX_uint32; }
 			Add(0.f, 0.f, 1.f, [=](FOkudaInk& Pen) { LatestFrom(Pen, *S, Bits, Whose, X, Y, Wide, High); });
+		};
+		// The scope of the tactical display alone, its middle there: what the tab has beside it is left out.
+		auto Scope = [&](float X, float Y, float Scale) { Tab(X - 107.f * Scale, Y - 112.f * Scale, Scale, ECornerTab::Tactical); Out.Parts.Last().Room = 214.f; };
+		// What the captain has chosen, in the room that a tab has, from there down. (The lesser drawings have what their station has said beside them.)
+		auto Chosen = [&](EBridgePanel P, float Y)
+		{
+			switch (P)
+			{
+			case EBridgePanel::Scope: Scope(172.f, Y + 120.f, 1.1f); break;
+			case EBridgePanel::Weapons: Own(0.f, Y, 1.f, &Draws::Weapons); break; case EBridgePanel::Power: Own(0.f, Y, 1.f, &Draws::Power); break;
+			case EBridgePanel::Decks: Own(0.f, Y, 1.f, &Draws::Environment); break; case EBridgePanel::Sensors: Own(0.f, Y, 1.f, &Draws::Sky_); break;
+			case EBridgePanel::Ship: Own(0.f, Y, 1.f, &Draws::Whole); Latest({}, 176.f, Y + 6.f, 162.f, 226.f); break;
+			case EBridgePanel::Helm: Own(0.f, Y, 1.f, &Draws::Helm); Latest({ EStation::Helm }, 6.f, Y + 178.f, Size.X - 12.f, 56.f); break;
+			case EBridgePanel::Course: Own(0.f, Y, 1.f, &Draws::Course); Latest({ EStation::Helm }, 6.f, Y + 178.f, Size.X - 12.f, 56.f); break;
+			default: Tab(0.f, Y, 1.f, (ECornerTab)P); break;
+			}
 		};
 		// A station: its drawing under its name, and what it has said under that. A broad one has two of them.
 		constexpr float Top = Head, Foot = Head + 240.f + 8.f, Left = 6.f; const float Under = Size.Y - Foot - 8.f, Half = 0.915f, Second = 645.f - 344.f * 0.915f - 3.f, FootOfTwo = Head + 240.f * 0.915f + 8.f;
@@ -282,8 +299,23 @@ namespace SlonkConsole
 		case EConsole::TacticalAft: Title(Lcars::Salmon); Tab(3.f, Top, Half, ECornerTab::Tactical); Own(Second, Top, Half, &Draws::Weapons); Latest({ EStation::Tactical, EStation::Security }, Left, FootOfTwo, Size.X - 12.f, Size.Y - FootOfTwo - 8.f); break;
 		case EConsole::EngineeringAft: Title(Lcars::Peach); Tab(3.f, Top, Half, ECornerTab::Systems); Own(Second, Top, Half, &Draws::Power); Latest({ EStation::Engineering }, Left, FootOfTwo, Size.X - 12.f, Size.Y - FootOfTwo - 8.f); break;
 		case EConsole::Situation: Title(Lcars::Orange); Tab(4.f, Top, 1.32f, ECornerTab::Systems); Own(470.f, Top, 1.f, &Draws::Whole); Latest({}, 470.f, Foot, 169.f, Under); break;
-		// (The scope of the tactical display alone: its middle is this one's.)
-		case EConsole::Plot: Tab(120.f - 107.f * 1.1f, 120.f - 112.f * 1.1f, 1.1f, ECornerTab::Tactical); break;
+		// The captain's own: all that it can show is there to be touched, at its head; and, of the main viewer, to put this there as well, and to clear it.
+		case EConsole::Plot:
+		{
+			const EBridgePanel Is = Us.Displays.Mine; const TSharedRef<TArray<FCornerCell>> Keys = MakeShared<TArray<FCornerCell>>(); constexpr int32 InRow = 6; constexpr float Apart = 2.f, High = 19.f; const float Wide = (Size.X - 4.f - Apart * (InRow - 1)) / InRow; int32 Place = 0;
+			auto Key = [&](const TCHAR* Word, const FLinearColor& Color, const FOrder& O, int32 Places = 1) -> FCornerCell& { FCornerCell& C = Keys->Add_GetRef(FCornerCell(Word, FString(), Color).Does(O)); const float X = 2.f + (Place % InRow) * (Wide + Apart), Y = 2.f + (Place / InRow) * (High + Apart); C.At = FSlateRect(X, Y, X + Wide * Places + Apart * (Places - 1), Y + High); C.Look = ECornerLook::Lamp; Place += Places; return C; };
+			for (int32 p = 0; p < (int32)EBridgePanel::Count; ++p) { Key(SlonkPanels::Name((EBridgePanel)p), SlonkPanels::Color((EBridgePanel)p), FOrder(TEXT("panel.mine"), nullptr, p)).Lit(p == (int32)Is); }
+			// (Beside what is there already, as long as there is room.)
+			if (const int32 On = Us.Displays.HalfWith(Is); On != INDEX_NONE) { Key(TEXT("Off main viewer"), Lcars::Ink, FOrder(TEXT("viewer.clear"), nullptr, 0.0, On + 1), 2); } else { Key(TEXT("To main viewer"), Lcars::Ink, FOrder(TEXT("panel.viewer"), nullptr, (double)Is, Us.Displays.FreeHalf() + 1), 2); }
+			Key(TEXT("Clear viewer"), Lcars::Ink, FOrder(TEXT("viewer.clear")), 2).Dull(!Us.Displays.IsViewerUp());
+			// (The scope fills what is left; over the others stands what they are.)
+			if (Is == EBridgePanel::Scope) { Scope(172.f, 201.f, 1.24f); } else { Named(68.f, SlonkPanels::Name(Is), SlonkPanels::Color(Is)); Chosen(Is, 94.f); }
+			Add(0.f, 0.f, 1.f, [Keys](FOkudaInk& Pen) { for (int32 i = 0; i < Keys->Num(); ++i) { PutThing(Pen, i, (*Keys)[i]); } }); Out.Parts.Last().Cells = Keys;
+			break;
+		}
+		case EConsole::ViewerPort: case EConsole::ViewerStarboard:
+			if (const TOptional<EBridgePanel>& Is = Us.Displays.Viewer[Which == EConsole::ViewerPort ? 0 : 1]) { Named(0.f, SlonkPanels::Name(*Is), SlonkPanels::Color(*Is)); Chosen(*Is, 23.f); }
+			break;
 		case EConsole::Helm: Own(0.f, 0.f, 1.f, &Draws::Helm); break;
 		case EConsole::Course: Own(0.f, 0.f, 1.f, &Draws::Course); break;
 		default: break;

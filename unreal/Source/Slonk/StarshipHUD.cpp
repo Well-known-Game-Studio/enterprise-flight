@@ -137,7 +137,7 @@ void AStarshipHUD::DrawHUD()
 	if (const UFlightDisplay* D = UI ? UI->GetFlight() : nullptr)
 	{
 		TArray<FSlateRect> Covers; D->Covers(Covers);
-		if (bShowMinimap && Ship && Corner.Now()==ECornerTab::Tactical && Ship->Weapons && Ship->Weapons->CanSelectSector())
+		if (ShowsFlight() && bShowMinimap && Ship && Corner.Now()==ECornerTab::Tactical && Ship->Weapons && Ship->Weapons->CanSelectSector())
 		{
 			const float Right=Canvas->SizeX/UIScale-UFlightDisplay::MapEdge;
 			const float Bottom=Canvas->SizeY/UIScale-USectorSchematic::Bottom;
@@ -146,7 +146,7 @@ void AStarshipHUD::DrawHUD()
 		FSlateRect Foot; if (const UVoiceStrip* S = UI->GetStrip(); S && S->Covers(FVector2D(Canvas->SizeX, Canvas->SizeY) / UIScale, Foot)) { Covers.Add(Foot); }
 		for (const FSlateRect& R : Covers) { Taken.Add(FBox2D(FVector2D(R.Left, R.Top) * UIScale, FVector2D(R.Right, R.Bottom) * UIScale)); }
 	}
-	Reserved = Taken.Num(); Parts = Taken; Marks.Reset(); MarksAt = GFrameCounter;
+	Parts = Taken; TakeGlass(Ship); Reserved = Taken.Num(); Marks.Reset(); MarksAt = GFrameCounter; if (!ShowsFlight()) { return; }
 	DrawReticle(UIScale);
 	if (Ship) { DrawHelm(*Ship, UIScale); }
 
@@ -206,6 +206,8 @@ bool AStarshipHUD::IsCornerDrawn() const
 const AActor* AStarshipHUD::CornerFrom() const { return PlayerOwner ? PlayerOwner->GetPawn() : nullptr; }
 double AStarshipHUD::RangeOfTarget(const AActor* From) { FNavObject O; return From && GetNavTargetInfo(O) ? RangeTo(O, From) : 0.0; }
 
+bool AStarshipHUD::ShowsFlight() const { const AStarshipPawn* Ship = PlayerOwner ? Cast<AStarshipPawn>(PlayerOwner->GetPawn()) : nullptr; return bShowHUD && !(Ship && Ship->ReadsDisplay()); }
+
 double AStarshipHUD::UnitScale() const { return ViewForTest ? 1.0 : FMath::Max(UWidgetLayoutLibrary::GetViewportScale(this), 0.3f); }
 
 AStarshipHUD::FViewNow AStarshipHUD::ViewNow() const
@@ -230,6 +232,27 @@ FVector AStarshipHUD::WayAt(const FVector2D& Px) const
 {
 	const FViewNow V = ViewNow(); const FVector2D Off = Px - V.Size * 0.5;
 	return V.Look.RotateVector(FVector(V.Focal, Off.X, -Off.Y).GetSafeNormal());
+}
+
+int32 AStarshipHUD::GlassAt(const FVector2D& Px, FVector2f& OutAt) const
+{
+	const AStarshipPawn* Ship = PlayerOwner ? Cast<AStarshipPawn>(PlayerOwner->GetPawn()) : nullptr; if (!Ship || IsOnDisplay(Px)) { return INDEX_NONE; }
+	const FViewNow V = ViewNow(); const FVector2D Off = Px - V.Size * 0.5; return Ship->GlassUnder(FVector(V.Focal, Off.X, -Off.Y), OutAt);
+}
+
+bool AStarshipHUD::IsOutside(const FVector2D& Px) const
+{
+	const AStarshipPawn* Ship = PlayerOwner ? Cast<AStarshipPawn>(PlayerOwner->GetPawn()) : nullptr; const FViewNow V = ViewNow(); const FVector2D Off = Px - V.Size * 0.5; return !Ship || Ship->IsWayOut(FVector(V.Focal, Off.X, -Off.Y));
+}
+
+void AStarshipHUD::TakeGlass(const AStarshipPawn* Ship)
+{
+	// What is out there is not marked over a display that stands before it.
+	TArray<FVector> At; if (Ship) { Ship->GlassInView(At); } const FViewNow V = ViewNow();
+	for (int32 i = 0; i + 3 < At.Num(); i += 4)
+	{
+		FBox2D Its(ForceInit); for (int32 k = 0; k < 4 && At[i + k].X > 1.0; ++k) { Its += V.Size * 0.5 + FVector2D(At[i + k].Y, -At[i + k].Z) * (V.Focal / At[i + k].X); if (k == 3) { Taken.Add(Its); } }
+	}
 }
 
 bool AStarshipHUD::SeenAt(const FVector& Where, FVector2D& OutPx) const

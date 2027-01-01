@@ -28,7 +28,7 @@ void USlonkSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 			// a choice to keep.
 			const int32 Legacy = S->GroundDetail == 2 ? DefaultGroundDetail : (int32)S->GroundDetail;
 			GroundDetail = FMath::Clamp(S->GroundReach > 0 ? (int32)S->GroundReach - 1 : Legacy, 0, 4);
-			bPointer = S->MouseFlies == 0; bCornerTurns = S->CornerStays == 0; bCornerDrawn = S->CornerWords == 0; Voice = (EVoiceOrders)FMath::Min((int32)S->Voice, 2);
+			bPointer = S->MouseFlies == 0; bCornerTurns = S->CornerStays == 0; bCornerDrawn = S->CornerWords == 0; if (S->CaptainsPanel > 0 && S->CaptainsPanel <= (uint8)EBridgePanel::Count) { CaptainsPanel = (EBridgePanel)(S->CaptainsPanel - 1); } Voice = (EVoiceOrders)FMath::Min((int32)S->Voice, 2);
 			if (S->Reports >= 1 && S->Reports <= 4) { Reports = ECrewReports(S->Reports - 1); }
 			if (S->SpeechPercent) { SpeechPercent = FMath::Clamp(int32(S->SpeechPercent), 85, 130); }
 		}
@@ -63,6 +63,7 @@ void USlonkSettingsSubsystem::SetGroundDetail(int32 Levels)
 void USlonkSettingsSubsystem::SetPointer(bool bIs) { bPointer = bIs; Save(); }
 void USlonkSettingsSubsystem::SetCornerTurns(bool bDoes) { bCornerTurns = bDoes; Save(); }
 void USlonkSettingsSubsystem::SetCornerDrawn(bool bIs) { bCornerDrawn = bIs; Save(); }
+void USlonkSettingsSubsystem::SetCaptainsPanel(EBridgePanel Which) { if (Which != CaptainsPanel && Which < EBridgePanel::Count) { CaptainsPanel = Which; Save(); } }
 void USlonkSettingsSubsystem::SetVoice(EVoiceOrders InVoice) { Voice = InVoice; Save(); }
 
 void USlonkSettingsSubsystem::SetReports(ECrewReports Mode)
@@ -84,7 +85,7 @@ void USlonkSettingsSubsystem::Save() const
 	S->Motion = (uint8)Motion;
 	S->GroundDetail = (uint8)FMath::Min(GroundDetail, 2);
 	S->GroundReach = (uint8)(GroundDetail + 1);
-	S->MouseFlies = bPointer ? 0 : 1; S->CornerStays = bCornerTurns ? 0 : 1; S->CornerWords = bCornerDrawn ? 0 : 1; S->Voice = (uint8)Voice;
+	S->MouseFlies = bPointer ? 0 : 1; S->CornerStays = bCornerTurns ? 0 : 1; S->CornerWords = bCornerDrawn ? 0 : 1; S->CaptainsPanel = (uint8)CaptainsPanel + 1; S->Voice = (uint8)Voice;
 	S->Reports = uint8(Reports) + 1;
 	S->SpeechPercent = uint8(SpeechPercent);
 	UGameplayStatics::SaveGameToSlot(S, SlotName, 0);

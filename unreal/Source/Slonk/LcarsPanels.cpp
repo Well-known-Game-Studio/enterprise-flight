@@ -250,6 +250,7 @@ void UControlsPanel::BuildKeys()
 		{ TEXT("Right button held"), TEXT("steer; with the left button, phasers") },
 		{ TEXT("Middle button held"), TEXT("look round; with the wheel, zoom") },
 		{ TEXT("Corner display"), TEXT("a tab for each station; what stands on it can be clicked") },
+		{ TEXT("Display at the chair"), TEXT("on the bridge: lean over it, and pick what it shows, or what is put on the main viewer") },
 	};
 	static const FRow Mouse[] = {
 		{ TEXT("Mouse"), TEXT("steer") },

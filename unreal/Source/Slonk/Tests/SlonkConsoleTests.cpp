@@ -1,5 +1,7 @@
 // Slonk - tests of the bridge's consoles: what stands on their glass, where the glass is, and how often it is drawn.
 #include "SlonkHelmStage.h"
+#include "../BridgeInteriorComponent.h"
+#include "Camera/CameraComponent.h"
 #include "../ConsolePictures.h"
 #include "../ConsoleScreens.h"
 #include "../ContactWatch.h"
@@ -34,25 +36,28 @@ namespace SlonkConsoleHelpers
 	struct FOnGlass { FString Text, Full; FSlateRect Box; bool bCut = false; };
 
 	/** All that a console says, as it is drawn at the size that it has; and how many corners of what is drawn are off it. */
+	static FVector2f Far = FVector2f::ZeroVector;   // (the last of them)
 	static TArray<FOnGlass> Words(AStarshipPawn& Us, EConsole Which, FCornerPlaces& Rows, int32& Off)
 	{
 		FConsoleSheet Sheet; SlonkConsole::Compose(Us, Which, Rows, Sheet); const UConsoleScreens::FPlace* Its = UConsoleScreens::Places().FindByPredicate([Which](const UConsoleScreens::FPlace& P) { return P.What == Which; }); const float To = Its ? Its->Pixels.X / Sheet.Size.X : 2.f; TArray<FOnGlass> Out; Off = 0;
 		for (const FConsoleSheet::FPart& P : Sheet.Parts)
 		{
-			FOkudaInk Pen(To * P.Scale, 1.0); P.Draw(Pen); for (const FOkudaInk::FPoint& A : Pen.Points) { const FVector2f At = P.At + A.At * P.Scale; Off += At.X < -1.f || At.Y < -1.f || At.X > Sheet.Size.X + 1.f || At.Y > Sheet.Size.Y + 1.f ? 1 : 0; }
+			// (Where only so much of a drawing's breadth is shown, the rest of it is nowhere.)
+			FOkudaInk Pen(To * P.Scale, 1.0); P.Draw(Pen); if (P.Room > 0.f) { Pen.Points.RemoveAll([&P](const FOkudaInk::FPoint& A) { return A.At.X > P.Room; }); Pen.Words.RemoveAll([&P](const FOkudaInk::FWord& W) { return W.Box.Left >= P.Room; }); }
+			for (const FOkudaInk::FPoint& A : Pen.Points) { const FVector2f At = P.At + A.At * P.Scale; if (At.X < -1.f || At.Y < -1.f || At.X > Sheet.Size.X + 1.f || At.Y > Sheet.Size.Y + 1.f) { ++Off; Far = At; } }
 			for (const FOkudaInk::FWord& W : Pen.Words) { Out.Add({ W.Text, W.Full, FSlateRect(P.At.X + W.Box.Left * P.Scale, P.At.Y + W.Box.Top * P.Scale, P.At.X + W.Box.Right * P.Scale, P.At.Y + W.Box.Bottom * P.Scale), W.bCut }); }
 		}
 		return Out;
 	}
 
 	/** They are all on the glass, whole, and none is over another. Names of ships may be cut short. */
-	static void Whole(FAutomationTestBase& T, AStarshipPawn& Us, const FString& On, const TArray<FString>& Names)
+	static void Whole(FAutomationTestBase& T, AStarshipPawn& Us, const FString& On, const TArray<FString>& Names, int32 From = 0, int32 To = (int32)EConsole::Count)
 	{
-		for (int32 c = 0; c < (int32)EConsole::Count; ++c)
+		for (int32 c = From; c < To; ++c)
 		{
 			const EConsole Which = (EConsole)c; FCornerPlaces Rows; int32 Off = 0; const TArray<FOnGlass> All = Words(Us, Which, Rows, Off); const FVector2f Size = SlonkConsole::SizeOf(Which); const FString Its = FString::Printf(TEXT("%s, %s (%d)"), *On, SlonkConsole::Name(Which), c); T.TestTrue(*(Its + TEXT(": it says something")), All.Num() > 0);
-			// (Of the tactical display the plot has the scope alone: the rest of it is beyond its edge.)
-			const bool bPart = Which == EConsole::Plot; T.TestTrue(*FString::Printf(TEXT("%s: all of it is on the glass (%d corners are not)"), *Its, Off), bPart || Off == 0);
+			// (The scope is the tactical display's without what that has beside it and under it, which is beyond the edge.)
+			const bool bPart = Which == EConsole::Plot ? Us.Displays.Mine == EBridgePanel::Scope : (Which == EConsole::ViewerPort || Which == EConsole::ViewerStarboard) && Us.Displays.Viewer[Which == EConsole::ViewerPort ? 0 : 1] == EBridgePanel::Scope; T.TestTrue(*FString::Printf(TEXT("%s: all of it is on the glass (%d corners are not: one at %.1f, %.1f)"), *Its, Off, Far.X, Far.Y), bPart || Off == 0);
 			for (int32 i = 0; i < All.Num(); ++i)
 			{
 				const FSlateRect& B = All[i].Box; if (bPart && (B.Left >= Size.X || B.Top >= Size.Y)) { continue; }
@@ -91,7 +96,14 @@ bool FSlonkConsolesWordsTest::RunTest(const FString& Parameters)
 	};
 	for (const FCase& C : Cases)
 	{
-		C.Set(); for (ELcarsTypeface Face : { ELcarsTypeface::Lcars, ELcarsTypeface::Condensed, ELcarsTypeface::Standard }) { Lcars::SetTypeface(Face); Whole(*this, Us, FString::Printf(TEXT("%s, %s"), C.Name, Lcars::TypefaceName(Face)), Names); } Lcars::SetTypeface(Was);
+		C.Set(); for (ELcarsTypeface Face : { ELcarsTypeface::Lcars, ELcarsTypeface::Condensed, ELcarsTypeface::Standard })
+		{
+			Lcars::SetTypeface(Face); const FString On = FString::Printf(TEXT("%s, %s"), C.Name, Lcars::TypefaceName(Face)); Us.Displays.PutOnViewer(EBridgePanel::Map, 0); Us.Displays.PutOnViewer(EBridgePanel::Map, 1); Whole(*this, Us, On, Names);
+			// Each of the panels, on the captain's display and on the main viewer.
+			for (int32 p = 0; p < (int32)EBridgePanel::Count; ++p) { Us.Displays.Mine = (EBridgePanel)p; Us.Displays.Viewer[0] = (EBridgePanel)p; const FString Of = On + TEXT(", ") + SlonkPanels::Name((EBridgePanel)p); Whole(*this, Us, Of, Names, (int32)EConsole::Plot, (int32)EConsole::Plot + 1); Whole(*this, Us, Of, Names, (int32)EConsole::ViewerPort, (int32)EConsole::ViewerPort + 1); }
+			Us.Displays = FBridgeDisplays();
+		}
+		Lcars::SetTypeface(Was);
 		if (Kesh && Us.Weapons->LockedTarget == Kesh) { TestTrue(*FString::Printf(TEXT("%s: whoever is locked is on the weapons console"), C.Name), Says(Us, EConsole::Weapons, TEXT("Kesh'dar"))); TestTrue(*FString::Printf(TEXT("%s: and the sensors have her"), C.Name), Says(Us, EConsole::Sensors, TEXT("KESH'DAR"))); }
 	}
 	TestTrue(TEXT("Three torpedoes are three"), Says(Us, EConsole::Weapons, TEXT("3 of "))); for (int32 c = 0; c < (int32)EConsole::Plot; ++c) { TestTrue(*FString::Printf(TEXT("Red alert is on %s (%d)"), SlonkConsole::Name((EConsole)c), c), Says(Us, (EConsole)c, TEXT("RED ALERT"))); } TestTrue(TEXT("Nobody is fit"), Says(Us, EConsole::Environment, TEXT("0 fit for duty")));
@@ -149,7 +161,7 @@ bool FSlonkConsolesCornerTest::RunTest(const FString& Parameters)
 		{
 			// (They pass one another, so that the nearest is not always the same.)
 			for (int32 i = 0; i < All.Num(); ++i) { All[i]->SetActorLocation(FVector(1.0e6 + 3.0e5 * ((i * 5 + f) % 9), 4.0e5 * i, 0.0)); } M.Us->Watch->TickComponent(0.05f, LEVELTICK_All, nullptr);
-			if (k) { for (int32 c = 0; c < (int32)EConsole::Count; ++c) { int32 Off = 0; Words(*M.Us, (EConsole)c, Rows[c], Off); } }
+			if (k) { M.Us->Displays.Mine = EBridgePanel::Comms; M.Us->Displays.Viewer[0] = EBridgePanel::Science; M.Us->Displays.Viewer[1] = EBridgePanel::Tactical; for (int32 c = 0; c < (int32)EConsole::Count; ++c) { int32 Off = 0; Words(*M.Us, (EConsole)c, Rows[c], Off); } }
 			for (const ECornerTab T : { ECornerTab::Tactical, ECornerTab::Comms, ECornerTab::Science }) { Is[k].Append(Read(*M.Hud, T)); }
 		}
 	}
@@ -168,10 +180,28 @@ bool FSlonkConsolesPlacesTest::RunTest(const FString& Parameters)
 	for (const FPolygonGroupID G : D->PolygonGroups().GetElementIDs()) { FString Slot = Slots[G].ToString(); if (!Slot.RemoveFromStart(TEXT("Screen_"))) { continue; } FBox& B = Screens.FindOrAdd(Slot, FBox(ForceInit)); for (const FTriangleID Tri : D->GetPolygonGroupTriangles(G)) { for (const FVertexID V : D->GetTriangleVertices(Tri)) { B += FVector(At[V]); } } }
 	for (const UConsoleScreens::FPlace& P : UConsoleScreens::Places())
 	{
-		const FBox* B = Screens.Find(P.Slot); if (!TestNotNull(*FString::Printf(TEXT("%s is on the bridge"), P.Slot), B)) { continue; } const double Broad = B->GetSize().Z < 30.0 ? B->GetSize().Y : FVector2D(B->GetSize()).Size();   // (the ones in the middle lie back, across the ship)
+		if (P.What == EConsole::ViewerPort || P.What == EConsole::ViewerStarboard) { continue; } const FBox* B = Screens.Find(P.Slot); if (!TestNotNull(*FString::Printf(TEXT("%s is on the bridge"), P.Slot), B)) { continue; } const double Broad = B->GetSize().Z < 30.0 ? B->GetSize().Y : FVector2D(B->GetSize()).Size();   // (the ones in the middle lie back, across the ship)
 		TestTrue(*FString::Printf(TEXT("%s is where it is said to be (%.0f cm off), and as broad (%.0f and %.0f)"), P.Slot, FVector::Dist(B->GetCenter(), P.At), Broad, P.Broad), FVector::Dist(B->GetCenter(), P.At) < 3.0 && FMath::Abs(Broad - P.Broad) < 8.0);
 	}
 	for (const TPair<FString, FBox>& S : Screens) { const bool bKeys = S.Key.EndsWith(TEXT("input")) || S.Key == TEXT("B16CHelm") || S.Key == TEXT("B16CNav"); TestTrue(*FString::Printf(TEXT("%s is drawn, or has keys on it"), *S.Key), bKeys || UConsoleScreens::Places().ContainsByPredicate([&](const UConsoleScreens::FPlace& P) { return S.Key == P.Slot; })); }
+	// Those that the captain chooses the panel of are found by where they stand. The one in the set lies as it is said to: its picture's corners are where the set has them.
+	const auto Uvs = Of.GetVertexInstanceUVs(); int32 Corners = 0; FVector Corner, Across, Down;
+	for (const FPolygonGroupID G : D->PolygonGroups().GetElementIDs()) { if (Slots[G].ToString() != TEXT("Screen_Schematic")) { continue; } for (const FTriangleID Tri : D->GetPolygonGroupTriangles(G)) { for (const FVertexInstanceID V : D->GetTriangleVertexInstances(Tri)) { const FVector Is(At[D->GetVertexInstanceVertex(V)]); const FVector2f Uv = Uvs.Get(V, 0); const int32 i = UConsoleScreens::Places().IndexOfByPredicate([](const UConsoleScreens::FPlace& P) { return P.What == EConsole::Plot; }); ++Corners; TestTrue(*FString::Printf(TEXT("The captain's display at %.2f, %.2f of its picture"), Uv.X, Uv.Y), UConsoleScreens::FaceOf(i, Corner, Across, Down) && FVector::Dist(Corner + Across * Uv.X + Down * Uv.Y, Is) < 0.5); } } } TestTrue(TEXT("It has corners"), Corners >= 6);
+	// And nothing of the set stands between the chair and any of them. (In the corners of the main viewer its frame is round.)
+	int32 Hidden = 0, Looks = 0;
+	for (int32 k = 0; k < 2 * UConsoleScreens::Places().Num(); ++k)
+	{
+		// (From the chair, and from where the captain leans to it.)
+		const int32 i = k / 2; if (!UConsoleScreens::FaceOf(i, Corner, Across, Down)) { continue; }
+		FVector Eye = GetDefault<UBridgeInteriorComponent>()->GetEyeOffset(); if (k % 2) { FRotator Look; float Fov = 0.f; UConsoleScreens::LookTo(*GetDefault<AStarshipPawn>(), UConsoleScreens::LeanOf(i), Eye, Look, Fov); }
+		for (const float U : { 0.03f, 0.25f, 0.5f, 0.75f, 0.97f }) { for (const float V : { 0.03f, 0.5f, 0.97f })
+		{
+			if ((U < 0.1f || U > 0.9f) && V != 0.5f) { continue; } const FVector To = Corner + Across * U + Down * V, Way = To - Eye; ++Looks; bool bHid = false; FString By;
+			for (const FPolygonGroupID G : D->PolygonGroups().GetElementIDs()) { for (const FTriangleID Tri : D->GetPolygonGroupTriangles(G)) { const auto Three = D->GetTriangleVertices(Tri); FVector Met, N; if (!bHid && FMath::SegmentTriangleIntersection(Eye, Eye + Way * 0.995, FVector(At[Three[0]]), FVector(At[Three[1]]), FVector(At[Three[2]]), Met, N)) { bHid = true; By = Slots[G].ToString() + TEXT(" at ") + Met.ToCompactString(); } } }
+			if (bHid) { ++Hidden; AddError(FString::Printf(TEXT("%s at %.2f, %.2f is behind %s"), UConsoleScreens::Places()[i].Slot, U, V, *By)); }
+		} }
+	}
+	TestTrue(*FString::Printf(TEXT("All that was looked at is in sight (%d of %d not)"), Hidden, Looks), Hidden == 0 && Looks == 66);
 #endif
 	UConsoleScreens* None = NewObject<UConsoleScreens>(); if (!FApp::CanEverRender()) { TestNull(TEXT("Where nothing can be drawn they stay as they are painted"), None->GlassOf(TEXT("Helm"))); } TestNull(TEXT("The keys are not one of them"), None->GlassOf(TEXT("B16CHelm")));
 	return true;
@@ -210,6 +240,74 @@ bool FSlonkConsolesDueTest::RunTest(const FString& Parameters)
 	} }
 	// How far a view reaches: into the corners of a window of 16 to 9, and further in a broad one.
 	TestTrue(TEXT("The corners of a view"), FMath::IsNearlyEqual(FMath::RadiansToDegrees(UConsoleScreens::HalfOf(90.0, 16.0 / 9.0)), 48.9, 0.2) && UConsoleScreens::HalfOf(90.0, 32.0 / 9.0) > UConsoleScreens::HalfOf(90.0, 16.0 / 9.0) + 0.2 && UConsoleScreens::HalfOf(90.0, 1.0) > UConsoleScreens::HalfOf(90.0, 16.0 / 9.0));
+	return true;
+}
+
+/** What the captain has on their own display and on the main viewer: chosen by a click and by an order, read by leaning to it, and nothing there taken for what is behind it. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkConsolesChosenTest, "Slonk.Consoles.Chosen", SLONK_TEST_FLAGS)
+bool FSlonkConsolesChosenTest::RunTest(const FString& Parameters)
+{
+	using SlonkOrders::FOrder;
+	// Where one goes that is put on the main viewer with no side said.
+	{
+		FBridgeDisplays D; TestTrue(TEXT("The captain has the scope, and the view ahead is clear"), D.Mine == EBridgePanel::Scope && !D.IsViewerUp()); D.PutOnViewer(EBridgePanel::Map); TestTrue(TEXT("The first goes to starboard"), !D.Viewer[0] && D.Viewer[1] == EBridgePanel::Map); D.PutOnViewer(EBridgePanel::Comms); TestTrue(TEXT("and another takes its place"), !D.Viewer[0] && D.Viewer[1] == EBridgePanel::Comms);
+		D.PutOnViewer(EBridgePanel::Power, 0); TestTrue(TEXT("Two at once"), D.Viewer[0] == EBridgePanel::Power && D.Viewer[1] == EBridgePanel::Comms); D.PutOnViewer(EBridgePanel::Helm); TestTrue(TEXT("The one put up last makes room"), D.Viewer[0] == EBridgePanel::Helm && D.Viewer[1] == EBridgePanel::Comms);
+		D.ClearViewer(0); D.PutOnViewer(EBridgePanel::Ship); TestTrue(TEXT("With that side cleared the one that is there makes room"), !D.Viewer[0] && D.Viewer[1] == EBridgePanel::Ship); D.ClearViewer(); TestFalse(TEXT("All of it cleared"), D.IsViewerUp());
+	}
+	const ELcarsMotion Moves = Lcars::GetMotion(); ON_SCOPE_EXIT { Lcars::SetMotion(Moves); }; Lcars::SetMotion(ELcarsMotion::Full);
+	FHelmStage M(TEXT("SlonkChosen"), 1.f); AStarshipPawn& Us = *M.Us; AStarshipHUD& H = *M.Hud; AStarshipPlayerController& PC = *M.Captain; Us.BridgeInterior->Build(); AStarshipHUD::FViewNow V; H.ViewForTest = V;
+	// (Far out, and turned any way: where she is makes no odds to what is where on her bridge.)
+	Us.SetActorLocationAndRotation(FVector(4.0e9, -2.0e9, 7.0e8), FRotator(20.0, 130.0, -35.0)); if (!TestTrue(TEXT("Her bridge has them"), Us.HasDisplays())) { return false; } UConsoleScreens& C = *Us.BridgeInterior->GetDisplays();
+	auto Turn = [&](float Seconds) { for (float T = 0.f; T < Seconds; T += 1.f / 30.f) { Us.CamerasForTest(1.f / 30.f); } V.Size = FVector2D(1920.0, 1080.0); V.Focal = 960.0 / FMath::Tan(FMath::DegreesToRadians((double)Us.GetActiveCamera()->FieldOfView) * 0.5); H.ViewForTest = V; };
+	auto Index = [](EConsole What) { return UConsoleScreens::Places().IndexOfByPredicate([What](const UConsoleScreens::FPlace& P) { return P.What == What; }); };
+	// Where a place of one of them is in the window.
+	auto Px = [&](EConsole What, FVector2f On) { TArray<FVector> At; Us.GlassInView(At); int32 k = 0; for (int32 i = 0; i < Index(What); ++i) { FVector A, B, D; k += UConsoleScreens::IsUp(Us, i) && UConsoleScreens::FaceOf(i, A, B, D) ? 4 : 0; } if (!At.IsValidIndex(k + 3)) { return FVector2D(-1.0); } const FVector Is = At[k] + (At[k + 1] - At[k]) * On.X + (At[k + 2] - At[k]) * On.Y; return V.Size * 0.5 + FVector2D(Is.Y, -Is.Z) * (V.Focal / Is.X); };
+	auto Is = [&](const TCHAR* What, EConsole Which, FVector2f On) { FVector2f Got(-1.f); const FVector2D At = Px(Which, On); const int32 k = H.GlassAt(At, Got); TestTrue(*FString::Printf(TEXT("%s: at %.0f, %.0f is %s at %.2f, %.2f (got %d at %.2f, %.2f)"), What, At.X, At.Y, SlonkConsole::Name(Which), On.X, On.Y, k, Got.X, Got.Y), k == Index(Which) && FVector2f::Distance(Got, On) < 0.01f); };
+	// From outside there is no glass to be clicked.
+	Us.SetCameraMode(EStarshipCameraMode::Chase); Turn(0.1f); { TArray<FVector> At; Us.GlassInView(At); FVector2f On; TestTrue(TEXT("Seen from outside she has no displays"), At.Num() == 0 && H.GlassAt(V.Size * 0.5, On) == INDEX_NONE && !Us.SitsOnBridge()); Us.LeanTo(EBridgeLean::Mine); TestTrue(TEXT("and nobody leans to them"), Us.Leans() == EBridgeLean::Back); }
+	Us.SetCameraMode(EStarshipCameraMode::Bridge); Turn(0.1f); TestTrue(TEXT("In the chair"), Us.SitsOnBridge()); for (const FVector2f On : { FVector2f(0.5f, 0.5f), FVector2f(0.05f, 0.05f), FVector2f(0.95f, 0.9f) }) { Is(TEXT("From the chair"), EConsole::Plot, On); }
+	{ FVector2f On; TestTrue(TEXT("The clear main viewer is the view ahead"), H.GlassAt(V.Size * 0.5, On) == INDEX_NONE); } Us.AddLookInput(-14.f, -9.f); Us.SetFreeLook(true); Turn(0.1f); Is(TEXT("Looking round"), EConsole::Plot, FVector2f(0.3f, 0.7f)); Us.AddLookInput(14.f, 9.f); Us.SetFreeLook(false); Turn(0.1f);
+	// A click on the captain's leans them to it, and chooses nothing, wherever on it that was; then it is before them, all of it.
+	auto Settled = [&](const TCHAR* What, TConstArrayView<EConsole> All, double Least) { FBox2D B(ForceInit); for (const EConsole W : All) { for (const FVector2f On : { FVector2f(0.f, 0.f), FVector2f(1.f, 0.f), FVector2f(0.f, 1.f), FVector2f(1.f, 1.f) }) { B += Px(W, On); } } const FVector2D Mid = B.GetCenter() - V.Size * 0.5; TestTrue(*FString::Printf(TEXT("%s: it fills %.2f of the breadth and %.2f of the height, %.0f and %.0f from the middle"), What, B.GetSize().X / V.Size.X, B.GetSize().Y / V.Size.Y, Mid.X, Mid.Y), B.GetSize().X / V.Size.X > Least && B.Min.X > 0.0 && B.Min.Y > 0.0 && B.Max.X < V.Size.X && B.Max.Y < V.Size.Y && FMath::Abs(Mid.X) < 40.0 && FMath::Abs(Mid.Y) < 60.0); };
+	const EBridgePanel Had = Us.Displays.Mine; PC.PickAt(Px(EConsole::Plot, FVector2f(0.1f, 0.03f))); TestTrue(TEXT("The captain leans to it"), Us.Leans() == EBridgeLean::Mine && Us.Displays.Mine == Had && !Us.IsComingAbout()); const double From = V.Focal; Turn(0.1f); TestTrue(TEXT("not at once"), V.Focal > From * 1.05 && V.Focal < From * 3.0); Turn(1.5f); Settled(TEXT("Leaned to the captain's display"), { EConsole::Plot }, 0.45); Is(TEXT("Leaned to it"), EConsole::Plot, FVector2f(0.2f, 0.6f));
+	// Its keys, by what stands on them; and what is on the panel itself.
+	auto Find = [&](EConsole What, TFunctionRef<bool(const FCornerCell&)> Its) -> TOptional<FVector2f>
+	{
+		FCornerPlaces Rows; FConsoleSheet S; SlonkConsole::Compose(Us, What, Rows, S);
+		for (const FConsoleSheet::FPart& P : S.Parts) { if (!P.Cells) { continue; } FOkudaInk Pen(3.f, 1.0); P.Draw(Pen); for (const FOkudaInk::FSpot& Spot : Pen.Spots) { if (P.Cells->IsValidIndex(Spot.Which) && Its((*P.Cells)[Spot.Which])) { return (P.At + Spot.Middle() * P.Scale) / S.Size; } } } return {};
+	};
+	auto Click = [&](const TCHAR* What, EConsole Where, TFunctionRef<bool(const FCornerCell&)> Its) { const TOptional<FVector2f> On = Find(Where, Its); if (!TestTrue(*FString::Printf(TEXT("%s is there"), What), On.IsSet())) { return; } const TOptional<FCornerCell> Cell = C.TouchAt(Us, Index(Where), *On); TestTrue(*FString::Printf(TEXT("%s is what is touched there"), What), Cell && Its(*Cell)); PC.PickAt(Px(Where, *On)); };
+	for (int32 p = (int32)EBridgePanel::Count - 1; p >= 0; --p) { Click(SlonkPanels::Name((EBridgePanel)p), EConsole::Plot, [p](const FCornerCell& X) { return X.Order.Is(TEXT("panel.mine")) && X.Order.A == p; }); TestTrue(*FString::Printf(TEXT("%s is on the captain's display, and they lean to it still"), SlonkPanels::Name((EBridgePanel)p)), Us.Displays.Mine == (EBridgePanel)p && Us.Leans() == EBridgeLean::Mine); }
+	Us.Displays.Mine = EBridgePanel::Tactical; Click(TEXT("Red alert"), EConsole::Plot, [](const FCornerCell& X) { return X.Order.Is(TEXT("alert.red")); }); TestTrue(TEXT("Red alert"), Us.Systems->GetAlert() == EAlertState::Red);
+	auto ToViewer = [](const FCornerCell& X) { return X.Order.Is(TEXT("panel.viewer")); }; auto Clear = [](const FCornerCell& X) { return X.Order.Is(TEXT("viewer.clear")); };
+	Click(TEXT("To the main viewer"), EConsole::Plot, ToViewer); TestTrue(TEXT("It is on both"), Us.Displays.Viewer[1] == EBridgePanel::Tactical && Us.Displays.Mine == EBridgePanel::Tactical && !Us.Displays.Viewer[0]); Click(TEXT("Clear"), EConsole::Plot, Clear); TestTrue(TEXT("and off it"), !Us.Displays.IsViewerUp()); const int32 Told = Us.Systems->GetLog().Num(); Click(TEXT("Clear, with nothing there"), EConsole::Plot, Clear); TestTrue(TEXT("does nothing, and nobody says anything"), Us.Systems->GetLog().Num() == Told && Us.Leans() == EBridgeLean::Mine);
+	// A second goes beside the first, a third in the place of the last; and what is up there is taken down by the same key.
+	for (const EBridgePanel P : { EBridgePanel::Tactical, EBridgePanel::Map, EBridgePanel::Power }) { Us.Displays.Mine = P; Click(TEXT("To the main viewer"), EConsole::Plot, ToViewer); } TestTrue(TEXT("Two of the three"), Us.Displays.Viewer[1] == EBridgePanel::Tactical && Us.Displays.Viewer[0] == EBridgePanel::Power); Us.Displays.Mine = EBridgePanel::Tactical; TestFalse(TEXT("Nothing is put up twice"), Find(EConsole::Plot, ToViewer).IsSet());
+	Click(TEXT("Off the main viewer"), EConsole::Plot, [](const FCornerCell& X) { return X.Order.Is(TEXT("viewer.clear")) && X.Order.B == 2.0; }); TestTrue(TEXT("That one, and not the other"), !Us.Displays.Viewer[1] && Us.Displays.Viewer[0] == EBridgePanel::Power); Us.Displays.ClearViewer(INDEX_NONE);
+	// The flight display is out of the way as long as there is something to be read; the view ahead has it, looked at closely or not.
+	TestFalse(TEXT("Nothing of the flight display stands before it"), H.ShowsFlight());
+	// Next to what there is to click, a hair off a key, nothing comes of it; next to the display the captain sits back, and that is no heading for the helm.
+	Us.Displays.Mine = EBridgePanel::Power; { const FVector2f Bare(0.99f, 0.995f); TestFalse(TEXT("There is nothing there"), C.TouchAt(Us, Index(EConsole::Plot), Bare).IsSet()); PC.PickAt(Px(EConsole::Plot, Bare)); } TestTrue(TEXT("Nothing comes of a miss"), Us.Leans() == EBridgeLean::Mine && Us.Displays.Mine == EBridgePanel::Power); PC.PickAt(FVector2D(60.0, 540.0)); TestTrue(TEXT("The captain sits back"), Us.Leans() == EBridgeLean::Back && H.ShowsFlight()); Us.LeanTo(EBridgeLean::Viewer); TestTrue(TEXT("A clear main viewer is the view ahead"), H.ShowsFlight()); Us.LeanTo(EBridgeLean::Back); Turn(1.5f); TestTrue(TEXT("as they sat"), FMath::IsNearlyEqual(V.Focal, From, 1.0));
+	Us.LeanTo(EBridgeLean::Mine); Turn(1.5f); PC.PickAt(FVector2D(60.0, 540.0)); TestTrue(TEXT("Beside it as well, and she does not turn"), Us.Leans() == EBridgeLean::Back && !Us.IsComingAbout()); Turn(1.5f);
+	// Through the main viewer a click is a heading, as in any other view; on the ceiling it is none.
+	PC.PickAt(FVector2D(960.0, 120.0)); TestFalse(TEXT("Nobody steers for the ceiling"), Us.IsComingAbout()); PC.PickAt(FVector2D(900.0, 500.0)); TestTrue(TEXT("Out there she turns"), Us.IsComingAbout()); Us.BelayComeAbout();
+	// The main viewer: each half where it is, and leaned to as it is filled.
+	Us.Displays.PutOnViewer(EBridgePanel::Tactical); Turn(0.1f); Is(TEXT("From the chair"), EConsole::ViewerStarboard, FVector2f(0.5f, 0.5f)); { FVector2f On; TestTrue(TEXT("The other half is the view ahead still"), H.GlassAt(FVector2D(960.0 - 120.0, 540.0), On) == INDEX_NONE); } PC.PickAt(Px(EConsole::ViewerStarboard, FVector2f(0.5f, 0.5f))); TestTrue(TEXT("The captain leans to the main viewer"), Us.Leans() == EBridgeLean::Viewer); Turn(1.5f); Settled(TEXT("One half"), { EConsole::ViewerStarboard }, 0.5);
+	Us.Displays.PutOnViewer(EBridgePanel::Scope, 0); Turn(1.5f); Settled(TEXT("Both halves"), { EConsole::ViewerPort, EConsole::ViewerStarboard }, 0.75); Is(TEXT("Leaned to both"), EConsole::ViewerPort, FVector2f(0.9f, 0.2f)); Is(TEXT("Leaned to both"), EConsole::ViewerStarboard, FVector2f(0.1f, 0.9f)); Click(TEXT("Yellow alert"), EConsole::ViewerStarboard, [](const FCornerCell& X) { return X.Order.Is(TEXT("alert.yellow")); }); TestTrue(TEXT("Yellow alert"), Us.Systems->GetAlert() == EAlertState::Yellow);
+	// (Of the scope what is beside it is not there to be clicked either, though it is on the drawing that it is cut from.)
+	{ int32 N = 0; for (int32 i = 0; i < 20; ++i) { for (int32 j = 0; j < 20; ++j) { const TOptional<FCornerCell> X = C.TouchAt(Us, Index(EConsole::ViewerPort), FVector2f((i + 0.5f) / 20.f, (j + 0.5f) / 20.f)); N += X && X->Order.Id.ToString().StartsWith(TEXT("alert.")) ? 1 : 0; } } TestEqual(TEXT("No alert is to be had from the scope"), N, 0); }
+	// Taking the stick, going to another view, or getting up, is sitting back.
+	PC.PointerPress(EKeys::RightMouseButton, FVector2D(960.0, 300.0)); TestTrue(TEXT("Who takes the stick sits back"), Us.Leans() == EBridgeLean::Back); PC.PointerLetGo(); Us.LeanTo(EBridgeLean::Viewer); Us.SetCameraMode(EStarshipCameraMode::Chase); Us.SetCameraMode(EStarshipCameraMode::Bridge); TestTrue(TEXT("and who has been away"), Us.Leans() == EBridgeLean::Back); Turn(0.04f); TestTrue(TEXT("at once"), FMath::IsNearlyEqual(V.Focal, From, 1.0));
+	// The same by order; and from outside it is told.
+	auto Give = [&](const FOrder& O) { return SlonkOrders::Give(Us, O); }; auto Said = [&](const TCHAR* What) { const TArray<FBridgeLogEntry>& L = Us.Systems->GetLog(); return L.Num() > 0 && L.Last().Text.Contains(What); };
+	TestTrue(TEXT("Let me see the main viewer"), Give(FOrder(TEXT("look.viewer"))) && Us.Leans() == EBridgeLean::Viewer); TestTrue(TEXT("One side cleared, the other is still looked at"), Give(FOrder(TEXT("viewer.clear"), nullptr, 0.0, 1.0)) && !Us.Displays.Viewer[0] && Us.Displays.Viewer[1].IsSet() && Us.Leans() == EBridgeLean::Viewer); TestTrue(TEXT("There is nothing to port to be cleared"), !Give(FOrder(TEXT("viewer.clear"), nullptr, 0.0, 1.0)) && Said(TEXT("nothing on that side")));
+	TestTrue(TEXT("The view ahead"), Give(FOrder(TEXT("view.reset"))) && !Us.Displays.IsViewerUp() && Us.Leans() == EBridgeLean::Back && Us.GetCameraMode() == EStarshipCameraMode::Bridge); TestTrue(TEXT("and once more it is the ship from behind"), Give(FOrder(TEXT("view.reset"))) && Us.GetCameraMode() == EStarshipCameraMode::Chase);
+	TestTrue(TEXT("From outside, on screen is the corner display"), Give(FOrder(TEXT("panel.screen"), nullptr, (double)EBridgePanel::Power)) && H.GetCorner().Now() == ECornerTab::Systems && !Us.Displays.IsViewerUp()); TestTrue(TEXT("The captain's own is told"), Give(FOrder(TEXT("panel.mine"), nullptr, (double)EBridgePanel::Map)) && Us.Displays.Mine == EBridgePanel::Map && Said(TEXT("Map is on your display"))); TestTrue(TEXT("and the main viewer's"), Give(FOrder(TEXT("panel.viewer"), nullptr, (double)EBridgePanel::Helm, 1.0)) && Us.Displays.Viewer[0] == EBridgePanel::Helm && Said(TEXT("Helm is on the port side of the main viewer")));
+	TestTrue(TEXT("Let me see my display, from outside"), Give(FOrder(TEXT("look.mine"))) && Us.GetCameraMode() == EStarshipCameraMode::Bridge && Us.Leans() == EBridgeLean::Mine); { const int32 Lines = Us.Systems->GetLog().Num(); TestTrue(TEXT("On the bridge, on screen is the main viewer"), Give(FOrder(TEXT("panel.screen"), nullptr, (double)EBridgePanel::Comms)) && Us.Displays.Viewer[0] == EBridgePanel::Comms && Us.Systems->GetLog().Num() == Lines); }
+	// With the panels' motion off there is no leaning on the way.
+	Us.LeanTo(EBridgeLean::Back); Turn(2.f); Lcars::SetMotion(ELcarsMotion::Off); Us.LeanTo(EBridgeLean::Mine); Turn(0.03f); Settled(TEXT("With the motion off, at once"), { EConsole::Plot }, 0.45);
+	// The other bridges have no such displays.
+	Us.BridgeInterior->SetStyle(EBridgeStyle::Original); Turn(0.1f); TestTrue(TEXT("The old bridge has none"), !Us.HasDisplays() && Us.Leans() == EBridgeLean::Back); TestTrue(TEXT("and says so"), !Give(FOrder(TEXT("panel.mine"))) && Said(TEXT("dark")));
 	return true;
 }
 

@@ -648,6 +648,7 @@ void UBridgeInteriorComponent::Build()
 	TacticalScreens.Reset();
 	HelmScreens.Reset();
 	bLiveConsoles = false;
+	ViewerGlass[0] = ViewerGlass[1] = nullptr;
 	WalkBlocks.Reset();
 	SetFrame = this;
 	RefitStationIndex = 0;
@@ -905,6 +906,7 @@ void UBridgeInteriorComponent::BuildRefitMesh()
 		else if (Name == TEXT("ClockRed") && Clock) { C->SetMaterial(i, Clock); }
 		else if (Name == TEXT("TouchPanel") && Touch) { C->SetMaterial(i, Touch); }
 	}
+	if (bLiveConsoles) { BuildViewerGlass(); }
 
 	if (bShowCrew && bMovingSet)
  {
@@ -1134,10 +1136,29 @@ UMaterialInstanceDynamic* UBridgeInteriorComponent::MakeOkuda(const TCHAR* Textu
 	return M;
 }
 
+void UBridgeInteriorComponent::BuildViewerGlass()
+{
+	for (int32 i = 0; i < UConsoleScreens::Places().Num(); ++i)
+	{
+		const EConsole Is = UConsoleScreens::Places()[i].What; if (Is != EConsole::ViewerPort && Is != EConsole::ViewerStarboard) { continue; }
+		FVector Corner, Across, Down; UTexture* Glass = Consoles->GlassOf(UConsoleScreens::Places()[i].Slot); UMaterialInstanceDynamic* M = Glass && UConsoleScreens::FaceOf(i, Corner, Across, Down) ? MakeOkuda(TEXT("Schematic"), DisplayIntensity * 2.35f) : nullptr; if (!M) { continue; }
+		// (The engine's plane has its picture's breadth along X and goes down it along Y.)
+		M->SetTextureParameterValue(TEXT("Screen"), Glass); UStaticMesh* const Plane = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
+		UStaticMeshComponent* G = Piece(Plane, Corner + (Across + Down) * 0.5, FVector(Across.Size(), Down.Size(), 100.0), FRotationMatrix::MakeFromXY(Across, Down).Rotator(), M, false); if (G) { G->SetHiddenInGame(true); }
+		ViewerGlass[Is == EConsole::ViewerPort ? 0 : 1] = G;
+	}
+}
+
+UConsoleScreens* UBridgeInteriorComponent::GetDisplays() const { return (bLiveConsoles || !FApp::CanEverRender()) && SetFrame && SetFrame != this ? Consoles : nullptr; }
+
+FTransform UBridgeInteriorComponent::GetSetTransform() const { return SetFrame ? SetFrame->GetComponentTransform() : GetComponentTransform(); }
+
 void UBridgeInteriorComponent::TickConsoles(AStarshipPawn& Us, const APlayerController& Whose)
 {
 	const APlayerCameraManager* Cam = Whose.PlayerCameraManager; if (!bLiveConsoles || !Consoles || !SetFrame || !Cam) { return; }
 	int32 W = 0, H = 0; Whose.GetViewportSize(W, H); Consoles->Tick(Us, SetFrame->GetComponentTransform(), Cam->GetCameraLocation(), Cam->GetCameraRotation().Vector(), UConsoleScreens::HalfOf(Cam->GetFOVAngle(), W > 0 && H > 0 ? (double)W / H : 16.0 / 9.0));
+	// (After they are drawn: what comes up has its picture on it already.)
+	for (int32 h = 0; h < 2; ++h) { if (ViewerGlass[h]) { ViewerGlass[h]->SetHiddenInGame(!Us.Displays.Viewer[h].IsSet()); } }
 }
 
 FTransform UBridgeInteriorComponent::BeforeConsole(int32 Which) const

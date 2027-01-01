@@ -16,6 +16,9 @@ namespace SlonkCorner::PictureDetail
 	using V2 = FVector2f;
 	using namespace Lcars;
 
+	/** One of the things on a drawing, as it looks; and the place where it can be clicked (FOkudaInk::FSpot::Which is i). */
+	void PutThing(FOkudaInk& Pen, int32 i, const FCornerCell& C);
+
 	namespace Pictures
 	{
 		constexpr float W = UFlightDisplay::MapW, H = UFlightDisplay::MapH;

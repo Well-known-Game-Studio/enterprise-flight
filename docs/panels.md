@@ -75,8 +75,28 @@ The screens of the bridge show the same things as the corner display, and some t
 | Sensors | everything around the ship by its bearing, ahead in the middle and astern at the edges |
 | Communications | the corner's Comms |
 
-Aft are broad ones for science, tactical, engineering and operations, with the master situation display between them; under that and operations is what anybody has said last. In front of the captain's chair is the tactical plot, and at the helm are the compass, the throttle and the course.
+Aft are broad ones for science, tactical, engineering and operations, with the master situation display between them; under that and operations is what anybody has said last. At the helm are the compass, the throttle and the course.
 
-They are for reading: orders are given in the corner display, in the lists and by voice. The strips of keys under them are painted.
+These are for reading, and the strips of keys under them are painted. The display in front of the captain's chair and the main viewer are for the captain to choose.
+
+### The captain's display and the main viewer
+
+![From the chair with tactical on the main viewer, leaned over the captain's own display, two displays side by side on the viewer, and the list of what can be put there](media/bridge_displays.jpg)
+
+Click the display in front of the chair to lean over it. Along its top is a key for everything it can show: the six tabs of the corner display, and the scope, the weapons, the power, the decks, the sensors, the ship, the helm and the course. What is on it can be clicked as in the corner display, "..." beside a ship included. It shows the same thing the next time the game is started.
+
+"To main viewer" puts what it shows up on the main viewer as well, on the starboard half. A second one goes to the port half, "Off main viewer" takes this one down again, and "Clear viewer" both. Click a display on the viewer to read it close up, and again for a list of what else can be there.
+
+Click beside a display, or press the right button, to sit back. While you read one, the figures and names that stand over the view are put away; what the bridge says stays.
+
+| By voice, or in the order line | |
+|---|---|
+| "Tactical on my display", "switch my display to sensors" | on the captain's own |
+| "Put the map on the main viewer", "... on the port side of the main viewer" | on the viewer |
+| "On screen" | whoever is on the channel, on the viewer |
+| "Clear the main viewer" | nothing but the view ahead |
+| "Let me see my display", "show me the main viewer", "sit back" | lean over one, or back |
+
+From the chair a click on the empty view is a heading only where you see out, through the main viewer.
 
 How all this was designed is in [ui-design.md](ui-design.md).

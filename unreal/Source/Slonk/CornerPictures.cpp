@@ -495,14 +495,14 @@ namespace SlonkCorner::PictureDetail
 		for (int32 i = 0; i < 5; ++i) { if (Word.Equals(Words[i], ESearchCase::IgnoreCase)) { Color = i < 2 ? Alarm : i == 2 ? Gold : Green; return i; } } return -1;
 	}
 
-	static void PutThing(FOkudaInk& Pen, int32 i, const FCornerCell& C)
+	void PutThing(FOkudaInk& Pen, int32 i, const FCornerCell& C)
 	{
 		if (C.Look == ECornerLook::Part) { return; }
 		const FSlateRect& R = C.At; const float Wide = R.Right - R.Left, High = R.Bottom - R.Top, Y = (R.Top + R.Bottom) * 0.5f; const bool bButton = C.IsButton(), bOver = Pen.Under == i && !C.bDull && bButton, bDown = Pen.Held == i && bOver, bLamp = C.Look == ECornerLook::Lamp, bBare = C.Look == ECornerLook::Bare;
 		FLinearColor Text = C.bDull ? Clear(Dim, 0.75f) : C.bLit && !bLamp ? Orange : C.Color; float Pad = bBare ? (bButton ? 0.f : 2.f) : Wide < 24.f ? 2.f : 8.f;
 		if (!bBare)
 		{
-			Pen.Box(R.Left, R.Top, Wide, High, bLamp && C.bLit ? (bOver ? Brighter(C.Color, 0.1f) : C.Color) : bDown ? Hex(0x3A4C72) : bOver ? WellOver : C.bLit ? WellOn : Clear(Well, 0.94f), 2.5f);
+			Pen.Box(R.Left, R.Top, Wide, High, bLamp && C.bLit ? (bOver ? Brighter(C.Color, 0.1f) : C.Color) : bDown ? Hex(0x3A4C72) : bOver ? (Pen.bOnGlass ? Hex(0x46568A) : WellOver) : C.bLit ? WellOn : Pen.bOnGlass && bButton && !C.bDull ? Hex(0x211F33) : Clear(Well, 0.94f), 2.5f);
 			if (C.Bar >= 0.f && C.Bar * Wide > 1.f) { Pen.Box(R.Left, R.Top, Wide * FMath::Min(C.Bar, 1.f), High, Clear(Hex(0x2B4D84), C.bLit ? 0.9f : 0.35f), 2.5f); }
 			if (bLamp) { if (C.bLit) { Text = Black; } Pad = 3.f; } else if (Wide >= 24.f) { Pen.Box(R.Left, R.Top, 3.f, High, C.bDull ? Clear(C.Color, 0.35f) : C.Color, 1.f); }
 		}

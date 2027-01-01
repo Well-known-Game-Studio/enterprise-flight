@@ -304,7 +304,7 @@ void UCornerDisplay::NativeTick(const FGeometry& Geometry, float Dt)
 	{
 		NextRead = FApp::GetCurrentTime() + 0.15;
 		// (Under a panel there is nothing of it, nor while the game is got ready; in the tests there is a ship and no interface.)
-		FCornerReadout Now; if (H->bShowHUD && !H->IsLoading() && (UI ? !UI->IsMenuOpen() : StandInShip.IsValid())) { H->ReadCorner(Now); }
+		FCornerReadout Now; if (H->ShowsFlight() && !H->IsLoading() && (UI ? !UI->IsMenuOpen() : StandInShip.IsValid())) { H->ReadCorner(Now); }
 		Show(Now);
 	}
 	Advance((float)FMath::Min(FApp::GetDeltaTime(), 0.1));

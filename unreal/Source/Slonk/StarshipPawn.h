@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "BridgeDisplays.h"
 #include "HullHit.h"
 #include "GameFramework/Pawn.h"
 #include "StarshipPawn.generated.h"
@@ -122,6 +123,7 @@ public:
 	void SetAutopilotCruise(float Factor) { AutopilotCruiseFactor = Factor; AutopilotScale0 = 0.f; }
 	/** A frame of the clock's holds and of the autopilot, for tests that fly her themselves. */
 	void HelmForTest(float DeltaTime) { TickClock(DeltaTime); TickAutopilot(DeltaTime); TickComeAbout(DeltaTime); TickHeight(DeltaTime); }
+	void CamerasForTest(float DeltaTime) { UpdateCameras(DeltaTime); }
 	/** The player's HUD: through our controller, or the player's while they are on foot or in the shuttle from here. */
 	class AStarshipHUD* PlayerHUD() const;
 	/** No way on her: the throttle shut, the warp drive off, and the autopilot's leg ended with them (left on, it would go to warp again
@@ -706,6 +708,27 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Starship|Camera")
 	EStarshipCameraMode GetCameraMode() const { return CameraMode; }
+
+	// ---- What is on the captain's own display and on the main viewer (BridgeDisplays.cpp) ----
+
+	FBridgeDisplays Displays;
+	/** Her bridge has displays that the captain chooses the panel of. */
+	bool HasDisplays() const;
+	/** The captain sits in the chair there, and sees them from it. */
+	bool SitsOnBridge() const;
+	/** Another panel on the captain's own: kept for the next time as well. */
+	void ShowOnMine(EBridgePanel Which);
+	/** Lean to one of them, so that it can be read; or back in the chair. */
+	void LeanTo(EBridgeLean To);
+	EBridgeLean Leans() const { return LeansTo; }
+	/** Leaned to one that has something on it, the captain has that before them and nothing else. (The main viewer with nothing on it is the view ahead.) */
+	bool ReadsDisplay() const { return LeansTo == EBridgeLean::Mine || (LeansTo == EBridgeLean::Viewer && Displays.IsViewerUp()); }
+	/** Which of them (of UConsoleScreens::Places) is met on a way in the view from the chair, ahead, to starboard and up in it, and where on it; INDEX_NONE for none. */
+	int32 GlassUnder(const FVector& InView, FVector2f& OutAt) const;
+	/** That way in the view is out of the ship: for who sits on her bridge only through the main viewer. */
+	bool IsWayOut(const FVector& InView) const;
+	/** Where the corners of each that is up are, in the same view: four to each of them. */
+	void GlassInView(TArray<FVector>& OutCorners) const;
 	/** Places the cinematic camera for the Bay mode this frame; false when the craft has no such shots (the mode then drops to Chase). */
 	virtual bool UpdateBayCamera(float DeltaTime) { return false; }
 
@@ -998,6 +1021,15 @@ private:
 	int32 CameraSnapFrames = 0;
 	float ShakeAmplitude = 0.f;
 	float ShakeTime = 0.f;
+	/** What the captain leans to; and how far they are from looking straight ahead (degrees up and to starboard), and how much of it all they see. */
+	EBridgeLean LeansTo = EBridgeLean::Back;
+	FRotator LeanLook = FRotator::ZeroRotator;
+	/** And how far from the chair they are (cm, as the bridge has it). */
+	FVector LeanFrom = FVector::ZeroVector;
+	float LeanFov = 0.f;
+	void UpdateLean(float DeltaTime);
+	/** From the view out of the chair to what the displays' places are measured in. */
+	FTransform ViewOnBridge() const;
 	float OrbitAngle = 0.f;
 	/** How far (cm) the fixed or cinematic camera is raised along the radial to stay above the ground. */
 	double OutsideCameraLiftCm = 0.0;

@@ -534,7 +534,7 @@ void UFlightDisplay::NativeTick(const FGeometry& Geometry, float Dt)
 		ShowLoading(Load);
 		// (What is said is said with the figures put away as well; over a panel it is said on the panel's own foot.)
 		const bool bFlying = HUD && !Load.bOn && UI && !UI->IsMenuOpen();
-		SetShown(bFlying && HUD->bShowHUD, bFlying);
+		SetShown(bFlying && HUD->ShowsFlight(), bFlying);
 		if (bShown && FApp::GetCurrentTime() >= NextRead)
 		{
 			NextRead = FApp::GetCurrentTime() + 0.08;

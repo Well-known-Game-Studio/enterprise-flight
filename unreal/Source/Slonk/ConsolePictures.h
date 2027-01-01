@@ -4,7 +4,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "CornerDisplay.h"
+#include "BridgeDisplays.h"
 
 class AStarshipPawn;
 
@@ -17,13 +17,22 @@ enum class EConsole : uint8
 	ScienceAft, Operations, TacticalAft, Situation, EngineeringAft,
 	// Before the captain, and on the helm and navigation desk.
 	Plot, Helm, Course,
+	// The halves of the main viewer, where the captain has something put on them.
+	ViewerPort, ViewerStarboard,
 	Count
 };
 
 /** A console's glass, in its own units, and the drawings on it: each has units of its own, so large, from a corner of its own. */
 struct FConsoleSheet
 {
-	struct FPart { FVector2f At = FVector2f::ZeroVector; float Scale = 1.f; TFunction<void(FOkudaInk&)> Draw; };
+	struct FPart
+	{
+		FVector2f At = FVector2f::ZeroVector; float Scale = 1.f; TFunction<void(FOkudaInk&)> Draw;
+		/** Only so much of its breadth is shown, in its own units; all of it, with nothing here. */
+		float Room = 0.f;
+		/** What can be clicked on it (FOkudaInk::FSpot::Which numbers these). */
+		TSharedPtr<const TArray<FCornerCell>> Cells;
+	};
 	FVector2f Size = FVector2f(344.f, 344.f);
 	TArray<FPart> Parts;
 };

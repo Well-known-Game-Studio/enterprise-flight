@@ -134,11 +134,17 @@ public:
 	AActor* ThingAt(const FVector2D& Px);
 	/** The way through space that a place in the view is seen in. */
 	FVector WayAt(const FVector2D& Px) const;
+	/** The display of the bridge that is under it, of those that the captain chooses the panel of (UConsoleScreens::Places), and where on it; INDEX_NONE for none. */
+	int32 GlassAt(const FVector2D& Px, FVector2f& OutAt) const;
+	/** What is seen there is outside, and no part of the bridge. */
+	bool IsOutside(const FVector2D& Px) const;
 	/** Where in the view a place in space is seen; false when it is behind us. */
 	bool SeenAt(const FVector& Where, FVector2D& OutPx) const;
 	/** Under one of the display's own parts, as they were last drawn (put away, they are nowhere). */
 	bool IsOnDisplay(const FVector2D& Px) const { if (!IsDrawn()) { return false; } for (const FBox2D& B : Parts) { if (B.IsInside(Px)) { return true; } } return false; }
 	bool IsDrawn() const { return GFrameCounter <= MarksAt + 2; }
+	/** The flight display is there: not put away by its key, nor while the captain reads one of the bridge's own, which it would stand before. */
+	bool ShowsFlight() const;
 	/** Pixels to a unit of the display's; and the window in those. */
 	double UnitScale() const;
 	FVector2D WindowUnits() const { return ViewNow().Size / FMath::Max(UnitScale(), 0.01); }
@@ -211,6 +217,8 @@ private:
 	bool PlaceName(const FString& Text, const FLinearColor& Color, const FVector2D& At, float Off, float Size, const FBox2D& Within, bool bMust = false);
 	/** What of the screen has something on it this frame: the display's parts (the first Reserved), then the names. */
 	TArray<FBox2D> Taken;
+	/** And the displays of the bridge that are in the view. */
+	void TakeGlass(const AStarshipPawn* Ship);
 	int32 Reserved = 0;
 	void DrawMinimap(const AActor* Ship, float UIScale);
 	/** Where everything on it is; and the marks of what can be pointed at, for a map whose corner is there in the view. */

@@ -889,6 +889,7 @@ void AStarshipPawn::BeginPlay()
 	Super::BeginPlay();
 	// (The hull's size for the ground it must clear: a glide and the terrain following keep all of it over the ground.)
 	if (Movement) { Movement->HullExtentCm = FVector(ShipLengthMeters, ShipWidthMeters, ShipHeightMeters) * 50.0; }
+	if (const USlonkSettingsSubsystem* Set = GetGameInstance() ? GetGameInstance()->GetSubsystem<USlonkSettingsSubsystem>() : nullptr) { Displays.Mine = Set->GetCaptainsPanel(); }
 	if (Interior)
 	{
 		// The turbolift's arrivals: at one of the plan's doors the rider walks out; at a set's shut door a fade
@@ -1604,7 +1605,7 @@ UCameraComponent* AStarshipPawn::GetActiveCamera() const
 
 void AStarshipPawn::SetCameraMode(EStarshipCameraMode Mode)
 {
-	CameraMode = Mode;
+	CameraMode = Mode; LeansTo = EBridgeLean::Back; LeanLook = FRotator::ZeroRotator; LeanFrom = FVector::ZeroVector; LeanFov = 0.f;
 	ChaseCamera->SetActive(Mode == EStarshipCameraMode::Chase);
 	BridgeCamera->SetActive(Mode == EStarshipCameraMode::Bridge);
 	CinematicCamera->SetActive(Mode != EStarshipCameraMode::Chase && Mode != EStarshipCameraMode::Bridge);
@@ -1618,7 +1619,7 @@ bool AStarshipPawn::SeesBridge() const
 	// camera mode is left at Bridge, but they must see the ship.
 	// ...and only while the player is at this ship's controls: from the shuttle (or any other viewer) she is a ship
 	// seen from outside whatever her own camera mode was left at.
-	return (CameraMode == EStarshipCameraMode::Bridge && !ActivePerson.IsValid() && IsPlayerControlled()) || ShownRoom == EShipRoom::Bridge;
+	return SitsOnBridge() || ShownRoom == EShipRoom::Bridge;
 }
 
 void AStarshipPawn::ApplyViewVisibility()
@@ -2016,9 +2017,11 @@ void AStarshipPawn::UpdateCameras(float DeltaTime)
 	}
 	case EStarshipCameraMode::Bridge:
 	{
-		BridgeCamera->SetRelativeLocation(BridgeCameraOffset + ShakeOffset * Amp * 40.f);
-		BridgeCamera->SetRelativeRotation(FRotator(FreeLookAngles.Y, FreeLookAngles.X, ShakeRoll * 0.5f));
-		BridgeCamera->SetFieldOfView(BridgeFOV + WarpFovBoost * Streak + 8.f * Flash);
+		// (Leaned to a display all of it is as much less as the view is narrower: what shook the chair would shake the words off the glass.)
+		UpdateLean(DeltaTime); const float Near = LeanFov / BridgeFOV;
+		BridgeCamera->SetRelativeLocation(BridgeCameraOffset + LeanFrom + ShakeOffset * Amp * 40.f * Near * Near);
+		BridgeCamera->SetRelativeRotation(FRotator(LeanLook.Pitch + FreeLookAngles.Y, LeanLook.Yaw + FreeLookAngles.X, ShakeRoll * 0.5f * Near));
+		BridgeCamera->SetFieldOfView(LeanFov + (WarpFovBoost * Streak + 8.f * Flash) * Near);
 		break;
 	}
 	case EStarshipCameraMode::Cinematic:

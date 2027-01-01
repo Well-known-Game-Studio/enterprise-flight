@@ -24,6 +24,23 @@ public:
 	struct FPlace { const TCHAR* Slot; EConsole What; FVector At; float Broad; FIntPoint Pixels; };
 	static TConstArrayView<FPlace> Places();
 
+	/** One of those that the captain chooses the panel of: the corner that its picture begins in and its sides from there, across and down (cm, on the bridge). False for the others. */
+	static bool FaceOf(int32 Which, FVector& Corner, FVector& Across, FVector& Down);
+	/** And how the captain leans to read it. */
+	static EBridgeLean LeanOf(int32 Which) { return !Places().IsValidIndex(Which) ? EBridgeLean::Back : Places()[Which].What == EConsole::Plot ? EBridgeLean::Mine : EBridgeLean::Viewer; }
+	/** There to be seen: the halves of the main viewer are only when something is on them. */
+	static bool IsUp(const AStarshipPawn& Us, int32 Which);
+	/** Which of them is met first on a way from there (both on the bridge), and where on it (0 to 1, across and down); INDEX_NONE for none. Those that are not up as well, if they are asked for: that is where the main viewer is, whatever is on it. */
+	static int32 Met(const AStarshipPawn& Us, const FVector& Eye, const FVector& Way, FVector2f& OutAt, bool bAll = false);
+	/** How to have what the captain leans to before them, as large as it can be read: where their eyes are (given: in the chair), the way that they look on the bridge, and the breadth of the view (degrees). */
+	static void LookTo(const AStarshipPawn& Us, EBridgeLean To, FVector& Eye, FRotator& OutWay, float& OutFov);
+	/** What can be clicked at a place on it, as it is now. */
+	TOptional<FCornerCell> TouchAt(AStarshipPawn& Us, int32 Which, const FVector2f& At);
+	/** The pointer is there (INDEX_NONE: on none of them). */
+	void Point(int32 Which, const FVector2f& At) { Pointed = Which; PointedAt = At; }
+	/** Something that can be clicked was under it when that one was drawn last. */
+	bool IsOnSomething() const;
+
 	/** What the material of a slot is to show; nothing for one that stays as it was painted (the keys), or where nothing can be drawn. */
 	UTexture* GlassOf(const FString& Slot);
 	/** The consoles of a bridge that stands so are seen from there, in a view that reaches so far to every side (radians). Every frame. */
@@ -48,7 +65,8 @@ public:
 	virtual void BeginDestroy() override;
 
 private:
-	struct FGlass { TSharedPtr<SConsoleGlass> Its; TSharedPtr<SVirtualWindow> Window; TSharedPtr<FHittestGrid> Grid; FCornerPlaces Rows; double At = -1.0e9; };
+	struct FGlass { TSharedPtr<SConsoleGlass> Its; TSharedPtr<SVirtualWindow> Window; TSharedPtr<FHittestGrid> Grid; FCornerPlaces Rows; double At = -1.0e9; /** What the captain had on it when it was last drawn. */ int32 Had = INDEX_NONE; };
+	int32 Pointed = INDEX_NONE; FVector2f PointedAt = FVector2f::ZeroVector;
 	void DrawOne(AStarshipPawn& Us, int32 Which);
 	/** One for each of Places(); made when it is first asked for. */
 	UPROPERTY(Transient) TArray<TObjectPtr<UTextureRenderTarget2D>> Targets;

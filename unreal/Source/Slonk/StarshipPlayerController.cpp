@@ -1,6 +1,8 @@
 #include "StarshipPlayerController.h"
 
+#include "BridgeInteriorComponent.h"
 #include "CaptainsVoice.h"
+#include "ConsoleScreens.h"
 #include "EnhancedInputComponent.h"
 #include "GameClock.h"
 #include "EnhancedInputSubsystems.h"
@@ -582,7 +584,15 @@ void AStarshipPlayerController::TickPointer()
 	if (UIRoot->IsPointing() && !bMenu && (bMenuWas || !bWas) && FSlateApplication::IsInitialized()) { FSlateApplication::Get().SetAllUserFocusToGameViewport(); }
 	bMenuWas = bMenu;
 	// What is under it is looked for every frame: the view goes on under a pointer that stands still.
-	Pointed = H && UIRoot->IsPointing() && !bAway && bPointerIn && !IsPointerHeld() ? H->ThingAt(PointerAt) : nullptr;
+	const bool bLooks = H && UIRoot->IsPointing() && !bAway && bPointerIn && !IsPointerHeld(); FVector2f On = FVector2f::ZeroVector;
+	PointedGlass = bLooks ? H->GlassAt(PointerAt, On) : INDEX_NONE; Pointed = bLooks && PointedGlass == INDEX_NONE ? H->ThingAt(PointerAt) : nullptr;
+	// (What is on a display lights up under it once that is near enough to be read.)
+	AStarshipPawn* Ship = GetStarship(); bGlassTakes = PointedGlass != INDEX_NONE;
+	if (UConsoleScreens* C = Ship && Ship->HasDisplays() ? Ship->BridgeInterior->GetDisplays() : nullptr)
+	{
+		const bool bReads = PointedGlass != INDEX_NONE && Ship->Leans() == UConsoleScreens::LeanOf(PointedGlass); C->Point(bReads ? PointedGlass : INDEX_NONE, On);
+		if (bReads && Ship->Leans() == EBridgeLean::Mine) { bGlassTakes = C->IsOnSomething(); }
+	}
 	if (H) { H->Pointed = Pointed; H->PointedAt = PointerAt; }
 }
 
@@ -596,13 +606,15 @@ void AStarshipPlayerController::PointerPress(const FKey& Button, const FVector2D
 		// (The click on the view that brings the window back is no order to anybody; and two quick ones in one place are one.)
 		bPressed = !bAgain && (CameBackAt < 0.0 || FPlatformTime::Seconds() - CameBackAt > 0.25); PressedAt = At;
 	}
-	else if (Button == EKeys::RightMouseButton) { bSteerHeld = true; bPressed = false; if (UIRoot && UIRoot->GetOrders()) { UIRoot->GetOrders()->Shut(); } }
+	// (Whoever takes the stick has to see where she goes.)
+	else if (Button == EKeys::RightMouseButton) { bSteerHeld = true; bPressed = false; if (UIRoot && UIRoot->GetOrders()) { UIRoot->GetOrders()->Shut(); } if (AStarshipPawn* Ship = GetStarship()) { Ship->LeanTo(EBridgeLean::Back); } }
 	else if (Button == EKeys::MiddleMouseButton) { bLookHeld = bFreeLookHeld = true; bPressed = false; }
 }
 
 void AStarshipPlayerController::PointerMove(const FVector2D& At, const FVector2D& By)
 {
 	// (Up is towards the top of the screen, as the mouse's own axis has it.)
+	if (bPointerStays) { return; }
 	if (IsPointerHeld()) { (bLookHeld ? LookDeltaThisFrame : MouseDeltaThisFrame) += FVector2D(By.X, -By.Y); return; }
 	PointerAt = At; bPointerIn = true;
 	if (bPressed && FVector2D::Distance(At, PressedAt) > ClickSlack) { bPressed = false; }
@@ -657,10 +669,10 @@ FString AStarshipPlayerController::PointerCommand(const TArray<FString>& Args)
 	const bool bFire = Which == TEXT("fire"); const FKey Key = bFire || Which == TEXT("right") ? EKeys::RightMouseButton : Which == TEXT("middle") ? EKeys::MiddleMouseButton : EKeys::LeftMouseButton;
 	const FVector2D At = FVector2D(G.LocalToAbsolute(G.GetLocalSize() * FVector2f(Uv))); FSlateApplication& App = FSlateApplication::Get(); const FModifierKeysState None;
 	auto Event = [&](const FVector2D& Where, const FVector2D& From, const TSet<FKey>& Down, const FKey& Its) { return FPointerEvent(0, FSlateApplicationBase::CursorPointerIndex, Where, From, Down, Its, 0.f, None); };
-	App.ProcessMouseMoveEvent(Event(At, At - FVector2D(1.0, 0.0), {}, EKeys::Invalid), true);
-	if (What == TEXT("move")) { return FString(); }
+	bPointerStays = false; App.ProcessMouseMoveEvent(Event(At, At - FVector2D(1.0, 0.0), {}, EKeys::Invalid), true);
+	bPointerStays = What == TEXT("move") && Word(4) == TEXT("stay"); if (What == TEXT("move")) { return FString(); }
 	if (What == TEXT("release")) { App.ProcessMouseButtonUpEvent(Event(At, At, {}, Key)); return FString(); }
-	if (What != TEXT("click") && What != TEXT("pick") && What != TEXT("drag") && What != TEXT("press")) { return TEXT("pointer on|off | click <x> <y> [right|middle] | press <x> <y> | release <x> <y> | key <key> | move <x> <y> | drag <x> <y> <dx> <dy> [button, or fire: both, till the next click] | pick <name>   (x and y from 0 to 1)"); }
+	if (What != TEXT("click") && What != TEXT("pick") && What != TEXT("drag") && What != TEXT("press")) { return TEXT("pointer on|off | click <x> <y> [right|middle] | press <x> <y> | release <x> <y> | key <key> | move <x> <y> [stay] | drag <x> <y> <dx> <dy> [button, or fire: both, till the next click] | pick <name>   (x and y from 0 to 1)"); }
 	CameBackAt = -1.0;
 	App.ProcessMouseButtonDownEvent(Window->GetNativeWindow(), Event(At, At, { Key }, Key));
 	// (Not as one that Slate has made up for itself: those do not reach whoever holds the mouse.)
@@ -680,17 +692,40 @@ void AStarshipPlayerController::PickAt(const FVector2D& At)
 {
 	AStarshipPawn* Ship = GetStarship(); AStarshipHUD* H = Cast<AStarshipHUD>(GetHUD()); if (!Ship || !H) { return; }
 	UOrderList* L = UIRoot ? UIRoot->GetOrders() : nullptr;
-	AActor* Thing = H->ThingAt(At);
+	FVector2f On; const int32 Glass = H->GlassAt(At, On); AActor* Thing = Glass == INDEX_NONE ? H->ThingAt(At) : nullptr;
 	// (With a list open a click elsewhere closes it, and no more; on another thing it opens that one's.)
 	if (L && L->IsUp()) { const bool bSame = L->About() == Thing; L->Shut(); if (!Thing || bSame) { return; } }
+	if (Glass != INDEX_NONE) { PickGlass(Glass, On, At); return; }
 	if (Thing) { OpenListOf(Thing, &At); return; }
 	if (H->IsOnDisplay(At)) { return; }
+	// (Leaned to a display, a click beside it is no heading.)
+	if (Ship->Leans() != EBridgeLean::Back) { Ship->LeanTo(EBridgeLean::Back); return; }
+	// (On the bridge only what is seen through the main viewer is a way to go: the ceiling is none.)
+	if (!H->IsOutside(At)) { return; }
 	SlonkOrders::FOrder Turn(TEXT("helm.dir")); Turn.Dir = H->WayAt(At);
 	if (!SlonkOrders::Why(*Ship, Turn).IsEmpty()) { return; }   // (on the ground the view is there to be looked at)
 	// Free, she turns there. Holding an orbit, or on a leg, she is asked about first: a click is too little to end either by.
 	const bool bBusy = Ship->AutopilotState != 0 || Ship->Movement->bOrbitHold;
 	if (!bBusy) { SlonkOrders::Give(*Ship, Turn, false); return; }
 	if (L) { L->Open(nullptr, Ship->AutopilotState != 0 ? TEXT("Under way") : TEXT("Holding"), { Turn, SlonkOrders::FOrder(Ship->AutopilotState != 0 ? TEXT("helm.belay") : TEXT("orbit.leave")) }, At / FMath::Max(H->UnitScale(), 0.01)); }
+}
+
+void AStarshipPlayerController::PickGlass(int32 Which, const FVector2f& On, const FVector2D& At)
+{
+	using SlonkOrders::FOrder;
+	AStarshipPawn* Ship = GetStarship(); AStarshipHUD* H = Cast<AStarshipHUD>(GetHUD()); UConsoleScreens* C = Ship && Ship->HasDisplays() ? Ship->BridgeInterior->GetDisplays() : nullptr; if (!C || !H) { return; }
+	const EBridgeLean To = UConsoleScreens::LeanOf(Which); if (Ship->Leans() != To) { Ship->LeanTo(To); return; }
+	if (const TOptional<FCornerCell> Its = C->TouchAt(*Ship, Which, On))
+	{
+		if (Its->bDull) { return; }
+		if (!Its->Order.Id.IsNone()) { SlonkOrders::Give(*Ship, Its->Order); } else { OpenListOf(Its->Thing.Get(), &At); }
+		return;
+	}
+	// Beside all of it. The captain's own display has at its head what it can show, and a click between two keys was meant for one of them: nothing comes of it. Of the main viewer that is asked.
+	UOrderList* L = UIRoot ? UIRoot->GetOrders() : nullptr; if (To == EBridgeLean::Mine || !L) { return; }
+	const int32 Half = UConsoleScreens::Places()[Which].What == EConsole::ViewerPort ? 0 : 1; TArray<FOrder> Can = { FOrder(TEXT("look.back")), FOrder(TEXT("viewer.clear"), nullptr, 0.0, Half + 1) };
+	for (int32 p = 0; p < (int32)EBridgePanel::Count; ++p) { if (Ship->Displays.Viewer[Half] != (EBridgePanel)p) { Can.Add(FOrder(TEXT("panel.viewer"), nullptr, p, Half + 1)); } }
+	L->Open(nullptr, TEXT("Main viewer"), Can, At / FMath::Max(H->UnitScale(), 0.01));
 }
 
 void AStarshipPlayerController::OpenListOf(AActor* Thing, const FVector2D* At)
