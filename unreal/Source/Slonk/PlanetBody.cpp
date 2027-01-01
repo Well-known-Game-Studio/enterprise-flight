@@ -1,6 +1,7 @@
 #include "PlanetBody.h"
 #include "Fog.h"
 #include "PlanetPostProcess.h"
+#include "Misc/QueuedThreadPool.h"
 #include "Misc/PackageName.h"
 #include "Components/PostProcessComponent.h"
 #include "PlanetTerrainComponent.h"
@@ -4633,7 +4634,14 @@ void APlanetBody::UpdateLandModel()
 		UpdateLandModel();
 		return;
 	}
-	LandFuture = Async(EAsyncExecution::ThreadPool, MoveTemp(Make));
+	// In a packaged game GThreadPool uses the low-level task scheduler.
+	// Keep the long serial flood and erosion work off the workers used by
+	// visibility and render tasks. Unreal owns and drains the bounded pool.
+	if (GBackgroundPriorityThreadPool)
+	{
+		LandFuture = AsyncPool(*GBackgroundPriorityThreadPool, MoveTemp(Make));
+	}
+	else { LandFuture = Async(EAsyncExecution::ThreadPool, MoveTemp(Make)); }
 }
 
 void APlanetBody::UpdateLiquids()

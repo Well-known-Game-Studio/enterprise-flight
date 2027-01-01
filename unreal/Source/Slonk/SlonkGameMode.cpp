@@ -1,10 +1,14 @@
 #include "SlonkGameMode.h"
+#include "Misc/App.h"
 #include "StarSystem.h"
 #include "Exploration.h"
 #include "Frontier.h"
 #include "Kismet/GameplayStatics.h"
 #include "StarshipPawn.h"
 #include "SlonkTiming.h"
+#include "SlonkPerf.h"
+#include "DynamicRHI.h"
+#include "RenderTimer.h"
 
 #include "Engine/DirectionalLight.h"
 #include "Engine/SkyLight.h"
@@ -48,6 +52,8 @@ static TAutoConsoleVariable<float> CVarGiantDeckSamples(TEXT("slonk.Giant.DeckSa
 	TEXT("Among a giant's decks with the sun 30 degrees up or more, the cloud layer's ViewSampleCountScale (of the renderer's 96 samples a ray; as 1/sin of the sun's height under that, up to 2.5 times from some 11.5 degrees down, eased back out between 3 and 9 degrees under the horizon; 0.3 from 300 km up as for any world)"));
 // Under and among a world's clouds a ray low in the sky runs a hundred km and more through their layer, its samples km apart:
 // a small cloud there was hit by one ray and missed by the next, and stood as a patch of dots. More of them there.
+static TAutoConsoleVariable<float> CVarCloudTargetMs(TEXT("slonk.Clouds.TargetGpuMs"), 33.3f,
+	TEXT("GPU frame time target in ms for adaptive low cloud samples. 0 keeps the authored counts."));
 static TAutoConsoleVariable<float> CVarCloudsLowSamples(TEXT("slonk.Clouds.LowSamples"), 3.f,
 	TEXT("Under and among a world's clouds in depth, the cloud layer's ViewSampleCountScale (of the renderer's 96 samples a ray), eased to 0.6 over the 20 km above them"));
 // The renderer smooths what is left over some frames, each taking its samples at other places. A view flying through the clouds
@@ -422,6 +428,9 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			AtmospherePlanet->SetCloudShellFade(1.f);
 		}
 		AtmospherePlanet = Best;
+		CloudBudget = {};
+		CloudViewFast = 0.f;
+		CloudViewOf.Reset();
 		UE_LOG(LogTemp, Log, TEXT("Sky atmosphere: %s"), Best ? *FString::Printf(TEXT("%s's (%.0f km), from %.1f of its radii off its centre"), *Best->GetDisplayName(), Best->RadiusKm, BestRadii) : TEXT("none"));
 		// (Not in the last world's deck any more: the new one's is read below.)
 		bSunHiddenInDeck = false;
@@ -526,7 +535,8 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 		VolumetricCloud->SetLayerBottomAltitude(CloudLayerBottomKm);
 		VolumetricCloud->SetLayerHeight(CloudLayerHeightKm);
 		VolumetricCloud->SetbUsePerSampleAtmosphericLightTransmittance(true);
-		VolumetricCloud->SetViewSampleCountScale(0.6f);
+		CloudViewSamples = 0.6f;
+		VolumetricCloud->SetViewSampleCountScale(CloudViewSamples);
 		VolumetricCloud->SetShadowViewSampleCountScale(0.5f);
 		VolumetricCloud->SetVisibility(false);
 		VolumetricCloud->RegisterComponent();
@@ -969,8 +979,17 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 				// (Not over a deck world's deck, whose top has no small clouds to miss, nor in the haze on it.)
 				const float NoSmall = FMath::Max(FMath::SmoothStep(TopKm, TopKm + 20.f, (float)AltitudeKm), FMath::SmoothStep(0.8f, 1.f, S.CloudDeck));
 				float Low = CVarCloudsLowSamples.GetValueOnGameThread();
-				Low = FMath::Lerp(Low, FMath::Max(CVarCloudsAmongSamples.GetValueOnGameThread(), Low), AtmospherePlanet->WorldCloudsAmong(AltitudeKm));
-				Near = FMath::Lerp(FMath::Max(FMath::Lerp(Low, FMath::Max(CVarCloudsFastSamples.GetValueOnGameThread(), Low), FastThroughClouds(ViewLoc)), 0.05f), 0.6f, NoSmall);
+				const float Among = AtmospherePlanet->WorldCloudsAmong(AltitudeKm);
+				const float Fast = FastThroughClouds(ViewLoc);
+				Low = FMath::Lerp(Low, FMath::Max(CVarCloudsAmongSamples.GetValueOnGameThread(), Low), Among);
+				const float Authored = FMath::Max(FMath::Lerp(Low, FMath::Max(CVarCloudsFastSamples.GetValueOnGameThread(), Low), Fast), 0.05f);
+				CloudBudget.Update(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles(0)), FApp::GetDeltaTime(), CVarCloudTargetMs.GetValueOnGameThread());
+				Near = FMath::Lerp(CloudBudget.Samples(Authored, FMath::Max(Among, Fast)), 0.6f, NoSmall);
+				if (SlonkPerf::IsRecording())
+				{
+					SlonkPerf::Sample(TEXT("Cloud.AuthoredScale"), FMath::Lerp(FMath::Lerp(Authored, 0.6f, NoSmall), 0.3f, High));
+					SlonkPerf::Sample(TEXT("Cloud.ViewScale"), FMath::Lerp(Near, 0.3f, High));
+				}
 			}
 			if (Decks)
 			{

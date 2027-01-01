@@ -6,6 +6,7 @@
 // the surfaces kept: ours.
 
 #include "LandShape.h"
+#include "AlpineTerrain.h"
 #include "Async/ParallelFor.h"
 #include "HAL/IConsoleManager.h"
 #include "LandDetail.h"
@@ -1017,6 +1018,9 @@ TSharedPtr<const FLandGrounds::FGround, ESPMode::ThreadSafe> FLandGrounds::MakeG
 	constexpr double Dry = -1.0e29;
 	TArray<FLinks, TAlignedHeapAllocator<64>> Links;
 	TArray<FHigh> High;
+	TArray<float> Alpine;
+	Alpine.SetNumUninitialized(N);
+	const double CellKm2 = FMath::Square(CellCm / 1.e5);
 	TArray<double> Lv, Ks, Tmp, Exit, ExitFar, WantOf, Got, Asked;
 	// (By a lake: the level its water stands at where a cell's way out lies under it, and the least a cell's bed lies at, on it.)
 	TArray<double> ExitStand, Bottom;
@@ -1061,7 +1065,14 @@ TSharedPtr<const FLandGrounds::FGround, ESPMode::ThreadSafe> FLandGrounds::MakeG
 		if (bLake && BedOf[k]) { Bottom[c] = Level[k]; WantOf[c] = Level[k] + Tune.LakeRibs * FMath::Max(WantOf[c] - Stand[k], 0.0); }
 		High[c].H = WantOf[c] + 2000.0 * ((ShapeHash(X, Y, 77 + Salt) & 0xFFFF) / 65535.0);
 		// (How steeply its water falls at a square kilometre, to begin with: by the relief about.)
-		Ks[c] = FMath::Clamp(L.Read(L.Relief, X, Y, Step) / 6.0e5, 1.0e-3, 2.0);
+		const double LocalRelief = L.Read(L.Relief, X, Y, Step);
+		Ks[c] = FMath::Clamp(LocalRelief / 6.0e5, 1.0e-3, 2.0);
+		// Exposed headwaters weather differently above the tree line.
+		// Use the target surface here so the strength does not oscillate
+		// with each drainage pass or depend on the current season.
+		const double HeightBand = FMath::SmoothStep(0.45, 0.9, WantOf[c] / FMath::Max(World.SnowlineCm, 2.e5));
+		Alpine[c] = World.bRained && !(bLake && BedOf[k])
+			? (float)(HeightBand * SlonkAlpine::Strength(LocalRelief, World.Moisture)) : 0.f;
 	}
 	// (Smoothed over its own ground alone, and past it from there.)
 	const int32 R = FMath::Max(1, FMath::RoundToInt32(Tune.MatchSigma / CellCm));
@@ -1157,6 +1168,9 @@ TSharedPtr<const FLandGrounds::FGround, ESPMode::ThreadSafe> FLandGrounds::MakeG
 			Lv[c] = bLake ? FMath::Max(ExitStand[c], Exit[c]) : Exit[c];
 			if (n >= 0) { const int32 q = Links[c].Nb[n]; Hr = High[q].H; Lv[c] = Lv[q]; D = Links[c].Far[n]; }
 			double Fall = Ks[c] * (Area[c] < Falls.Num() ? Falls[Area[c]] : FallOf(Area[c]));
+			// Apply throughout the erosion solve. The next pass then drains
+			// through the newly cut saddles, with the existing slope bound.
+			Fall *= SlonkAlpine::FallFactor(Area[c] * CellKm2, Alpine[c]);
 			Fall = Tune.SlopeMax * Fall / FMath::Sqrt(S2 + FMath::Square(Fall));
 			// (By a lake the land's streams come down to its level, and no lower, however deep its bed lies. On its bed the greater
 			// run on at the bed (LakeStreamKm2), valleys drowned, and the ribs between stand over it, as they do on land. Climbing
@@ -1182,7 +1196,10 @@ TSharedPtr<const FLandGrounds::FGround, ESPMode::ThreadSafe> FLandGrounds::MakeG
 				const double Hc = High[c].H;
 				double Sum = 0.0;
 				for (int32 n = 0; n < 4; ++n) { if (Li.Nb[n] >= 0) { Sum += High[Li.Nb[n]].H - Hc; } }
-				Tmp[c] = Hc + Tune.Creep * Sum;
+				// Less soil creep on exposed rock. The valley floor still
+				// receives sediment and the fixed outlets never move.
+				const double Divide = Alpine[c] / (1.0 + Area[c] * CellKm2);
+				Tmp[c] = Hc + Tune.Creep * (1.0 - 0.25 * Divide) * Sum;
 			}
 			for (int32 c = 0; c < N; ++c) { High[c].H = Tmp[c]; }
 		}

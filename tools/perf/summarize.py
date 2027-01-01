@@ -32,6 +32,8 @@ ROWS = [
     ("GPU", "Frame.GPU.ms", "median", "ms"),
     ("GPU p95", "Frame.GPU.ms", "p95", "ms"),
     ("Process memory max", "Process.UsedMB", "max", "MB"),
+    ("Cloud authored scale", "Cloud.AuthoredScale", "median", ""),
+    ("Cloud view scale", "Cloud.ViewScale", "median", ""),
     ("Terrain update (game thread)", "Terrain.UpdateView.ms", "median", "ms"),
     ("Terrain update p95", "Terrain.UpdateView.ms", "p95", "ms"),
     ("Chunk applied (game thread, each)", "Terrain.Apply.ms", "median", "ms"),

@@ -1716,8 +1716,14 @@ namespace SlonkTerrain
 		// edges. The drainage model samples bSmallValleys=false. Here both
 		// collision queries and mesh samples see the same change before river
 		// channels and lake levels are applied.
-		double Exposure = 0;
-		if (P.bSmallValleys && P.bRained && bGullies && !P.bAirless && !P.bLava &&
+		// Resolved drainage owns the height. Extra noise over it can dam
+		// small channels and cut abrupt steps where floodplains begin.
+		// Derive the exposed rock and wind scour from the solved relief.
+		const double Alpine = Settled * SmoothStep(0.08, 0.33, MtnMask * Mtn)
+			* SmoothStep(0.08, 0.42, P.Moisture) * SmoothStep(0.35, 0.80, HeightCm / FMath::Max(P.SnowlineCm, 2.e5));
+		const double Crest = Alpine * SmoothStep(0.15, 1.0, -Hollow);
+		double Exposure = Crest;
+		if (Shaped < 1.0 && P.bSmallValleys && P.bRained && bGullies && !P.bAirless && !P.bLava &&
 			MtnMask * Mtn > 0.09 && HeightCm > 6.0e4 && MinWavelengthCm < 1.35e5)
 		{
 			const double Strength = FMath::Clamp((double)CVarMountainOutcrops.GetValueOnAnyThread(), 0.0, 1.0);
@@ -1725,7 +1731,7 @@ namespace SlonkTerrain
 				* (1.0 - SmoothStep(0.0, 0.15, (double)River)) * (1.0 - SmoothStep(0.0, 0.2, Tableland));
 			// Dry crater rims already carry relief. Fade in where enough
 			// moisture is available for alpine weathering.
-			const double Amount = Strength * Free * SmoothStep(0.06, 0.3, P.Moisture) * SmoothStep(0.09, 0.40, MtnMask * Mtn)
+			const double Amount = (1.0 - Shaped) * Strength * Free * SmoothStep(0.06, 0.3, P.Moisture) * SmoothStep(0.09, 0.40, MtnMask * Mtn)
 				* SmoothStep(6.0e4, 1.5e5, HeightCm) * SmoothStep(0.0, 3.0e5, P.ReliefCm);
 			if (Amount > 0)
 			{
@@ -1750,7 +1756,7 @@ namespace SlonkTerrain
 				double Delta = Amount * Relief;
 				if (Delta < 0 && P.Land.IsValid() && P.Land->HasWater()) { Delta = P.Land->LakeHeldCut(Dir, HeightCm, Delta); }
 				HeightCm += Delta;
-				Exposure = Amount * Wide * (1.0 - SmoothStep(0.06, 0.38, Rib));
+				Exposure = FMath::Max(Crest, Amount * Wide * (1.0 - SmoothStep(0.06, 0.38, Rib)));
 			}
 		}
 		// Its lakes and rivers, where the model holds them (FLandModel::WaterAt), as fine as the sample asked: the valleys
@@ -2071,7 +2077,7 @@ namespace SlonkTerrain
 		{
 			// (Not on the water: the sea's ice and a lake's by the cold alone, as before.)
 			if (!P.bSmallValleys || MTn.SnowLie <= 0.0 || Out.bWater) { return 0.0; }
-			double Shift = 1.5 * Band * Hollow;
+			double Shift = Band * (1.5 * Hollow + 0.40 * Alpine * FMath::Max(Hollow, 0.0) - 0.75 * Crest);
 			const double Lean = RangeGrad.Size();
 			if (Lean > 1.0e-6)
 			{
@@ -2135,7 +2141,7 @@ namespace SlonkTerrain
 		Out.Rock = (float)(FMath::Clamp(FMath::Max(MtnMask * Mtn * (P.bRained ? 2.5 : 0.6) * (1.0 - 0.9 * Soil) + Wall + CraterShade * 0.5, CapTop * 0.6), 0.0, 1.0) * (1.0 - Laid));
 		if (Exposure > 0 && !Out.bWater)
 		{
-			const float BareRib = (float)(Exposure * (1.0 - FMath::Clamp((double)Out.Held, 0.0, 1.0)));
+			const float BareRib = (float)(Exposure * (1.0 - Soil) * (1.0 - FMath::Clamp((double)Out.Held, 0.0, 1.0)));
 			Out.Rock = FMath::Lerp(Out.Rock, 1.f, BareRib * 0.75f);
 			// Ribs break through partial cover near the snowline. Leave the
 			// continuous snowpack above it and permanent polar ice intact.

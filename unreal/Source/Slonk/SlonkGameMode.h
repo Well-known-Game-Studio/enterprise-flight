@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
 #include "StarSystem.h"
+#include "CloudSampleBudget.h"
 #include "SlonkGameMode.generated.h"
 
 /**
@@ -235,6 +236,7 @@ private:
 	UPROPERTY() TObjectPtr<class UVolumetricCloudComponent> VolumetricCloud;
 	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> CloudMID;
 	TWeakObjectPtr<class APlanetBody> CloudStyledPlanet;
+	FCloudSampleBudget CloudBudget;
 	float CloudViewSamples = 0.6f;
 	/** How fast the view is going through its world's clouds, 0..1 (slonk.Clouds.FastSamples), by eighths; once a frame. */
 	float FastThroughClouds(const FVector& ViewLoc);
