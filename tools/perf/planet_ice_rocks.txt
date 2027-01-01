@@ -1,0 +1,29 @@
+wait 4
+exec showhud
+exec DisableAllScreenMessages
+exec csvprofile start
+wait 1
+spawnplanet moon kind icy seed 15 day 24 storms none
+wait 12
+camera chase
+clock 1
+terrain goto dir:0.313270,0.648492,0.693772 400000 sun
+wait 8
+terrain goto dir:0.313270,0.648492,0.693772 700 across
+terrain watch dir:0.313270,0.648492,0.693772 22 3 63 1
+waitterrain 320
+perf begin Surface
+wait 4
+exec shot
+wait 2
+terrain watch dir:0.313270,0.648492,0.693772 6 1.7 92 0.3
+waitterrain 130
+wait 4
+exec shot
+wait 2
+perf end
+terrain watch off
+exec csvprofile stop
+perf report OUTPUT/report.json
+wait 3
+quit

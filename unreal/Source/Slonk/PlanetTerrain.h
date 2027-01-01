@@ -373,6 +373,8 @@ namespace SlonkTerrain
 		double Ledge = 0.2;
 		/** How much of a bed's own shape stands out on the mean, over hard ones and soft (Refine): what puts the ground back. */
 		double Stands = 0.57;
+		/** Strength of fractured bedrock at walking distances. */
+		double SurfaceRelief = 1.;
 	};
 	SLONK_API extern FLedgeTune GLedgeTune;
 	/** While one stands, the samples on this thread read these ledges in place of GLedgeTune's (as FMountainTuneHere, for the
@@ -481,7 +483,7 @@ namespace SlonkTerrain
 	SLONK_API double GeologyReliefCm(const FPlanetTerrainParams& P, float Geo);
 	/** The field's own version: raised with any change to SampleStructure, Refine, TemperatureN or the snowline that moves a
 	 *  world's land, so the worn land models kept on the disk (LandCache.cpp) for the field as it was are made again. */
-	constexpr uint32 FieldVersion = 4;
+	constexpr uint32 FieldVersion = 5;
 	/** How much of a world's maria lies at a direction, 0..P.Maria: the dark lowland plains its structure sinks. */
 	SLONK_API double MariaAt(const FPlanetTerrainParams& P, const FVector& Dir);
 	/** How hard the bed a canyon's wall shows at a stratum is (FPlanetTerrainSample::Stratum), 0.35..1: a hard bed stands

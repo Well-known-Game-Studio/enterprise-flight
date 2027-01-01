@@ -1,4 +1,5 @@
 #include "PlanetTerrainComponent.h"
+#include "SurfaceGeology.h"
 #include "LandModel.h"
 #include "LandDetail.h"
 #include "IceMargins.h"
@@ -200,7 +201,7 @@ UStaticMesh* UPlanetTerrainComponent::MeshOfSet(int32 Mesh) const
 {
 	// A landmark's, on a world that has its kind (no other world makes the mesh).
 	if (SlonkScatter::IsLandmark(Mesh)) { return Scatter.Landmarks.Has(SlonkScatter::LandmarkOf(Mesh)) ? SlonkLandmarks::GetMesh(SlonkScatter::LandmarkOf(Mesh)) : nullptr; }
-	if (!SlonkScatter::IsPlant(Mesh)) { return SlonkGroundRocks::GetMesh((EGroundRock)Mesh); }
+	if (!SlonkScatter::IsPlant(Mesh)) { return SlonkGroundRocks::GetMesh(Mesh); }
 	const FFloraSpecies& Sp = Scatter.Flora.Species[FMath::Clamp(SlonkScatter::SlotOf(Mesh), 0, SlonkFlora::MaxSpecies - 1)];
 	return Sp.bLive ? SlonkPlants::GetMesh(Sp.Form) : nullptr;
 }
@@ -476,6 +477,7 @@ void UPlanetTerrainComponent::Configure(const FPlanetTerrainParams& InParams, UM
 		SetScalarParameter(TEXT("ReliefCm"), (float)Params.ReliefCm);
 		SetScalarParameter(TEXT("OceanDepthCm"), (float)Params.OceanDepthCm);
 		SetScalarParameter(TEXT("NoisePeriodCm"), (float)NoisePeriodCm);
+		SetVectorParameter(TEXT("GroundRegime"), SlonkSurface::Regime(Params));
 		SetScalarParameter(TEXT("Beds"), (float)SlonkTerrain::BedsOf(Params));
 		// Locked seas freeze solid. Rotating water worlds retain open
 		// channels between floes, with reduced swell in the pack.
@@ -3523,6 +3525,14 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 			for (int32 i = -1; i <= Steps + 1; ++i)
 			{
 				const int32 k = (j + Margin) * W + (i + Margin);
+				// On a cube edge the neighbouring face uses a different slope stencil.
+				// Use the common tangent plane there so both sides expose the same bed.
+				if ((i == 0 && U0 == -1.) || (i == Steps && U1 == 1.)
+					|| (j == 0 && V0 == -1.) || (j == Steps && V1 == 1.))
+				{
+					Smp[k] = SlonkTerrain::Sample(P, Dirs[k], MinWavelength);
+					continue;
+				}
 				if (Smp[k].bWater) { continue; }
 				const int32 a0 = FMath::FloorToInt32((double)i / Lm), b0 = FMath::FloorToInt32((double)j / Lm);
 				const double Fa = (double)(i - a0 * Lm) / Lm, Fb = (double)(j - b0 * Lm) / Lm;

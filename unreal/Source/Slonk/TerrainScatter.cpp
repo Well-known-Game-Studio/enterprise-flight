@@ -4,6 +4,7 @@
 #include "LandmarkMeshes.h"
 #include "PlanetCities.h"
 #include "ScatterSpot.h"
+#include "SurfaceGeology.h"
 
 namespace
 {
@@ -142,7 +143,41 @@ namespace
 		{ 0.35, 0.78, 0.48, 0.93, 19.0 },	// Wedge
 		{ 0.12, 0.29, 0.31, 0.74, 8.0 },	// Flake
 		{ 0.22, 0.44, 0.60, 0.96, 8.0 },	// Shingle
+		{ 0.41, 0.96, 0.53, 0.95, 17.0 },	// Clinker
+		{ 0.23, 0.74, 0.24, 0.58, 21.0 },	// Splinter
 	};
+
+	SlonkSurface::FSite GeologyAt(const FPlanetTerrainParams& P, const SlonkScatter::FSpot& Sp)
+	{
+		FPlanetTerrainSample T;
+		T.HeightCm = Sp.HeightCm;
+		T.Slope = (float)Sp.Slope; T.Table = (float)Sp.Table; T.Rock = (float)Sp.Rock;
+		T.Wall = (float)Sp.Wall; T.Stratum = (float)Sp.Stratum; T.Crater = (float)Sp.Crater;
+		T.Wet = (float)Sp.Wet; T.Bank = (float)Sp.Bank; T.Canyon = (float)Sp.Canyon; T.River = (float)Sp.River;
+		return SlonkSurface::Site(P, Sp.Up, T);
+	}
+
+	void Fragments(const SlonkSurface::FSite& Site, bool bBedrock, bool bFine, double (&W)[SlonkGroundRocks::NumKinds])
+	{
+		// Ejecta mix crushed fragments and larger angular blocks. A flow
+		// sheds clinker, while fracture along bedding produces thin flakes.
+		const double Wash = bBedrock ? 0. : Site.Abrasion;
+		const double Fresh = 1. - Wash;
+		const double Ice = Site.bIce ? 1. : 0.;
+		const double Beds = Site.Bedding;
+		const double Hard = SlonkLand::Traits(Site.Rock).Hardness;
+		W[(int32)EGroundRock::Angular] = Fresh * (0.34 + Hard + 0.7 * Site.Impact);
+		W[(int32)EGroundRock::Block] = Fresh * (bFine ? 0. : 0.17 + 0.33 * Hard + 0.68 * Site.Flow);
+		W[(int32)EGroundRock::Slab] = Fresh * (0.06 + 0.62 * Beds + 0.58 * Ice);
+		W[(int32)EGroundRock::Rounded] = 3.4 * Wash;
+		W[(int32)EGroundRock::Shingle] = (bFine ? 3.6 : 1.3) * Wash;
+		W[(int32)EGroundRock::Shelf] = (bBedrock ? 4.2 : bFine ? 0. : 0.36) * Beds * Fresh;
+		W[(int32)EGroundRock::Fin] = bBedrock ? 1.4 * Beds + 0.6 * Site.Flow : 0.;
+		W[(int32)EGroundRock::Wedge] = Fresh * (0.55 + 0.68 * Site.Impact);
+		W[(int32)EGroundRock::Flake] = bBedrock ? 0. : Fresh * (0.20 + Beds * (bFine ? 3.5 : 1.6) + Ice);
+		W[(int32)EGroundRock::Clinker] = Fresh * 4.4 * Site.Flow;
+		W[(int32)EGroundRock::Splinter] = Fresh * (1.2 * Site.Impact + 3.4 * Ice + 0.3 * Site.Flow);
+	}
 
 	int32 PickKind(const double (&W)[SlonkGroundRocks::NumKinds], double U)
 	{
@@ -922,12 +957,14 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 			// A plant stands on no beach's sand (the material's, as the pixel sees it).
 			if (!bRock) { Sp.Beach = F.BeachAt(Sp); }
 			double Exposure = 0., Strike = 0., Band = 0.;
+			SlonkSurface::FSite Site;
 			if (bRock)
 			{
 				// Sample in planet coordinates. Across chunk borders the same bed
 				// breaks through, sheds blocks and leaves pockets of bare fines.
 				if (S.bDebris)
 				{
+					Site = GeologyAt(P, Sp);
 					const FVector Local = Sp.Up * (R / 5200.) + P.Seed * 4.13;
 					Band = SmoothStep(-0.24, 0.23, SlonkTerrain::Fbm(Local, 3));
 					const double Pockets = SmoothStep(-0.23, 0.26, SlonkTerrain::Fbm(Local * 8.8 + FVector(6., 13., 2.), 3));
@@ -977,6 +1014,24 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 				{
 					const double Strewn = SmoothStep(-0.25, 0.3, SlonkTerrain::Fbm(Sp.Up * (R / 6.0e3) + P.Seed * 5.1, 3));
 					Density = FMath::Max(Density, P.Cobbles * Strewn * Sp.Flat * (1.0 - Sp.Ice));
+				}
+				if (S.bDebris)
+				{
+					const double Hard = SlonkLand::Traits(Site.Rock).Hardness;
+					const bool bFine = bChips || Cl.Kind == EClass::Pebble;
+					const bool bLarge = bBedrock || Cl.Kind == EClass::Boulder;
+					if (bLarge)
+					{
+						Density *= (0.45 + 0.64 * Hard + 0.61 * Site.Exposure) * (1. - 0.80 * Site.Deposit)
+							* (1. - 0.79 * Site.Abrasion) * (1. - 0.52 * Site.Impact + 0.64 * Sp.Crater);
+					}
+					else
+					{
+						Density += (bFine ? 0.52 : 0.22) * Site.Abrasion * Cover * (1. - Sp.Marsh);
+						Density *= 1. + (bFine ? 0.48 : 0.2) * (Site.Flow + Site.Deposit);
+					}
+					if (!bBedrock) { Density *= 0.10 + 0.90 * Site.Stable; }
+					Density *= (1. - 0.85 * Site.Dissolved) * (1. - 0.88 * Sp.Marsh);
 				}
 				// (Few stones of any kind on a dune: its sand has buried them.)
 				if (P.Dunes > 0.f) { Density *= 1.0 - 0.95 * FMath::Clamp(Sp.Linea, 0.0, 1.0); }
@@ -1034,58 +1089,53 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 				const bool bBoulder = Cl.Kind == EClass::Boulder, bPebble = Cl.Kind == EClass::Pebble;
 				const double StrataWall = Sp.WallFoot * P.Strata;
 				double W[SlonkGroundRocks::NumKinds] = {};
-				if (bBoulder)
+				if (S.bDebris)
 				{
-					W[0] = 0.55 + 0.3 * Air + 0.2 * Sp.Crater;
-					W[1] = 0.18 + 0.45 * StrataWall + 0.2 * Sp.Table;
-					W[2] = 0.08 + 0.3 * Sp.Table + 0.25 * StrataWall;
-					W[3] = 0.15 + 0.5 * Sp.Gorge * Sp.Wet + 0.25 * Sp.Flat * Sp.Wet * (1.0 - Air);
-				}
-				else if (!bPebble)
-				{
-					W[0] = 0.45 + 0.3 * Air;
-					W[1] = 0.1 + 0.2 * StrataWall;
-					W[2] = 0.12 + 0.2 * Sp.Table + 0.15 * StrataWall;
-					W[3] = 0.3 + 0.8 * Sp.Gorge * Sp.Wet + 0.3 * Sp.Flat * Sp.Wet * (1.0 - Air);
+					Fragments(Site, bBedrock, bPebble || bChips, W);
 				}
 				else
 				{
-					W[0] = 0.45 + 0.3 * Air;
-					W[1] = 0.0;
-					W[2] = 0.1;
-					W[3] = 0.55 + Sp.Gorge * Sp.Wet + 0.3 * Sp.Wet;
-				}
-				// (No stream has rolled the stones of a world where none ever ran: broken by what struck it, their edges sharp.)
-				if (!P.bRained) { W[(int32)EGroundRock::Rounded] *= 0.2; }
-				// (And ice is soft to roll: a Titan's pebbles are as round as a river's nearly anywhere.)
-				if (P.Cobbles > 0.f) { W[(int32)EGroundRock::Rounded] += 6.0 * P.Cobbles; }
-				if (S.bDebris)
-				{
-					const double Rolled = FMath::Clamp(Sp.Bank + Sp.Wet * Sp.Gorge + P.Cobbles, 0., 1.);
-					W[(int32)EGroundRock::Shingle] = bBoulder ? 0. : 1.9 * Rolled;
-					W[(int32)EGroundRock::Wedge] = (0.25 + 0.57 * Exposure) * (1. - Rolled);
-					W[(int32)EGroundRock::Flake] = (bChips ? 1.25 : 0.17 + 0.4 * P.Strata) * (1. - Rolled);
-					if (bBoulder) { W[(int32)EGroundRock::Shelf] = 0.42 * P.Strata; }
-				}
-				if (bBedrock)
-				{
-					// Whole beds alternate with the roots of fractured blocks.
-					for (double& Weight : W) { Weight = 0.; }
-					W[(int32)EGroundRock::Fin] = 0.14 + 0.17 * P.Strata;
-					W[(int32)EGroundRock::Shelf] = 0.35;
-					W[(int32)EGroundRock::Wedge] = 0.21;
-					W[(int32)EGroundRock::Angular] = 0.17;
-					W[(int32)EGroundRock::Slab] = 0.10;
+					if (bBoulder)
+					{
+						W[0] = 0.55 + 0.3 * Air + 0.2 * Sp.Crater;
+						W[1] = 0.18 + 0.45 * StrataWall + 0.2 * Sp.Table;
+						W[2] = 0.08 + 0.3 * Sp.Table + 0.25 * StrataWall;
+						W[3] = 0.15 + 0.5 * Sp.Gorge * Sp.Wet + 0.25 * Sp.Flat * Sp.Wet * (1.0 - Air);
+					}
+					else if (!bPebble)
+					{
+						W[0] = 0.45 + 0.3 * Air;
+						W[1] = 0.1 + 0.2 * StrataWall;
+						W[2] = 0.12 + 0.2 * Sp.Table + 0.15 * StrataWall;
+						W[3] = 0.3 + 0.8 * Sp.Gorge * Sp.Wet + 0.3 * Sp.Flat * Sp.Wet * (1.0 - Air);
+					}
+					else
+					{
+						W[0] = 0.45 + 0.3 * Air;
+						W[1] = 0.0;
+						W[2] = 0.1;
+						W[3] = 0.55 + Sp.Gorge * Sp.Wet + 0.3 * Sp.Wet;
+					}
+					// (No stream has rolled the stones of a world where none ever ran: broken by what struck it, their edges sharp.)
+					if (!P.bRained) { W[(int32)EGroundRock::Rounded] *= 0.2; }
+					// (And ice is soft to roll: a Titan's pebbles are as round as a river's nearly anywhere.)
+					if (P.Cobbles > 0.f) { W[(int32)EGroundRock::Rounded] += 6.0 * P.Cobbles; }
 				}
 				const int32 Kind = PickKind(W, D.Next());
 				const FProportion& Pr = Proportions[Kind];
+				const int32 Variant = S.bDebris ? (int32)(Seed * SlonkGroundRocks::Variants) : 0;
+				const int32 MeshIndex = Kind + SlonkGroundRocks::NumKinds * Variant;
 				// Small ones are many: the size leans to the low end of the class. Mountains break off bigger blocks.
 				double Across = Cl.MinCm * FMath::Pow(Cl.MaxCm / Cl.MinCm, FMath::Pow(D.Next(), 1.7));
 				if (bBoulder) { Across *= 1.0 + 0.5 * Sp.Rocky + 0.3 * Air * Sp.Crater; }
+				if (S.bDebris && !bBedrock)
+				{
+					Across *= 1. - 0.25 * Site.Abrasion - 0.18 * Site.Dissolved;
+				}
 				const double Sx = Across, Sy = Across * FMath::Lerp(Pr.YLo, Pr.YHi, D.Next()), Sz = Across * FMath::Lerp(Pr.ZLo, Pr.ZHi, D.Next());
 				// Lying on the ground: mostly along the drawn face, a little toward the vertical, tipped and turned.
 				FQuat Rot = StandingFrame(Sp, 0.65, Pr.TiltDeg, D);
-				if (bBedrock)
+				if (bBedrock && Site.Bedding + Site.Flow > 0.25)
 				{
 					// Adjacent strata have related bearings. Keep the long axis
 					// close to the contour where the drawn face is steep.
@@ -1112,16 +1162,19 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 				{
 					// Related fragments share the parent mineral colour. A dust
 					// coating on smaller chips picks up the surrounding soil.
+					const FLinearColor Mineral = SlonkLand::Traits(Site.Rock).Colour;
+					Tint = FMath::Lerp(Tint, Mineral * 0.69f, Site.bIce ? 0.67f : Site.Rock == ERock::Sulphur ? 0.21f : 0.34f);
+					Tint *= (float)((1. - 0.35 * Site.Flow) * (1. - 0.28 * Site.Abrasion));
 					const float Dust = (float)((bChips || bPebble ? 0.25 : 0.09) * Dry * (1. - Sp.Ice));
 					Tint = FMath::Lerp(Tint, S.Palette.Land2, Dust);
 					Tint *= (float)((0.71 + Band * 0.38) * (0.77 + Seed * 0.50));
 				}
 				// (Not where the world's rock was not laid in beds: its walls are of the one rock, as its stones are.)
-				const bool bBed = P.Strata > 0.f && Sp.Wall > 0.02 && Sp.Stratum > 0.0 && SlonkTerrain::BedsOf(P) > 0.5;
-				const double Layer = bBed ? (double)FMath::Min(FMath::FloorToInt32(Sp.Stratum * 8.0) + FMath::FloorToInt32(D.Next() * 2.99), 7) : -1.0;
+				const bool bBed = (!S.bDebris || Site.Finish() == SlonkSurface::EFinish::Bedded) && P.Strata > 0.f && Sp.Wall > 0.02 && Sp.Stratum > 0.0 && SlonkTerrain::BedsOf(P) > 0.5;
+				const double Layer = bBed ? (double)FMath::Min(FMath::FloorToInt32(Sp.Stratum * 8.0) + FMath::FloorToInt32(D.Next() * 2.99), 7) : (double)Site.Finish();
 				const double OnWall = bBed ? FMath::Clamp(Sp.Wall * 1.5, 0.0, 1.0) : 0.0;
 				const float C[NumCustomFloats] = { Tint.R, Tint.G, Tint.B, (float)Snow, (float)Seed, (float)(Sx / 100.0), (float)(Sy / 100.0), (float)(Sz / 100.0), (float)Layer, (float)OnWall, (float)CarriedEdgeCm(Cl.MaxEdgeCm, FarLevels, Cl.Keep, KeepDraw) };
-				AddPiece(Out, Kind, Xf, C, Across >= SolidMinCm && G.EdgeCm <= SolidMaxEdgeCm);
+				AddPiece(Out, MeshIndex, Xf, C, Across >= SolidMinCm && G.EdgeCm <= SolidMaxEdgeCm);
 				++Rocks;
 			}
 			else

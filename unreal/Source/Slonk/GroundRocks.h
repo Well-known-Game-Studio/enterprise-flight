@@ -27,16 +27,22 @@ enum class EGroundRock : uint8
 	/** Thin spalls and small water-worn, flattened stones. */
 	Flake,
 	Shingle,
+	/** Porous lava rubble and joint-bounded splinters (ice or impact ejecta). */
+	Clinker,
+	Splinter,
 	Count
 };
 
 namespace SlonkGroundRocks
 {
 	constexpr int32 NumKinds = (int32)EGroundRock::Count;
+	constexpr int32 Variants = 3;
+	constexpr int32 NumMeshes = NumKinds * Variants;
+	constexpr int32 Profile(int32 Mesh) { return Mesh % NumKinds; }
 	/** Edge of the unit box each mesh fills, cm: an instance scale of 2 is a rock 2 m across that axis. */
 	constexpr double UnitCm = 100.0;
 
 	/** The mesh for a kind: three LODs and convex collision from the coarsest. Transient and rooted, so it survives
 	 *  PIE sessions; never reference it from anything that gets saved. */
-	SLONK_API UStaticMesh* GetMesh(EGroundRock Kind);
+	SLONK_API UStaticMesh* GetMesh(int32 MeshIndex);
 }

@@ -1279,18 +1279,31 @@ nearFade = 0.0;
     SLONK_LAYER(wG, Soil, float3(0.666, 0.564, 0.429), 3u)
     SLONK_LAYER(wS, Scrub, float3(0.318, 0.275, 0.171), 4u)
     if (wAcc > 0.0) { texMod = mAcc / wAcc; texN = nAcc / wAcc; texOrm = oAcc / wAcc; }
-    // Fine dry scree breaks up the broad baked fissures underfoot. An
-    // integer frequency preserves the planet texture wrap at chunk seams.
-    float rubbleMix = (1.0 - smoothstep(0.10, 0.42, wet)) * (1.0 - snowy)
-        * (1.0 - smoothstep(2400.0, 10500.0, dist)) * (1.0 - cliff) * nearFade;
+    // Regolith, fresh flows and ice crust use the same weights as surface debris.
+    // Use integer multiples of the planet period to preserve texture wrapping.
+    float powderR = saturate(GroundRegime.x);
+    float flowR = saturate(GroundRegime.y);
+    float frostR = saturate(GroundRegime.z);
+    float looseR = saturate(0.46 + 0.55 * fb0 + 0.21 * weathered + 0.38 * powderR);
+    float brokenR = saturate(1.0 - (0.85 * salt + 0.80 * sediment + 0.66 * wet));
+    float rubbleMix = (1.0 - snowy) * (1.0 - cliff) * brokenR * nearFade
+        * (1.0 - smoothstep(4200.0, 16500.0, dist));
     [branch] if (rubbleMix > 0.001)
     {
         float3 fineBC, fineN, fineOrm;
+        float scaleR = 4.0 + round(9.0 * powderR + 3.0 * frostR);
         SlonkLayer(TalusBC, TalusBCSampler, TalusNR, TalusNRSampler, float3(0.462, 0.409, 0.363),
-            p * 5.0, dpx * 5.0, dpy * 5.0, U, Nn, NoisePeriodCm, nearFade, 29u, fineBC, fineN, fineOrm);
-        texMod = lerp(texMod, fineBC, 0.57 * rubbleMix);
-        texN = lerp(texN, fineN * 0.78, 0.68 * rubbleMix);
-        texOrm = lerp(texOrm, fineOrm, 0.64 * rubbleMix);
+            p * scaleR, dpx * scaleR, dpy * scaleR, U, Nn, NoisePeriodCm, nearFade, 29u, fineBC, fineN, fineOrm);
+        float fillR = saturate(0.34 + 0.69 * looseR + 0.45 * frostR - 0.18 * flowR);
+        float reliefR = lerp(0.51, 0.20, powderR) + 0.46 * flowR;
+        float3 grainsR = lerp(1.0, fineBC, 0.74 - 0.32 * powderR + 0.22 * flowR);
+        texMod = lerp(texMod, grainsR, fillR * rubbleMix);
+        texN = lerp(texN, fineN * reliefR, fillR * rubbleMix);
+        texOrm = lerp(texOrm, fineOrm, fillR * rubbleMix);
+        // A porous clinker rind in fresh lava fields, soft dust in impact basins.
+        texMod *= 1.0 - rubbleMix * flowR * (0.14 + 0.28 * saturate(1.0 - fineOrm.x));
+        texN *= 1.0 - rubbleMix * (0.58 * powderR + 0.63 * frostR);
+        texOrm.y = lerp(texOrm.y, 0.94 - 0.48 * frostR, rubbleMix * saturate(powderR + frostR));
     }
     texMod = lerp(texMod, 1.0, snowy); texN *= 1.0 - snowy;
 }
@@ -1706,7 +1719,7 @@ INPUTS = ["Fn", "N", "LP", "UV0", "UV1", "UV2", "UV3", "UV4", "UV5", "UV6", "UV7
           "OceanColor", "ShallowColor", "FreshColor", "StainColor", "CrustColor", "LandColor", "LandColor2", "MountainColor", "IceColor", "NightLightColor",
           "OceanRoughness", "LandRoughness", "NightLightIntensity", "LavaEmissive", "SunDirection",
           "NoisePeriodCm", "Glassed", "LampsLit", "ReliefCm", "OceanDepthCm", "TX", "TY", "TZ", "StreetGrid", "SettleWet", "SettleDensity", "WayStyle", "CliffAffinity", "CanopyShade", "CoverGain", "TreeLife", "Clearings", "Beds", "DarkWash", "SeaIce",
-          "PlanktonGlow", "PlanktonColor", "ShoalDensity", "ShipGroundPos", "ShipStir", "GeoKind", "GeoColor", "GeoColor2", "Wetness", "WetReach", "RainRate", "CamVecWS", "VNWS"]
+          "PlanktonGlow", "PlanktonColor", "ShoalDensity", "ShipGroundPos", "ShipStir", "GeoKind", "GeoColor", "GeoColor2", "Wetness", "WetReach", "RainRate", "CamVecWS", "VNWS", "GroundRegime"]
 
 
 def terrain_code(variant):
@@ -1755,6 +1768,7 @@ def _build(name, code):
     cam = to_local_pos(g.node("CameraPositionWS"))
     wp = to_local_pos(g.node("WorldPosition"))
     vecs = {
+        "GroundRegime": (0., 0., 0.),
         "OceanColor": (0.05, 0.17, 0.35), "ShallowColor": (0.1, 0.35, 0.5), "FreshColor": (0.06, 0.16, 0.17), "StainColor": (0.78, 0.5, 0.34), "CrustColor": (0.86, 0.85, 0.81), "LandColor": (0.30, 0.36, 0.18), "LandColor2": (0.55, 0.45, 0.28),
         "MountainColor": (0.55, 0.52, 0.50), "IceColor": (0.90, 0.93, 0.97), "NightLightColor": (1.0, 0.8, 0.5), "SunDirection": (1.0, 0.0, 0.0),
         # The sea's life (SlonkFauna::SeaLifeOf): the plankton's glow, blue-green as on an Earth; the point under a ship

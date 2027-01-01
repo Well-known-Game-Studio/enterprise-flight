@@ -6,6 +6,7 @@
 #include "WorldGenome.h"
 #include "IcePlumes.h"
 #include "LandModel.h"
+#include "SurfaceGeology.h"
 #include "LandDetail.h"
 #include "HAL/IConsoleManager.h"
 
@@ -2488,6 +2489,35 @@ namespace SlonkTerrain
 			if (S.ShoreCm > 0.0) { LedgeAdd = FMath::Lerp(LedgeAdd, FMath::Max(LedgeAdd, -0.5 * FMath::Max(S.HeightCm - S.ShoreCm, 0.0)), SmoothStep(0.0, 0.3, (double)S.ShoreW)); }
 		}
 		Add += LedgeAdd;
+		// Shallow continuous ribs beneath the loose scatter. Use planet coordinates
+		// throughout and fade with the shortest wavelength supported by this chunk.
+		const FLedgeTune& SurfaceTune = GLedgeTuneHere ? *GLedgeTuneHere : GLedgeTune;
+		const double Detail = SurfaceTune.SurfaceRelief * SurfaceTune.Amount * (1. - SmoothStep(65., 620., MinWavelengthCm));
+		if (Detail > 0. && S.Geo < 1.f && S.Ice < 1.f)
+		{
+			const FLinearColor Regime = SlonkSurface::Regime(P);
+			const double Mantle = (1. - S.Laid) * (1. - S.Salt) * (1. - S.Marsh) * (1. - S.Bank)
+				* (1. - S.Geo) * (1. - S.Ice) * (1. - S.Held) * (1. - S.River);
+			const double Bare = SmoothStep(0.04, 0.50, Slope + 0.25 * S.Rock + 0.18 * Regime.G);
+			const FVector Bed = Dir * (R / 5200.) + P.Seed * 4.13;
+			const double Band = SmoothStep(-0.24, 0.23, Fbm(Bed, 3));
+			// Impact plains lack coherent beds. A low-strata lava field can
+			// still have continuous pressure ridges in its solidified crust.
+			const double Width = FMath::Max(SmoothStep(0.20, 0.47, (double)P.Strata), (double)Regime.G)
+				* (1. - Regime.R) * (1. - Regime.B);
+			const double Extent = Detail * Mantle * Bare * Band * Width;
+			if (Extent > 0.001)
+			{
+				const double Joint = Fbm(Bed * 8.8 + FVector(6., 13., 2.), 3);
+				const double Fault = Fbm(Bed * 2.3 + FVector(5., 2., 11.), 2);
+				const double Layers = P.Strata * (1. - Regime.G) * (1. - Regime.R);
+				const double Plane = (S.HeightCm + 116. * Joint + 630. * Fault) / 185.;
+				const double Rib = SmoothStep(-0.29, 0.38, FMath::Sin(Plane) + 0.65 * Joint);
+				const double Block = SmoothStep(-0.21, 0.16, Joint + 0.54 * Fault);
+				const double Fracture = Fbm(Bed * 34.0, 2) * (1. - SmoothStep(30., 180., MinWavelengthCm));
+				Add += Extent * Block * (39. + 72. * Layers * Rib + 44. * Regime.G + 28. * Fracture);
+			}
+		}
 		if (P.Volcanic > 0.f && !P.bRained)
 		{
 			double Bare = 0.0;

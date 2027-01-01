@@ -32,13 +32,26 @@ namespace
 		double Split = 0.0;
 	};
 
-	FShape MakeShape(EGroundRock Kind)
+	FShape MakeShape(EGroundRock Kind, int32 Variant)
 	{
-		FRandomStream Rng(4021 + (int32)Kind * 7717);
+		FRandomStream Rng(4021 + (int32)Kind * 7717 + Variant * 3571);
 		FShape S;
 		S.Offset = FVector(Rng.FRandRange(0.f, 50.f), Rng.FRandRange(0.f, 50.f), Rng.FRandRange(0.f, 50.f));
 		switch (Kind)
 		{
+		case EGroundRock::Clinker:
+			S.Lump = 0.38; S.Grain = 0.15; S.CreaseDeg = 56.;
+			S.Cuts.Add({ FVector(0., 0., -1.), 0.68 });
+			for (int32 I = 0; I < 6; ++I) { S.Cuts.Add({ Rng.GetUnitVector(), Rng.FRandRange(0.68f, 0.94f) }); }
+			break;
+		case EGroundRock::Splinter:
+			S.Lump = 0.13; S.Grain = 0.018; S.CreaseDeg = 21.;
+			S.Cuts.Add({ FVector(0., 0., -1.), 0.58 });
+			S.Cuts.Add({ FVector(0.26, 0.08, 0.96).GetSafeNormal(), 0.44 });
+			S.Cuts.Add({ FVector(0.16, -0.98, 0.15).GetSafeNormal(), 0.28 });
+			S.Cuts.Add({ FVector(0.23, 0.92, -0.18).GetSafeNormal(), 0.36 });
+			for (int32 I = 0; I < 7; ++I) { S.Cuts.Add({ Rng.GetUnitVector(), Rng.FRandRange(0.48f, 0.87f) }); }
+			break;
 		case EGroundRock::Angular:
 			S.Lump = 0.12; S.Grain = 0.012;
 			for (int32 i = 0; i < 11; ++i) { S.Cuts.Add({ Rng.GetUnitVector(), Rng.FRandRange(0.58f, 0.86f) }); }
@@ -106,6 +119,16 @@ namespace
 			S.Lump = 0.14; S.Grain = 0.0; S.CreaseDeg = 180.0;
 			break;
 		}
+		// A second set of breaks changes the silhouette, including the crowns
+		// of blocks. Rounded stones keep their continuously worn profile.
+		if (Kind != EGroundRock::Rounded && Kind != EGroundRock::Shingle)
+		{
+			for (int32 I = 0; I < 3 + Variant; ++I)
+			{
+				const FVector V = Rng.GetUnitVector();
+				S.Cuts.Add({ FVector(V.X, V.Y, FMath::Abs(V.Z)), Rng.FRandRange(0.42f, 0.78f) });
+			}
+		}
 		return S;
 	}
 
@@ -127,7 +150,7 @@ namespace
 		}
 		const FVector P = Dir * Radius;
 		const double Wear = SlonkTerrain::Fbm(P * 4.1 + S.Offset, 3);
-		double Relief = 1. + S.Grain * (Wear + 0.61 * SlonkTerrain::Fbm(P * 12. + S.Offset * 2.3, 2));
+		double Relief = 1. + 0.38 * (R - 1.) + S.Grain * (Wear + 0.61 * SlonkTerrain::Fbm(P * 12. + S.Offset * 2.3, 2));
 		if (S.Bedding > 0.)
 		{
 			// Preferential wear along weak beds and a near-vertical joint.
@@ -206,13 +229,13 @@ namespace
 	}
 }
 
-UStaticMesh* SlonkGroundRocks::GetMesh(EGroundRock Kind)
+UStaticMesh* SlonkGroundRocks::GetMesh(int32 MeshIndex)
 {
-	const int32 K = FMath::Clamp((int32)Kind, 0, NumKinds - 1);
-	if (GGroundRocks.Num() < NumKinds) { GGroundRocks.SetNumZeroed(NumKinds); }
+	const int32 K = FMath::Clamp(MeshIndex, 0, NumMeshes - 1);
+	if (GGroundRocks.Num() < NumMeshes) { GGroundRocks.SetNumZeroed(NumMeshes); }
 	if (GGroundRocks[K] && IsValid(GGroundRocks[K])) { return GGroundRocks[K]; }
 
-	const FShape Shape = MakeShape((EGroundRock)K);
+	const FShape Shape = MakeShape((EGroundRock)Profile(K), K / NumKinds);
 	// The box comes from the finest sampling of the shape, so all three LODs fill it alike.
 	TArray<FVector> D0; TArray<FIntVector> T0;
 	Icosphere(4, D0, T0);

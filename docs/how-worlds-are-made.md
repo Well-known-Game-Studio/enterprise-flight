@@ -46,13 +46,23 @@ https://github.com/user-attachments/assets/9fcfa463-ebdb-42cd-8770-73718401e19d
 
 https://github.com/user-attachments/assets/49ab1990-8066-4a10-9c2d-077e42233f7e
 
-Each chunk places stones directly on its rendered triangles. Exposed shelves and standing fins sit deeper than loose rock. Their orientation follows the hillside contour on steep ground and a shared bedding direction on gentler slopes. Angular fragments, blocks, slabs, wedges, flakes, rounded cobbles and flat shingle fill out the nine rock shapes. Three mesh levels use 5,120, 1,280 and 80 triangles per stone. Collision uses a convex approximation built from the coarsest mesh.
+The surface generator samples the rock beneath a location from the planet’s land model. Where no stored model exists, it uses the same crust and mineral provinces that build that model. [SurfaceGeology.h](../unreal/Source/Slonk/SurfaceGeology.h) combines the result with hardness, solubility, slope, local river and bank coverage, and the effect of the world’s solvent. The land model’s height change distinguishes places that erosion has cut down from places where sediment has accumulated.
 
-The rock field samples the same planet coordinates across chunk boundaries. Broad exposures break up into smaller pockets of rubble, with an additional patch pattern for grit. The smallest chips are 2.3 cm across and exposed beds can span 9.4 m. Banks favour rolled stones. Sand, ice and a crust of salt suppress the scatter. This is a placement model, so a particular chip does not track a parent rock or tumble downhill during play.
+| Ground | What to look for |
+| --- | --- |
+| Lunar impact fields | Angular ejecta, splinters and pale dust, with darker fragments in basalt basins |
+| Fresh lava flows | Porous clinker and jointed blocks with a darker rind |
+| Sedimentary plateaus | Shelves, standing fins and flakes along the bedding |
+| Ice crust | Pale shards where ice forms the bedrock, with exposed stone in some ranges |
+| Floodplains and channels | More rounded cobbles and flat shingle where liquid has carried material |
+
+The surface mesh rises into shallow, fractured ribs at walking distances. The ribs and debris sample the same planet coordinates across chunk boundaries. Bands of exposed rock break up into pockets of rubble and grit. Salt pans, marshes, dunes and snow suppress loose rock. On steep slopes, the local rock’s angle of repose limits how much debris stays put. The rock field represents the results of erosion. Individual stones stay in place during play.
+
+Each chunk places stones directly on its rendered triangles. Eleven profiles each have three independently seeded meshes. All three levels of detail share the same fracture planes for a given mesh, with 5,120, 1,280 and 80 triangles respectively. Collision uses a convex approximation built from the coarsest mesh. The smallest chips start at 2.3 cm before abrasion and exposed beds can span 9.4 m.
 
 Each size class has its own nested lattice. When the terrain refines, most large rocks stay in place while finer fragments appear. Nearby stones at least 45 cm across can block the crew on foot. Use `ship terrain rocks` for counts, `ship terrain rocks off` or `ship terrain rocks density <x>` to control coverage, and `ship terrain rocks check` to trace collision near the player.
 
-The [rock material](../tools/planet_materials/ground_rock_material.py) blends two scales of the cliff texture with mineral bands and a darker foot. The [terrain material](../tools/planet_materials/terrain_material.py) mixes fine talus into nearby dry ground. The [Mars](../tools/perf/planet_mars_rocks.txt) and [moon](../tools/perf/planet_moon_rocks.txt) flight scripts each capture four views, including one near eye height. Run either with `tools/perf/mac_planet_flight.py` and its `--script` option against a staged Development build. The surface and wildlife watch cameras use the on-foot shadow range even when you control a ship.
+The [rock material](../tools/planet_materials/ground_rock_material.py) adds bands to bedded stone, dark cavities to clinker and smoother highlights to water-worn stones and ice. The [terrain material](../tools/planet_materials/terrain_material.py) receives impact dust, volcanic and ice weights through the GroundRegime vector. The [Mars](../tools/perf/planet_mars_rocks.txt) and [moon](../tools/perf/planet_moon_rocks.txt) flight scripts each capture four views, including one near eye height. The [lava](../tools/perf/planet_lava_rocks.txt), [ice](../tools/perf/planet_ice_rocks.txt) and [hazy moon](../tools/perf/planet_titan_rocks.txt) routes start from seed 15 and use the same two low views as the rocky moon. The hazy moon command tries consecutive seeds until the moon has an atmosphere. Run any of them with `tools/perf/mac_planet_flight.py` and its `--script` option against a staged Development build. The surface and wildlife watch cameras use the on-foot shadow range even when you control a ship.
 
 ## Plants
 

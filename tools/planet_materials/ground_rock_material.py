@@ -38,10 +38,17 @@ float3 p = LP * sz + Seed * float3(371.0, 113.0, 257.0);
 // The mesh normal in that scaled frame: the inverse transpose of a diagonal scale.
 float3 n = normalize(LN / sz);
 float3 w = pow(abs(n), 4.0); w /= (w.x + w.y + w.z);
+// Layer is a bed index on canyon walls. Else negative codes identify the surface finish.
+float impactR = 1.0 - step(0.5, abs(Layer + 2.0));
+float basaltR = 1.0 - step(0.5, abs(Layer + 3.0));
+float iceR = 1.0 - step(0.5, abs(Layer + 4.0));
+float washR = 1.0 - step(0.5, abs(Layer + 5.0));
+float bedsR = max(step(0.0, Layer), 1.0 - step(0.5, abs(Layer + 6.0)));
 // Break up the long straight seams of a cliff sample on detached blocks.
 // Keep the relief in physical units and reduce vein width on small chips.
 float span = max(sz.x, max(sz.y, sz.z));
 float tile = lerp(28.0, 148.0, smoothstep(0.0, 1.55, span)) * (0.81 + 0.38 * Seed);
+tile *= 1.0 - 0.42 * impactR - 0.22 * basaltR;
 float3 phaseR = p.yzx * (11.0 / tile) + Seed * 23.0;
 p += tile * (0.027 * sin(phaseR + 0.7 * sin(phaseR.zxy * 2.34)) + 0.007 * sin(phaseR.zxy * 4.3));
 float2 uvX = p.zy / tile, uvY = p.xz / tile, uvZ = p.xy / tile;
@@ -63,10 +70,12 @@ float3 detail = clamp(bc / mean, 0.46, 1.60);
 float3 grit = Texture2DSample(CliffBC, CliffBCSampler, uvX.yx * 4.7 + Seed).rgb * w.x
             + Texture2DSample(CliffBC, CliffBCSampler, uvY.yx * 4.7 + Seed).rgb * w.y
             + Texture2DSample(CliffBC, CliffBCSampler, uvZ.yx * 4.7 + Seed).rgb * w.z;
-detail = lerp(detail, clamp(grit / mean, 0.42, 1.75), 0.42);
+detail = lerp(detail, clamp(grit / mean, 0.42, 1.75), 0.48 + 0.28 * impactR + 0.20 * basaltR);
+detail = lerp(detail, 1.0, 0.44 * washR + 0.47 * iceR + 0.18 * impactR);
+detail *= 1.0 - 0.34 * basaltR * smoothstep(0.15, 0.58, 1.0 - nr.b);
 float stratum = (p.z + 0.095 * p.x + 0.043 * p.y) * (0.24 + Seed * 0.14);
 float bandR = (1.0 - smoothstep(0.38, 1.4, fwidth(stratum))) * (1.0 - abs(n.z));
-detail *= 1.0 + 0.14 * bandR * sin(stratum + 1.4 * sin(stratum * 0.34));
+detail *= 1.0 + 0.16 * bedsR * bandR * sin(stratum + 1.4 * sin(stratum * 0.34));
 float foot = smoothstep(-36.0, 5.0, LP.z);
 detail *= lerp(0.72, 1.0, foot);
 float3 col = Tint;
@@ -83,8 +92,9 @@ col *= detail;
 float snow = Snow * smoothstep(0.35, 0.75, n.z + 0.15 * (bc.r / mean.r - 1.0));
 col = lerp(col, IceColor, snow);
 // Out in the scaled frame divided by the scale, for the Instance to World transform that follows to undo.
-Nrm = normalize(lerp(nl, n, 0.32 + snow * 0.50)) / sz;
+Nrm = normalize(lerp(nl, n, saturate(0.48 + snow * 0.44 + 0.33 * washR + 0.29 * iceR - 0.25 * basaltR))) / sz;
 Rough = lerp(clamp(nr.a + 0.045 * Seed, 0.53, 0.96), 0.55, snow);
+Rough = lerp(Rough, 0.36, 0.92 * iceR + 0.46 * washR);
 AO = lerp(nr.b, 1.0, snow * 0.5);
 return col;
 """
