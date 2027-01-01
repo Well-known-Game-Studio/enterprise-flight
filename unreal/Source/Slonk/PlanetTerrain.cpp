@@ -825,7 +825,7 @@ namespace
 	 * cliff, falling down the apron to 0 at its foot; where the tallest island changes it blends from one to the
 	 * other, so a flank never turns into a top at a line.
 	 */
-	double Outlier(const FVector& X, double Retreat, double Reach, double Fill, double Wig, double& OutSide)
+	double Outlier(const FVector& X, double Retreat, double Reach, double Fill, double Wig, double& OutSide, double Layered = 0.)
 	{
 		double Best = 0.0;
 		OutSide = 0.0;
@@ -862,6 +862,16 @@ namespace
 			else { continue; }
 			// Some have lost their top beds as well, the more the farther out: they stand lower, a few of them spires.
 			const double Worn = ((H3 >> 4) & 255) / 255.0;
+			if (Layered > 0.)
+			{
+				// The exposed side of a joint weathers back first. Use the same
+				// planet-space distortion as the outline on both sides of a chunk.
+				const double Wear = SmoothStep(-0.12, 1.12, 0.75 * Worn + 0.25 * (1. - Tough) - 4. * Wig);
+				double WornSide;
+				const double WornHeight = SlonkSurface::MesaFlank(D, Rad, Wear, WornSide);
+				Hgt = FMath::Lerp(Hgt, WornHeight, Layered);
+				Side = FMath::Lerp(Side, WornSide, Layered);
+			}
 			Hgt *= Live * (1.0 - 0.45 * Worn * Worn * FMath::Clamp(0.3 + Retreat, 0.0, 1.0));
 			if (Hgt > Best) { OutSide = FMath::Lerp(OutSide, Side, SmoothStep(0.0, 0.05, Hgt - Best)); Best = Hgt; }
 		}
@@ -1229,6 +1239,10 @@ namespace SlonkTerrain
 				if (Beyond > 0.0)
 				{
 					Cap = ScarpProfile(Beyond / ScarpCm, CapSide);
+					const FLedgeTune& Tune = GLedgeTuneHere ? *GLedgeTuneHere : GLedgeTune;
+					const FLinearColor Region = SlonkSurface::Regime(P);
+					const double Layered = FMath::Clamp(Tune.Amount * Tune.Formations, 0., 1.) * SmoothStep(0.2, 0.65, P.Strata)
+						* (1. - Region.R) * (1. - Region.G) * (1. - Region.B);
 					const double Retreat = (Beyond - ScarpCm) / RetreatCm;
 					if (Retreat < 1.0)
 					{
@@ -1239,47 +1253,42 @@ namespace SlonkTerrain
 							// The outline lobed by a noise a third of the cell across, a tenth of a cell deep.
 							const double Wig = 0.1 * FbmN(Dir * (R / (0.3 * MesaCellCm)) + P.Seed * 1.3, OctavesFor(0.3 * MesaCellCm, MinWavelengthCm, 3), 2.0, 0.5);
 							// Faded in over the octave of detail they appear at, so a chunk that splits does not raise them whole.
-							const double M = Outlier(Dir * (R / MesaCellCm) + P.Seed * 1.7, Retreat, 0.7, 0.45, Wig, Side) * SmoothStep(0.5 * MesaCellCm, 0.25 * MesaCellCm, MinWavelengthCm);
+							const double M = Outlier(Dir * (R / MesaCellCm) + P.Seed * 1.7, Retreat, 0.7, 0.45, Wig, Side, Layered) * SmoothStep(0.5 * MesaCellCm, 0.25 * MesaCellCm, MinWavelengthCm);
 							if (M > Cap) { CapSide = FMath::Lerp(CapSide, Side, SmoothStep(0.0, 0.05, M - Cap)); Cap = M; }
 						}
 						if (MinWavelengthCm < ButteCellCm * 0.5)
 						{
 							const double Wig = 0.14 * FbmN(Dir * (R / (0.3 * ButteCellCm)) + P.Seed * 2.9, OctavesFor(0.3 * ButteCellCm, MinWavelengthCm, 3), 2.0, 0.5);
-							const double B = Outlier(Dir * (R / ButteCellCm) + P.Seed * 2.3, Retreat, 1.0, 0.25, Wig, Side) * SmoothStep(0.5 * ButteCellCm, 0.25 * ButteCellCm, MinWavelengthCm);
+							const double B = Outlier(Dir * (R / ButteCellCm) + P.Seed * 2.3, Retreat, 1.0, 0.25, Wig, Side, Layered) * SmoothStep(0.5 * ButteCellCm, 0.25 * ButteCellCm, MinWavelengthCm);
 							if (B > Cap) { CapSide = FMath::Lerp(CapSide, Side, SmoothStep(0.0, 0.05, B - Cap)); Cap = B; }
 						}
 					}
 					// A kilometre-high butte can rise several metres per horizontal
 					// metre. Shape the whole cap here, before measuring its slope.
 					// These broad benches survive when the finer beds are filtered out.
-					if (Cap > 0. && Cap < 1. && P.Strata > 0.2f)
+					if (Cap > 0. && Cap < 1. && Layered > 0.)
 					{
-						const FLedgeTune& Tune = GLedgeTuneHere ? *GLedgeTuneHere : GLedgeTune;
-						const FLinearColor Region = SlonkSurface::Regime(P);
-						const double Layered = Tune.Amount * Tune.Formations * SmoothStep(0.2, 0.65, P.Strata)
-							* (1. - Region.R) * (1. - Region.G) * (1. - Region.B);
-						if (Layered > 0.)
-						{
-							const double Bedding = Fbm(Dir * (R / MesaCellCm * 1.8) + P.Seed * 3.75, 3);
-							const double Split = Fbm(Dir * (R / ButteCellCm * 3.4) + P.Seed * 7.1, 3);
-							// Two scales of retreat. Joints persist across the face,
-							// but recesses widen where adjacent beds have broken away.
-							const double JointCm = FMath::Max(42000., 0.12 * ButteCellCm);
-							const FVector BlockPos = Dir * (R / JointCm) + P.Seed * 1.28;
-							const double Joints = Fbm(BlockPos, 3);
-							const double Alcove = SmoothStep(0.03, 0.46, -Split + 0.62 * Joints);
-							const double Level = Cap + (0.24 * Bedding + 0.27 * Split + 0.12 * Joints
-								- 0.15 * Alcove) * Cap * (1. - Cap);
-							// Weights sum to one, keeping the top and foot fixed. The
-							// soft lower beds retreat further than the hard crown.
-							const double Profile = 0.12 * SmoothStep(0.035, 0.14, Level)
-								+ 0.18 * SmoothStep(0.21, 0.31, Level)
-								+ 0.15 * SmoothStep(0.36, 0.46, Level)
-								+ 0.32 * SmoothStep(0.51, 0.69, Level)
-								+ 0.23 * SmoothStep(0.81, 0.98, Level);
-							const double Exposure = SmoothStep(-0.34, 0.29, Bedding + 0.8 * Split);
-							Cap = FMath::Lerp(Cap, Profile, Layered * (0.39 + 0.49 * Exposure) * (1. - 0.65 * Alcove));
-						}
+						const double Bedding = Fbm(Dir * (R / MesaCellCm * 1.8) + P.Seed * 3.75, 3);
+						const double Split = Fbm(Dir * (R / ButteCellCm * 3.4) + P.Seed * 7.1, 3);
+						// Two scales of retreat. Joints persist across the face,
+						// but recesses widen where adjacent beds have broken away.
+						const double JointCm = FMath::Max(42000., 0.12 * ButteCellCm);
+						const FVector BlockPos = Dir * (R / JointCm) + P.Seed * 1.28;
+						const double Joints = Fbm(BlockPos, 3);
+						const double Alcove = SmoothStep(0.03, 0.46, -Split + 0.62 * Joints);
+						const double Level = Cap + (0.24 * Bedding + 0.27 * Split + 0.12 * Joints
+							- 0.15 * Alcove) * Cap * (1. - Cap);
+						// Let a resistant bed pinch out across an alcove. Broader contacts
+						// reduce alternating dark and light ribs on the steepest faces.
+						const double SplitAt = 0.63 + 0.09 * Split;
+						const double Parting = SmoothStep(-0.18, 0.34, Bedding - Split + 0.4 * Joints);
+						const double Upper = FMath::Lerp(SmoothStep(0.49, 0.98, Level),
+							0.57 * SmoothStep(0.47, SplitAt, Level) + 0.43 * SmoothStep(SplitAt + 0.075, 0.99, Level), Parting);
+						const double Profile = 0.12 * SmoothStep(0.015, 0.16, Level)
+							+ 0.18 * SmoothStep(0.17, 0.34, Level)
+							+ 0.15 * SmoothStep(0.32, 0.49, Level) + 0.55 * Upper;
+						const double Exposure = SmoothStep(-0.34, 0.29, Bedding + 0.8 * Split);
+						Cap = FMath::Lerp(Cap, Profile, Layered * (0.32 + 0.43 * Exposure) * (1. - 0.65 * Alcove));
 					}
 					// The islands' tops are the bare caprock.
 					CapTop = SmoothStep(0.9, 1.0, Cap);

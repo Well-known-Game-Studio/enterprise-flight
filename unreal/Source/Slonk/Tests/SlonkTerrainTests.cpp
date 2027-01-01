@@ -719,6 +719,46 @@ bool FSlonkTerrainRocksCliffTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainMesaTest, "Slonk.Terrain.RocksMesa", SLONK_TEST_FLAGS)
+bool FSlonkTerrainMesaTest::RunTest(const FString& Parameters)
+{
+	int32 Invalid = 0;
+	double SlopeJump = 0.;
+	for (double Radius : { 0.001, 0.035, 0.12, 0.24, 0.34 })
+	{
+		for (int32 K = 0; K <= 16; ++K)
+		{
+			const double Wear = K / 16.;
+			double Side = 0.;
+			auto Read = [&](double D) { return SlonkSurface::MesaFlank(D, Radius, Wear, Side); };
+			double Last = Read(0.);
+			const double Foot = Radius + 0.115 + 0.45 * Radius;
+			for (int32 I = 1; I <= 512; ++I)
+			{
+				const double H = Read(Foot * I / 512.);
+				Invalid += !FMath::IsFinite(H) || H < 0. || H > Last || Side < 0. || Side > 1.;
+				Last = H;
+			}
+			Invalid += Last != 0. || Read(0.) != 1.;
+			const double Toe = Radius + 0.047 + 0.008 * Wear;
+			for (double D : { Radius - FMath::Min(Radius * 0.42, 0.012 + 0.055 * Wear), Toe, Foot })
+			{
+				const double Delta = 1.e-6;
+				const double H = Read(D);
+				const double Left = (H - Read(D - Delta)) / Delta;
+				const double Right = (Read(D + Delta) - H) / Delta;
+				SlopeJump = FMath::Max(SlopeJump, FMath::Abs(Right - Left));
+			}
+		}
+	}
+	TestEqual(TEXT("Mesa walls descend continuously from the cap to the existing apron footprint"), Invalid, 0);
+	TestTrue(TEXT("Crown, toe and apron have matching tangents"), SlopeJump < 0.005);
+	double Side = 0.;
+	const double Hard = SlonkSurface::MesaFlank(0.24, 0.24, 0., Side);
+	TestTrue(TEXT("Softer rock loses more of the crown"), SlonkSurface::MesaFlank(0.24, 0.24, 1., Side) < Hard - 0.1);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainFormationTest, "Slonk.Terrain.RocksFormations", SLONK_TEST_FLAGS)
 bool FSlonkTerrainFormationTest::RunTest(const FString& Parameters)
 {

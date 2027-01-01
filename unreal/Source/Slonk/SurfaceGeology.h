@@ -26,6 +26,29 @@ namespace SlonkSurface
 		return FMath::Lerp(T, Stand, Resistance * (0.92 - 0.74 * Break));
 	}
 
+	// The edge recedes into the old cap and the talus spreads into its existing
+	// footprint. Match slopes at the crown, the apron and the plain, even when
+	// the same wall runs from resistant rock into softer beds.
+	inline double MesaFlank(double Distance, double Radius, double Wear, double& Side)
+	{
+		const double Crest = Radius - FMath::Min(Radius * 0.42, 0.012 + 0.055 * Wear);
+		const double Foot = Radius + 0.115 + 0.45 * Radius;
+		const double Toe = Radius + 0.047 + 0.008 * Wear;
+		const double Fill = 0.39 + 0.10 * Wear;
+		if (Distance <= Crest) { Side = 0.; return 1.; }
+		if (Distance >= Foot) { Side = 0.; return 0.; }
+		if (Distance >= Toe)
+		{
+			Side = (Foot - Distance) / (Foot - Toe);
+			return Fill * Side * Side;
+		}
+		const double T = (Distance - Crest) / (Toe - Crest);
+		Side = FMath::SmoothStep(0., 0.32, T);
+		// Cubic Hermite interpolation with the quadratic apron's derivative at the toe.
+		const double Tangent = -2. * Fill * (Toe - Crest) / (Foot - Toe);
+		return 1. - (1. - Fill) * T * T * (3. - 2. * T) + Tangent * T * T * (T - 1.);
+	}
+
 	// Negative values share the ground material's Layer channel with non-negative stratum indices.
 	enum class EFinish : int8 { Plain = -1, Impact = -2, Lava = -3, Ice = -4, Washed = -5, Bedded = -6 };
 
