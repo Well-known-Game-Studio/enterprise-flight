@@ -180,22 +180,24 @@ Four orders (`HelmFight.cpp`, and the places in `HelmPlaces.cpp`):
   skill, and the helm says so when it has gone by. It costs some of our own aim, and small parts of a ship suffer most by that. Held in
   an orbit she is thrown about within it, and the orbit goes on. A cube's beam follows us whatever we do, and the helm says that too. It ends by "stop evading", "steady as she
   goes", "belay that" or "all stop", at warp, in harbour, or when nobody has been at us for twenty seconds. A hand on the
-  thrusters has them for as long as it is there.
+  thrusters has them for as long as it is there, but in an orbit, where it only makes the orbit higher or lower.
 - **"Put that moon between us"**, "take cover": a place on the far side of a world or a station from all who are at us. She goes
   round it as they do. In the open nobody who is after us is ever left behind, but close by a world they go no faster than they can
   turn round it, and that is what makes a far side of it. How soon we are there is the helm officer's skill. They come round after us
   for as long as they have patience; out of sight for three quarters of a minute, and with nobody of theirs who sees us, they have lost
   us. A station stops part of what they fire, but nobody is lost behind one: it is taken only where there is no world, or by name.
-  Once one of them has cloaked we stay there for a minute, since she may be anywhere.
+  Once one of them has cloaked we stay there for a minute, since she may be anywhere. How near we lie to it is the helm's: "hold at 500 kilometres" does not
+  take us out of there.
 - **"Keep our strongest shield to her"**: she is turned so, and turned again when another side is clearly the better. No way is
   put on her for it.
 - **"Get us out of here"**, "break off", "retreat": round to where there is nobody and nothing, full impulse as her nose comes on, and
   then warp, at five or more or as it is ordered ("get us out of here, warp six"; "break off, ahead one half" is on impulse). What is ordered of her speed while she is still
-  turning is for when she is round; after that it is done at once.
+  turning is for when she is round; after that it is done at once. "Belay that" ends it, and warp that is still charging, whoever ordered that.
+  The height over the ground at which an approach has left her does not hold her back.
 
 "Withdraw", "break off" and "take cover" are also what one says to the other side, or to one's own people. In a message ("tell them to
 stand down and withdraw"), in a question to whoever is on the channel ("will you withdraw?"), to "Captain" with a channel open, or to
-security or the crew, they are not done by us. With "us" or "our" in it they always are.
+security or the crew, whether they are named before it or after it, they are not done by us. With "us" or "our" in it they always are.
 
 By the mouse they stand in the list of whoever is at us, and the second in the list of a world or a station. The tactical corner has a
 key for "evasive" while somebody is at us; it is lit for as long as she evades, and ends it. It has the

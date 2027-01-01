@@ -424,7 +424,7 @@ namespace SlonkOrders
 			/** Somebody or something that was named, and is not to be found. */
 			FString Unknown;
 			/** What is being tried is for the helm; it is to follow somebody; and what we do not know in it is not taken for a name ("stay on course"). */
-			bool bHelm = false, bFollows = false, bQuiet = false;
+			bool bHelm = false, bFollows = false, bQuiet = false, bHides = false;
 			struct FCalled { FString Its; AActor* A; double Off; };
 			TArray<FCalled> Names; bool bNamed = false;
 
@@ -563,6 +563,8 @@ namespace SlonkOrders
 				if (Among(Is, TEXT("enemy|enemy ship|enemy vessel|hostile|attacker|attacking ship"))) { AActor* Foe = nullptr; if (Us.Watch) { Us.Watch->Threat(&Foe); } return Foe ? Foe : Nearest([](ENavObjectKind K) { return K == ENavObjectKind::Hostile; }); }
 				if (bNearest && Among(Is, TEXT("ship|vessel|contact"))) { return Nearest([](ENavObjectKind K) { return K == ENavObjectKind::Ship || K == ENavObjectKind::Stranger || K == ENavObjectKind::Hostile; }); }
 				// ("Our ship" is no other.)
+				// (Out of sight behind a world, "keep it between us" is that world.)
+				if (bHides && Is == TEXT("it") && !Lately && Us.GetPlace().Kind == AStarshipPawn::EHelmPlace::Screen) { return Us.GetNoseOn(); }
 				if (IsPronoun(Is)) { return Among(Is, TEXT("ship|vessel")) && Has(TEXT("our"), i, End) ? nullptr : Her(); }
 				// "The Klingon": the one that we are about, if she is one, or the nearest that is known to be. ("Vulcan" by itself is a world.)
 				bool bShip = false; for (const TCHAR* Kind : { TEXT(" ship"), TEXT(" vessel") }) { bShip |= Is.RemoveFromEnd(Kind); } if (!Among(Is, Peoples) || !(bWhose || bShip || Has(TEXT("the"), i, End))) { return nullptr; }
@@ -898,17 +900,17 @@ namespace SlonkOrders
 				if (Lets(i, End, Out)) { return true; }
 				bool bTold = false; if (Tell(i, End, Out, bTold)) { return true; } if (bTold) { return false; }
 				const bool bAtWarp = Us.WarpDrive && Us.WarpDrive->IsWarpEngaged();
-				TGuardValue<bool> Helms(bHelm, false), Follows(bFollows, false), Quiet(bQuiet, false); const int32 First = Skip(i, End);
+				TGuardValue<bool> Helms(bHelm, false), Follows(bFollows, false), Quiet(bQuiet, false), Hides(bHides, false); const int32 First = Skip(i, End);
 				for (const FRule& R : Rules())
 				{
-					bHelm = R.Id.ToString().StartsWith(TEXT("helm.")); bFollows = R.Id == TEXT("helm.follow") || R.Id == TEXT("helm.nose") || R.Id == TEXT("helm.screen");
+					bHelm = R.Id.ToString().StartsWith(TEXT("helm.")); bFollows = R.Id == TEXT("helm.follow") || R.Id == TEXT("helm.nose") || R.Id == TEXT("helm.screen"); bHides = R.Id == TEXT("helm.screen");
 					bQuiet = bHelm && First < End && Among(W[First], TEXT("stay|keep|stick|hold|put|dont|do"));
 					FFound F; if (!Whole(R.Ways, i, End, F)) { continue; }
 					// ("Stop the fire on deck six" is for those with the water.)
 					if (R.Id == TEXT("weapons.cease")) { bool bBurns = false; for (int32 k = i + 2; k < End; ++k) { bBurns |= W[k] == TEXT("fire") && Among(W[k - 1], TEXT("the|a|that|this")) && W[k - 2] == TEXT("stop"); } if (bBurns) { bBurns = false; for (int32 k = i; k < End; ++k) { bBurns |= Among(W[k], TEXT("deck|decks|section|engineering|sickbay|bay|corridor|galley|quarters|engine|room|hangar|aboard")); } } if (bBurns) { return false; } }
 					if (bHelm && IsTalk(R.Id, First, End)) { continue; }
 					// ("Security, fall back", "tell the crew to take cover": that is for them to do, and not for the ship.)
-					if ((R.Id == TEXT("helm.away") || R.Id == TEXT("helm.screen")) && !OfUs(i, End)) { int32 k = First - 1; while (k >= 0 && (Among(W[k], Filler) || Among(W[k], TEXT("to|that")))) { --k; } if (k >= 0 && Among(W[k], TEXT("security|crew|hands|everyone|everybody|team|teams|party|people|men"))) { continue; } }
+					if ((R.Id == TEXT("helm.away") || R.Id == TEXT("helm.screen")) && !OfUs(i, End) && ForOurs(First, End)) { continue; }
 					Out = FOrder(); Out.Id = R.Id; Out.Of = F.Of; Out.A = F.bA ? F.A : R.A; Out.B = F.B;
 					// ("Hold at 500 metres", low over the ground, is how high; and "come to ten kilometres", out in space or high in orbit, and by somebody, is how near.)
 					const bool bByHer = Us.GetPlace().Kind != AStarshipPawn::EHelmPlace::None; const double Up = Us.Movement ? Us.Movement->AltitudeAGLCm : -1.0;
@@ -916,6 +918,8 @@ namespace SlonkOrders
 					if (Out.Is(TEXT("helm.height")) && F.bA && bByHer && (Up < 0.0 || Up >= AStarshipPawn::MostHeightCm) && First + 1 < End && Among(W[First], TEXT("come|go")) && W[First + 1] == TEXT("to")) { Out.Id = TEXT("helm.range"); Out.Of = Us.GetNoseOn(); return true; }
 					if (R.bHer && !F.bOf && bLost) { bWhich = true; return false; }
 					if (R.bHer && !F.bOf) { const bool bScan = Out.Is(TEXT("scan.this")); Out.Of = bScan && Us.Movement && Us.Movement->bLanded ? nullptr : Her(!bScan); }
+					// (Hiding behind a world, it is from that world that we keep a distance, if it is not said from whom.)
+					if (Out.Is(TEXT("helm.range")) && !F.bOf && !Lately && Us.GetPlace().Kind == AStarshipPawn::EHelmPlace::Screen) { Out.Of = Us.GetNoseOn(); bWhich = false; }
 					// (To whom we turn our shields is whoever is at us, if there is anybody: of several the one that we are locked on.)
 					if (Out.Is(TEXT("helm.strong")) && !F.bOf) { const TArray<AActor*> All = Us.AllAtUs(); if (AActor* Foe = Us.WhoIsAtUs(); Foe && !All.Contains(Out.Of.Get())) { Out.Of = Us.Weapons && All.Contains(Us.Weapons->LockedTarget.Get()) ? Us.Weapons->LockedTarget.Get() : Foe; bWhich = false; } }
 					if (bHelm && R.bHer && !F.bOf && !Out.Of.IsValid() && bWhich) { return false; }
@@ -1087,6 +1091,16 @@ namespace SlonkOrders
 			static bool Leaves(const FOrder& O) { return O.Is(TEXT("helm.away")) || O.Is(TEXT("helm.screen")); }
 			/** It is said of us: "get us out of here", "between our ship and her". */
 			bool OfUs(int32 i, int32 End) const { return Has(TEXT("us"), i, End) || Has(TEXT("our"), i, End); }
+			/** Said to our own people, who are named before it or after it, in the same sentence: "security, fall back", "take cover, everyone". */
+			bool ForOurs(int32 First, int32 End) const
+			{
+				static const TCHAR* const Ours = TEXT("security|crew|hands|everyone|everybody|team|teams|party|people|men");
+				int32 k = First - 1; while (k >= 0 && !Ends[k] && (Among(W[k], Filler) || Among(W[k], TEXT("to|that")))) { --k; }
+				if (k >= 0 && !Ends[k] && Among(W[k], Ours)) { return true; }
+				for (k = End - 1; k > First && Among(W[k], Filler); --k) {} if (k > First && Among(W[k], Ours)) { return true; }
+				if (End >= W.Num() || Ends[End - 1]) { return false; }
+				bool bTheirs = false; for (k = End; k < W.Num(); ++k) { if (Among(W[k], Ours)) { bTheirs = true; } else if (!Among(W[k], Filler) && W[k] != TEXT("all")) { return false; } if (Ends[k]) { break; } } return bTheirs;
+			}
 			/** Fire is held, and it was said how long. */
 			static bool IsTill(const FOrder& O) { return O.Is(TEXT("weapons.cease")) && O.A != 0.0; }
 			/** "... until she turns. Then ...": not now, but when that has come about. */
@@ -1100,8 +1114,10 @@ namespace SlonkOrders
 				// ("Tell the Hood to break off and withdraw": she is to. But "tell the Hood to break off. Evasive!" is for our own helm.)
 				if (Leaves(O) || O.Is(TEXT("helm.evade")))
 				{
-					if (Out.Num() == 0 || OfUs(i, End) || (Ends[i - 1] && !O.Is(TEXT("helm.away")))) { return false; }
-					return Out.ContainsByPredicate(&Speaks) || (Out.Last().Is(TEXT("hail.open")) && !Ends[i - 1] && !Among(W[i], TEXT("and|then")));
+					// (In a sentence of its own it may still be for the other side to withdraw, but not for a friend. And after "hail them" only that is for them.)
+					const bool bAway = O.Is(TEXT("helm.away")), bFoes = Out.ContainsByPredicate([](const FOrder& X) { return Speaks(X) && !X.Is(TEXT("company.order")) && !X.Is(TEXT("company.ask")); });
+					if (Out.Num() == 0 || OfUs(i, End) || (Ends[i - 1] && !(bAway && bFoes))) { return false; }
+					return Out.ContainsByPredicate(&Speaks) || (bAway && Out.Last().Is(TEXT("hail.open")) && !Ends[i - 1] && !Among(W[i], TEXT("and|then")));
 				}
 				if (Out.Num() == 0 || !(Lowers(O) || Fires(O)) || !(Out.Last().Is(TEXT("hail.open")) || Out.ContainsByPredicate(&Speaks))) { return false; }
 				// (After "hail her" nothing is for her that speaks of an alert: that is how it is said aboard.)

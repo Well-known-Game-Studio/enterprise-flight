@@ -562,9 +562,11 @@ bool UShipConductComponent::IsToldOf(const AActor& Them) const
 	const AProceduralStarship* S = Ship();
 	for (TActorIterator<AProceduralStarship> It(S->GetWorld()); It; ++It)
 	{
-		const UShipConductComponent* C = It->Conduct; if (*It == S || !C || !C->IsEngaged() || C->Foe.Get() != &Them || C->Behind.IsValid() || It->IsDying() || It->IsAway()) { continue; }
-		// (One who has been left behind as well has nothing to tell.)
-		if (SlonkPowers::AreTogether(**It, *S) && C->Look().RangeCm < C->Mind.GetNature().FarCm()) { return true; }
+		// (Who is done with the fight tells nobody anything; and one who has been left behind as well has nothing to tell.)
+		const UShipConductComponent* C = It->Conduct; if (*It == S || !C || !C->bMinded || C->Mind.GetMood() != EMood::Fighting || C->Foe.Get() != &Them || C->Behind.IsValid() || It->IsDying() || It->IsAway()) { continue; }
+		if (!SlonkPowers::AreTogether(**It, *S) || C->Look().RangeCm >= C->Mind.GetNature().FarCm()) { continue; }
+		// (One who keeps her station goes round nothing, and is not asked what is between us elsewhere.)
+		if (!It->bStays || !WorldBetween(*S->GetWorld(), It->GetActorLocation(), Them.GetActorLocation())) { return true; }
 	}
 	return false;
 }

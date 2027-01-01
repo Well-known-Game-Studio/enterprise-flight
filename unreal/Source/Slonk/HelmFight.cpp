@@ -40,7 +40,7 @@ TArray<AActor*> AStarshipPawn::AllAtUs() const
 	{
 		if (It->IsDying() || !SlonkCloak::CanTrack(*It)) { continue; }
 		// (What she is to us is what she is to the Enterprise. In a shuttle it is who is after the shuttle.)
-		if (const AProceduralStarship* S = IsShuttle() ? Cast<AProceduralStarship>(*It) : nullptr) { if (!S->Conduct || !S->Conduct->IsEngaged() || S->Conduct->GetFoe() != this) { continue; } }
+		if (const AProceduralStarship* S = IsShuttle() ? Cast<AProceduralStarship>(*It) : nullptr) { if (!S->Conduct || !S->Conduct->IsEngaged() || S->Conduct->GetMind().GetMood() != SlonkMind::EMood::Fighting || S->Conduct->GetFoe() != this) { continue; } }
 		else if (It->GetPosture() == EVesselPosture::Passive) { continue; }
 		// (One who is after us is so however far behind she has been left, till she gives it up herself.)
 		if (!It->IsA<AProceduralStarship>() && FVector::DistSquared(It->GetActorLocation(), Here) > FMath::Square(UShipConductComponent::NoticeCm)) { continue; }
@@ -178,6 +178,8 @@ void AStarshipPawn::TickEvade(float DeltaTime)
 		return;
 	}
 	const float Wits = HelmWits(); const AActor* Foe = WhoIsAtUs();
+	// (In an orbit the thrusters only make it a higher or a lower one: there it is still the helm that throws her about.)
+	if (Movement->bOrbitHold) { E.Hand = 0.f; }
 	E.Hand = FMath::Max(E.Hand - DeltaTime, 0.f); E.Quiet = FMath::Max(E.Quiet - DeltaTime, 0.f); E.Left -= DeltaTime;
 	const FVector Line = Foe ? (Foe->GetActorLocation() - GetActorLocation()).GetSafeNormal() : GetActorForwardVector();
 	// A torpedo that is nearly on us: hard over, and its seeker may not come round with her.
@@ -243,7 +245,8 @@ void AStarshipPawn::BreakOff(float Warp)
 	FVector Dir = Away; const FVector Side = FVector::CrossProduct(Away, FVector::UpVector).GetSafeNormal(UE_SMALL_NUMBER, FVector::RightVector);
 	for (int32 i = 1; i < 49 && !Free(Dir); ++i) { Dir = Away.RotateAngleAxis(15.0 * ((i + 7) / 8), Side.RotateAngleAxis(45.0 * (i % 8), Away)); }
 	if (AutopilotState != 0) { SetAutopilot(0, 0.0, 0.f); }
-	SetOrbitHold(false); LeaveHeight(); SteerTo(Dir); Movement->SetThrottle(0.0);
+	// (Nor is she held over the ground, where a glide has left her: she would only creep along it.)
+	SetOrbitHold(false); LeaveHeight(); Movement->ClearTerrainFollow(); SteerTo(Dir); Movement->SetThrottle(0.0);
 	BreakFor = 0.f; bBreakAway = false; bBreakWarps = true; BreakShare = 1.0;
 	if (WarpDrive) { WarpDrive->SetWarpFactor(Warp >= 1.f ? Warp : FMath::Max(WarpDrive->WarpFactor, 5.f)); }
 }
