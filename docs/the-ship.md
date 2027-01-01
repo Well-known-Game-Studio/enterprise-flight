@@ -42,6 +42,8 @@ To scan a ship is to look through her walls, and she knows when it is done. Star
 
 An open scan gives the frequency of her shields too, and our phasers are matched to it. They take 40% more from her shields, and no more from her hull, until forty seconds after the first hit. Then she has found out and changed it, Science says so, and another scan finds it again. The tactical tab has a button for that, and "match phasers to her shields" does the same.
 
+![A Klingon read quietly; the same ship objecting to an open scan; a mission's better odds once the ship in it is scanned; phasers matched to her shields](media/scanning.jpg)
+
 ### Other captains
 
 Every other ship has a captain with a temper, a voice and a memory. A Klingon answers a blow with a blow, a Romulan strikes from hiding, an Orion counts what there is in it, a Vulcan stands on the law, a freighter runs and calls for help. They warn before they fight: a ship that wants us further off, or has our weapons locked on her, puts up her shields, says so and waits for an answer, and the flight display shows how long she will wait. What happens next depends on what we do and on how the two ships measure up, friends on both sides counted.

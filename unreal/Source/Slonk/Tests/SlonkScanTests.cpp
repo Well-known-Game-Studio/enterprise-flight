@@ -109,7 +109,7 @@ bool FSlonkScanQuiet::RunTest(const FString&)
 		FScanStage N(TEXT("SlonkScanBelay")); AProceduralStarship* S = N.Meet(C::D7, TEXT("IKS Kesh"), 100.0); N.Go(1.f, false); const FOrder Scan(TEXT("scan.this"), S), Belay(TEXT("helm.belay")); Give(*N.Us, Scan); TestTrue(TEXT("Belayed"), Give(*N.Us, Belay) && !N.Eyes.IsBusy());
 		// It is for what was ordered last. What the helm is doing is clicked on for the helm.
 		const FOrder Nose(TEXT("helm.nose"), S), Clicked(TEXT("helm.belay"), nullptr, 0.0, 2.0); auto Helm = [&] { return N.Us->GetNoseOn() == S; };
-		Give(*N.Us, Nose); Give(*N.Us, Scan); TestTrue(TEXT("The scan was last"), Helm() && N.Eyes.IsBusy() && Give(*N.Us, Belay) && !N.Eyes.IsBusy() && Helm()); Give(*N.Us, Scan); Give(*N.Us, FOrder(TEXT("helm.belay"), nullptr, 0.0, 1.0)); Give(*N.Us, Nose); N.Go(3.f, false); TestTrue(TEXT("The helm was last, though she is jamming us"), N.Eyes.IsJammed() && Give(*N.Us, Belay) && N.Eyes.IsBusy() && !Helm());
+		Give(*N.Us, Nose); Give(*N.Us, Scan); TestTrue(TEXT("The scan was last"), Helm() && N.Eyes.IsBusy() && Give(*N.Us, Belay) && !N.Eyes.IsBusy() && Helm() && N.Logged(TEXT("The scan is stopped"))); Give(*N.Us, Scan); Give(*N.Us, FOrder(TEXT("helm.belay"), nullptr, 0.0, 1.0)); Give(*N.Us, Nose); N.Go(3.f, false); TestTrue(TEXT("The helm was last, though she is jamming us"), N.Eyes.IsJammed() && Give(*N.Us, Belay) && N.Eyes.IsBusy() && !Helm());
 		Give(*N.Us, Nose); Give(*N.Us, Scan); N.Eyes.Cancel(); Give(*N.Us, Scan); TestTrue(TEXT("Clicked on, it is the helm's"), Helm() && Give(*N.Us, Clicked) && N.Eyes.IsBusy() && !Helm()); TestFalse(TEXT("and no more than that"), Why(*N.Us, Clicked).IsEmpty());
 	}
 	// However it is begun, the captain hears that she may not like it.
