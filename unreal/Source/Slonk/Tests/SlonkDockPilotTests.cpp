@@ -273,6 +273,15 @@ bool FSlonkDockPilotOfficerTest::RunTest(const FString&)
 	TestFalse(TEXT("Nothing was asked: that is talk"), SlonkOrders::Hear(Us, TEXT("Do it"))); SlonkOrders::Give(Us, Impulse); TestTrue(TEXT("Asked, it is an answer"), K.Pilot->IsAsked() && SlonkOrders::Hear(Us, TEXT("Do it")) && K.Pilot->IsDashing()); SlonkOrders::Give(Us, FOrder(TEXT("helm.belay"))); K.Put(K.Pilot->GetPort(), SlonkDock::Berth(K.Pilot->GetSide())); K.Wait(5.f);
 	// Ordered again in any way, it is done.
 	SlonkOrders::Give(Us, Impulse); TestTrue(TEXT("You heard the order"), SlonkOrders::Give(Us, FOrder(TEXT("dock.insist"))) && K.Pilot->IsDashing()); SlonkOrders::Give(Us, FOrder(TEXT("helm.belay"))); SlonkOrders::Give(Us, Impulse); TestTrue(TEXT("Or given once more"), SlonkOrders::Give(Us, Impulse) && K.Pilot->IsDashing()); SlonkOrders::Give(Us, FOrder(TEXT("helm.belay")));
+	// However the captain puts it, and whoever is called in it; and what is another order is not an answer to this one.
+	SlonkOrders::Give(Us, Impulse); TestTrue(TEXT("The question stands"), K.Pilot->IsAsked());
+	for (const FString& Said : { FString(TEXT("You heard the order")), FString(TEXT("You heard the order, Lieutenant")), TEXT("You heard me, Mr. ") + M->LastName, TEXT("Mr. ") + M->LastName + TEXT(", you heard the order"), FString(TEXT("You heard me, do it")), FString(TEXT("You heard me. Do it.")), FString(TEXT("That's an order")) })
+	{
+		TArray<FOrder> All; const bool bRead = SlonkOrders::ReadAll(Us, Said, All); TestTrue(*FString::Printf(TEXT("\"%s\" is an answer (%d)"), *Said, All.Num()), bRead && All.Num() == 1 && All[0].Is(TEXT("dock.insist")));
+	}
+	for (const TCHAR* Said : { TEXT("You heard me, one quarter impulse"), TEXT("Take us out on one quarter impulse, that's an order") }) { TArray<FOrder> All; const bool bRead = SlonkOrders::ReadAll(Us, Said, All); TestTrue(*FString::Printf(TEXT("\"%s\": once (%d)"), Said, All.Num()), bRead && All.Num() == 1 && All[0].Is(TEXT("helm.impulse")) && All[0].A == 0.25); }
+	{ TArray<FOrder> All; TestTrue(TEXT("The shields, and nothing else"), SlonkOrders::ReadAll(Us, TEXT("Raise the shields, that's an order"), All) && All.Num() == 1 && !All[0].Is(TEXT("dock.insist"))); TestTrue(TEXT("Both"), SlonkOrders::ReadAll(Us, TEXT("Do it. Raise the shields."), All) && All.Num() == 2 && All[0].Is(TEXT("dock.insist"))); }
+	SlonkOrders::Give(Us, FOrder(TEXT("helm.belay")));
 	FCrewed::Make(*M, 90.f, 20.f, -0.5f, 0.6f, 60.f); TestTrue(TEXT("Refuses"), TakesIt(*M, 1.0) == ETakes::Refuses); TestFalse(TEXT("No"), SlonkOrders::Give(Us, FOrder(TEXT("helm.impulse"), nullptr, 1.0))); TestTrue(TEXT("and goes nowhere"), !K.Pilot->IsBusy() && !K.Pilot->IsAsked()); AddInfo(K.Last());
 	// More is asked of them by more impulse, and by a run that went badly; less after one that went well.
 	FCrewed::Make(*M, 60.f, 50.f, 0.2f, 0.2f, 60.f); const float D0 = DoubtOf(*M, 0.25); TestTrue(TEXT("More at full"), DoubtOf(*M, 1.0) > D0 + 0.1f); FCrewMemory Mem; Mem.Command = TEXT("DoorRun"); Mem.Weight = -0.18f; M->Memories.Add(Mem); TestTrue(TEXT("Once bitten"), DoubtOf(*M, 0.25) > D0 + 0.1f); M->Memories.Last().Weight = 0.15f; TestTrue(TEXT("Done it before"), DoubtOf(*M, 0.25) < D0 - 0.1f);
@@ -356,7 +365,7 @@ bool FSlonkDockPilotFarTest::RunTest(const FString&)
 		const FVector Out = K.Station->GetActorQuat().RotateVector(SlonkDock::Bearing(Bay).Vector()); Haul->SetActorLocation(C - Out * 9.0e7); Haul->Velocity = FVector::ZeroVector; K.Hud->NavTarget = nullptr; From(20.0); K.Put(Bay, FVector(SlonkDock::ApronX, 0.0, SlonkDock::Mid), false); K.Wait(1.f); K.Struck = 0;
 		TestTrue(TEXT("Take us to her"), SlonkOrders::Give(Us, FOrder(TEXT("course.go"), Haul)) && K.Pilot->HasCourse()); double Least = 1.0e9; float T = 0.f; bool bOut = false;
 		while (T < 400.f && (K.Pilot->IsBusy() || (Us.AutopilotState != 0 && T < 400.f))) { K.Step(); T += 1.f / 24.f; const double R = FVector::Dist(Us.GetActorLocation(), C) / D; bOut |= R > 1.2; if (bOut) { Least = FMath::Min(Least, R); } }
-		TestTrue(*FString::Printf(TEXT("She is there (%.0f s, %.0f km from her), and came no nearer to the middle of the station than %.2f of it"), T, FVector::Dist(Us.GetActorLocation(), Haul->GetActorLocation()) * 1.0e-5, Least), Us.AutopilotState == 0 && !K.Pilot->IsBusy() && Least > 0.8 && K.Struck == 0 && FVector::Dist(Us.GetActorLocation(), Haul->GetActorLocation()) < 2.0e7);
+		TestTrue(*FString::Printf(TEXT("She is there (%.0f s, %.0f km from her), and came no nearer to the middle of the station than %.2f of it"), T, FVector::Dist(Us.GetActorLocation(), Haul->GetActorLocation()) * 1.0e-5, Least), Us.AutopilotState == 0 && !K.Pilot->IsBusy() && Least > 1.0 && K.Struck == 0 && FVector::Dist(Us.GetActorLocation(), Haul->GetActorLocation()) < 2.0e7);
 	}
 	return true;
 }
@@ -377,6 +386,74 @@ bool FSlonkDockPilotSameHandTest::RunTest(const FString&)
 	SlonkOrders::Give(Us, FOrder(TEXT("helm.impulse"), nullptr, 0.25)); TestTrue(TEXT("Take us out: on thrusters"), SlonkOrders::Give(Us, FOrder(TEXT("dock.out"))) && K.Pilot->GetRun() == ERun::Out && !K.Pilot->IsDashing() && !K.Pilot->IsAsked()); AddInfo(K.Last());
 	// Past the doors there is nothing to give to anybody.
 	for (float T = 0.f; T < 200.f && K.Q(Bay).X < 0.4; T += 1.f / 24.f) { K.Step(); } TestFalse(TEXT("The next time"), SlonkOrders::Why(Us, FOrder(TEXT("dock.junior"))).IsEmpty());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkDockPilotOtherHandTest, "Slonk.Vessel.DockPilot.AnotherHand", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FSlonkDockPilotOtherHandTest::RunTest(const FString&)
+{
+	using namespace SlonkDockStage; using namespace SlonkDock; using SlonkOrders::FOrder;
+	FDockStage K(TEXT("SlonkDockPilotAnotherHand")); AStarshipPawn& Us = *K.Us; FCrewed C(&Us); UCrewRosterSubsystem& R = *C.R; Us.Systems->TickComponent(0.05f, LEVELTICK_All, nullptr); AProceduralStarship* Haul = K.Add(EStarshipClass::Freighter, TEXT("Long Haul"), FVector(9000.0, 300.0, 0.0)); K.Wait(1.f); K.Pilot->BeginIn(*K.Station); K.Wait(1.f);
+	const int32 Bay = K.Pilot->GetPort(); const FVector At = SlonkDock::Berth(K.Pilot->GetSide()); const FOfficer* O = Us.Systems->OfficerAt(EStation::Helm); FCrewMember* M = O ? R.FindMutable(O->RosterId) : nullptr; const FCrewMember* Young = K.Pilot->Junior(); if (!TestTrue(TEXT("Two for the helm"), M && Young)) { return false; }
+	const int32 Own = M->Id, Other = Young->Id; FCrewed::Make(*M, 40.f, 80.f, 0.7f, 0.1f, 70.f); FCrewMember* J = R.FindMutable(Other);
+	auto To = [&](double X) { for (float T = 0.f; T < 200.f && K.Q(Bay).X < X; T += 1.f / 24.f) { K.Step(); } }; auto Back = [&] { K.Pilot->Belay(); Us.SetAutopilot(0, 0.0, 0.f); Us.Movement->SetThrottle(0.0); K.Put(Bay, At); K.Wait(6.f); TestTrue(TEXT("In her berth again"), K.Pilot->IsMoored()); K.Struck = 0; };
+	const FOrder Quarter(TEXT("helm.impulse"), nullptr, 0.25), Full(TEXT("helm.impulse"), nullptr, 1.0), Hers(TEXT("dock.junior"), nullptr, Other + 1.0);
+	auto Runs = [&](int32 Id) { return R.Find(Id)->Memories.FilterByPredicate([](const FCrewMemory& Its) { return Its.Command == TEXT("TookHerOut"); }).Num(); };
+	// On her way out, for somewhere: given to somebody else she is still for there.
+	TestTrue(TEXT("Take us to her"), SlonkOrders::Give(Us, FOrder(TEXT("course.go"), Haul)) && K.Pilot->HasCourse()); K.Wait(5.f); TestTrue(*SlonkOrders::Why(Us, Hers), SlonkOrders::Give(Us, Hers)); AddInfo(K.Last()); TestTrue(TEXT("Another hand, and the same course"), K.Pilot->HasCourse() && K.Pilot->GetRun() == ERun::Out && K.Pilot->Helmsman()->Id == Other);
+	{ float T = 0.f; while (T < 400.f && K.Pilot->IsBusy()) { K.Step(); T += 1.f / 24.f; } TestTrue(*FString::Printf(TEXT("and out, and on by it (%.0f s)"), T), Us.AutopilotState != 0 && K.Struck == 0); TestEqual(TEXT("which is remembered"), Runs(Other), 1); } Back();
+	// On impulse: the one who is given her was not asked, and is.
+	FCrewed::Make(*J, 80.f, 45.f, 0.3f, 0.2f, 60.f); AddInfo(FString::Printf(TEXT("Doubt: %.2f at a quarter, %.2f at full"), DoubtOf(*J, 0.25), DoubtOf(*J, 1.0))); TestTrue(TEXT("One who asks at either"), TakesIt(*J, 0.25) == ETakes::Asks && TakesIt(*J, 1.0) == ETakes::Asks); K.Pilot->MarginForTest = 30.f;
+	TestTrue(TEXT("Gladly, by the one"), SlonkOrders::Give(Us, Quarter) && K.Pilot->IsDashing()); K.Wait(1.f); TestTrue(TEXT("Given to the other"), SlonkOrders::Give(Us, Hers) && !K.Pilot->IsDashing()); K.Wait(2.f); TestTrue(TEXT("who asks"), K.Pilot->IsAsked() && K.Pilot->Helmsman()->Id == Other); AddInfo(K.Last());
+	// More than was asked about is another question; and the same again is an answer.
+	TestTrue(TEXT("Full, then"), SlonkOrders::Give(Us, Full)); TestTrue(TEXT("is asked about as well"), K.Pilot->IsAsked() && !K.Pilot->IsDashing()); TestTrue(TEXT("and given again"), SlonkOrders::Give(Us, Full) && K.Pilot->IsDashing() && !K.Pilot->IsAsked()); { const float T = K.Go(); TestTrue(*FString::Printf(TEXT("Out (%.0f s, %.0f m/s)"), T, K.DoorSpeed), T > 0.f && K.DoorSpeed > 500.0 && K.Struck == 0); } Back();
+	// Whose own work it is, is not given her as if for the first time, and hands her back as they would to nobody.
+	TestTrue(TEXT("To the junior"), SlonkOrders::Give(Us, Hers)); K.Wait(1.f); TestTrue(TEXT("and back"), SlonkOrders::Give(Us, FOrder(TEXT("dock.junior"), nullptr, Own + 1.0)) && K.Pilot->Helmsman()->Id == Own); K.Go(); TestEqual(TEXT("No first time for that one"), Runs(Own), 0); Back();
+	TestTrue(TEXT("Nor from the berth"), K.Pilot->TakeOut(*MakeUnique<FString>(), true, Own) && K.Pilot->GetRun() == ERun::Out); K.Go(); TestEqual(TEXT("nor then"), Runs(Own), 0); Back(); K.Pilot->MarginForTest.Reset();
+	// Settled once for each of them, and not again when they take turns.
+	FCrewed::Make(*M, 40.f, 80.f, 0.7f, 0.1f, 70.f); FCrewed::Make(*J, 40.f, 80.f, 0.7f, 0.1f, 50.f); auto Settled = [&](bool bOther) { Back(); if (bOther) { SlonkOrders::Give(Us, Hers); } SlonkOrders::Give(Us, Quarter); K.Wait(3.f); TestEqual(TEXT("It is that one"), K.Pilot->Helmsman()->Id, bOther ? Other : Own); return K.Pilot->GetMargin(); };
+	const float A = Settled(false), B = Settled(true); for (int32 i = 0; i < 3; ++i) { TestEqual(TEXT("The one, as it was"), Settled(false), A, 0.01f); TestEqual(TEXT("and the other"), Settled(true), B, 0.01f); } AddInfo(FString::Printf(TEXT("By %.1f, and by %.1f"), A, B)); Back();
+	// A door that has been struck is known of, whatever the captain orders after it.
+	for (const TCHAR* Then : { TEXT("helm.belay"), TEXT("dock.in"), TEXT("dock.relent") })
+	{
+		const bool bRelents = FString(Then) == TEXT("dock.relent"); FCrewed::Make(*M, 40.f, 80.f, 0.7f, 0.1f, 70.f); K.Pilot->MarginForTest = -30.f; const int32 Was = R.LatestDecision(); TestTrue(TEXT("Away"), SlonkOrders::Give(Us, Quarter) && K.Pilot->IsDashing()); To(bRelents ? 0.505 : 0.40); SlonkOrders::Give(Us, FOrder(Then)); K.Step();
+		TestTrue(*FString::Printf(TEXT("%s: it is known of, once (%d)"), Then, R.LatestDecision() - Was), R.LatestDecision() == Was + 1); TestTrue(TEXT("and the station has seen it"), K.Heard(TEXT("struck my doors"))); if (bRelents) { TestFalse(TEXT("Through them, thrusters are thrusters"), K.Pilot->IsDashing()); K.Go(); TestEqual(TEXT("and it is still once"), R.LatestDecision(), Was + 1); } Back();
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkDockPilotTwoDocksTest, "Slonk.Vessel.DockPilot.TwoDocks", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FSlonkDockPilotTwoDocksTest::RunTest(const FString&)
+{
+	using namespace SlonkDockStage; using SlonkOrders::FOrder;
+	FDockStage K(TEXT("SlonkDockPilotTwoDocks")); AStarshipPawn& Us = *K.Us; UStarshipMovementComponent& M = *Us.Movement; const FVector C = K.Station->GetActorLocation(); const double D = K.Station->SizeCm; FString Reply;
+	ASpaceStation* Two = K.World->SpawnActor<ASpaceStation>(C + FVector(0.6, -0.8, 0.0) * 8.0e7, FRotator::ZeroRotator); Two->Seed = 7; Two->SizeCm = (float)D; Two->Style = EStationStyle::Spacedock; Two->Rebuild();
+	AProceduralStarship* Haul = K.Add(EStarshipClass::Freighter, TEXT("Long Haul"), FVector(9000.0, 300.0, 0.0)); K.Wait(1.f); K.Pilot->BeginIn(*K.Station); K.Wait(1.f); const int32 Bay = K.Pilot->GetPort();
+	auto Runs = [&](const TFunctionRef<bool()>& While, float Most = 400.f) { float T = 0.f; while (T < Most && While()) { K.Step(); T += 1.f / 24.f; } return T; };
+	// Bound for the other one and not out of this: "take us in" is back.
+	K.Hud->NavTarget = Two; TestTrue(TEXT("Out"), K.Pilot->TakeOut(Reply)); Runs([&] { return K.Q(Bay).X < 0.3; }); FOrder O; TestTrue(TEXT("Take us in"), SlonkOrders::Read(Us, TEXT("Take us in"), O) && SlonkOrders::Give(Us, O)); K.Step();
+	TestTrue(TEXT("It is this one"), K.Pilot->GetDock() == K.Station && Us.AutopilotState == 0 && K.Pilot->HasHelm()); K.Go(); TestTrue(TEXT("and she lies in it again"), K.Pilot->IsMoored() && K.Pilot->GetDock() == K.Station && K.Struck == 0);
+	TestTrue(TEXT("Into dock"), SlonkOrders::Read(Us, TEXT("Into dock"), O) && O.Is(TEXT("dock.in")) && O.A > 0.0);
+	// Before this one, and by a course on her way to the other, told to dock here: here it is.
+	Us.Movement->bMoored = false; K.Pilot->Belay(); Us.SetActorLocation(C + FVector(-0.6, 0.8, 0.0) * D * 30.0); K.Step(); TestTrue(TEXT("For the other"), SlonkOrders::Give(Us, FOrder(TEXT("dock.in"), Two)) && K.Pilot->GetDock() == Two && Us.AutopilotState != 0);
+	Us.SetActorLocation(C + FVector(-0.6, 0.8, 0.0) * D * 5.0); K.Step(); TestTrue(TEXT("Dock here"), SlonkOrders::Give(Us, FOrder(TEXT("dock.in"), K.Station))); K.Step(); K.Step(); TestTrue(TEXT("It is here"), K.Pilot->GetDock() == K.Station && K.Pilot->IsBusy() && Us.AutopilotState == 0);
+	// Taken in by the helm in the open, and then sent elsewhere: round the station to it, where that is in the way, and no hand of anybody's.
+	const FVector Out = K.Station->GetActorQuat().RotateVector(SlonkDock::Bearing(Bay).Vector());
+	for (const double Way : { -1.0, 1.0 })
+	{
+		Us.SetAutopilot(0, 0.0, 0.f); K.Pilot->Belay(); K.Put(Bay, FVector(2.2, 0.0, SlonkDock::Mid)); Haul->SetActorLocation(C + Out * Way * 9.0e7); Haul->Velocity = FVector::ZeroVector; K.Step(); K.Struck = 0; TestTrue(TEXT("In"), K.Pilot->TakeIn(*K.Station, Reply)); K.Wait(1.f);
+		TestTrue(TEXT("To her instead"), SlonkOrders::Give(Us, FOrder(TEXT("course.go"), Haul))); double Least = 1.0e9; const float T = Runs([&] { Least = FMath::Min(Least, FVector::Dist(Us.GetActorLocation(), C) / D); return K.Pilot->IsBusy() || Us.AutopilotState != 0; });
+		TestTrue(*FString::Printf(TEXT("%s: there in %.0f s, and no nearer to the station's middle than %.2f of it"), Way < 0.0 ? TEXT("Behind it") : TEXT("Before it"), T, Least), FVector::Dist(Us.GetActorLocation(), Haul->GetActorLocation()) < 2.0e7 && Least > 0.98 && K.Struck == 0); TestFalse(TEXT("Nobody has taken her from the helm"), K.Heard(TEXT("She's yours")));
+	}
+	// Bound for a dock by a course, and another course is laid in: she is flown by that, and it is said, and she may be sent to the dock again.
+	Us.SetAutopilot(0, 0.0, 0.f); Us.SetActorLocation(C + FVector(-0.6, 0.8, 0.0) * 3.0e10); Haul->SetActorLocation(C + FVector(-0.6, 0.8, 0.3) * 9.0e8); K.Step(); TestTrue(TEXT("Dock"), SlonkOrders::Give(Us, FOrder(TEXT("dock.in"), K.Station)) && K.Pilot->IsBusy()); K.Step();
+	TestTrue(TEXT("A course for her"), SlonkOrders::Give(Us, FOrder(TEXT("course.lay"), Haul))); K.Step(); TestTrue(TEXT("It may be looked at in passing"), K.Pilot->IsBusy() && K.Pilot->Doing().IsEmpty()); K.Hud->NavTarget = K.Station; K.Wait(4.f); TestTrue(TEXT("For the dock still"), K.Pilot->IsBusy());
+	SlonkOrders::Give(Us, FOrder(TEXT("course.lay"), Haul)); TestTrue(TEXT("and it may be ordered again"), SlonkOrders::Why(Us, FOrder(TEXT("dock.in"), K.Station)).IsEmpty()); K.Wait(3.5f); TestTrue(TEXT("Not for the dock any more"), !K.Pilot->IsBusy() && Us.AutopilotState != 0 && K.Heard(TEXT("not into dock")));
+	// Out on impulse, and turned as soon as she is clear: as fast as she was told to go.
+	Us.SetAutopilot(0, 0.0, 0.f); M.SetThrottle(0.0); K.Hud->NavTarget = nullptr; K.Pilot->BeginIn(*K.Station); K.Wait(1.f); K.Pilot->MarginForTest = 30.f; const int32 Here = K.Pilot->GetPort(); K.Pilot->AskImpulse(0.5, Reply); Runs([&] { return K.Q(Here).X < 1.3; }); TestTrue(TEXT("On her way"), K.Pilot->IsBusy()); const FVector Aside = Us.GetActorRightVector(); Us.SteerTo(Aside, FString()); K.Step();
+	TestTrue(*FString::Printf(TEXT("Half impulse still (%.2f)"), M.Throttle), !K.Pilot->IsBusy() && FMath::IsNearlyEqual(M.Throttle, 0.5, 0.01)); M.SetThrottle(0.0); M.Velocity = FVector::ZeroVector;
+	// By hand in there, she may be told to go slower, and not faster.
+	K.Pilot->BeginIn(*K.Station); K.Wait(1.f); K.Pilot->ClearMoorings(Reply); M.SetThrottle(0.3); K.Step(); TestFalse(TEXT("Faster"), SlonkOrders::Give(Us, FOrder(TEXT("helm.faster")))); TestTrue(TEXT("Slower"), SlonkOrders::Give(Us, FOrder(TEXT("helm.slower"))) && M.Throttle < 0.25);
 	return true;
 }
 

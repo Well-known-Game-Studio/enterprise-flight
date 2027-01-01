@@ -482,7 +482,7 @@ namespace SlonkOrders
 				K.Us.BelayComeAbout(); Reply = FString::Printf(TEXT("Steady on %s."), *SayHeading(K.Us.GetActorForwardVector())); return true;
 			});
 		Add(TEXT("helm.belay"), Helm, TEXT("Belay that"), T(TEXT("Belay that")), [](const FAsk& K) { return K.Us.IsComingAbout() || K.Us.KeepsHeight() || K.Us.AutopilotState != 0 || (K.Us.DockPilot && (K.Us.DockPilot->IsBusy() || K.Us.DockPilot->IsAsked())) ? FString() : FString(TEXT("Belay what, Captain?")); },
-			[](const FAsk& K, FString& Reply) { const bool bDock = K.Us.DockHasHelm(); if (K.Us.DockPilot) { K.Us.DockPilot->Belay(); } K.Us.BelayComeAbout(); K.Us.LeaveHeight(); if (K.Us.AutopilotState != 0) { K.Us.SetAutopilot(0, 0.0, 0.f); } Reply = bDock ? TEXT("Belayed. All stop.") : TEXT("Belayed. Steady as she goes."); return true; });
+			[](const FAsk& K, FString& Reply) { const bool bDock = K.Us.DockHasHelm(); if (K.Us.DockPilot) { K.Us.DockPilot->Belay(); } if (bDock) { K.Us.Movement->SetThrottle(0.0); } K.Us.BelayComeAbout(); K.Us.LeaveHeight(); if (K.Us.AutopilotState != 0) { K.Us.SetAutopilot(0, 0.0, 0.f); } Reply = bDock ? TEXT("Belayed. All stop.") : TEXT("Belayed. Steady as she goes."); return true; });
 
 		// ---- A place that she keeps by another ship, and a height over the ground (HelmPlaces.cpp).
 		using EPlace = AStarshipPawn::EHelmPlace; using FPlace = AStarshipPawn::FHelmPlace;
@@ -571,9 +571,9 @@ namespace SlonkOrders
 		};
 		// (Held in an orbit she goes at the orbit's pace, whatever the throttle says.)
 		// (In a dock the helm goes as fast as is right there; and by hand it is the captain's to say how much.)
-		const FSay NotHeld = [](const FAsk& K) { const FString No = WhyNoHelm(K); return !No.IsEmpty() ? No : K.Us.DockHasHelm() ? FString(TEXT("This is the pace for it in here, Captain.")) : K.Us.DockPilot && K.Us.DockPilot->IsWithinDoors() ? FString(TEXT("Not inside the doors, Captain. Shall I take us out?")) : K.Us.Movement->bOrbitHold && !K.AtWarp() ? FString(TEXT("We're holding orbit, Captain. Shall I break it?")) : FString(); };
-		Add(TEXT("helm.faster"), Helm, TEXT("Faster"), T(TEXT("Faster")), NotHeld, [Speed](const FAsk& K, FString& Reply) { return Speed(K, 1.0, Reply); });
-		Add(TEXT("helm.slower"), Helm, TEXT("Slower"), T(TEXT("Slower")), NotHeld, [Speed](const FAsk& K, FString& Reply) { return Speed(K, -1.0, Reply); });
+		auto Held = [](const FAsk& K, bool bMore) { const FString No = WhyNoHelm(K); return !No.IsEmpty() ? No : K.Us.DockHasHelm() ? FString(TEXT("This is the pace for it in here, Captain.")) : bMore && K.Us.DockPilot && K.Us.DockPilot->IsWithinDoors() ? FString(TEXT("Not inside the doors, Captain. Shall I take us out?")) : K.Us.Movement->bOrbitHold && !K.AtWarp() ? FString(TEXT("We're holding orbit, Captain. Shall I break it?")) : FString(); };
+		Add(TEXT("helm.faster"), Helm, TEXT("Faster"), T(TEXT("Faster")), [Held](const FAsk& K) { return Held(K, true); }, [Speed](const FAsk& K, FString& Reply) { return Speed(K, 1.0, Reply); });
+		Add(TEXT("helm.slower"), Helm, TEXT("Slower"), T(TEXT("Slower")), [Held](const FAsk& K) { return Held(K, false); }, [Speed](const FAsk& K, FString& Reply) { return Speed(K, -1.0, Reply); });
 		const FSay Warps = [](const FAsk& K) { const FString No = WhyNoHelm(K); return !No.IsEmpty() ? No : !K.Us.WarpDrive || !K.Us.WarpDrive->bEnabled ? FString(TEXT("She has no warp drive, Captain.")) : InHarbour(K) ? FString(TEXT("Not in harbour, Captain.")) : K.Us.Movement->GetWormhole() ? FString(TEXT("Not within a wormhole's reach, Captain.")) : FString(); };
 		// (On her way out of warp she is not at warp any more, and has to be sent there again.)
 		auto ToWarp = [](const FAsk& K) { TakeHer(K); if (!K.AtWarp() || K.Us.WarpDrive->GetState() == EWarpState::Dropping) { K.Us.WarpDrive->EngageWarp(); } return K.AtWarp() && K.Us.WarpDrive->GetState() != EWarpState::Dropping; };

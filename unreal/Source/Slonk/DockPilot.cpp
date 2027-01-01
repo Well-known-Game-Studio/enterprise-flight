@@ -92,10 +92,15 @@ FString UDockPilotComponent::SayJunior(const FCrewMember& M)
 FString UDockPilotComponent::WhyNotJunior(int32 Who) const
 {
 	if (const FString No = WhyNotOut(); !No.IsEmpty() && Run != ERun::Out) { return No; }
-	if (!IsInside() || Within(*Ship(), *Ship()->Movement->Harbour, NearestPort()).X > SlonkDock::MouthX - 0.02) { return TEXT("She's past the doors already, Captain. The next time."); }
+	if (!IsInside() || (IsDashing() && bLined) || Within(*Ship(), *Ship()->Movement->Harbour, NearestPort()).X > SlonkDock::MouthX - 0.02) { return IsInside() && IsDashing() && bLined ? TEXT("She's on her way through, Captain. The next time.") : TEXT("She's past the doors already, Captain. The next time."); }
 	if (Who == INDEX_NONE) { return Junior() ? FString() : FString(TEXT("There's nobody else fit to take her, Captain.")); }
 	const FCrewMember* M = Roster() ? Roster()->Find(Who) : nullptr; if (!M) { return TEXT("There's nobody of that name aboard, Captain."); }
 	return M->Department != ECrewDepartment::Helm ? FString::Printf(TEXT("%s is no helm officer, Captain."), *M->Styled()) : !M->IsFit() ? FString::Printf(TEXT("%s isn't fit for it, Captain."), *M->Styled()) : FString();
+}
+
+bool UDockPilotComponent::Learns() const
+{
+	const FCrewMember* M = Given != INDEX_NONE && Roster() ? Roster()->Find(Given) : nullptr; const FOfficer* O = M ? Ship()->Systems->OfficerAt(EStation::Helm) : nullptr; return M && !M->bHead && !(O && O->RosterId == M->Id);
 }
 
 void UDockPilotComponent::Says(const FString& Text) const
@@ -150,19 +155,21 @@ bool UDockPilotComponent::InTheWay(FVector& Round) const
 {
 	const AStarshipPawn* S = Ship(); AStarshipHUD* H = S->PlayerHUD(); FNavObject Goal; if (!H || !Dock.IsValid() || !H->GetNavTargetInfo(Goal)) { return false; }
 	const FVector C = Dock->GetActorLocation(), P = S->GetActorLocation() - C, To = (Goal.Location - S->GetActorLocation()).GetSafeNormal(); const double D = Dock->SizeCm, T = -FVector::DotProduct(P, To);
-	if (T <= 0.0 || (P + To * T).Size() > 0.95 * D || FVector::Dist(Goal.Location, C) < 3.0 * D) { return false; }
+	if (T <= 0.0 || P.Size() > 9.0 * D || (P + To * T).Size() > D || FVector::Dist(Goal.Location, C) < 3.0 * D) { return false; }
 	// (Over the top of it: the other entrances have their lanes at the sides.)
 	const FVector Up = Dock->GetActorUpVector(), Over = (Up - To * FVector::DotProduct(Up, To)).GetSafeNormal(); if (Over.IsNearlyZero()) { return false; }
-	Round = C + Over * (1.6 * D); return true;
+	// (No nearer to the middle of it, on the way there, than one that only goes past.)
+	const FVector In = -P.GetSafeNormal(), Along = (Over - In * FVector::DotProduct(Over, In)).GetSafeNormal(); if (Along.IsNearlyZero()) { return false; }
+	const double A = FMath::Asin(FMath::Min(1.1 * D / FMath::Max(P.Size(), 1.0), 1.0)); Round = S->GetActorLocation() + (In * FMath::Cos(A) + Along * FMath::Sin(A)) * D; return true;
 }
 
 bool UDockPilotComponent::Leaves()
 {
 	AStarshipPawn* S = Ship(); const FString Name = Dock->GetDisplayName(); FNavObject Goal; AStarshipHUD* H = S->PlayerHUD(); const bool bCourse = ThenMode != 0 && H && H->GetNavTargetInfo(Goal) && Goal.Actor != S; if (!bCourse) { DropCourse(); }
-	RolledBy = Given = INDEX_NONE; if (bCourse) { Dash = 0.0; bAround = true; Says(FString::Printf(TEXT("Clear of %s, Captain. On course for %s."), *Name, *Goal.Label)); } return bCourse;
+	Rolled.Reset(); Given = INDEX_NONE; if (bCourse) { Dash = 0.0; bAround = true; Says(FString::Printf(TEXT("Clear of %s, Captain. On course for %s."), *Name, *Goal.Label)); } return bCourse;
 }
 
-FString UDockPilotComponent::SayCourse(const FString& Name) const { return FString::Printf(TEXT("Aye. Out%s, and then for %s."), IsDashing() ? TEXT("") : TEXT(" on thrusters"), *Name); }
+FString UDockPilotComponent::SayCourse(const FString& Name) const { FVector Round; return bAround ? FString::Printf(TEXT("Aye%s %s."), InTheWay(Round) ? TEXT(". Round the station, and then for") : TEXT(", making for"), *Name) : FString::Printf(TEXT("Aye. Out%s, and then for %s."), IsDashing() ? TEXT("") : TEXT(" on thrusters"), *Name); }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // What can be ordered
@@ -170,6 +177,8 @@ FString UDockPilotComponent::SayCourse(const FString& Name) const { return FStri
 ASpaceStation* UDockPilotComponent::DockFor(const AActor* Of) const
 {
 	const AStarshipPawn* S = Ship(); if (Of) { return const_cast<ASpaceStation*>(Cast<ASpaceStation>(Of)); }
+	// (In the harbour of one it is that one, wherever the course is for.)
+	if (IsInside()) { return S->Movement->Harbour.Get(); }
 	const AStarshipHUD* H = S->PlayerHUD(); ASpaceStation* To = H ? Cast<ASpaceStation>(H->NavTarget.Get()) : nullptr;
 	return To && To->GetBuiltStyle() == EStationStyle::Spacedock && To->FitsBerths(*S) ? To : NearestDock(*S, 2.5e10);
 }
@@ -180,7 +189,7 @@ FString UDockPilotComponent::WhyNotIn(const AActor* Of, bool bSaid) const
 	if (S->IsShuttle()) { return TEXT("Not in the shuttle. Bring her in by hand."); }
 	const ASpaceStation* To = Cast<ASpaceStation>(Of);
 	if (IsMoored()) { return To && To != Dock ? TEXT("We're moored here, Captain. We'd have to leave first.") : TEXT("We're in our berth, Captain."); }
-	if (Run == ERun::In && (!To || To == Dock)) { return TEXT("We're on our way in, Captain."); }
+	if (Run == ERun::In && !Strayed() && (!To || To == Dock)) { return TEXT("We're on our way in, Captain."); }
 	if (Of && (!To || To->GetBuiltStyle() != EStationStyle::Spacedock)) { return TEXT("There's no berth there that we could go into, Captain."); }
 	if (To && !To->FitsBerths(*S)) { return TEXT("She's too long for the berths there, Captain."); }
 	if (S->Movement->bLanded) { return TEXT("We're on the ground, Captain."); }
@@ -189,9 +198,11 @@ FString UDockPilotComponent::WhyNotIn(const AActor* Of, bool bSaid) const
 	if (To) { return FString(); }
 	// ("Take us in", and no word of a dock, may be toward whoever is shooting at us.)
 	if (!bSaid && S->Watch && S->Watch->IsThreatened()) { return TEXT("Into dock, Captain? Or in toward them?"); }
-	if (DockFor(nullptr)) { return FString(); }
+	if (const ASpaceStation* Its = DockFor(nullptr)) { return Its->FitsBerths(*S) ? FString() : FString(TEXT("She's too long for the berths here, Captain.")); }
 	const ASpaceStation* Far = NearestDock(*S); return Far ? FString::Printf(TEXT("There's no dock near us, Captain. The nearest is %s. Say its name, and I'll take her there."), *Far->GetDisplayName()) : FString(TEXT("There's no Spacedock to go into, Captain."));
 }
+
+bool UDockPilotComponent::Strayed() const { const AStarshipHUD* H = bByCourse ? Ship()->PlayerHUD() : nullptr; return H && H->NavTarget.Get() != Dock.Get(); }
 
 bool UDockPilotComponent::TakeIn(ASpaceStation& Station, FString& Reply)
 {
@@ -202,7 +213,7 @@ bool UDockPilotComponent::TakeIn(ASpaceStation& Station, FString& Reply)
 	if (Dist > 8.0 * Station.SizeCm)
 	{
 		AStarshipHUD* H = S->PlayerHUD(); if (!H || !H->SetNavTargetActor(&Station)) { Run = ERun::None; Reply = TEXT("It isn't on the charts, Captain."); return false; }
-		bByCourse = true; if (S->AutopilotState != 0) { S->SetAutopilot(0, 0.0, 0.f); } { TGuardValue<bool> Ours(bOurs, true); S->ToggleAutopilot(); }
+		bByCourse = true; { TGuardValue<bool> Ours(bOurs, true); S->ToggleAutopilot(); }
 		if (S->AutopilotState == 0) { Done(); Reply = TEXT("I can't lay in a course for it, Captain."); return false; }
 		Reply = FString::Printf(TEXT("Aye, making for %s. We'll go in when we get there."), *Name); return true;
 	}
@@ -222,6 +233,15 @@ bool UDockPilotComponent::TakeOut(FString& Reply, bool bJunior, int32 Who)
 {
 	AStarshipPawn* S = Ship(); ASpaceStation* At = S->Movement->Harbour.Get(); if (!At) { return false; }
 	const FCrewMember* M = bJunior ? (Who != INDEX_NONE && Roster() ? Roster()->Find(Who) : Junior()) : nullptr; if (bJunior && !M) { Reply = TEXT("There's nobody else fit to take her, Captain."); return false; }
+	// (Whoever would have her anyway is not given her for the occasion.)
+	const FCrewMember* const Now = Helmsman(); const int32 Had = Given; Given = INDEX_NONE; const bool bOwn = M && M == Helmsman(); Given = Had;
+	if (M && Run == ERun::Out && Dock == At)
+	{
+		// Under way already, it is only another hand, and where she goes then stands as it was. On how much impulse is for the new one to say something about.
+		if (M == Now) { Reply = TEXT("I have her, Captain."); return true; }
+		Given = bOwn ? INDEX_NONE : M->Id; Again = Dash; Dash = Line = Query = Asked = 0.0; bRolled = bTold = false; Since = 0.f; Reply = FString::Printf(TEXT("%s, you have the helm."), *M->Styled()); return true;
+	}
+	if (bOwn) { M = nullptr; }
 	const bool bWas = IsMoored(); Begin(ERun::Out, *At); Given = M ? M->Id : INDEX_NONE;
 	if (!M) { Reply = bWas ? TEXT("Clearing moorings. Thrusters ahead, aye.") : TEXT("Taking us out on thrusters, aye."); return true; }
 	// (Said by the officer who gives up the chair, and then by the one who has it.)
@@ -255,8 +275,8 @@ bool UDockPilotComponent::AskImpulse(double Share, FString& Reply)
 	}
 	const FCrewMember* M = Helmsman();
 	const SlonkDock::ETakes Takes = M && X < 0.5 ? SlonkDock::TakesIt(*M, Share) : SlonkDock::ETakes::Gladly;
-	// Ordered again while the question stands, it has been answered. (Not if it is more than was asked about, and too much.)
-	if (IsAsked() && M && M->Id == AskedOf && Takes != SlonkDock::ETakes::Refuses) { Asked = Share; Insist(Reply); return true; }
+	// Ordered again while the question stands, it has been answered. (Not if it is more than was asked about: that is another question.)
+	if (IsAsked() && M && M->Id == AskedOf && Share <= Asked + 0.01 && Takes != SlonkDock::ETakes::Refuses) { Asked = Share; Insist(Reply); return true; }
 	if (Takes == SlonkDock::ETakes::Gladly)
 	{
 		GoOut(Share); bInsisted = false;
@@ -285,17 +305,17 @@ void UDockPilotComponent::Insist(FString& Reply)
 
 void UDockPilotComponent::Relent(FString& Reply)
 {
-	const bool bWas = IsAsked(); Query = Asked = 0.0;
+	const bool bWas = IsAsked(); Query = Asked = Later = Again = 0.0;
 	if (!IsInside() && Run != ERun::In) { Reply = TEXT("We're out of the dock, Captain."); return; }
 	// Said of its own accord, it is how she is flown in there.
 	if (Run == ERun::In) { Reply = TEXT("Thrusters, aye. That's how I'm bringing her in."); return; }
 	if (IsDashing())
 	{
-		if (bLined || Local(Port).X > SlonkDock::MouthX - 0.02) { Reply = TEXT("She's in the doors, Captain! Too late for that."); return; }
-		Dash = 0.0; bRolled = false; Reply = TEXT("Thrusters, aye."); return;
+		if (const double X = Local(Port).X; X < 0.5 && (bLined || X > SlonkDock::MouthX - 0.02)) { Reply = TEXT("She's in the doors, Captain! Too late for that."); return; }
+		Note(); Dash = Line = 0.0; bRolled = false; Reply = TEXT("Thrusters, aye."); return;
 	}
 	if (UCrewRosterSubsystem* R = bWas ? Roster() : nullptr) { if (const FCrewMember* M = Helmsman(); M && M->Id == AskedOf) { R->NoteHeeded(M->Id); } }
-	Later = 0.0; if (Run != ERun::Out) { FString Its; TakeOut(Its); }
+	if (Run != ERun::Out) { FString Its; TakeOut(Its); }
 	Reply = bWas ? TEXT("Thrusters, aye. Thank you, Captain.") : TEXT("On thrusters, aye.");
 }
 
@@ -303,7 +323,7 @@ void UDockPilotComponent::GoOut(double Share)
 {
 	AStarshipPawn* S = Ship(); ASpaceStation* At = S->Movement->Harbour.Get(); if (!At) { return; }
 	if (Run != ERun::Out) { const int32 Who = Given; Begin(ERun::Out, *At); Given = Who; }
-	Dash = Share; bRolled = false;
+	Dash = Share; Again = 0.0; bRolled = false; if (Local(Port).X >= 0.5) { Line = 0.0; }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -311,9 +331,9 @@ void UDockPilotComponent::GoOut(double Share)
 
 void UDockPilotComponent::Begin(ERun Which, ASpaceStation& Station)
 {
-	AStarshipPawn* S = Ship(); S->BelayComeAbout(); S->LeaveHeight(); S->SetOrbitHold(false); S->Movement->EndScriptedFlight();
-	if (S->AutopilotState != 0 && !bByCourse) { S->SetAutopilot(0, 0.0, 0.f); }
-	Dock = &Station; Run = Which; Since = 0.f; Still = 0.f; Waited = 0.f; bByCourse = bAsked = bLined = bPast = bTold = bInsisted = bRolled = bFree = bTurnsRound = bAround = false; Dash = Asked = Query = Later = Off = 0.0; Given = INDEX_NONE; Away = Line = 0.0; Greeting = -1.f; WasAt.Reset(); DropCourse();
+	AStarshipPawn* S = Ship(); Note(); S->BelayComeAbout(); S->LeaveHeight(); S->SetOrbitHold(false); S->Movement->EndScriptedFlight();
+	if (S->AutopilotState != 0) { S->SetAutopilot(0, 0.0, 0.f); }
+	Dock = &Station; Run = Which; Since = 0.f; Still = 0.f; Waited = 0.f; bByCourse = bAsked = bLined = bPast = bTold = bInsisted = bRolled = bFree = bTurnsRound = bAround = bNoted = false; Dash = Asked = Query = Later = Again = Off = 0.0; Strays = 0.f; Given = INDEX_NONE; Away = Line = 0.0; Greeting = -1.f; WasAt.Reset(); DropCourse();
 	Way = S->Movement->Velocity; S->Movement->SetThrottle(0.0); Set = 0.0;
 	if (Which == ERun::Out) { Port = NearestPort(); Let(); } else { Port = NearestPort(); }
 }
@@ -332,14 +352,15 @@ void UDockPilotComponent::Moor(const FString& Say)
 
 void UDockPilotComponent::Done()
 {
-	AStarshipPawn* S = Ship(); Run = ERun::None; Given = INDEX_NONE; Query = Dash = Later = Away = 0.0; Way = FVector::ZeroVector; S->Movement->HarbourLeave = 0.0; bByCourse = bAround = bTurnsRound = false;
+	AStarshipPawn* S = Ship(); Run = ERun::None; Given = INDEX_NONE; Query = Dash = Later = Again = Away = 0.0; Strays = 0.f; Way = FVector::ZeroVector; S->Movement->HarbourLeave = 0.0; bByCourse = bAround = bTurnsRound = false;
 }
 
 void UDockPilotComponent::Belay()
 {
 	Query = Asked = 0.0; DropCourse(); if (Run == ERun::None) { return; }
 	// (What way she has on her is taken off: she is among walls, or close to them.)
-	AStarshipPawn* S = Ship(); const bool bHad = HasHelm(); Done(); if (bHad) { S->Movement->SetSteeringInput(0.f, 0.f, 0.f); S->Movement->SetThrusterInput(FVector::ZeroVector); S->Movement->SetThrottle(0.0); }
+	// (Not when she is past all that, and on her way as fast as she was told to go: then that is how fast she goes.)
+	Note(); AStarshipPawn* S = Ship(); const bool bHad = HasHelm(); const double Goes = Away > 0.0 ? Dash : 0.0; Done(); if (bHad) { S->Movement->SetSteeringInput(0.f, 0.f, 0.f); S->Movement->SetThrusterInput(FVector::ZeroVector); S->Movement->SetThrottle(Goes); }
 	UE_LOG(LogTemp, Log, TEXT("Dock pilot: belayed"));
 }
 
@@ -352,8 +373,10 @@ bool UDockPilotComponent::HoldsCourse(int32 Mode, double StandoffKm, float Secon
 	// Out of the harbour first, by thrusters: a course from within it goes through the walls.
 	// (On her way to a dock, and now for somewhere else: then it is not for the dock any more.)
 	if (Mode != 0 && bByCourse && !bOurs) { Done(); }
-	if (Mode == 0 || bByCourse || !IsInside() || Ship()->IsShuttle()) { return false; }
-	if (Run != ERun::Out) { FString Its; if (!TakeOut(Its)) { return false; } }
+	if (Mode == 0 || bByCourse || Ship()->IsShuttle() || (!IsInside() && !HasHelm())) { return false; }
+	// (In the open before the doors, and she is the helm's: round the station, if that lies in the way, and then on.)
+	if (!IsInside()) { Note(); Run = ERun::Out; bAround = true; bTurnsRound = false; Given = INDEX_NONE; Query = Asked = Dash = Later = Again = Away = 0.0; }
+	else if (Run != ERun::Out) { FString Its; if (!TakeOut(Its)) { return false; } }
 	const AStarshipHUD* H = Ship()->PlayerHUD(); ThenFor = H ? H->NavTarget.Get() : nullptr; ThenMode = Mode; ThenKm = StandoffKm; ThenSeconds = Seconds; return true;
 }
 
@@ -372,7 +395,7 @@ FString UDockPilotComponent::Doing() const
 {
 	if (IsMoored()) { return TEXT("MOORED"); }
 	if (IsAsked()) { return TEXT("AWAITING YOUR WORD"); }
-	if (Run == ERun::In) { return bByCourse ? TEXT("MAKING FOR THE DOCK") : TEXT("DOCKING"); }
+	if (Run == ERun::In) { return Strayed() ? TEXT("") : bByCourse ? TEXT("MAKING FOR THE DOCK") : TEXT("DOCKING"); }
 	return Run == ERun::Out ? (IsDashing() ? TEXT("OUT ON IMPULSE") : TEXT("LEAVING DOCK")) : FString();
 }
 
@@ -424,7 +447,7 @@ void UDockPilotComponent::Fly(float DeltaTime)
 	if (M->bMoored) { TickMoored(DeltaTime); return; }
 	if (Run == ERun::None)
 	{
-		M->HarbourLeave = 0.0; if (!M->Harbour.IsValid()) { RolledBy = INDEX_NONE; } if (!S->IsPlayerControlled()) { Still = 0.f; return; }
+		M->HarbourLeave = 0.0; if (!M->Harbour.IsValid()) { Rolled.Reset(); } if (!S->IsPlayerControlled()) { Still = 0.f; return; }
 		// Brought alongside by hand and let lie, she is made fast.
 		ASpaceStation* At = M->Harbour.Get(); int32 Its = 0; FVector To; bool bThere = false; const int32 Bay = At && !S->IsShuttle() && S->IsPlayerControlled() ? At->DockingGuidance(S, Its, To, bThere) : 0;
 		if (Bay <= 0 || !bThere) { bFree = bFree && Bay > 0 && (Dock != At || (Local(Port) - SlonkDock::Berth(Side)).Size() < 0.02); Still = 0.f; return; }
@@ -438,15 +461,20 @@ void UDockPilotComponent::Fly(float DeltaTime)
 	Since += DeltaTime;
 	if (bByCourse)
 	{
-		if (S->AutopilotState != 0) { Stand = S->GetAutopilotStandoff(); return; }
+		if (S->AutopilotState != 0)
+		{
+			// (Another course has been laid in, and she is flown by that one. It may only have been looked at in passing.)
+			Strays = Strayed() ? Strays + DeltaTime : 0.f; if (Strays > 3.f) { const AActor* To = S->PlayerHUD()->NavTarget.Get(); Done(); if (To) { Says(FString::Printf(TEXT("We're for %s now, Captain, and not into dock."), *SlonkOrders::Named(*S, To))); } return; }
+			if (Strays <= 0.f) { Stand = S->GetAutopilotStandoff(); } return;
+		}
 		// (The leg is over. Somebody has called it off, or it was as near as one at warp goes, and there is another to fly; or there she is, and goes on in.)
 		const double Dist = FVector::Dist(Dock->GetActorLocation(), S->GetActorLocation()); const bool bArrived = Dist - Stand <= FMath::Max(2.0e5, Stand * 0.011);
 		if (!bArrived && Dist > 2.0 * Dock->SizeCm) { Done(); return; }
-		if (Dist > 9.0 * Dock->SizeCm) { { TGuardValue<bool> Ours(bOurs, true); S->ToggleAutopilot(); } if (S->AutopilotState == 0 || S->GetAutopilotStandoff() >= Stand) { Done(); } return; }
+		if (Dist > 9.0 * Dock->SizeCm) { if (Strayed()) { Done(); return; } { TGuardValue<bool> Ours(bOurs, true); S->ToggleAutopilot(); } if (S->AutopilotState == 0 || S->GetAutopilotStandoff() >= Stand) { Done(); } return; }
 		bByCourse = false; Since = 0.f; Way = M->Velocity; M->SetThrottle(0.0); Set = 0.0; Port = NearestPort(); Says(FString::Printf(TEXT("%s ahead, Captain. Taking us in."), *Dock->GetDisplayName()));
 	}
 	// (Carried off somewhere by no hand of ours: further in one frame than any way that she has on her could take her.)
-	const FVector Lies = S->GetActorLocation() - Dock->GetActorLocation(); const bool bCarried = WasAt.IsSet() && FVector::Dist(Lies, *WasAt) > 2.0 * Dock->SizeCm + 4.0 * FMath::Max(Way.Size(), M->GetSpeed()) * Took; WasAt = Lies; if (bCarried) { Belay(); return; }
+	const FVector Lies = S->GetActorLocation() - Dock->GetActorLocation(); const bool bCarried = WasAt.IsSet() && FVector::Dist(Lies, *WasAt) > 2.0 * Dock->SizeCm + 4.0 * FMath::Max(Way.Size(), M->GetSpeed()) * Took; WasAt = Lies; if (bCarried) { Belay(); M->SetThrottle(0.0); return; }
 	// (The throttle is where we left it, or somebody has had a hand on it. So has who began a course, a turn or an orbit: those give us up themselves.)
 	if (!FMath::IsNearlyEqual(M->Throttle, Set, 1.0e-4)) { const double Theirs = M->Throttle; HandTakes(); M->SetThrottle(Theirs); return; }
 	if (S->AutopilotState != 0 || M->bOrbitHold || M->bLanded || M->IsGliding() || M->IsCruising() || (S->WarpDrive && S->WarpDrive->IsWarpEngaged())) { Belay(); return; }
@@ -525,9 +553,12 @@ void UDockPilotComponent::FlyOut(float DeltaTime)
 	AStarshipPawn* S = Ship(); UCrewRosterSubsystem* R = Roster(); const double D = Dock->SizeCm; const FVector Here = S->GetActorLocation(), Q = Local(Port), Out = Outward();
 	if (bAround)
 	{
-		// Her course is through the station: round it, till it is not.
-		FVector To = Here + Out * D; if (!InTheWay(To) && !IsInside()) { TakeUpCourse(); return; }
-		const FVector Goes = (To - Here).GetSafeNormal(); Steer(Goes, 18.0); Push(Goes * (FVector::DotProduct(S->GetActorForwardVector(), Goes) > 0.7 ? InOpen : 1.0e4), OpenEase, DeltaTime); return;
+		// Her course is through the station: round it, till it is not. (And so near it she is not given to the autopilot with her nose somewhere else: that turns her with way on her.)
+		FVector To = Here + Out * D; const bool bRound = InTheWay(To) || IsInside(); AStarshipHUD* H = S->PlayerHUD(); FNavObject Goal;
+		if (ThenMode == 0 || !H || !H->GetNavTargetInfo(Goal)) { TakeUpCourse(); return; } if (!bRound) { To = Goal.Location; }
+		const FVector Goes = (To - Here).GetSafeNormal(); const double Bow = FVector::DotProduct(S->GetActorForwardVector(), Goes), Has = Way.Size(); if (!bRound && (Bow > 0.94 || FVector::Dist(Here, Dock->GetActorLocation()) > 9.0 * D)) { TakeUpCourse(); return; }
+		// (What way she has on her toward the walls is taken off her harder than she gathers it.)
+		Steer(Goes, 18.0); Push(Goes * (Bow > 0.7 ? InOpen : 1.0e4), FVector::DotProduct(Way, Goes) < 0.9 * Has ? FMath::Max(5.0e4, Has) : OpenEase, DeltaTime); return;
 	}
 	if (Away > 0.0)
 	{
@@ -536,7 +567,7 @@ void UDockPilotComponent::FlyOut(float DeltaTime)
 		S->Movement->HarbourLeave = 0.0; S->Movement->SetThrottle(FMath::Lerp(From, Dash, FMath::Min((Away - DeltaTime) / 4.0, 1.0))); Set = S->Movement->Throttle; Steer(Out, 10.0);
 		if (Away > 4.0) { Done(); } return;
 	}
-	if (Given != INDEX_NONE && !bTold && Since > 1.5f) { bTold = true; const FCrewMember* M = Helmsman(); Says(M && M->Trust > 0.25f ? TEXT("Me, Captain? Aye! Thrusters ahead.") : TEXT("Aye, Captain. Thrusters ahead.")); }
+	if ((Given != INDEX_NONE || Again > 0.0) && !bTold && Since > 1.5f) { bTold = true; const FCrewMember* M = Helmsman(); if (Again > 0.0) { const double Share = Again; Again = 0.0; FString Its; AskImpulse(Share, Its); Says(Its); } else { Says(M && M->Trust > 0.25f && Learns() ? TEXT("Me, Captain? Aye! Thrusters ahead.") : TEXT("Aye, Captain. Thrusters ahead.")); } }
 	if (!bAsked && Since > 3.f) { bAsked = true; if (Q.X < 0.45) { Control(TEXT("Enterprise, you're cleared to depart. The doors are opening.")); } }
 	// (What was ordered in the doorway. The doors have been gone through on thrusters, and nobody has anything to say about it.)
 	if (Later > 0.0 && Dash <= 0.0 && Q.X >= 0.5) { Dash = Later; Later = 0.0; Line = 0.0; bRolled = false; bLined = true; }
@@ -564,8 +595,8 @@ void UDockPilotComponent::FlyOut(float DeltaTime)
 	if (Given != INDEX_NONE && !bRolled && R && Q.X < 0.5) { bRolled = true; const FCrewCheck Is = R->Check(ECrewSkill::Helm, 28.f, { Given }); Margin = Is.Margin; Off = Margin >= 15.f ? 0.0 : FMath::Lerp(0.0025, 0.008, FMath::Clamp((15.0 - Margin) / 30.0, 0.0, 1.0)) * (Given % 2 ? 1.0 : -1.0); }
 	const double Y = Off * (FMath::SmoothStep(0.33, 0.42, Q.X) - FMath::SmoothStep(0.44, 0.7, Q.X)) ; const double Aside = FMath::Clamp((Y - Q.Y) * D * 0.5, -1.5e3, 1.5e3), Lift = FMath::Clamp((Mid - Q.Z) * D * 0.5, -1.5e3, 1.5e3);
 	const FVector Across = Dock->GetActorQuat().RotateVector(SlonkDock::Bearing(Port).RotateVector(FVector::YAxisVector)); const double On = FMath::Min(Steadily, S->Movement->ThrusterMaxSpeed * 0.9);
-	Steer((Out + Across * (Aside / On)).GetSafeNormal(), 10.0); Push(Out * On + Across * Aside + Dock->GetActorUpVector() * Lift, Ease * 1.3, DeltaTime);
-	if (!bPast && Q.X > 0.47) { bPast = true; if (Given != INDEX_NONE) { Says(Off == 0.0 ? TEXT("Clear of the doors, Captain. Thank you.") : TEXT("Clear of the doors. Sorry about the wobble, Captain.")); if (R) { R->NoteTookHerOut(Given, Off == 0.0); } } }
+	Steer((Out + Across * (Aside / On)).GetSafeNormal(), 10.0); Push(Out * On + Across * Aside + Dock->GetActorUpVector() * Lift, Way.Size() > On * 1.2 ? 5.0e4 : Ease * 1.3, DeltaTime);
+	if (!bPast && Q.X > 0.47) { bPast = true; if (Given != INDEX_NONE) { Says(Off == 0.0 ? TEXT("Clear of the doors, Captain. Thank you.") : TEXT("Clear of the doors. Sorry about the wobble, Captain.")); if (R && Learns()) { R->NoteTookHerOut(Given, Off == 0.0); } } }
 	if (Q.X > Clear)
 	{
 		// (Somebody who was given her for it gives her back.)
@@ -576,19 +607,29 @@ void UDockPilotComponent::FlyOut(float DeltaTime)
 
 void UDockPilotComponent::Settle(double From)
 {
-	AStarshipPawn* S = Ship(); UCrewRosterSubsystem* R = Roster(); const FCrewMember* M = Helmsman(); bRolled = true; bPast = false; Margin = 40.f;
+	AStarshipPawn* S = Ship(); UCrewRosterSubsystem* R = Roster(); const FCrewMember* M = Helmsman(); bRolled = true; bPast = bNoted = false; Margin = 40.f;
 	// (Called off and ordered again, it is the same hand on the same doors: only more is asked of it, or less.)
-	if (M && M->Id == RolledBy) { Margin = RolledMargin + SlonkDock::DoorDifficulty(RolledAt) - SlonkDock::DoorDifficulty(Dash); }
-	else if (R && M) { const FCrewCheck Is = R->Check(ECrewSkill::Helm, SlonkDock::DoorDifficulty(Dash), { M->Id }, (R->Cohesion() - 0.5f) * 12.f); Margin = RolledMargin = Is.Margin; RolledBy = M->Id; RolledAt = Dash; UE_LOG(LogTemp, Log, TEXT("Through the doors on %.2f impulse: %s"), Dash, *Is.Summary); }
+	if (const TPair<double, float>* Was = M ? Rolled.Find(M->Id) : nullptr) { Margin = Was->Value + SlonkDock::DoorDifficulty(Was->Key) - SlonkDock::DoorDifficulty(Dash); }
+	else if (R && M) { const FCrewCheck Is = R->Check(ECrewSkill::Helm, SlonkDock::DoorDifficulty(Dash), { M->Id }, (R->Cohesion() - 0.5f) * 12.f); Margin = Is.Margin; Rolled.Add(M->Id, TPair<double, float>(Dash, Margin)); UE_LOG(LogTemp, Log, TEXT("Through the doors on %.2f impulse: %s"), Dash, *Is.Summary); }
 	if (MarginForTest.IsSet()) { Margin = MarginForTest.GetValue(); }
 	// (On the side that she comes from: so far off the middle that no more room is left beside her than that.)
 	Line = FMath::Max(SlonkDock::MouthHalf * Dock->SizeCm - S->ShipWidthMeters * 50.0 - SlonkDock::RoomOf(Margin) * 100.0, 0.0) / Dock->SizeCm * (From < 0.0 ? -1.0 : 1.0);
 }
 
+void UDockPilotComponent::Note()
+{
+	// Once, and whatever becomes of her after it: she has been through the doors by then, or has struck one.
+	if (Dash <= 0.0 || !bRolled || !bPast || bNoted || !Dock.IsValid()) { return; }
+	bNoted = true; const EDoorRun Is = SlonkDock::RunOf(Margin); const FCrewMember* M = Helmsman(); UCrewRosterSubsystem* R = Roster();
+	Control(Is == EDoorRun::Scraped ? TEXT("Enterprise, you have struck my doors! That's going to Starfleet Command.") : TEXT("Enterprise, that was impulse inside my doors! It goes in the log, Captain."), SlonkPilot::Warn);
+	if (!R) { return; }
+	FDoorRun Its; Its.Share = (float)Dash; Its.Result = Is; Its.bInsisted = bInsisted; Its.Helm = M ? M->Id : INDEX_NONE; R->NoteDoorRun(Its); if (Learns()) { R->NoteTookHerOut(Given, Is == EDoorRun::Clean); }
+}
+
 void UDockPilotComponent::FlyDash(const FVector& Q, float DeltaTime)
 {
 	using namespace SlonkPilot;
-	AStarshipPawn* S = Ship(); UCrewRosterSubsystem* R = Roster(); const double D = Dock->SizeCm; const FCrewMember* M = Helmsman(); const FVector Out = Outward();
+	AStarshipPawn* S = Ship(); const double D = Dock->SizeCm; const FVector Out = Outward();
 	const FVector Across = Dock->GetActorQuat().RotateVector(SlonkDock::Bearing(Port).RotateVector(FVector::YAxisVector)); const bool bDoors = Q.X < 0.5;
 	if (!bRolled && bDoors) { Settle(Q.Y); Line = Q.Y; }
 	// Straight through, on the line that she came about on; and back to the middle of the lane when she is past them.
@@ -601,17 +642,15 @@ void UDockPilotComponent::FlyDash(const FVector& Q, float DeltaTime)
 		bPast = true; S->AddCameraShake(Is == EDoorRun::Scraped ? 1.f : Is == EDoorRun::Close ? 0.35f : 0.12f);
 		if (bRolled && Is == EDoorRun::Scraped) { S->Graze(1.5f + 3.f * (float)Dash); }
 	}
+	if (bRolled && !bNoted && Q.X > 0.52)
+	{
+		Says(Is == EDoorRun::Clean ? TEXT("Clear of the doors, Captain. Right down the middle.") : Is == EDoorRun::Close ? TEXT("Clear of the doors. That was nearer than I meant it to be, Captain.") : TEXT("I touched the door, Captain. I'm sorry. We're clear."));
+		Note();
+	}
 	if (Q.X > Clear)
 	{
-		if (bRolled)
-		{
-			Says(Is == EDoorRun::Clean ? TEXT("Clear of the doors, Captain. Right down the middle.") : Is == EDoorRun::Close ? TEXT("Clear of the doors. That was nearer than I meant it to be, Captain.") : TEXT("I touched the door, Captain. I'm sorry. We're clear."));
-			Control(Is == EDoorRun::Scraped ? TEXT("Enterprise, you have struck my doors! That's going to Starfleet Command.") : TEXT("Enterprise, that was impulse inside my doors! It goes in the log, Captain."), Warn);
-			if (R && Given != INDEX_NONE) { R->NoteTookHerOut(Given, Is == EDoorRun::Clean); }
-			if (R) { FDoorRun Its; Its.Share = (float)Dash; Its.Result = Is; Its.bInsisted = bInsisted; Its.Helm = M ? M->Id : INDEX_NONE; R->NoteDoorRun(Its); }
-		}
-		else { Says(TEXT("Clear of the dock, Captain.")); }
 		if (Leaves()) { return; }
+		if (!bNoted) { Says(TEXT("Clear of the dock, Captain.")); }
 		if (Later > 0.0) { Dash = Later; Later = 0.0; } Away = DeltaTime;
 	}
 }

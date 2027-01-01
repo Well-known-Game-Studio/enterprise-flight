@@ -144,20 +144,26 @@ the station's own frame, by the measures of the doors and the cradles in `Spaced
 - **Out on impulse**: as the doors open she goes for them from the apron. How near she passes to the door is settled as
   she begins, by one check of the helm officer's skill: nearly the middle, close, or a scrape, which costs some hull. That check is
   made once for each officer and each stay: belaying the order and giving it again changes nothing. Ordered when her bow is
-  already between the doors, impulse waits till she is through them.
+  already between the doors, impulse waits till she is through them. The station and the crew have seen it from the moment she is
+  in the doors, whatever is ordered after that.
+- **Another hand**: she can be given to a junior officer before she leaves, or on her way until she is lined up with the doors. The
+  course she was to take up stands. An order for impulse does too, but the new officer was not asked about it, and is.
 
 The officer may ask before an order to use impulse in there. The question stands beside the ship as a list of two, and is answered
-by a click, by "you heard the order" or "do it", by "thrusters, then", or by giving the order again. Left alone for twenty
+by a click, by "you heard the order" or "do it", by "thrusters, then", or by giving the order again. "That's an order" behind
+another order belongs to that one, and answers nothing. Left alone for twenty
 seconds it is dropped, and she goes on with what she was about. "Do it" means something only while a question stands. More impulse
 than was asked about is a new question.
 
 "Ahead" and "slow ahead" are on thrusters in there; more has to be said. "Belay that" stops her where she is.
 
-"Take us in" means the dock that is the target, or else one within 250,000 km. With an enemy near and no dock spoken of, the helm
+"Take us in" means the dock whose harbour she is in, or the one that is the target, or else one within 250,000 km. With an enemy near and no dock spoken of, the helm
 asks what is meant.
 
 Moored, she does not move, and the helm says so when a hand is on the stick or the throttle, or warp is ordered. A course given in a
-dock takes her out first. It is taken up when she is clear, and if the station lies in the way she goes round it.
+dock takes her out first. It is taken up when she is clear, and if the station lies in the way she goes round it. Near the station
+she is not given to the autopilot until her nose is on the course, because the autopilot turns her with way on. Another course laid
+in while she is bound for a dock is the one she is flown by after three seconds, and then she does not dock.
 
 Still to come: manoeuvres in a fight ("evasive", "put that moon between us").
 

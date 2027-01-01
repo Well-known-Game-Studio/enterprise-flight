@@ -5883,8 +5883,9 @@ bool AStarshipPawn::GoOutside(APersonPawn* Person)
 		if (!CanStepOutside(Why)) { ScreenMessage(FString::Printf(TEXT("Airlock: %s"), *Why), FColor::Orange); return; }
 		SetInteriorRoom(EShipRoom::Count); // the hatch trace must not meet a wall
 		if (DockPilot) { DockPilot->Belay(); }
-		if (HelmPlace.Kind != EHelmPlace::None && Movement) { Movement->SetThrottle(0.0); }
-		BelayComeAbout(); LeaveHeight(); // (nor she be off after somebody with one of us on the hull)
+		if ((HelmPlace.Kind != EHelmPlace::None || AutopilotState != 0) && Movement) { Movement->SetThrottle(0.0); }
+		if (AutopilotState != 0) { SetAutopilot(0, 0.0, 0.f); }
+		BelayComeAbout(); LeaveHeight(); // (nor she be off after somebody, or to somewhere, with one of us on the hull)
 		const FTransform Airlock = GetAirlockTransform();
 		Who->BeginEVA(this, Airlock, PersonStartsOnHull() ? this : nullptr);
 		if (AStarshipHUD* H = PlayerHUD()) { H->SetNavTargetActor(this); }

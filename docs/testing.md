@@ -485,7 +485,8 @@ It does not when it is run by a script (`-SlonkScript=`) or shows a seed (`-Slon
 `-SlonkYard=`), for these put things before the ship where the level has her; nor in a level played from the editor's camera.
 `-SlonkStart=dock` and `-SlonkStart=open` say it outright. `Slonk.Vessel.DockPilot.*` fly her in and out of every bay of a
 small and a large Spacedock, against the walls themselves, from twelve places about it, and through eighteen meetings with the
-bay's own ship; `TurnsBack` calls her in again from ten places on her way out, and `SecondThoughts` belays and changes every order; `Gauge` holds the measures in `Spacedock.h` to the walls, and `Lens` the camera. What the officers and the crew make of it is in `Officers`, `SameHand` and `Odds`, and in
+bay's own ship; `TurnsBack` calls her in again from ten places on her way out, and `SecondThoughts` belays and changes every order; `Gauge` holds the measures in `Spacedock.h` to the walls, and `Lens` the camera. What the officers and the crew make of it is in `Officers`, `SameHand`,
+`AnotherHand` and `Odds`, `TwoDocks` sends her from one dock to another and elsewhere, and there is
 `Slonk.Crew.DoorRuns`.
 
 **Lightning close by.** In a storm over the camera (a thunderstorm's, an ash plume's, an ion storm's, now and then a dust

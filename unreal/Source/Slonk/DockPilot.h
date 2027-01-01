@@ -150,8 +150,18 @@ private:
 	double Later = 0.0;
 	/** Who was asked about it. */
 	int32 AskedOf = INDEX_NONE;
-	/** How it comes off, for the same officer and the same order: that is settled once, till she has left. */
-	int32 RolledBy = INDEX_NONE; double RolledAt = 0.0; float RolledMargin = 0.f;
+	/** How it comes off, for each officer that it was settled for, and on how much impulse: that is settled once, till she has left. */
+	TMap<int32, TPair<double, float>> Rolled;
+	/** Impulse that was ordered of whoever had the helm before: who is given her is asked about it. */
+	double Again = 0.0;
+	/** How long the course has been for somewhere else than the dock that she is bound for. */
+	float Strays = 0.f;
+	bool Strayed() const;
+	/** The run through the doors is known of, to the station and to the crew. */
+	bool bNoted = false;
+	void Note();
+	/** Whoever was given her is new to it: not one whose own work it is. */
+	bool Learns() const;
 	/** In the doorway with her nose the wrong way: out of it first, and round. Clear, and on her way round the station. The autopilot is set by ourselves. */
 	bool bTurnsRound = false, bAround = false, bOurs = false;
 	/** Where she lay from the middle of the station in the last frame: who is carried off by the console or the Home key is not flown on from there. */
