@@ -45,6 +45,8 @@ the autopilot takes her there first.
 
 Start the game with `-SlonkStart=open` to begin in open space instead.
 
+![Moored with the orders open; the helm asks about impulse; out through the doors; and in again](media/spacedock_orders.jpg)
+
 ## Getting somewhere
 
 L steps through what there is to steer for and I filters the list by kind; M opens the star chart, where a click picks a target. P hands the ship to the autopilot: a warp leg when the target is far, an impulse approach when it is near. O holds an orbit round the target at the height the ship has.
