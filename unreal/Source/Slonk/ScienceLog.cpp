@@ -81,9 +81,10 @@ int32 UScienceLogSubsystem::Add(FScanRecord& Record)
 {
 	if (FScanRecord* Old = Records.FindByPredicate([&Record](const FScanRecord& R) { return R.Key == Record.Key; }))
 	{
-		// Keep the original discovery and score, but refresh ship condition on a rescan.
-		if (Old->Kind == Record.Kind && (Record.Kind == EScanKind::Ship || Record.Kind == EScanKind::Hostile)
-			&& Old->Facts != Record.Facts)
+		// Keep the original discovery and score, but refresh ship condition on a rescan. (Of a find, what an open look has to add to a
+		// quiet one; and not the other way about.)
+		if (Old->Kind == Record.Kind && Old->Facts != Record.Facts && (Record.Kind == EScanKind::Ship || Record.Kind == EScanKind::Hostile
+			|| (Record.Kind == EScanKind::Find && Record.Facts.Num() >= Old->Facts.Num())))
 		{
 			Old->Facts = Record.Facts;
 			Save();
@@ -93,7 +94,7 @@ int32 UScienceLogSubsystem::Add(FScanRecord& Record)
 		return 0;
 	}
 	if (Record.Kind != EScanKind::Find) { Record.Points = BasePoints(Record.Kind); }
-	const bool bFirstOfKind = !Records.ContainsByPredicate([&Record](const FScanRecord& R) { return R.Kind == Record.Kind && R.Label != SurveyLabel; });
+	const bool bFirstOfKind = !Records.ContainsByPredicate([&Record](const FScanRecord& R) { return R.Kind == Record.Kind && R.Label != SurveyLabel && !R.Key.StartsWith(TEXT("reading/")); });   // (what was done about one is no scan of it)
 	if (bFirstOfKind)
 	{
 		Record.Bonus += FirstOfKindBonus;

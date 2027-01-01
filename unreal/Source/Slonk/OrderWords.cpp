@@ -451,8 +451,8 @@ namespace SlonkOrders
 			const TArray<FOrder>* Sofar = nullptr;
 			/** Somebody or something that was named, and is not to be found. */
 			FString Unknown;
-			/** What is being tried is for the helm; it is to follow somebody; and what we do not know in it is not taken for a name ("stay on course"). */
-			bool bHelm = false, bFollows = false, bQuiet = false, bHides = false, bShips = false, bTunes = false;
+			/** What is being tried is for the helm; it is to follow somebody; and what we do not know in it is not taken for a name ("stay on course"); and something is to be let be. */
+			bool bHelm = false, bFollows = false, bQuiet = false, bHides = false, bShips = false, bTunes = false, bLets = false;
 			struct FCalled { FString Its; AActor* A; double Off; };
 			TArray<FCalled> Names; bool bNamed = false;
 
@@ -539,8 +539,9 @@ namespace SlonkOrders
 				return A;
 			}
 			/** "Her": whoever was spoken of just before, the one we are locked on, the one we speak to, the one we steer for; or the only
-			 *  ship that is anywhere near. With bShip a ship it must be, and not the world that the course is for. */
-			AActor* Her(bool bShip = false, bool bReach = false) const
+			 *  ship that is anywhere near. With bShip a ship it must be, and not the world that the course is for. With bThing it was "it" that was
+			 *  said, or nothing: that may be something which is on no chart, and "her" is not. */
+			AActor* Her(bool bShip = false, bool bReach = false, bool bThing = false) const
 			{
 				auto Fits = [this, bShip](const AActor* A) { return A && A != &Us && (!bShip || A->IsA<ASpaceVessel>()); };   // (whoever is outside has the course laid for the ship)
 				// (And for the sensors, whatever we are locked on; and of those who are about, one that they can make something of: our own ship, from the shuttle, only if there is nobody else.)
@@ -552,8 +553,8 @@ namespace SlonkOrders
 				if (AActor* By = bHelm && Us.GetPlace().Kind != AStarshipPawn::EHelmPlace::None && Us.GetPlace().Kind != AStarshipPawn::EHelmPlace::Screen ? Us.GetNoseOn() : nullptr; By && !(bFollows && Us.GetPlace().Kind == AStarshipPawn::EHelmPlace::Behind && Us.Weapons && Us.Weapons->LockedTarget && Us.Weapons->LockedTarget != By)) { return By; }
 				if (Us.Weapons && (Fits(Us.Weapons->LockedTarget) || (bReach && Us.Weapons->LockedTarget))) { return Us.Weapons->LockedTarget; }
 				if (!Hud) { return nullptr; }
-				// (What was listed a moment ago is what everybody is thinking of.)
-				if (AActor* New = bShip || !Us.Readings ? nullptr : Us.Readings->JustFound()) { return New; }
+				// (What was found a moment ago is what everybody is thinking of.)
+				if (AActor* New = bThing && Us.Readings ? Us.Readings->OnMind() : nullptr) { return New; }
 				if (Fits(Hud->OnChannel.Get())) { return Hud->OnChannel.Get(); }
 				if (Fits(Hud->NavTarget.Get())) { return Hud->NavTarget.Get(); }
 				// (Those on the far side of the system are not whom anybody means. Of two that are about as near, one has to be asked which.)
@@ -567,7 +568,7 @@ namespace SlonkOrders
 				return Near;
 			}
 			/** The same for the sensors: who is within their reach, or failing that whoever there is. */
-			AActor* HerToScan(bool bShip) const { AActor* A = Her(bShip, true); return A || bWhich ? A : Her(bShip); }
+			AActor* HerToScan(bool bShip, bool bThing = false) const { AActor* A = Her(bShip, true, bThing); return A || bWhich ? A : Her(bShip, false, bThing); }
 			static bool IsPronoun(const FString& S) { return Among(S, TEXT("her|them|him|it|that|this|target|that target|this target|ship|that ship|this ship|vessel|that vessel|contact|that contact|this contact")); }
 			/** What these words, all of them, are the name of. */
 			AActor* Named(const FString& S) const
@@ -606,7 +607,7 @@ namespace SlonkOrders
 					if (Among(Is, TEXT("ship|vessel")) && Has(TEXT("our"), i, End)) { return nullptr; }
 					// (For the sensors a world is "it", and "her" is a ship, if there is one.)
 					if (bShips && !Among(Is, TEXT("it|that|this"))) { if (AActor* A = Her(true, true); A || bWhich) { return A; } }
-					return Her();
+					return Her(false, false, Among(Is, TEXT("it|that|this|contact|that contact|this contact")));
 				}
 				// "The Klingon": the one that we are about, if she is one, or the nearest that is known to be. ("Vulcan" by itself is a world.)
 				bool bShip = false; for (const TCHAR* Kind : { TEXT(" ship"), TEXT(" vessel") }) { bShip |= Is.RemoveFromEnd(Kind); } for (const TCHAR* One : { TEXT("that "), TEXT("this ") }) { bShip |= Is.RemoveFromStart(One); } if (!(Among(Is, Peoples) || Among(Is, Sorts)) || !(bWhose || bShip || Has(TEXT("the"), i, End))) { return nullptr; }
@@ -694,8 +695,16 @@ namespace SlonkOrders
 					if (!Us.Readings) { return false; }
 					for (int32 To = End; To > i; --To)
 					{
-						FString Is = Text(i, To); AActor* A = nullptr; const bool bIt = Among(Is, TEXT("it|that|this|that thing|this thing|her|them"));
-						if (bIt) { A = Lately && Us.Readings->Find(Lately) ? Lately : Us.Readings->JustFound(); } else { Gather(); for (const TCHAR* One : { TEXT("that "), TEXT("this "), TEXT("lost "), TEXT("their ") }) { Is.RemoveFromStart(One); } A = Us.Readings->ByWord(Is); if (!A) { const FString Its = Key(TArray<FString>(W.GetData() + i, To - i)); A = Named(Its); if (!A) { A = Us.Readings->ByWord(Its.Mid(1)); } } if (!Us.Readings->Find(A)) { continue; } }
+						FString Is = Text(i, To); AActor* A = nullptr; const bool bHers = Among(Is, TEXT("her|them")), bIt = bHers || Among(Is, TEXT("it|that|this|that thing|this thing"));
+						if (bIt)
+						{
+							// (What was spoken of before it, if that was one of them, or else nobody has said which. "Her" is a ship, if no wreck has been
+							// named. And to have done with a thing it has to be plain what is meant.)
+							A = Lately ? (Us.Readings->Find(Lately) ? Lately : nullptr) : bHers ? nullptr : Us.Readings->OnMind();
+							for (AActor* On : { Us.Scanner && Us.Scanner->IsBusy() ? Us.Scanner->GetTarget() : nullptr, Us.Weapons ? Us.Weapons->LockedTarget.Get() : nullptr, Hud ? Hud->NavTarget.Get() : nullptr }) { if (!A && !Lately && !bHers && Us.Readings->Find(On)) { A = On; } }
+							if (!A && (Lately || bHers || bLets)) { continue; }
+						}
+						else { Gather(); for (const TCHAR* One : { TEXT("that "), TEXT("this "), TEXT("lost "), TEXT("their ") }) { Is.RemoveFromStart(One); } A = Us.Readings->ByWord(Is); if (!A) { const FString Its = Key(TArray<FString>(W.GetData() + i, To - i)); A = Named(Its); if (!A) { A = Us.Readings->ByWord(Its.Mid(1)); } } if (!Us.Readings->Find(A)) { continue; } }
 						G.Of = A; G.bOf = A != nullptr; if (Then(To, G)) { return true; }
 					}
 					return false;
@@ -963,19 +972,22 @@ namespace SlonkOrders
 				Out = M == Now ? FOrder(TEXT("dock.out")) : FOrder(TEXT("dock.junior"), nullptr, M->Id + 1.0); return true;
 			}
 
+			/** One of what was on no chart, by what it is listed as or what it is. */
+			bool IsFind(int32 i, int32 End) { const int32 From = Skip(i, End); return From < End && Us.Readings && Us.Readings->Find(Thing(From, End)); }
+
 			bool One(int32 i, int32 End, FOrder& Out)
 			{
 				// (No order goes on past the end of a sentence.)
 				for (int32 k = i; k < End - 1; ++k) { if (Ends[k]) { return false; } }
 				if (Lets(i, End, Out)) { return true; }
 				// ("Tell her people about the wreck" is said to nobody on the channel.)
-				const int32 To = Skip(i, End); const bool bOfFind = Us.Readings && Us.Readings->HasAny() && To + 1 < End && Among(W[To], TEXT("tell|inform|notify")) && (W[To + 1] == TEXT("starfleet") || (To + 2 < End && W[To + 1] == TEXT("her") && Among(W[To + 2], TEXT("people|owners"))));
+				const int32 To = Skip(i, End); const bool bOfFind = Us.Readings && Us.Readings->HasAny() && To + 1 < End && Among(W[To], TEXT("tell|inform|notify")) && (W[To + 1] == TEXT("starfleet") || (To + 2 < End && W[To + 1] == TEXT("her") && Among(W[To + 2], TEXT("people|owners"))) || (To + 3 < End && W[To + 1] == TEXT("them") && Among(W[To + 2], TEXT("about|of")) && IsFind(To + 3, End)));
 				bool bTold = false; if (!bOfFind && Tell(i, End, Out, bTold)) { return true; } if (bTold) { return false; }
 				const bool bAtWarp = Us.WarpDrive && Us.WarpDrive->IsWarpEngaged();
-				TGuardValue<bool> Helms(bHelm, false), Follows(bFollows, false), Quiet(bQuiet, false), Hides(bHides, false), Ships(bShips, false), Tunes(bTunes, false); const int32 First = Skip(i, End);
+				TGuardValue<bool> Helms(bHelm, false), Follows(bFollows, false), Quiet(bQuiet, false), Hides(bHides, false), Ships(bShips, false), Tunes(bTunes, false), LetsBe(bLets, false); const int32 First = Skip(i, End);
 				for (const FRule& R : Rules())
 				{
-					bShips = R.Id == TEXT("scan.quiet") || R.Id == TEXT("scan.this"); bTunes = R.Id == TEXT("scan.match"); bHelm = R.Id.ToString().StartsWith(TEXT("helm.")); bFollows = R.Id == TEXT("helm.follow") || R.Id == TEXT("helm.nose") || R.Id == TEXT("helm.screen"); bHides = R.Id == TEXT("helm.screen") || R.Id == TEXT("helm.range") || (R.Id == TEXT("helm.follow") && Has(TEXT("behind"), i, End));
+					bLets = R.Id == TEXT("reading.leave"); bShips = R.Id == TEXT("scan.quiet") || R.Id == TEXT("scan.this"); bTunes = R.Id == TEXT("scan.match"); bHelm = R.Id.ToString().StartsWith(TEXT("helm.")); bFollows = R.Id == TEXT("helm.follow") || R.Id == TEXT("helm.nose") || R.Id == TEXT("helm.screen"); bHides = R.Id == TEXT("helm.screen") || R.Id == TEXT("helm.range") || (R.Id == TEXT("helm.follow") && Has(TEXT("behind"), i, End));
 					bQuiet = bHelm && First < End && Among(W[First], TEXT("stay|keep|stick|hold|put|dont|do"));
 					// (With nothing listed there is nothing that any of this could be said of.)
 					if (R.Id.ToString().StartsWith(TEXT("reading.")) && !(Us.Readings && Us.Readings->HasAny())) { continue; }
@@ -994,7 +1006,7 @@ namespace SlonkOrders
 					if (Out.Is(TEXT("helm.range")) && !F.bOf && (Us.KeepsHeight() || (!bByHer && Up >= 0.0 && Up < AStarshipPawn::MostHeightCm)) && First + 1 < End && Among(W[First], TEXT("hold|keep|stay")) && W[First + 1] == TEXT("at")) { Out.Id = TEXT("helm.height"); return true; }
 					if (Out.Is(TEXT("helm.height")) && F.bA && bByHer && (Up < 0.0 || Up >= AStarshipPawn::MostHeightCm) && First + 1 < End && Among(W[First], TEXT("come|go")) && W[First + 1] == TEXT("to")) { Out.Id = TEXT("helm.range"); Out.Of = Us.GetNoseOn(); return true; }
 					if (R.bHer && !F.bOf && bLost) { bWhich = true; return false; }
-					if (R.bHer && !F.bOf) { const bool bScan = Out.Is(TEXT("scan.this")); Out.Of = bScan && Us.Movement && Us.Movement->bLanded ? nullptr : bScan || Out.Is(TEXT("scan.quiet")) ? HerToScan(!bScan) : Her(true); }
+					if (R.bHer && !F.bOf) { const bool bScan = Out.Is(TEXT("scan.this")); Out.Of = bScan && Us.Movement && Us.Movement->bLanded ? nullptr : bScan || Out.Is(TEXT("scan.quiet")) ? HerToScan(!bScan, true) : Her(true); }
 					// (Hiding behind a world, it is from that world that we keep a distance, if it is not said from whom. But nobody closes in to what he hides behind: that is to her.)
 					if (Out.Is(TEXT("helm.range")) && !F.bOf && !IsNearer(First) && (!Lately || Lately == Us.GetNoseOn()) && Us.GetPlace().Kind == AStarshipPawn::EHelmPlace::Screen) { Out.Of = Us.GetNoseOn(); bWhich = false; }
 					// (To whom we turn our shields is whoever is at us, if there is anybody: of several the one that we are locked on.)
@@ -1476,7 +1488,8 @@ namespace SlonkOrders
 			S.Pass(Done, Top, 3.f); S.Pass(Done, Last); Manners(Order);
 			Calls(Top, Top); Calls(Done, Done); Any(Top, Top, TEXT("right|all right|very well|good|yes|aye|okay|very good|excellent|understood|thank you|good work|well done")); Any(Done, Done, TEXT("please|now|immediately|at once|right away|quickly|thank you"));
 			for (const TCHAR* Asks : { TEXT("could you"), TEXT("can you"), TEXT("would you"), TEXT("will you"), TEXT("i want you to") }) { S.Say(Top, Order, Asks, FString(Asks) + TEXT("~")); }
-			for (const Heard::FRule& R : Heard::Rules()) { All(R.Ways, Order, Done); }
+			// (With nothing of the kind listed, nobody says what can be done with it.)
+			for (const Heard::FRule& R : Heard::Rules()) { if (Around.bFinds || !R.Id.ToString().StartsWith(TEXT("reading."))) { All(R.Ways, Order, Done); } }
 			Turns(Order, Done); static const TArray<FPhrase> Both = Heard::Phrases(TEXT("fire phasers torpedoes [at|on <foe>]; fire phasers torpedoes at|on [<hers>] <part>")); All(Both, Order, Done);
 			// Somebody is told something, or is to do something.
 			const int32 Told = S.State(), Whom = S.State(), What = S.State(); Any(Order, Told, TEXT("tell|ask|order|signal|inform|warn|advise|instruct")); Manners(Told); { const int32 It = S.State(); S.Pass(Told, It); Any(Told, It, TEXT("the|our")); Things(It, Whom); } Any(Told, Whom, TEXT("klingons|romulans|orions|their captain|her captain")); S.Pass(Whom, What); Any(Whom, What, TEXT("to|that"));
@@ -1505,7 +1518,7 @@ namespace SlonkOrders
 			TArray<FNavObject> All = Hud->GetNavObjects(true); const FVector Here = Us.GetActorLocation(); All.Sort([&Here](const FNavObject& X, const FNavObject& Y) { return FVector::DistSquared(X.Location, Here) < FVector::DistSquared(Y.Location, Here); });
 			for (const FNavObject& O : All) { if (O.Actor && O.Actor != &Us && A.Things.Num() < 120) { Add(A.Things, O.Label); if (const FString Whose = Heard::PeopleOf(Us, O.Actor); !Whose.IsEmpty()) { Add(A.Things, Whose.Left(1).ToUpper() + Whose.Mid(1)); } } }
 			// (What is on no chart goes by what it is as well, once that is known.)
-			if (Us.Readings && Us.Readings->HasAny()) { for (const TCHAR* X : { TEXT("reading"), TEXT("probe"), TEXT("wreck"), TEXT("rock") }) { if (Us.Readings->ByWord(X)) { Add(A.Things, X); } } for (const FString& X : Us.Readings->Names()) { Add(A.Things, X); } }
+			if (Us.Readings && Us.Readings->HasAny()) { A.bFinds = true; for (const TCHAR* X : { TEXT("reading"), TEXT("probe"), TEXT("wreck"), TEXT("rock") }) { if (Us.Readings->ByWord(X)) { Add(A.Things, X); } } for (const FString& X : Us.Readings->Names()) { Add(A.Things, X); } }
 			A.Things.Sort();
 		}
 		Had.Reset();

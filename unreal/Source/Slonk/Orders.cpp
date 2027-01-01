@@ -130,6 +130,8 @@ namespace SlonkOrders
 		if (!K.Us.Weapons) { return TEXT("We carry no weapons, Captain."); }
 		if (!SlonkCloak::WeaponsFree(&K.Us)) { return TEXT("Not from here, Captain."); }
 		if (K.Of && UFleetCompanyComponent::SideOf(&K.Us).Contains(K.Of)) { return TEXT("She's one of ours, Captain!"); }
+		// (Whatever it may be: that one of them can be locked on to and another not would say what they are.)
+		if (UReadingsComponent::IsUnknown(&K.Us, K.Of)) { return TEXT("There isn't enough of it to lock on to, Captain. It wants a scan first."); }
 		if (!K.Of || !K.Of->ActorHasTag(ASpaceTarget::TargetableTag) || !SlonkCloak::CanTrack(K.Of)) { return TEXT("There's nothing there to lock on to, Captain."); }
 		if (UContactWatchComponent::RangeCm(&K.Us, K.Of) > K.Us.Weapons->TargetScanRange) { return TEXT("Too far off for a lock, Captain."); }
 		return FString();
@@ -206,6 +208,8 @@ namespace SlonkOrders
 	static FString WhyNoHail(const FAsk& K, int32 What)
 	{
 		const UShipConductComponent* C = Mind(K.Of);
+		if (const UReadingsComponent::FHeld* H = UReadingsComponent::FindIn(&K.Us, K.Of)) { return H->State < SlonkReadings::EState::MadeOut ? TEXT("There's no answer, Captain. I can't say that there's anybody there to give one.") : H->T.Kind == SlonkReadings::EKind::Wreck ? TEXT("There's nobody aboard her to answer, Captain.") : TEXT("There's nobody there to talk to, Captain."); }
+		if (const AProceduralStarship* Her = Cast<AProceduralStarship>(K.Of); Her && Her->Aboard == 0) { return TEXT("There's no answer from her, Captain."); }
 		if (!C || !UShipConductComponent::InHail(K.Us).Contains(C)) { return K.Of ? TEXT("She's out of hail, Captain.") : TEXT("Hail whom, Captain?"); }
 		if (What >= 0 && !C->CouldHail((SlonkMind::EHail)What)) { return C->GetMind().DeafLeft() > 0.f ? TEXT("She isn't listening. Give her a moment, Captain.") : TEXT("There's no sense in that now, Captain."); }
 		return FString();
@@ -414,12 +418,18 @@ namespace SlonkOrders
 		Add(TEXT("scan.stop"), Sci, TEXT("Stop the scan"), T(TEXT("Stop the scan")), [](const FAsk& K) { return K.Us.Scanner && K.Us.Scanner->IsBusy() ? FString() : FString(TEXT("There's no scan running, Captain.")); }, [](const FAsk& K, FString&) { K.Us.Scanner->Cancel(); return true; });
 		Add(TEXT("scan.sweep"), Sci, TEXT("Sweep"), T(TEXT("Sweep with the sensors")), [](const FAsk& K) { return !K.Us.Scanner ? FString(TEXT("We've nothing to sweep with.")) : K.Us.Scanner->SweepSecondsLeft() > 0.f ? FString::Printf(TEXT("The array is still recovering, Captain. %d seconds."), FMath::CeilToInt(K.Us.Scanner->SweepSecondsLeft())) : K.AtWarp() ? FString(TEXT("No sweep at warp, Captain.")) : FString(); },
 			[](const FAsk& K, FString&) { K.Us.SensorSweep(); return true; });
-		Add(TEXT("probe.send"), Sci, TEXT("Send a probe"), [](const FAsk& K) { return K.Of ? FString::Printf(TEXT("Send a probe to %s"), *K.The()) : FString(TEXT("Send a probe")); }, [](const FAsk& K) { const USnareComponent* S = USnareComponent::Of(&K.Us); return !S ? FString(TEXT("We carry no probes.")) : S->HasProbeOut() ? FString(TEXT("There's one out already, Captain.")) : S->ProbeText(K.Of).IsEmpty() ? FString(K.Of ? TEXT("That's further than a probe of ours will go, Captain.") : TEXT("There's nowhere to send it, Captain.")) : FString(); },
+		Add(TEXT("probe.send"), Sci, TEXT("Send a probe"), [](const FAsk& K) { return K.Of ? FString::Printf(TEXT("Send a probe to %s"), *K.The()) : FString(TEXT("Send a probe")); }, [](const FAsk& K)
+			{
+				const USnareComponent* S = USnareComponent::Of(&K.Us); if (!S) { return FString(TEXT("We carry no probes.")); } if (S->HasProbeOut()) { return FString(TEXT("There's one out already, Captain.")); }
+				if (S->ProbeIn() > 0.f) { return FString::Printf(TEXT("The next one's being fuelled, Captain. %d seconds."), FMath::CeilToInt(S->ProbeIn())); } if (K.AtWarp()) { return FString(TEXT("Not at warp, Captain.")); }
+				if (!S->ProbeText(K.Of).IsEmpty()) { return FString(); } if (!K.Of) { return FString(TEXT("There's nowhere to send it, Captain.")); }
+				return FString(K.Of->IsA<APlanetBody>() || K.Of->IsA<AProceduralStarship>() || UReadingsComponent::FindIn(&K.Us, K.Of) ? TEXT("That's further than a probe of ours will go, Captain.") : TEXT("A probe would tell us nothing of that, Captain."));
+			},
 			[](const FAsk& K, FString&) { return USnareComponent::Of(&K.Us)->SendProbe(K.Of); });
 		// What is on no chart: to look for it, and what is done with what is found.
 		using EWork = UReadingsComponent::EWork;
 		auto Found = [](const FAsk& K) { return UReadingsComponent::Of(&K.Us); };
-		auto With = [Found](const FAsk& K, EWork What) { const UReadingsComponent* R = Found(K); return K.Of || !R || What == EWork::Search ? K.Of : R->Likeliest(What); };
+		auto With = [Found](const FAsk& K, EWork What) { const UReadingsComponent* R = Found(K); return K.Of || !R || What == EWork::Search || What == EWork::Leave ? K.Of : R->Likeliest(What); };
 		auto OfFound = [&](const TCHAR* Id, EStation To, const TCHAR* Word, const TCHAR* Whole, EWork What, const TCHAR* Answer)
 		{
 			Add(Id, To, Word, [With, Whole, What](const FAsk& K) { return FString(Whole).Replace(TEXT("%s"), *Named(K.Us, With(K, What))); }, [Found, With, What](const FAsk& K) { const UReadingsComponent* R = Found(K); return R ? R->Why(What, With(K, What)) : FString(TEXT("We've nothing to look for it with, Captain.")); },
@@ -435,6 +445,7 @@ namespace SlonkOrders
 			[](const FAsk& K)
 			{
 				if (!K.Us.TractorBeam) { return FString(TEXT("We've no tractor beam.")); }
+				if (UReadingsComponent::IsUnknown(&K.Us, K.Of)) { return FString(TEXT("There isn't enough of it to take hold of, Captain. It wants a scan first.")); }
 				if (!K.Of || K.Of->IsA<ASpaceStation>() || !K.Us.TractorBeam->CanHold(K.Of)) { return FString(TEXT("The beam won't hold that, Captain.")); }
 				return FVector::Dist(K.Of->GetActorLocation(), K.Us.GetActorLocation()) > K.Us.TractorBeam->MaxRangeCm ? FString::Printf(TEXT("Out of reach of the beam, Captain. It holds to %s."), *SlonkWatch::SayRange(K.Us.TractorBeam->MaxRangeCm)) : FString();
 			},
@@ -1008,6 +1019,8 @@ namespace SlonkOrders
 		const FString No = Why(Us, O);
 		if (!No.IsEmpty()) { Answer(Us, K->To, No, false); return false; }
 		UE_LOG(LogTemp, Log, TEXT("Order: %s"), *Say(Us, O));
+		// ("It" is this, from now on.)
+		if (Us.Readings && Us.Readings->Find(O.Of.Get())) { Us.Readings->Speak(O.Of.Get()); }
 		FString Reply; const bool bDone = K->Do(Asked(Us, O), Reply);
 		// (A scan says so itself, when it begins.)
 		if (bDone)
@@ -1046,7 +1059,7 @@ namespace SlonkOrders
 			if (bKnown) { Could.Append({ FOrder(TEXT("reading.take"), Thing), FOrder(TEXT("reading.read"), Thing), FOrder(TEXT("reading.tell"), Thing), FOrder(TEXT("reading.name"), Thing) }); }
 			const AStarshipHUD* Hud = Us.PlayerHUD(); if (Hud && Hud->NavTarget == Thing) { Could.Append({ Us.IsOnLeg() ? FOrder(TEXT("helm.belay"), nullptr, 0.0, 2.0) : FOrder(TEXT("course.engage")), FOrder(TEXT("course.clear")) }); } else { Could.Append({ FOrder(TEXT("course.go"), Thing), FOrder(TEXT("course.lay"), Thing) }); }
 			Could.Add(FOrder(TEXT("helm.nose"), Thing));
-			if (bLocked) { Could.Append({ FOrder(TEXT("weapons.phasers"), Thing), FOrder(TEXT("weapons.torpedo"), Thing), FOrder(TEXT("target.clear")) }); } else if (Thing->IsA<ASpaceVessel>() || Thing->IsA<ASpaceTarget>()) { Could.Add(FOrder(TEXT("target.this"), Thing)); }
+			if (bLocked) { Could.Append({ FOrder(TEXT("weapons.phasers"), Thing), FOrder(TEXT("weapons.torpedo"), Thing), FOrder(TEXT("target.clear")) }); } else if (bKnown) { Could.Add(FOrder(TEXT("target.this"), Thing)); } if (bKnown) { Could.Add(FOrder(TEXT("tractor.on"), Thing)); }
 			Could.Add(FOrder(TEXT("reading.leave"), Thing)); for (const FOrder& O : Could) { if (Why(Us, O).IsEmpty()) { Out.AddUnique(O); } } return Out;
 		}
 		if (bShip)

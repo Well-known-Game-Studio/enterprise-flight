@@ -97,11 +97,14 @@ shields" (`scan.match`) are a scan by what it is for.
 
 **What is on no chart** (`Readings.h`, `ReadingsComponent.h`) has orders of its own: "search the system" (`scan.search`), "beam it aboard"
 (`reading.take`), "read its memory" (`reading.read`), "tell her people" (`reading.tell`), "name it after yourself" (`reading.name`) and
-"leave it be" (`reading.leave`). They are words of ours only while something of the sort is listed: with nothing there, "leave it alone"
-is talk. A find goes by its number, "reading one", and by what it is once that is known, "the wreck", "the probe"; before that nobody on
-the bridge lets on that they know. "It" is what has just been found, or what was last spoken of, and where an order suits only one of several, the one
-that it can be done to. "Tell her people about the wreck" is not said to whoever is on the channel. A scan, a quiet one, a course and a
-probe are ordered of it as of anything else.
+"leave it be" (`reading.leave`). The ear listens for them only while something of the sort is listed. A find goes by its number, "reading one", and by what it is once
+that is known, "the wreck", "the probe". Before that nobody on the bridge lets on that they know: every one of them is refused the same
+things in the same words, is offered the same orders, and is not among the contacts (`Slonk.Readings.Unknown` compares them).
+"It" is the one that was last found by itself, scanned or ordered about in the last minute and a half (`OnMind`), or else the one we are
+scanning, locked on to or steering for. "Her" is a ship, and a wreck only if she was named in the same breath. Where nobody has said
+which, "beam it aboard" is about the one that it can be done to. "Leave it be" never guesses: it wants a name, or an "it" that can only be
+one of them. "Tell them about the wreck" is not said to whoever is on the channel. A scan, a quiet one, a course and a probe are ordered
+of it as of anything else.
 
 A ship can be named by what sort she is, once that has been made out: "the freighter", "that cruiser", "the bird of prey". Of several
 it is the one we are about or locked on, then one that is at us, then the one everybody calls so, then the nearest. For the sensors a

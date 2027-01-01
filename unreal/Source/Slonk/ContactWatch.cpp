@@ -3,6 +3,7 @@
 #include "BorgCube.h"
 #include "CloakContact.h"
 #include "PlanetBody.h"
+#include "ReadingsComponent.h"
 #include "Snare.h"
 #include "StarBody.h"
 #include "CrewRoster.h"
@@ -424,6 +425,7 @@ double UContactWatchComponent::RangeCm(const AActor* From, const AActor* A)
 FString UContactWatchComponent::Label(const UObject* Context, const AActor* A)
 {
 	if (!A) { return FString(); }
+	if (A->IsA<AReadingMark>()) { if (const UReadingsComponent::FHeld* H = UReadingsComponent::FindIn(Context, A)) { return UReadingsComponent::LabelOf(*H); } }
 	if (const ASpaceTarget* T = Cast<ASpaceTarget>(A)) { return T->GetDisplayName(); }
 	const ASpaceVessel* V = Cast<ASpaceVessel>(A);
 	// (A world and a star by the names that they have been given, and not by what they are called in the level.)
@@ -439,6 +441,7 @@ FString UContactWatchComponent::Label(const UObject* Context, const AActor* A)
 EContactKnown UContactWatchComponent::KnownOf(const UObject* Context, const AActor* A)
 {
 	const ASpaceVessel* V = Cast<ASpaceVessel>(A);
+	if (V && V->bReading && UReadingsComponent::IsUnknown(Context, V)) { return EContactKnown::Contact; }
 	const UContactWatchComponent* W = !V || V->Declares() ? nullptr : Of(Context);
 	if (!W) { return EContactKnown::Name; }
 	const SlonkWatch::FHeld* H = W->Find(V);

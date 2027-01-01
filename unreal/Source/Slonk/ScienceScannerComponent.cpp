@@ -148,6 +148,8 @@ FString UScienceScannerComponent::SystemNameAt(const UWorld* World, const FVecto
 
 FString UScienceScannerComponent::KeyFor(const AActor* Actor, const FString& Label)
 {
+	// (What was on no chart is known by where it was found: it is called one thing today and another tomorrow.)
+	if (const UReadingsComponent::FHeld* H = UReadingsComponent::FindIn(Actor, Actor); H && !H->T.Key.IsEmpty()) { return TEXT("find/") + H->T.Key; }
 	return UScienceLogSubsystem::MakeKey(SystemNameAt(Actor->GetWorld(), Actor->GetActorLocation()), Label);
 }
 

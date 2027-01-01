@@ -7,10 +7,13 @@
 #include "../Orders.h"
 #include "../PlanetBody.h"
 #include "../Readings.h"
+#include "../LcarsPanels.h"
 #include "../ReadingsComponent.h"
 #include "../ScienceLog.h"
 #include "../ScienceScannerComponent.h"
 #include "../SnareComponent.h"
+#include "../ShipConduct.h"
+#include "../ShuttlecraftPawn.h"
 #include "../SpaceTarget.h"
 #include "../StarfleetProbe.h"
 #include "../StarshipWeaponsComponent.h"
@@ -46,7 +49,10 @@ namespace SlonkReadingsTest
 			By = World->SpawnActor<APlanetBody>(FVector(6.0e8, 0.0, 0.0), FRotator::ZeroRotator); By->RadiusKm = 3000.f; Hud->GetNavObjects(true);
 		}
 		~FStage() { UStandingSubsystem::StandIn = nullptr; UScienceLogSubsystem::StandIn = nullptr; UReadingsSubsystem::StandIn = nullptr; for (UObject* O : TArray<UObject*>{ Books, Log, Mind }) { O->RemoveFromRoot(); } }
-		void Lay(EKind Kind, int32 Seed) { FThing T = Make(Kind, Seed); T.Key = FString::Printf(TEXT("t:%d:%d"), (int32)Kind, Seed); Found.SetForTest({ T }, By); }
+		static FThing Of(EKind Kind, int32 Seed) { FThing T = Make(Kind, Seed); T.Key = FString::Printf(TEXT("t:%d:%d"), (int32)Kind, Seed); return T; }
+		/** (With bRecall as it is for whoever comes back to them.) */
+		void Lay(EKind Kind, int32 Seed, bool bRecall = false) { Found.SetForTest({ Of(Kind, Seed) }, By, bRecall); Hud->GetNavObjects(true); }
+		void LayAll(const TArray<TPair<EKind, int32>>& Those) { TArray<FThing> All; for (const auto& X : Those) { All.Add(Of(X.Key, X.Value)); } Found.SetForTest(All, By); }
 		const UReadingsComponent::FHeld& One() const { return Found.GetAll()[0]; }
 		AActor* It() const { return One().It.Get(); }
 		float Go(float Most, TFunctionRef<bool()> Till = []() { return false; })
@@ -124,7 +130,7 @@ bool FSlonkReadingsFound::RunTest(const FString&)
 		const float Took = M.Go(200.f, [&]() { return M.One().State != EState::Unseen; }); AddInfo(FString::Printf(TEXT("Noticed after %.0f s: %s"), Took, *M.Last())); TestTrue(TEXT("Noticed in a minute or so, not at once"), Took > 10.f && Took < 100.f); TestTrue(TEXT("The captain hears of it"), M.Logged(TEXT("on no chart")));
 		const FNavObject* O = M.Listed(); if (!TestNotNull(TEXT("Listed"), O)) { return false; } AActor* It = M.It(); TestTrue(TEXT("by a number"), O->Label == TEXT("Reading 1") && O->Actor == It); TestTrue(TEXT("and as no ship"), !M.Hud->GetNavObjects().ContainsByPredicate([&](const FNavObject& X) { return X.Actor == It && X.Kind != ENavObjectKind::Reading; }));
 		const double Off = FVector::Dist(It->GetActorLocation(), M.By->GetActorLocation()); TestTrue(TEXT("Over the ground, and under three radii"), Off > M.By->GetRadiusCm() * 1.2 && Off < M.By->GetRadiusCm() * 3.0); TestTrue(TEXT("on our side of it"), ((It->GetActorLocation() - M.By->GetActorLocation()).GetSafeNormal() | (M.Us->GetActorLocation() - M.By->GetActorLocation()).GetSafeNormal()) > 0.5);
-		TestTrue(TEXT("A probe"), It->IsA<AStarfleetProbe>()); TestTrue(TEXT("It is what anybody means by it"), M.Found.JustFound() == It && M.Found.ByWord(TEXT("reading")) == It && !M.Found.ByWord(TEXT("probe")));
+		TestTrue(TEXT("A probe"), It->IsA<AStarfleetProbe>()); TestTrue(TEXT("It is what anybody means by it"), M.Found.OnMind() == It && M.Found.ByWord(TEXT("reading")) == It && !M.Found.ByWord(TEXT("probe")));
 		TestFalse(TEXT("Not to be taken before we know what it is"), M.Why(TEXT("reading.take"), It).IsEmpty()); TestTrue(TEXT("Nothing of that is offered"), !M.Can(TEXT("reading.take"), It) && M.Can(TEXT("scan.this"), It) && M.Can(TEXT("scan.quiet"), It) && M.Can(TEXT("course.go"), It) && M.Can(TEXT("reading.leave"), It) && !M.Can(TEXT("hail.open"), It));
 		M.Near(3000.0); TestEqual(TEXT("It can be scanned from three thousand kilometres"), M.Why(TEXT("scan.this"), It), FString()); TestTrue(TEXT("Scanning"), M.Order(TEXT("scan.this"), It)); M.Go(40.f, [&]() { return !M.Us->Scanner->IsBusy(); });
 		TestTrue(TEXT("Made out"), M.One().State == EState::MadeOut && M.Logged(TEXT("one of ours"))); AddInfo(M.Last()); O = M.Listed(); TestTrue(TEXT("Listed as what it is"), O && O->Label == M.One().T.Name); TestTrue(TEXT("In the log"), M.Log->GetRecords().ContainsByPredicate([&](const FScanRecord& R) { return R.Kind == EScanKind::Find && R.Label == M.One().T.Name && R.Points == PointsFor(EKind::LostProbe) && R.Facts.Num() > 1; })); TestTrue(TEXT("and it is the probe now"), M.Found.ByWord(TEXT("probe")) == It);
@@ -136,7 +142,7 @@ bool FSlonkReadingsFound::RunTest(const FString&)
 	{
 		FStage M(TEXT("SlonkReadingsBusy")); M.Lay(EKind::Wreck, 9); M.Us->SetActorLocation(FVector(-2.0e10, 0.0, 0.0)); M.Go(200.f); TestTrue(TEXT("Nothing is noticed from two hundred thousand kilometres"), M.One().State == EState::Unseen); TestTrue(TEXT("Unless it is searched for"), M.Order(TEXT("scan.search"))); TestFalse(TEXT("Once at a time"), M.Why(TEXT("scan.search")).IsEmpty());
 		const float Took = M.Go(60.f, [&]() { return M.Found.Doing() == UReadingsComponent::EWork::None; }); TestTrue(*FString::Printf(TEXT("A search takes a while (%.0f s)"), Took), Took > 12.f && Took < 30.f); TestTrue(TEXT("and finds it"), M.One().State == EState::Noticed && M.Logged(TEXT("one thing that isn't on the chart"))); AddInfo(M.Last());
-		M.Order(TEXT("scan.search")); M.Go(40.f); TestTrue(TEXT("Once found, there is no more to find"), M.Logged(TEXT("nothing out here that isn't on the chart already")));
+		M.Order(TEXT("scan.search")); M.Go(40.f); TestTrue(TEXT("Once found, there is no more to find"), M.Logged(TEXT("nothing in the open that isn't on the chart already")));
 		// A wreck that is come close to is seen for what it is; and her people are told.
 		AActor* It = M.It(); const AProceduralStarship* Hull = Cast<AProceduralStarship>(It); if (!TestNotNull(TEXT("A ship"), Hull)) { return false; } TestTrue(TEXT("with nobody aboard"), Hull->Aboard == 0 && Hull->Declares() && Hull->GetDisplayName() == TEXT("Reading 1")); M.Near(2000.0); M.Go(2.f); TestTrue(TEXT("From far off it is a reading"), M.One().State == EState::Noticed); M.Near(40.0); M.Go(2.f); TestTrue(TEXT("From near by it is a wreck"), M.One().State == EState::MadeOut && Hull->GetDisplayName().StartsWith(TEXT("Wreck of the "))); AddInfo(M.Last());
 		for (int32 i = 0; i < 20; ++i) { M.Us->Watch->TickComponent(0.05f, LEVELTICK_All, nullptr); } TestNull(TEXT("The watch has nothing to say of her"), M.Us->Watch->Find(Hull)); const float Was = M.Books->With(SlonkPowers::KeyOf(M.One().T.Whose)); TestTrue(TEXT("Her people are told"), M.Order(TEXT("reading.tell"), It)); AddInfo(M.Last()); if (M.One().T.Whose != EPower::Starfleet) { TestTrue(TEXT("and think the better of us"), M.Books->With(SlonkPowers::KeyOf(M.One().T.Whose)) > Was); } TestTrue(TEXT("She is there still"), M.Listed() != nullptr); TestFalse(TEXT("They are told once"), M.Why(TEXT("reading.tell"), It).IsEmpty());
@@ -148,7 +154,7 @@ bool FSlonkReadingsFound::RunTest(const FString&)
 	}
 	// Left, it is off the list; and a probe of ours finds out what a thing is.
 	{
-		FStage M(TEXT("SlonkReadingsSent")); M.Lay(EKind::LostProbe, 77); TestTrue(TEXT("Noticed"), M.Notices()); M.Near(9000.0); TestTrue(TEXT("The probe goes to it of itself"), M.Us->Snares->ProbeText() == TEXT("to reading 1")); TestTrue(TEXT("Sent"), M.Order(TEXT("probe.send"), M.It())); M.Go(20.f); TestTrue(TEXT("Made out by it"), M.One().State == EState::MadeOut); AddInfo(M.Last()); TestTrue(TEXT("Let be"), M.Order(TEXT("reading.leave"), M.It())); M.Go(0.3f); TestTrue(TEXT("It is off the list"), !M.Listed() && M.One().End == EEnd::Left);
+		FStage M(TEXT("SlonkReadingsSent")); M.Lay(EKind::LostProbe, 77); TestTrue(TEXT("Noticed"), M.Notices()); M.Near(9000.0); TestTrue(TEXT("The probe goes to it of itself"), M.Us->Snares->ProbeText() == TEXT("to reading 1")); TestTrue(TEXT("Sent"), M.Order(TEXT("probe.send"), M.It())); M.Go(20.f); TestTrue(TEXT("Made out by it"), M.One().State == EState::MadeOut); AddInfo(M.Last()); TestTrue(TEXT("Let be"), M.Order(TEXT("reading.leave"), M.It())); M.Go(0.3f); TestTrue(TEXT("It is off the list, and there still"), !M.Listed() && M.One().bLet && IsValid(M.It()) && M.One().State == EState::MadeOut); TestTrue(TEXT("Nobody notices it again"), M.Go(120.f, [&]() { return M.Listed() != nullptr; }) > 119.f); M.Order(TEXT("scan.search")); M.Go(40.f); TestTrue(TEXT("till somebody looks for it"), M.Listed() && M.Listed()->Label == M.One().T.Name && !M.One().bLet);
 	}
 	return true;
 }
@@ -185,7 +191,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkReadingsSaid, "Slonk.Readings.Said", READ
 bool FSlonkReadingsSaid::RunTest(const FString&)
 {
 	using namespace SlonkOrders;
-	FStage M(TEXT("SlonkReadingsSaid")); AStarshipPawn& Us = *M.Us; FOrder O; for (const TCHAR* S : { TEXT("Beam it aboard"), TEXT("Let it be"), TEXT("Read it") }) { TestFalse(*FString::Printf(TEXT("With nothing listed: %s"), S), Read(Us, S, O) && O.Id.ToString().StartsWith(TEXT("reading."))); }
+	FStage M(TEXT("SlonkReadingsSaid")); AStarshipPawn& Us = *M.Us; FOrder O; for (const TCHAR* S : { TEXT("Beam it aboard"), TEXT("Read it"), TEXT("Read its memory") }) { TestFalse(*FString::Printf(TEXT("With nothing listed: %s"), S), Read(Us, S, O) && O.Id.ToString().StartsWith(TEXT("reading."))); }
 	for (const TCHAR* S : { TEXT("Search the system"), TEXT("Scan the whole system"), TEXT("Long-range scan"), TEXT("Run a long range scan of the system"), TEXT("Look for anything that's not on the charts"), TEXT("See what else is out there") }) { TestTrue(S, Read(Us, S, O) && O.Is(TEXT("scan.search"))); }
 	TestTrue(TEXT("A sweep is a sweep"), Read(Us, TEXT("Long range sweep"), O) && O.Is(TEXT("scan.sweep")));
 	M.Lay(EKind::LostProbe, 4); M.Notices(); AActor* It = M.It(); auto Is = [&](const TCHAR* Said, const TCHAR* Id, bool bIt = true) { const bool b = Read(Us, Said, O); TestTrue(*FString::Printf(TEXT("\"%s\" is %s (%s, %s)"), Said, Id, b ? *O.Id.ToString() : TEXT("nothing"), *Named(Us, O.Of.Get())), b && O.Is(Id) && (!bIt || O.Of == It)); };
@@ -196,6 +202,123 @@ bool FSlonkReadingsSaid::RunTest(const FString&)
 	M.Lay(EKind::Wreck, 9); M.Go(160.f); M.Notices(); It = M.It(); M.Near(30.0); M.Go(2.f); Is(TEXT("Tell her people about the wreck"), TEXT("reading.tell")); Is(TEXT("Report the wreck to Starfleet"), TEXT("reading.tell")); Is(TEXT("Scan the wreck"), TEXT("scan.this")); Is(TEXT("Take us to the Patient Ox"), TEXT("course.go")); Is(TEXT("Tell her people about the Patient Ox"), TEXT("reading.tell")); TestTrue(TEXT("The ear knows her by it"), FAround::Of(Us).Things.Contains(TEXT("Patient Ox"))); M.Lay(EKind::Rock, 12); M.Go(160.f); M.Notices(); It = M.It(); M.Near(30.0); M.Go(2.f); Is(TEXT("Name it after yourself"), TEXT("reading.name"), false); Is(TEXT("Name the rock after you"), TEXT("reading.name"));
 	// What is listed can be ordered by what the order calls itself, of whatever kind it is.
 	for (const auto& X : { TPair<EKind, int32>(EKind::LostProbe, 4), TPair<EKind, int32>(EKind::SpyProbe, 6), TPair<EKind, int32>(EKind::Wreck, 9), TPair<EKind, int32>(EKind::Rock, 12) }) { M.Lay(X.Key, X.Value); M.Go(160.f); M.Notices(); It = M.It(); for (int32 k = 0; k < 2; ++k) { for (const TCHAR* Id : { TEXT("reading.take"), TEXT("reading.read"), TEXT("reading.tell"), TEXT("reading.name"), TEXT("reading.leave"), TEXT("scan.this"), TEXT("scan.quiet"), TEXT("course.go"), TEXT("probe.send") }) { const FOrder Of(Id, It); FOrder Back; TestTrue(*(FString(TEXT("In its own words: ")) + Say(Us, Of)), Read(Us, Say(Us, Of), Back) && Back.Id == Of.Id && Back.Of == It); } M.Near(30.0); M.Go(2.f); } TestTrue(TEXT("Made out"), M.One().State == EState::MadeOut); }
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkReadingsMeant, "Slonk.Readings.Meant", READINGS_TEST_FLAGS)
+bool FSlonkReadingsMeant::RunTest(const FString&)
+{
+	// Two of them about, and a ship: what "it" is, and what "her" is; and nothing is done with for a word that was about something else.
+	using namespace SlonkOrders;
+	FStage M(TEXT("SlonkReadingsMeant")); AStarshipPawn& Us = *M.Us; FOrder O; M.LayAll({ { EKind::LostProbe, 4 }, { EKind::Wreck, 9 } });
+	AProceduralStarship* Ship = M.Add(EStarshipClass::Freighter, TEXT("Long Haul"), FVector(0.0, 900.0, 0.0)); Ship->Rebuild(); M.Hud->GetNavObjects(true);
+	M.Order(TEXT("scan.search")); M.Go(40.f); if (!TestEqual(TEXT("Both are found"), M.Found.GetAll().FilterByPredicate([](const UReadingsComponent::FHeld& H) { return H.IsListed(); }).Num(), 2)) { return false; }
+	AActor* One = nullptr; AActor* Two = nullptr; for (const UReadingsComponent::FHeld& H : M.Found.GetAll()) { (H.Number == 1 ? One : Two) = H.It.Get(); }
+	auto Is = [&](const TCHAR* Said, const TCHAR* Id, AActor* Of) { const bool b = Read(Us, Said, O); TestTrue(*FString::Printf(TEXT("\"%s\" is %s of %s (%s of %s)"), Said, Id, *Named(Us, Of), b ? *O.Id.ToString() : TEXT("nothing"), *Named(Us, O.Of.Get())), b && O.Is(Id) && O.Of == Of); };
+	auto Not = [&](const TCHAR* Said) { const bool b = Read(Us, Said, O); TestFalse(*FString::Printf(TEXT("\"%s\" has done with nothing (%s of %s)"), Said, b ? *O.Id.ToString() : TEXT("nothing"), *Named(Us, O.Of.Get())), b && O.Id.ToString().StartsWith(TEXT("reading."))); };
+	TestNull(TEXT("Of two that come up together neither is \"it\""), M.Found.OnMind());
+	for (const TCHAR* S : { TEXT("Leave it alone"), TEXT("Leave her alone"), TEXT("Let her be"), TEXT("Let it be"), TEXT("Forget it"), TEXT("Forget her"), TEXT("Ignore them"), TEXT("Leave them alone") }) { Not(S); }
+	TestFalse(TEXT("Nor is anything let be that nobody has named"), M.Why(TEXT("reading.leave")).IsEmpty()); Is(TEXT("Scan her"), TEXT("scan.this"), Ship); Is(TEXT("Leave reading two alone"), TEXT("reading.leave"), Two); Is(TEXT("Hail her"), TEXT("hail.open"), Ship);
+	// What an order was about is what is spoken of.
+	M.Near(9000.0); TestTrue(TEXT("The nose on the first"), M.Order(TEXT("course.lay"), One)); M.Hud->NavTarget = nullptr; TestTrue(TEXT("It is what is spoken of"), M.Found.OnMind() == One);
+	Is(TEXT("Scan it"), TEXT("scan.this"), One); Is(TEXT("Take us to it"), TEXT("course.go"), One); Is(TEXT("Leave it alone"), TEXT("reading.leave"), One); Is(TEXT("Forget it"), TEXT("reading.leave"), One);
+	Is(TEXT("Scan her"), TEXT("scan.this"), Ship); Is(TEXT("Scan that ship"), TEXT("scan.this"), Ship); Is(TEXT("Hail her"), TEXT("hail.open"), Ship); for (const TCHAR* S : { TEXT("Leave her alone"), TEXT("Let her be"), TEXT("Forget them") }) { Not(S); }
+	// In one breath it is what was named in it.
+	TArray<FOrder> All; TestTrue(TEXT("The ship, and then it"), ReadAll(Us, TEXT("Scan the Long Haul, then take us to it"), All) && All.Num() == 2 && All[1].Is(TEXT("course.go")) && All[1].Of == Ship); All.Reset();
+	const bool bLeft = ReadAll(Us, TEXT("Scan the Long Haul, then leave it alone"), All); TestFalse(TEXT("It was not the ship that was to be let be, nor the reading"), bLeft && All.ContainsByPredicate([](const FOrder& X) { return X.Is(TEXT("reading.leave")); })); All.Reset();
+	TestTrue(TEXT("The reading, and then it"), ReadAll(Us, TEXT("Scan reading two, then take us to it"), All) && All.Num() == 2 && All[1].Of == Two);
+	M.Go(95.f); TestNull(TEXT("After a while nobody is speaking of it"), M.Found.OnMind()); M.Us->Weapons->SetLockedTarget(Ship); Is(TEXT("Scan it"), TEXT("scan.this"), Ship); Not(TEXT("Leave it alone")); M.Us->Weapons->ClearTarget();
+	M.Hud->NavTarget = Two; Is(TEXT("Leave it alone"), TEXT("reading.leave"), Two); TestTrue(TEXT("Let be"), M.Order(TEXT("reading.leave"), Two)); M.Hud->GetNavObjects(true); TestTrue(TEXT("No course is for it then"), !M.Hud->NavTarget.IsValid());
+	// With her known for a wreck, "her" can be she, if it is she who was named; and they are told of her.
+	M.Found.MakeOutForTest(*Two); M.Order(TEXT("scan.search")); M.Go(40.f); Is(TEXT("Tell them about the wreck"), TEXT("reading.tell"), Two); All.Reset(); TestTrue(TEXT("The wreck, and then her"), ReadAll(Us, TEXT("Scan the wreck, then leave her alone"), All) && All.Num() == 2 && All[1].Is(TEXT("reading.leave")) && All[1].Of == Two);
+	// The ear listens for what can be done with them only while there is one.
+	TestTrue(TEXT("There is one"), FAround::Of(Us).bFinds); M.Found.SetForTest({}, M.By); M.Hud->GetNavObjects(true); TestFalse(TEXT("There is none"), FAround::Of(Us).bFinds);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkReadingsUnknown, "Slonk.Readings.Unknown", READINGS_TEST_FLAGS)
+bool FSlonkReadingsUnknown::RunTest(const FString&)
+{
+	// Before it is made out, nothing that anybody can ask, click or read tells one of them from another.
+	FString First; const TCHAR* const Ids[] = { TEXT("target.this"), TEXT("hail.open"), TEXT("helm.follow"), TEXT("tractor.on"), TEXT("reading.take"), TEXT("reading.read"), TEXT("reading.tell"), TEXT("reading.name") };
+	for (const auto& X : { TPair<EKind, int32>(EKind::LostProbe, 4), TPair<EKind, int32>(EKind::SpyProbe, 6), TPair<EKind, int32>(EKind::Wreck, 9), TPair<EKind, int32>(EKind::Rock, 12), TPair<EKind, int32>(EKind::Ground, 5), TPair<EKind, int32>(EKind::Ghost, 3) })
+	{
+		FStage M(*FString::Printf(TEXT("SlonkReadingsUnknown%d"), (int32)X.Key)); const FString What = Word(X.Key);
+		// (As it was when we left: what is on the ground can be had like that without ground.)
+		FReadingRecord R; R.State = (uint8)EState::Noticed; R.Number = 7; R.Dir = FVector(-1.0, 0.05, 0.02).GetSafeNormal() * (X.Key == EKind::Ground ? 1.0 : 1.5); M.Mind->Note(FString::Printf(TEXT("t:%d:%d"), (int32)X.Key, X.Value), R); M.Lay(X.Key, X.Value, true); AActor* It = M.It(); if (!TestNotNull(*(What + TEXT(" is there")), It)) { continue; }
+		M.Near(40.0); if (ASpaceVessel* V = Cast<ASpaceVessel>(It)) { TestTrue(*(What + TEXT(": no more than a contact")), UContactWatchComponent::KnownOf(M.Us, V) == EContactKnown::Contact); }
+		TestEqual(*(What + TEXT(" by its number")), UContactWatchComponent::Label(M.Us, It), FString(TEXT("Reading 7"))); if (const ASpaceTarget* T = Cast<ASpaceTarget>(It)) { TestEqual(TEXT("by itself as well"), T->GetDisplayName(), FString(TEXT("Reading 7"))); } if (const ASpaceVessel* V = Cast<ASpaceVessel>(It)) { TestEqual(TEXT("by itself as well"), V->GetDisplayName(), FString(TEXT("Reading 7"))); }
+		FString All; for (const TCHAR* Id : Ids) { const FString No = M.Why(Id, It); TestFalse(*(What + TEXT(" refused: ") + Id), No.IsEmpty()); All += FString(Id) + TEXT(": ") + No + TEXT("\n"); } for (const FName& Id : SlonkOrders::All()) { const FString No = M.Why(*Id.ToString(), It); All += Id.ToString() + (No.IsEmpty() ? FString(TEXT(" can be done\n")) : TEXT(": ") + No + TEXT("\n")); } for (const SlonkOrders::FOrder& O : SlonkOrders::About(*M.Us, It)) { All += O.Id.ToString() + TEXT("\n"); }
+		TArray<TPair<AActor*, double>> Contacts; UTacticalPanel::FindContacts(*M.Us, Contacts); All += Contacts.ContainsByPredicate([It](const TPair<AActor*, double>& C) { return C.Key == It; }) ? TEXT("among the contacts\n") : TEXT("no contact\n"); All += M.Us->Weapons->Nearest() == It ? TEXT("nearest\n") : TEXT("not nearest\n"); M.Us->Weapons->CycleTarget(); All += M.Us->Weapons->LockedTarget == It ? TEXT("locked\n") : TEXT("not locked\n");
+		if (First.IsEmpty()) { First = All; AddInfo(All); TestTrue(TEXT("It is nobody to fight"), All.Contains(TEXT("no contact")) && All.Contains(TEXT("not nearest")) && All.Contains(TEXT("not locked"))); } TestEqual(*(What + TEXT(" is as the others are")), All, First);
+		// And then it is what it is.
+		if (X.Key == EKind::Ghost) { continue; } M.Found.MakeOutForTest(*It); TestFalse(*(What + TEXT(" has its own name")), UContactWatchComponent::Label(M.Us, It).StartsWith(TEXT("Reading"))); TestEqual(TEXT("which is the one on the list"), UContactWatchComponent::Label(M.Us, It), UReadingsComponent::LabelOf(M.One())); if (ASpaceVessel* V = Cast<ASpaceVessel>(It)) { TestTrue(*(What + TEXT(": known")), UContactWatchComponent::KnownOf(M.Us, V) != EContactKnown::Contact); }
+		TestEqual(*(What + TEXT(" can be locked on to, if it is not on the ground: ") + M.Why(TEXT("target.this"), It)), M.Why(TEXT("target.this"), It).IsEmpty(), X.Key != EKind::Ground); TestFalse(*(What + TEXT(" answers nobody")), M.Why(TEXT("hail.open"), It).IsEmpty()); M.Us->Weapons->ClearTarget(); M.Us->Weapons->CycleTarget(); TestTrue(TEXT("Nobody locks on to it unasked"), M.Us->Weapons->LockedTarget != It);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkReadingsDead, "Slonk.Readings.Dead", READINGS_TEST_FLAGS)
+bool FSlonkReadingsDead::RunTest(const FString&)
+{
+	// A dead ship that is fired on is a dead ship: she raises nothing, calls nobody, and nobody takes it amiss.
+	for (const bool bMission : { false, true })
+	{
+		FStage M(bMission ? TEXT("SlonkReadingsDeadOne") : TEXT("SlonkReadingsDeadWreck")); AProceduralStarship* Her = nullptr;
+		if (bMission) { Her = M.Add(EStarshipClass::D7, TEXT("Silent One"), FVector(40.0, 0.0, 0.0)); Her->Rebuild(); Her->Aboard = 0; }
+		else { const int32 Seed = SeedOf(EKind::Wreck, [](const FThing& T) { return T.Class == EStarshipClass::D7; }); M.Lay(EKind::Wreck, Seed); M.Order(TEXT("scan.search")); M.Go(40.f); Her = Cast<AProceduralStarship>(M.It()); M.Near(40.0); M.Go(2.f); }
+		if (!TestTrue(TEXT("A Klingon, and nobody aboard"), Her && Her->Aboard == 0 && Her->Conduct)) { continue; } AProceduralStarship* Friend = M.Add(EStarshipClass::D7, TEXT("Qel'mar"), FVector::ZeroVector, 11); Friend->SetActorLocation(Her->GetActorLocation() + FVector(0.0, 2.0e7, 0.0)); Friend->Rebuild(); M.Hud->GetNavObjects(true);
+		const float Was = M.Books->With(TEXT("Klingon")); float Most = 0.f; bool bWoke = false, bFriend = false; Her->Shields = Her->MaxShields; Her->bShieldsUp = true;
+		for (int32 i = 0; i < 400; ++i) { if (i % 100 == 5) { Her->TakeHit(Her->MaxHealth * 0.02f, FDamageEvent(), M.Us); } M.World->DeltaTimeSeconds = 0.05f; M.World->TimeSeconds += 0.05; ++GFrameCounter; Her->Tick(0.05f); Friend->Tick(0.05f); Most = FMath::Max(Most, Her->Shields); bWoke |= Her->Conduct->IsEngaged() || Her->bShieldsUp; bFriend |= Friend->Conduct->IsEngaged(); }
+		TestEqual(TEXT("She has no shields"), Most, 0.f); TestFalse(TEXT("She does not wake"), bWoke); TestFalse(TEXT("nor does anybody take her part"), bFriend); TestEqual(TEXT("Nobody thinks the less of us"), M.Books->With(TEXT("Klingon")), Was); TestEqual(TEXT("or remembers it"), M.Books->GetShips().Num(), 0); TestTrue(TEXT("She is no one to talk to"), !UShipConductComponent::InHail(*M.Us).Contains(Her->Conduct) && !M.Why(TEXT("hail.open"), Her).IsEmpty());
+		// (So that we know that they would have.)
+		Friend->TakeHit(Friend->MaxHealth * 0.02f, FDamageEvent(), M.Us); for (int32 i = 0; i < 40; ++i) { Friend->Tick(0.05f); } TestTrue(TEXT("The one with somebody aboard minds"), Friend->Conduct->IsEngaged());
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkReadingsKept, "Slonk.Readings.Kept", READINGS_TEST_FLAGS)
+bool FSlonkReadingsKept::RunTest(const FString&)
+{
+	auto Look = [](FStage& M, const TCHAR* How) { M.Near(3000.0); M.Order(How, M.It()); M.Go(90.f, [&]() { return !M.Us->Scanner->IsBusy(); }); };
+	auto Scans = [](const FStage& M) { return M.Log->GetRecords().FilterByPredicate([](const FScanRecord& R) { return R.Kind == EScanKind::Find && R.Key.StartsWith(TEXT("find/")); }); };
+	// Called something else, it is the same rock; and one that is scanned openly after a quiet look has more to it.
+	{
+		FStage M(TEXT("SlonkReadingsTwice")); M.Lay(EKind::Rock, 12); M.Notices(); Look(M, TEXT("scan.this")); TestTrue(TEXT("In the log"), M.Log->IsScanned(UScienceScannerComponent::KeyFor(M.It(), TEXT("whatever")))); M.Order(TEXT("reading.name"), M.It()); const int32 Was = M.Log->TotalPoints(); Look(M, TEXT("scan.this")); TestEqual(TEXT("One rock, one scan"), Scans(M).Num(), 1); TestEqual(TEXT("paid for once"), M.Log->TotalPoints(), Was);
+		TestEqual(TEXT("The name is the rock's own"), CastChecked<ASpaceTarget>(M.It())->GetDisplayName(), M.One().Name);
+		FStage S(TEXT("SlonkReadingsOpenly")); S.Lay(EKind::SpyProbe, SeedOf(EKind::SpyProbe, [](const FThing& T) { return T.Design == 9; })); S.Notices(); Look(S, TEXT("scan.quiet")); if (!TestEqual(TEXT("Logged"), Scans(S).Num(), 1)) { return false; } const int32 Little = Scans(S)[0].Facts.Num(); Look(S, TEXT("scan.this")); const int32 More = Scans(S)[0].Facts.Num(); TestTrue(TEXT("An open look adds to it"), More > Little); FScanRecord Less = Scans(S)[0]; Less.Facts.SetNum(Little); S.Log->Add(Less); TestEqual(TEXT("and a quiet one takes nothing away"), Scans(S)[0].Facts.Num(), More);
+	}
+	// What we let be is let be when we come back, and there; and one that knew of us is not.
+	{
+		FStage M(TEXT("SlonkReadingsBack")); M.Lay(EKind::LostProbe, 4); M.Notices(); const FVector Dir = M.One().Dir; M.Order(TEXT("reading.leave"), M.It()); M.Lay(EKind::LostProbe, 4, true); TestTrue(TEXT("Still let be"), M.One().bLet && IsValid(M.It()) && !M.Listed() && M.One().Dir.Equals(Dir, 1e-6)); M.Order(TEXT("scan.search")); M.Go(40.f); M.Lay(EKind::LostProbe, 4, true); M.Go(0.3f); TestTrue(TEXT("Found again, and back on the list for good"), !M.One().bLet && M.Listed() && M.Listed()->Label == TEXT("Reading 1")); Look(M, TEXT("scan.this")); M.Order(TEXT("reading.leave"), M.It()); M.Go(0.3f); TestTrue(TEXT("Let be again"), M.Listed() == nullptr); Look(M, TEXT("scan.this")); M.Lay(EKind::LostProbe, 4, true); TestTrue(TEXT("Whoever scans it has it on the list again, and for good"), !M.One().bLet && M.Listed());
+		for (const auto& X : { TPair<int32, bool>(0, true), TPair<int32, bool>(1, true), TPair<int32, bool>(2, true), TPair<int32, bool>(5, false), TPair<int32, bool>(9, false) })
+		{
+			const int32 Seed = SeedOf(EKind::SpyProbe, [&](const FThing& T) { return T.Design == X.Key; }); FStage S(*FString::Printf(TEXT("SlonkReadingsKnew%d"), X.Key)); S.Lay(EKind::SpyProbe, Seed); S.Notices(); Look(S, TEXT("scan.quiet")); S.Lay(EKind::SpyProbe, Seed, true); TestTrue(TEXT("One that knew nothing is where it was"), IsValid(S.It()) && S.One().State == EState::MadeOut && !S.One().bKnew);
+			Look(S, TEXT("scan.this")); TestTrue(TEXT("It knows"), S.One().bKnew && S.One().End == EEnd::None); S.Lay(EKind::SpyProbe, Seed, true); TestEqual(*FString::Printf(TEXT("Design %d is gone when we come back, or is not"), X.Key), !IsValid(S.It()) && S.One().End == EEnd::Gone, X.Value); if (!X.Value) { TestTrue(TEXT("and has not forgotten"), S.One().bKnew); }
+		}
+	}
+	// To shoot at what we have read is as bad as before we had.
+	{
+		FStage M(TEXT("SlonkReadingsSpite")); M.Lay(EKind::SpyProbe, SeedOf(EKind::SpyProbe, [](const FThing& T) { return T.Design == 9; })); M.Notices(); Look(M, TEXT("scan.this")); M.Near(40.0); TestTrue(TEXT("Read"), M.Order(TEXT("reading.read"), M.It())); M.Go(20.f); TestTrue(TEXT("Done with"), M.One().End == EEnd::Read); const float Was = M.Books->With(TEXT("Vulcan")); Cast<ASpaceVessel>(M.It())->TakeHit(1.0e6f, FDamageEvent(), M.Us); M.Go(1.f); TestTrue(TEXT("The end of it"), M.One().End == EEnd::Destroyed && M.Logged(TEXT("That's the end of"))); TestTrue(TEXT("and they think the less of us"), M.Books->With(TEXT("Vulcan")) < Was);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkReadingsReached, "Slonk.Readings.Reached", READINGS_TEST_FLAGS)
+bool FSlonkReadingsReached::RunTest(const FString&)
+{
+	// The ship comes to five kilometres of what nobody knows, and to a few hundred metres of a probe, though it was made out on the way.
+	{
+		FStage M(TEXT("SlonkReadingsReached")); M.Lay(EKind::LostProbe, 4); M.Notices(); AActor* It = M.It(); M.Near(900.0); M.Hud->NavTarget = It; M.Us->ToggleAutopilot(); TestTrue(TEXT("On her way"), M.Us->AutopilotState == 2); TestTrue(TEXT("to five kilometres of it"), FMath::IsNearlyEqual(M.Us->GetAutopilotStandoff(), 5.0e5, 1.0)); M.Found.MakeOutForTest(*It); M.Hud->GetNavObjects(true);
+		float T = 0.f; for (; T < 200.f && M.Us->AutopilotState != 0; T += 1.f / 24.f) { M.Frame(); } const double Off = FVector::Dist(It->GetActorLocation(), M.Us->GetActorLocation()) / 1.0e5; AddInfo(FString::Printf(TEXT("There after %.0f s, %.2f km off"), T, Off)); TestTrue(*FString::Printf(TEXT("She stops beside it (%.2f km)"), Off), M.Us->AutopilotState == 0 && Off < 0.8 && Off > 0.3);
+		M.Near(900.0); M.Hud->NavTarget = It; M.Us->SetAutopilot(2, 40.0, 0.5f); M.Frame(); TestTrue(TEXT("Where somebody has said how near, that is how near"), FMath::IsNearlyEqual(M.Us->GetAutopilotStandoff(), 4.0e6, 1.0)); M.Us->SetAutopilot(0, 0.0, 0.f);
+		M.Near(300.0); TestTrue(TEXT("Told to go right to it she gets there, as near as makes no odds"), M.Leg(It, 0.0, 200.f) > 0.f && FVector::Dist(It->GetActorLocation(), M.Us->GetActorLocation()) < 1.5e5);
+	}
+	// From the shuttle it can be seen as well as from the ship; and what has been towed somewhere goes round from there.
+	{
+		FStage M(TEXT("SlonkReadingsBoat")); M.Lay(EKind::Wreck, 9); M.Notices(); AActor* It = M.It(); M.Near(5000.0); M.Go(2.f); TestTrue(TEXT("From far off it is a reading"), M.One().State == EState::Noticed); AShuttlecraftPawn* Boat = M.World->SpawnActor<AShuttlecraftPawn>(It->GetActorLocation() + FVector(0.0, 0.0, 3.0e6), FRotator::ZeroRotator); M.Us->ActiveShuttle = Boat; M.Go(2.f); TestTrue(TEXT("The shuttle goes near, and it is made out"), M.One().State == EState::MadeOut); M.Us->ActiveShuttle = nullptr;
+		const FVector Middle = M.By->GetActorLocation(), Towed = It->GetActorLocation() + FVector(0.0, 0.0, 8.0e7); It->SetActorLocation(Towed); const FQuat Turn(FVector::UpVector, 0.1); M.Found.TakenRound(*M.By, Turn); TestTrue(TEXT("It goes round from where it is"), It->GetActorLocation().Equals(Middle + Turn.RotateVector(Towed - Middle), 100.0));
+	}
 	return true;
 }
 }

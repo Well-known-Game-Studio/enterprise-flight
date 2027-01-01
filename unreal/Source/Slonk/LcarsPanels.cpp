@@ -14,6 +14,7 @@
 #include "StarChartPanel.h"
 #include "StarshipPawn.h"
 #include "PersonPawn.h"
+#include "ReadingsComponent.h"
 #include "ShipInterior.h"
 #include "StarshipHUD.h"
 #include "StarshipMovementComponent.h"
@@ -1083,6 +1084,8 @@ void UTacticalPanel::FindContacts(const AStarshipPawn& Us, TArray<TPair<AActor*,
 	for (AActor* A : Found)
 	{
 		if (!A || A==S) { continue; }
+		// (What nobody has made out yet is for science, and what we have let be is for nobody.)
+		if (const UReadingsComponent::FHeld* H = S->Readings ? S->Readings->Find(A) : nullptr; H && (!H->IsListed() || H->State < SlonkReadings::EState::MadeOut)) { continue; }
 		const auto Contact = SlonkCloak::Observe(A,S);
 		if (Contact==SlonkCloak::EContact::Lost) { continue; }
 		// (One that keeps to herself is there from as far off as the bridge has her, and not before.)

@@ -1060,7 +1060,7 @@ void AStarshipHUD::GatherNavObjects(bool bForce)
 	{
 		for (const UReadingsComponent::FHeld& H : Found->GetAll())
 		{
-			if (!H.IsListed()) { continue; }
+			if (!H.IsListed()) { if (H.It.IsValid() && NavTarget.Get() == H.It.Get()) { NavTarget = nullptr; } continue; }   // (let be: no course is for it)
 			FNavObject O; O.Actor = H.It.Get(); O.Label = UReadingsComponent::LabelOf(H); O.Kind = ENavObjectKind::Reading; O.Location = O.Actor->GetActorLocation(); O.RadiusCm = UReadingsComponent::SizeOf(H); NavObjects.Add(O);
 		}
 	}

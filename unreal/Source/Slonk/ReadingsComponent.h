@@ -39,6 +39,9 @@ struct FReadingRecord
 	/** Which way from the middle of its world it was found; of a thing on the ground, as the world itself has it. */
 	UPROPERTY() FVector Dir = FVector::ZeroVector;
 	UPROPERTY() double Stardate = 0.0;
+	/** Its people have been told that we were at it; and we have said that it is to be let be. */
+	UPROPERTY() bool bKnew = false;
+	UPROPERTY() bool bLet = false;
 };
 
 UCLASS()
@@ -100,6 +103,8 @@ public:
 		/** Its people have been told that we were at it; and how long it has been about what it does when it is found out (s), below nought when it is not. */
 		bool bKnew = false;
 		float ActFor = -1.f;
+		/** The captain would have it let be: it is there still, and off the list till somebody looks for it again. */
+		bool bLet = false;
 		/** It is on the chart: seen, and not done with in a way that leaves nothing there. */
 		bool IsListed() const;
 	};
@@ -116,8 +121,11 @@ public:
 	const FHeld* Find(const AActor* A) const;
 	/** The one of the Enterprise's readings that this is, if it is one. */
 	static const FHeld* FindIn(const UObject* Context, const AActor* A) { const UReadingsComponent* R = A ? Of(Context) : nullptr; return R ? R->Find(A) : nullptr; }
-	/** What was listed a moment ago and is not made out yet: what anybody means by "it". */
-	AActor* JustFound() const;
+	/** Nobody knows yet what this is: it is one of them, and a number. */
+	static bool IsUnknown(const UObject* Context, const AActor* A) { const FHeld* H = FindIn(Context, A); return H && H->State < SlonkReadings::EState::MadeOut; }
+	/** The one that the bridge has been speaking of in the last minute or so: what anybody means by "it". */
+	AActor* OnMind() const;
+	void Speak(AActor* Of) { Spoken = Of; SpokenFor = 0.f; }
 	/** What is meant by a word for one of them ("probe", "wreck", "reading"): the nearest. */
 	AActor* ByWord(const FString& Word) const;
 	/** What else they go by, once we know what they are: a dead ship by her own name, and each by the number that it had. */
@@ -150,14 +158,18 @@ public:
 	/** Tests, and a new beginning: everything goes, and is thought of again. */
 	void Clear();
 	/** Tests: these are what there is here, by this world. */
-	void SetForTest(const TArray<SlonkReadings::FThing>& Things, APlanetBody* By);
+	/** The world that we go about has taken us round, by this much: what goes about it as well goes with us. */
+	void TakenRound(const AActor& World, const FQuat& Turn);
+	void MakeOutForTest(const AActor& It) { if (FHeld* H = FindHeld(&It)) { MakeOut(*H); } }
+	void SetForTest(const TArray<SlonkReadings::FThing>& Things, APlanetBody* By, bool bRecall = false);
 
 private:
 	TArray<FHeld> All;
 	TWeakObjectPtr<AStarSystem> Here;
 	int32 HereSeed = 0;
 	bool bLaid = false;
-	float Look = 0.f, Near = 0.f, Since = 1.0e6f;
+	float Look = 0.f, Near = 0.f, Since = 1.0e6f, SpokenFor = 0.f;
+	TWeakObjectPtr<AActor> Spoken;
 	EWork Work = EWork::None;
 	float WorkFor = 0.f;
 	TWeakObjectPtr<AActor> WorkOn;
@@ -167,6 +179,9 @@ private:
 	FHeld* FindHeld(const AActor* A);
 	void Say(const FString& Words, EReportGrade Grade = EReportGrade::Routine, EStation From = EStation::Science) const;
 	void Lay();
+	/** What we have on record of it; and all that we knew of when we left is where it was. */
+	void Recall(FHeld& H);
+	void PutBack();
 	void Drop();
 	/** Nobody has anything better to do. */
 	bool IsCalm() const;
@@ -177,6 +192,10 @@ private:
 	/** It is put where it is, as a thing that can be pointed at. */
 	AActor* Set(FHeld& H);
 	void Take(FHeld& H);
+	/** What it is called, to whoever asks the thing itself. */
+	void Call(const FHeld& H) const;
+	/** How far whichever of us is nearest to it is from the outside of it: the ship, or the shuttle if she is out (cm). */
+	double NearestOf(const FHeld& H) const;
 	bool Notice(FHeld& H, bool bAloud);
 	void MakeOut(FHeld& H, bool bAloud = true);
 	void Settle(FHeld& H, SlonkReadings::EEnd End, bool bStays);
@@ -187,5 +206,4 @@ private:
 	void Credit(const FHeld& H, const SlonkReadings::FOutcome& O);
 	FString WorldOf(const FHeld& H) const;
 	FString Elsewhere() const;
-	void TakenRound(const AActor& World, const FQuat& Turn);
 };

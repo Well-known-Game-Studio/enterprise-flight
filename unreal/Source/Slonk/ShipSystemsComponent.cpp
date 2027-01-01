@@ -270,7 +270,7 @@ void UShipSystemsComponent::TickRoster(float DeltaTime, float RealDeltaTime)
 		const bool bBind = R->HasUnboundTies() && GetWorld()->GetTimeSeconds() > 6.f;
 		for (TActorIterator<ASpaceVessel> It(GetWorld()); It; ++It)
 		{
-			if (Cast<AActor>(*It) == Cast<AActor>(S)) { continue; }
+			if (Cast<AActor>(*It) == Cast<AActor>(S) || It->bReading) { continue; }   // (what is on no chart is nobody's ship)
 			const AProceduralStarship* PS = Cast<AProceduralStarship>(*It);
 			if (PS && (PS->IsAway() || !SlonkCloak::CanTrack(PS))) { continue; }
 			const FString N = It->GetDisplayName();

@@ -13,9 +13,8 @@ namespace SlonkReadings
 	enum class EKind : uint8 { LostProbe, SpyProbe, Wreck, Rock, Ground, Ghost, Count };
 	/** How far we are with it. */
 	enum class EState : uint8 { Unseen, Noticed, MadeOut, Settled };
-	/** What has become of it: it is aboard; its memory was read; its people were told; it has a name; we let it be; it went, or was nothing; it was
-	 *  destroyed. */
-	enum class EEnd : uint8 { None, Taken, Read, Told, Named, Left, Gone, Destroyed };
+	/** What has become of it: it is aboard; its memory was read; its people were told; it has a name; it went, or was nothing; it was destroyed. */
+	enum class EEnd : uint8 { None, Taken, Read, Told, Named, Gone, Destroyed };
 	/** What somebody's probe does when it finds itself looked at: it runs, blows itself up, hides, calls its people, or says whose it is. */
 	enum class EAct : uint8 { Runs, Blows, Hides, Calls, Answers };
 	/** What ended a ship. */

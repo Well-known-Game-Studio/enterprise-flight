@@ -215,7 +215,9 @@ of metres, wandering some tenths of its height aside, branched, nothing below th
 same whenever it is asked, what stays there next season and what goes, and whose the spy probes are in whose space. Every line that is
 said of them. Then a ship by a world with one thing of each kind: how long until it is noticed, that the list does not give away what it
 is, that it is made out by a scan, by a probe and by going near, and each of the things that can be done about it, with why not when it
-can not. The spy probes are looked at quietly and openly, and do what their makers built them to do. Last, the orders as they are said.
+can not. The spy probes are looked at quietly and openly, and do what their makers built them to do. That before they are made out nothing tells
+one kind from another; that a dead ship that is fired on stays dead, with a live one beside her that would not have; what is kept when we
+come back; how near the ship goes to one. Last, the orders as they are said, and with two of them and a ship about, what "it" and "her" are.
 
 `Slonk.Orders.*` (Tests/SlonkOrdersTests.cpp) cover the named orders: numbers and sentences as they are said, what can be
 ordered of a ship and of a world, and turns flown to a heading by the ship's own movement. `Slonk.Pointer.*`

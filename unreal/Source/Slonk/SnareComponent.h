@@ -60,6 +60,8 @@ public:
 	 *  or back along our wake. Whether one went. */
 	bool SendProbe(AActor* To = nullptr);
 	bool HasProbeOut() const { return Probe.IsValid(); }
+	/** Seconds till the next one is fuelled. */
+	float ProbeIn() const { return ProbeWait; }
 	/** Where the next would go, in words ("round Vulcan"); empty with nowhere to send it. */
 	FString ProbeText(AActor* To = nullptr) const;
 	/** Tests: what is thrown for whatever we say to them. */

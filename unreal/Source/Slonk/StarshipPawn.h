@@ -1165,6 +1165,9 @@ private:
 	FVector HelmHand = FVector::ZeroVector;
 	void TickHeight(float DeltaTime);
 	double AutopilotStandoffCm = 0.0;
+	/** The standoff is what becomes the thing that we go to, and nobody has asked for another: what it is may come out on the way. */
+	bool bStandoffByKind = false;
+	double ImpulseStandoffKm(const struct FNavObject& To) const;
 	float AutopilotSeconds = 5.f;
 	bool bAutopilotWarpEngaged = false;
 	/** The autopilot itself dropped out of warp (at the standoff), as against the governor or the player. */

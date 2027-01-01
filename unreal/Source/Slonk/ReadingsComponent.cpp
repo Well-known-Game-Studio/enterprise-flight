@@ -14,6 +14,7 @@
 #include "PlanetTerrainComponent.h"
 #include "ScienceLog.h"
 #include "ScienceScannerComponent.h"
+#include "ShuttlecraftPawn.h"
 #include "SpaceVessel.h"
 #include "SpaceTarget.h"
 #include "SpaceTraffic.h"
@@ -96,7 +97,7 @@ namespace
 
 bool UReadingsComponent::FHeld::IsListed() const
 {
-	if (State == SlonkReadings::EState::Unseen || !It.IsValid()) { return false; }
+	if (State == SlonkReadings::EState::Unseen || bLet || !It.IsValid()) { return false; }
 	return State != SlonkReadings::EState::Settled || End == SlonkReadings::EEnd::Told || End == SlonkReadings::EEnd::Named || End == SlonkReadings::EEnd::Read;
 }
 
@@ -149,11 +150,7 @@ FString UReadingsComponent::Called(const FHeld& H)
 	}
 }
 
-AActor* UReadingsComponent::JustFound() const
-{
-	const FHeld* Best = nullptr; if (Since < 90.f) { for (const FHeld& H : All) { if (H.State == SlonkReadings::EState::Noticed && H.It.IsValid() && (!Best || H.Number > Best->Number)) { Best = &H; } } }
-	return Best ? Best->It.Get() : nullptr;
-}
+AActor* UReadingsComponent::OnMind() const { const FHeld* H = SpokenFor < 90.f ? Find(Spoken.Get()) : nullptr; return H && H->IsListed() ? H->It.Get() : nullptr; }
 
 TArray<FString> UReadingsComponent::Names() const
 {
@@ -182,7 +179,7 @@ AActor* UReadingsComponent::Likeliest(EWork What) const
 	for (const FHeld& H : All)
 	{
 		if (!H.IsListed()) { continue; }
-		const bool bProbe = H.T.Kind == SlonkReadings::EKind::LostProbe || H.T.Kind == SlonkReadings::EKind::SpyProbe, bSuits = What == EWork::Leave || H.State < SlonkReadings::EState::MadeOut || (What == EWork::Take || What == EWork::Read ? bProbe : What == EWork::Tell ? H.T.Kind == SlonkReadings::EKind::Wreck : H.T.Kind == SlonkReadings::EKind::Rock);
+		const bool bProbe = H.T.Kind == SlonkReadings::EKind::LostProbe || H.T.Kind == SlonkReadings::EKind::SpyProbe, bSuits = H.State < SlonkReadings::EState::MadeOut || (What == EWork::Take || What == EWork::Read ? bProbe : What == EWork::Tell ? H.T.Kind == SlonkReadings::EKind::Wreck : H.T.Kind == SlonkReadings::EKind::Rock);
 		const double Off = FVector::Dist(H.It->GetActorLocation(), GetOwner()->GetActorLocation()) + (Why(What, H.It.Get()).IsEmpty() ? 0.0 : 1.0e15) + (bSuits ? 0.0 : 1.0e16); if (Off < Most) { Most = Off; A = H.It.Get(); }
 	}
 	return A;
@@ -236,14 +233,27 @@ void UReadingsComponent::Lay()
 	for (const SlonkReadings::FThing& T : SlonkReadings::At(TEXT("s"), S->Seed, Worlds, AStarSystem::LyFromHome(GetWorld(), S->GetStarLocation()), SlonkReadings::SeasonOf(Mind->Stardate())))
 	{
 		FHeld H; H.T = T; H.World = Bodies[T.World]; H.Dir = T.Dir;
-		if (const FReadingRecord* R = Mind->Find(T.Key))
-		{
-			H.State = (SlonkReadings::EState)FMath::Min<uint8>(R->State, (uint8)SlonkReadings::EState::Settled); H.End = (SlonkReadings::EEnd)R->End; H.Number = R->Number; H.Dir = R->Dir; H.Name = R->Name;
-			if (T.Kind == SlonkReadings::EKind::Ground && !R->Name.IsEmpty()) { H.T.Name = R->Name; }
-		}
+		Recall(H);
 		All.Add(MoveTemp(H));
 	}
-	// What we knew of when we left is on the chart as it was.
+	PutBack();
+}
+
+void UReadingsComponent::Recall(FHeld& H)
+{
+	const UReadingsSubsystem* Mind = UReadingsSubsystem::Get(this); const SlonkReadings::FThing& T = H.T;
+	if (const FReadingRecord* R = Mind ? Mind->Find(T.Key) : nullptr)
+	{
+		H.State = (SlonkReadings::EState)FMath::Min<uint8>(R->State, (uint8)SlonkReadings::EState::Settled); H.End = (SlonkReadings::EEnd)R->End; H.Number = R->Number; H.Dir = R->Dir; H.Name = R->Name; H.bKnew = R->bKnew; H.bLet = R->bLet;
+		// (One that had found us out when we left did not wait for us to come back.)
+		if (const SlonkReadings::EAct What = SlonkReadings::ActOf(T); T.Kind == SlonkReadings::EKind::SpyProbe && H.bKnew && H.State != SlonkReadings::EState::Settled && What != SlonkReadings::EAct::Calls && What != SlonkReadings::EAct::Answers) { Settle(H, SlonkReadings::EEnd::Gone, false); }
+		if (T.Kind == SlonkReadings::EKind::Ground && !R->Name.IsEmpty()) { H.T.Name = R->Name; }
+	}
+}
+
+void UReadingsComponent::PutBack()
+{
+	// What we knew of when we left is where it was.
 	for (FHeld& H : All) { if (H.State != SlonkReadings::EState::Unseen && (H.State != SlonkReadings::EState::Settled || H.End == SlonkReadings::EEnd::Told || H.End == SlonkReadings::EEnd::Named || (H.End == SlonkReadings::EEnd::Read && H.T.Kind != SlonkReadings::EKind::Ghost))) { Set(H); } }
 }
 
@@ -253,10 +263,11 @@ void UReadingsComponent::Drop() { Stop(); for (FHeld& H : All) { Take(H); } All.
 
 void UReadingsComponent::Clear() { Drop(); Here = nullptr; HereSeed = 0; Near = 0.f; Since = 1.0e6f; }
 
-void UReadingsComponent::SetForTest(const TArray<SlonkReadings::FThing>& Things, APlanetBody* By)
+void UReadingsComponent::SetForTest(const TArray<SlonkReadings::FThing>& Things, APlanetBody* By, bool bRecall)
 {
 	Drop(); bLaid = true; Here = AStarSystem::Nearest(GetWorld(), GetOwner()->GetActorLocation()); HereSeed = Here.IsValid() ? Here->Seed : 0;
-	for (const SlonkReadings::FThing& T : Things) { FHeld& H = All.AddDefaulted_GetRef(); H.T = T; H.World = By; H.Dir = T.Dir; }
+	for (const SlonkReadings::FThing& T : Things) { FHeld& H = All.AddDefaulted_GetRef(); H.T = T; H.World = By; H.Dir = T.Dir; if (bRecall) { Recall(H); } }
+	if (bRecall) { PutBack(); }
 }
 
 bool UReadingsComponent::FindGround(FHeld& H) const
@@ -290,21 +301,34 @@ AActor* UReadingsComponent::Set(FHeld& H)
 	default: A = W->SpawnActor<AReadingMark>(At, Turn); break;
 	}
 	if (!A) { return nullptr; }
-	H.It = A; if (ASpaceVessel* V = Cast<ASpaceVessel>(A)) { V->bReading = true; V->VesselName = LabelOf(H); }
+	H.It = A; if (ASpaceVessel* V = Cast<ASpaceVessel>(A)) { V->bReading = true; } Call(H);
 	if (H.T.Kind == SlonkReadings::EKind::Ground && H.World.IsValid()) { A->AttachToActor(H.World.Get(), FAttachmentTransformRules::KeepWorldTransform); } else if (Here.IsValid()) { Here->Adopt(A); }
 	return A;
 }
 
+void UReadingsComponent::Call(const FHeld& H) const
+{
+	if (ASpaceVessel* V = Cast<ASpaceVessel>(H.It.Get())) { V->VesselName = LabelOf(H); } else if (ASpaceTarget* T = Cast<ASpaceTarget>(H.It.Get())) { T->CalledAs = LabelOf(H); }
+}
+
+double UReadingsComponent::NearestOf(const FHeld& H) const
+{
+	const AStarshipPawn* S = Us(); if (!S || !H.It.IsValid()) { return TNumericLimits<double>::Max(); }
+	const FVector At = H.It->GetActorLocation(); double Off = FVector::Dist(At, S->GetActorLocation()); if (const AActor* Boat = S->ActiveShuttle.Get()) { Off = FMath::Min(Off, FVector::Dist(At, Boat->GetActorLocation())); }
+	return Off - SizeOf(H);
+}
+
 void UReadingsComponent::TakenRound(const AActor& World, const FQuat& Turn)
 {
-	// (What goes about the world that we go about keeps its bearing from us, like every ship there. One that runs is on its own way.)
-	for (FHeld& H : All) { AActor* A = H.It.Get(); if (!A || H.World.Get() != &World || H.T.Kind == SlonkReadings::EKind::Ground) { continue; } H.Dir = Turn.RotateVector(H.Dir); if (H.ActFor >= 2.f && SlonkReadings::ActOf(H.T) == SlonkReadings::EAct::Runs) { continue; } A->SetActorLocationAndRotation(PlaceOf(H), Turn * A->GetActorQuat(), false, nullptr, ETeleportType::TeleportPhysics); }
+	// (What goes about the world that we go about keeps its bearing from us, like every ship there: from where it is now, which is not where it was
+	// found if somebody has had it in tow. One that runs is on its own way.)
+	for (FHeld& H : All) { AActor* A = H.It.Get(); if (!A || H.World.Get() != &World || H.T.Kind == SlonkReadings::EKind::Ground) { continue; } H.Dir = Turn.RotateVector(H.Dir); if (H.ActFor >= 2.f && SlonkReadings::ActOf(H.T) == SlonkReadings::EAct::Runs) { continue; } A->SetActorLocationAndRotation(World.GetActorLocation() + Turn.RotateVector(A->GetActorLocation() - World.GetActorLocation()), Turn * A->GetActorQuat(), false, nullptr, ETeleportType::TeleportPhysics); }
 }
 
 void UReadingsComponent::Keep(const FHeld& H) const
 {
 	UReadingsSubsystem* Mind = UReadingsSubsystem::Get(this); if (!Mind || H.T.Key.IsEmpty()) { return; }
-	FReadingRecord R; R.State = (uint8)H.State; R.End = (uint8)H.End; R.Number = H.Number; R.Name = H.Name; R.Dir = H.Dir; R.Stardate = Mind->Stardate(); Mind->Note(H.T.Key, R);
+	FReadingRecord R; R.State = (uint8)H.State; R.End = (uint8)H.End; R.Number = H.Number; R.Name = H.Name; R.Dir = H.Dir; R.bKnew = H.bKnew; R.bLet = H.bLet; R.Stardate = Mind->Stardate(); Mind->Note(H.T.Key, R);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -318,7 +342,7 @@ bool UReadingsComponent::Notice(FHeld& H, bool bAloud)
 	UReadingsSubsystem* Mind = UReadingsSubsystem::Get(this); H.Number = Mind ? Mind->Next() : 1; H.State = SlonkReadings::EState::Noticed;
 	if (!Set(H)) { H.State = SlonkReadings::EState::Unseen; return false; }
 	Keep(H); Since = 0.f; Near = 0.f;
-	if (bAloud) { Say(FString::Printf(TEXT("Captain, I have %s, %s off, near %s. It's on no chart. I've listed it as reading %d."), *SlonkReadings::Hint(H.T), *Distance(FVector::Dist(PlaceOf(H), Ours)), *WorldOf(H), H.Number), EReportGrade::Warning); }
+	if (bAloud) { Speak(H.It.Get()); Say(FString::Printf(TEXT("Captain, I have %s, %s off, near %s. It's on no chart. I've listed it as reading %d."), *SlonkReadings::Hint(H.T), *Distance(FVector::Dist(PlaceOf(H), Ours)), *WorldOf(H), H.Number), EReportGrade::Warning); }
 	UE_LOG(LogTemp, Log, TEXT("Readings: %d is %s (%d) at %s"), H.Number, *SlonkReadings::NameOf(H.T), (int32)H.T.Kind, *WorldOf(H));
 	return true;
 }
@@ -326,10 +350,9 @@ bool UReadingsComponent::Notice(FHeld& H, bool bAloud)
 void UReadingsComponent::MakeOut(FHeld& H, bool bAloud)
 {
 	if (H.State >= SlonkReadings::EState::MadeOut) { return; }
-	H.State = SlonkReadings::EState::MadeOut; if (bAloud) { Say(SlonkReadings::MadeOut(H.T, WorldOf(H))); }
+	H.State = SlonkReadings::EState::MadeOut; H.bLet = false; Speak(H.It.Get()); if (bAloud) { Say(SlonkReadings::MadeOut(H.T, WorldOf(H))); }
 	if (H.T.Kind == SlonkReadings::EKind::Ghost) { Settle(H, SlonkReadings::EEnd::Gone, false); return; }
-	if (ASpaceVessel* V = Cast<ASpaceVessel>(H.It.Get())) { V->VesselName = LabelOf(H); }
-	Keep(H);
+	Call(H); Keep(H);
 }
 
 void UReadingsComponent::Settle(FHeld& H, SlonkReadings::EEnd End, bool bStays)
@@ -340,10 +363,10 @@ void UReadingsComponent::Settle(FHeld& H, SlonkReadings::EEnd End, bool bStays)
 bool UReadingsComponent::Scanned(AActor& It, bool bOpen, FScanRecord& R)
 {
 	FHeld* H = FindHeld(&It); if (!H) { return true; }
-	MakeOut(*H); if (H->T.Kind == SlonkReadings::EKind::Ghost) { return false; }
-	R.Kind = EScanKind::Find; R.Label = LabelOf(*H); R.Key = UScienceLogSubsystem::MakeKey(R.System, R.Label); R.Points = SlonkReadings::PointsFor(H->T.Kind); R.Facts = SlonkReadings::Facts(H->T, WorldOf(*H), bOpen);
+	if (H->bLet) { H->bLet = false; Keep(*H); } MakeOut(*H); Speak(&It); if (H->T.Kind == SlonkReadings::EKind::Ghost) { return false; }
+	R.Kind = EScanKind::Find; R.Label = LabelOf(*H); R.Key = UScienceScannerComponent::KeyFor(&It, R.Label); R.Points = SlonkReadings::PointsFor(H->T.Kind); R.Facts = SlonkReadings::Facts(H->T, WorldOf(*H), bOpen);
 	// (Somebody's probe has felt that; and it does what it was made to do.)
-	if (bOpen && H->T.Kind == SlonkReadings::EKind::SpyProbe && H->State == SlonkReadings::EState::MadeOut && H->ActFor < 0.f && !H->bKnew) { H->ActFor = 0.f; H->bKnew = true; Say(SlonkReadings::Alarm(H->T), SlonkReadings::ActOf(H->T) == SlonkReadings::EAct::Answers ? EReportGrade::Routine : EReportGrade::Warning); }
+	if (bOpen && H->T.Kind == SlonkReadings::EKind::SpyProbe && H->State == SlonkReadings::EState::MadeOut && H->ActFor < 0.f && !H->bKnew) { H->ActFor = 0.f; H->bKnew = true; Keep(*H); Say(SlonkReadings::Alarm(H->T), SlonkReadings::ActOf(H->T) == SlonkReadings::EAct::Answers ? EReportGrade::Routine : EReportGrade::Warning); }
 	return true;
 }
 
@@ -351,14 +374,19 @@ void UReadingsComponent::Probed(AActor& It) { if (FHeld* H = FindHeld(&It)) { if
 
 void UReadingsComponent::Searched()
 {
-	TArray<FString> Where; int32 Found = 0;
+	TArray<FString> Where; int32 Found = 0; AActor* Last = nullptr;
 	for (FHeld& H : All)
 	{
+		// (What was let be is on the list again, for whoever looks.)
+		if (H.bLet && H.It.IsValid()) { H.bLet = false; Keep(H); ++Found; Last = H.It.Get(); Where.AddUnique(WorldOf(H)); continue; }
 		// (What hides is not to be had from across a system; nor is the ground.)
 		if (H.State != SlonkReadings::EState::Unseen || (H.T.Kind == SlonkReadings::EKind::SpyProbe && SlonkReadings::ActOf(H.T) == SlonkReadings::EAct::Hides && WorldNear() != H.World.Get())) { continue; }
-		if (Notice(H, false)) { ++Found; Where.AddUnique(WorldOf(H)); }
+		if (Notice(H, false)) { ++Found; Last = H.It.Get(); Where.AddUnique(WorldOf(H)); }
 	}
-	if (Found == 0) { Say(TEXT("I've been through all of it, Captain. There's nothing out here that isn't on the chart already.")); return; }
+	// (What he cannot have seen he does not say is not there.)
+	if (Found == 0) { Say(TEXT("I've been through all of it, Captain, and there's nothing in the open that isn't on the chart already. What's on the ground, or hides, I'd have to be near for.")); return; }
+	// ("It" is the one there is; of several it is none.)
+	Speak(Found == 1 ? Last : nullptr);
 	FString At; for (int32 i = 0; i < Where.Num(); ++i) { At += (i == 0 ? TEXT("") : i == Where.Num() - 1 ? TEXT(" and ") : TEXT(", ")) + Where[i]; }
 	Say(Found == 1 ? FString::Printf(TEXT("There's one thing that isn't on the chart, Captain, near %s. I've listed it."), *At) : FString::Printf(TEXT("There are %d things that aren't on the chart, Captain: near %s. I've listed them."), Found, *At), EReportGrade::Warning);
 }
@@ -384,9 +412,9 @@ FString UReadingsComponent::Why(EWork What, const AActor* Of) const
 		if (!bProbe) { return TEXT("There's no memory in it to be read, Captain."); }
 		if (H->T.Kind == SlonkReadings::EKind::SpyProbe && SlonkReadings::ActOf(H->T) != SlonkReadings::EAct::Answers) { return TEXT("It would know, Captain, and wipe it. We'd have to have it aboard."); }
 		return H->End == SlonkReadings::EEnd::Read ? TEXT("We've read it, Captain. There's no more in it.") : Off > SlonkReadings::ReadCm ? FString::Printf(TEXT("It's too weak to be read from here, Captain: within %s."), *Distance(SlonkReadings::ReadCm)) : TEXT("");
-	case EWork::Tell: return H->T.Kind != SlonkReadings::EKind::Wreck ? TEXT("There's nobody to tell of it, Captain.") : H->End == SlonkReadings::EEnd::Told ? TEXT("They've been told, Captain.") : TEXT("");
+	case EWork::Tell: return H->T.Kind != SlonkReadings::EKind::Wreck ? H->T.Kind == SlonkReadings::EKind::LostProbe ? TEXT("They know that they've lost it, Captain. They'd sooner hear what's in it.") : TEXT("There's nobody to tell of it, Captain.") : H->End == SlonkReadings::EEnd::Told ? TEXT("They've been told, Captain.") : TEXT("");
 	case EWork::Name: return H->T.Kind != SlonkReadings::EKind::Rock ? TEXT("It has a name, Captain.") : H->End == SlonkReadings::EEnd::Named ? FString::Printf(TEXT("It's %s now, Captain."), *H->Name) : TEXT("");
-	case EWork::Leave: return H->State == SlonkReadings::EState::Settled ? TEXT("We've done with it, Captain.") : TEXT("");
+	case EWork::Leave: return H->bLet ? TEXT("It's off the board, Captain.") : TEXT("");
 	default: return TEXT("");
 	}
 }
@@ -396,7 +424,7 @@ void UReadingsComponent::Stop() { Work = EWork::None; WorkFor = 0.f; WorkOn = nu
 bool UReadingsComponent::Begin(EWork What, AActor* Of)
 {
 	if (const FString No = Why(What, Of); !No.IsEmpty()) { return false; }
-	FHeld* H = FindHeld(Of);
+	FHeld* H = FindHeld(Of); if (H) { Speak(Of); }
 	switch (What)
 	{
 	case EWork::Search: Stop(); Work = What; WorkFor = SlonkReadings::SearchSeconds / FMath::Lerp(0.8f, 1.3f, Wits()); return true;
@@ -408,10 +436,10 @@ bool UReadingsComponent::Begin(EWork What, AActor* Of)
 		// (Whoever has the sensors found it. An officer with no name has it called after the ship.)
 		const AStarshipPawn* S = Us(); const UCrewRosterSubsystem* R = S->Systems ? S->Systems->GetRoster() : nullptr; const FCrewMember* M = R ? R->Head(ECrewDepartment::Science) : nullptr;
 		const FString Who = M ? (M->LastName.IsEmpty() ? M->FirstName : M->LastName) : FString(TEXT("Enterprise"));
-		H->Name = Who + (Who.EndsWith(TEXT("s")) ? TEXT("' Rock") : TEXT("'s Rock")); Settle(*H, SlonkReadings::EEnd::Named, true); SlonkReadings::FOutcome O; O.Points = 15; O.Text = FString::Printf(TEXT("%s, found and named"), *H->Name); Credit(*H, O);
+		H->Name = Who + (Who.EndsWith(TEXT("s")) ? TEXT("' Rock") : TEXT("'s Rock")); Settle(*H, SlonkReadings::EEnd::Named, true); Call(*H); SlonkReadings::FOutcome O; O.Points = 15; O.Text = FString::Printf(TEXT("%s, found and named"), *H->Name); Credit(*H, O);
 		Say(M ? FString::Printf(TEXT("%s. Thank you, Captain. I'll have to write home about it."), *H->Name) : FString::Printf(TEXT("It's on the chart as %s, Captain."), *H->Name)); return true;
 	}
-	case EWork::Leave: Say(FString::Printf(TEXT("We'll let %s be, Captain. It's off the board."), *Called(*H))); Settle(*H, SlonkReadings::EEnd::Left, false); return true;
+	case EWork::Leave: Say(FString::Printf(TEXT("We'll let %s be, Captain. It's off the board."), *Called(*H))); if (WorkOn.Get() == Of) { Stop(); } H->bLet = true; Keep(*H); return true;
 	default: return false;
 	}
 }
@@ -466,9 +494,13 @@ void UReadingsComponent::Act(FHeld& H, float Dt)
 	case SlonkReadings::EAct::Hides: Settle(H, SlonkReadings::EEnd::Gone, false); Say(FString::Printf(TEXT("I've lost it, Captain. It may be there still, and it may not."))); break;
 	case SlonkReadings::EAct::Blows:
 	{
-		const FVector At = P->GetActorLocation(); const double Off = FVector::Dist(At, S->GetActorLocation()); AExplosionEffect::SpawnExplosion(GetWorld(), At, 3.0e4f, 1.6f); Settle(H, SlonkReadings::EEnd::Gone, false);
-		if (Off < SlonkReadings::BlastCm) { FRadialDamageEvent E; E.Origin = At; E.Params.BaseDamage = SlonkReadings::BlastDamage; S->TakeHit(SlonkReadings::BlastDamage * float(1.0 - 0.7 * Off / SlonkReadings::BlastCm), E, nullptr); }
-		Say(Off < SlonkReadings::BlastCm ? TEXT("It's blown itself to pieces, Captain, and we were near enough to feel it.") : TEXT("It's blown itself to pieces, Captain. There's nothing left to say whose it was. But we know."), Off < SlonkReadings::BlastCm ? EReportGrade::Warning : EReportGrade::Routine); break;
+		const FVector At = P->GetActorLocation(); bool bFelt = false; AExplosionEffect::SpawnExplosion(GetWorld(), At, 3.0e4f, 1.6f); Settle(H, SlonkReadings::EEnd::Gone, false);
+		for (AStarshipPawn* By : { S, Cast<AStarshipPawn>(S->ActiveShuttle.Get()) })
+		{
+			const double Off = By ? FVector::Dist(At, By->GetActorLocation()) : SlonkReadings::BlastCm; if (Off >= SlonkReadings::BlastCm) { continue; }
+			bFelt = true; FRadialDamageEvent E; E.Origin = At; E.Params.BaseDamage = SlonkReadings::BlastDamage; By->TakeHit(SlonkReadings::BlastDamage * float(1.0 - 0.7 * Off / SlonkReadings::BlastCm), E, nullptr);
+		}
+		Say(bFelt ? TEXT("It's blown itself to pieces, Captain, and we were near enough to feel it.") : TEXT("It's blown itself to pieces, Captain. There's nothing left to say whose it was. But we know."), bFelt ? EReportGrade::Warning : EReportGrade::Routine); break;
 	}
 	case SlonkReadings::EAct::Calls:
 	{
@@ -490,7 +522,7 @@ void UReadingsComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 
 void UReadingsComponent::Run(float Dt)
 {
-	AStarshipPawn* S = Us(); Since += Dt;
+	AStarshipPawn* S = Us(); Since += Dt; SpokenFor += Dt;
 	if (Work != EWork::None)
 	{
 		// (What has changed since may have made it impossible; and whoever was at it says why.)
@@ -502,14 +534,14 @@ void UReadingsComponent::Run(float Dt)
 		if (H.ActFor >= 0.f) { Act(H, Dt); }
 		// Somebody has shot it to pieces.
 		const ASpaceVessel* V = Cast<ASpaceVessel>(H.It.Get());
-		if (H.State != SlonkReadings::EState::Unseen && H.State != SlonkReadings::EState::Settled && ((V && V->IsDying()) || !H.It.IsValid()))
+		if (H.State != SlonkReadings::EState::Unseen && ((V && V->IsDying()) || (H.State == SlonkReadings::EState::Settled ? H.It.IsStale() : !H.It.IsValid())))
 		{
+			// (Whatever had been done about it before: that it was read does not make it ours to shoot at.)
 			const bool bKnown = H.State >= SlonkReadings::EState::MadeOut; const FString Name = Called(H); H.It = nullptr; Settle(H, SlonkReadings::EEnd::Destroyed, true); SlonkReadings::FOutcome O; if (bKnown && H.T.Kind == SlonkReadings::EKind::SpyProbe) { O.Owners = -0.08f; O.Starfleet = SlonkReadings::ActOf(H.T) == SlonkReadings::EAct::Answers ? -6 : 3; } Credit(H, O);
 			Say(bKnown ? FString::Printf(TEXT("That's the end of %s, Captain."), *Name) : FString::Printf(TEXT("That's the end of %s, Captain. We'll never know what it was."), *Name));
 		}
-		else if (H.State == SlonkReadings::EState::Settled && ((V && V->IsDying()) || H.It.IsStale())) { H.It = nullptr; H.End = SlonkReadings::EEnd::Destroyed; Keep(H); }
 		// One that we are close enough to is seen for what it is, or for nothing.
-		else if (H.State == SlonkReadings::EState::Noticed && FVector::Dist(H.It->GetActorLocation(), S->GetActorLocation()) - SizeOf(H) < SlonkReadings::EyeCm) { MakeOut(H); }
+		else if (H.State == SlonkReadings::EState::Noticed && !H.bLet && NearestOf(H) < SlonkReadings::EyeCm) { MakeOut(H); }
 	}
 	Look -= Dt; if (Look > 0.f) { return; }
 	const float Passed = 0.5f - Look; Look = 0.5f;

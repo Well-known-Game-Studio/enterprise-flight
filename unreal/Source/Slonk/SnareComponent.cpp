@@ -520,7 +520,7 @@ USnareComponent::EProbeTo USnareComponent::ProbeGoes(AProceduralStarship*& OutSh
 	const bool bWake = IsWaiting() && Snare.GetKind() == EKind::Shadow && Snare.Suspicion() > 0.f;
 	if (On && FVector::Dist(On->GetActorLocation(), S->GetActorLocation()) < 5.0e9) { OutShip = On; return EProbeTo::Ship; }
 	if (bWake) { return EProbeTo::Wake; }
-	for (AActor* A : { H ? H->NavTarget.Get() : nullptr, S->Readings ? S->Readings->JustFound() : nullptr }) { if (IsOurs(A) && !IsWaiting()) { OutThing = A; return EProbeTo::Thing; } }
+	for (AActor* A : { H ? H->NavTarget.Get() : nullptr, S->Readings ? S->Readings->OnMind() : nullptr }) { if (IsOurs(A) && !IsWaiting() && (A == (H ? H->NavTarget.Get() : nullptr) || UReadingsComponent::IsUnknown(S, A))) { OutThing = A; return EProbeTo::Thing; } }
 	OutWorld = IsWaiting() && World.IsValid() ? World.Get() : WorldNear();
 	return OutWorld ? EProbeTo::World : EProbeTo::Nowhere;
 }

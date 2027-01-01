@@ -7,6 +7,7 @@
 #include "DockPilot.h"
 #include "GameClock.h"
 #include "PlanetBody.h"
+#include "ReadingsComponent.h"
 #include "PlanetTerrainComponent.h"
 #include "ShipConduct.h"
 #include "ShipSystemsComponent.h"
@@ -78,6 +79,7 @@ FString AStarshipPawn::WhyNoPlace(const AActor* By, EHelmPlace Kind) const
 		return AllAtUs().Num() == 0 ? FString(TEXT("There's nobody to hide from, Captain.")) : FString();
 	}
 	const AProceduralStarship* Ship = Cast<AProceduralStarship>(By);
+	if (Kind != EHelmPlace::Side && UReadingsComponent::FindIn(this, By)) { return TEXT("It isn't going anywhere, Captain."); }
 	if (Kind != EHelmPlace::Side && !Ship) { return By->IsA<ASpaceStation>() || PlaceBaseCm(By) > 0.0 ? TEXT("It isn't going anywhere, Captain.") : TEXT("I can't keep that place by it, Captain."); }
 	if (Ship && Ship->IsInWarp()) { return TEXT("She's at warp, Captain."); }
 	// (Two that each keep their place by the other are nowhere.)

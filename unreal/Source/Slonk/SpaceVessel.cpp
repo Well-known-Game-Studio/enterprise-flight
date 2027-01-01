@@ -3063,6 +3063,8 @@ void AProceduralStarship::GoFrom(const FVector& Way)
 void AProceduralStarship::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	// (With nobody aboard there is no power, and no shields.)
+	if (Aboard == 0) { Shields = 0.f; bShieldsUp = false; }
 	if (!WarbirdTrim.IsEmpty() && !bDying) { UpdateWarbirdDetail(); }
 	const float TargetPhase=bStowVulcanDrive?1.f:0.f;
 	if (bPlayingSortie)
