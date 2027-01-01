@@ -5,6 +5,7 @@
 
     python summarize.py <bench dir> [--baseline <bench dir>]
 
+A packaged flight directory with its own report.json and Profile CSV is also accepted.
 Each figure is the median over the runs of that run's figure: its median, 95th centile or max over the phase's frames
 or builds. With a baseline, each row shows the baseline's figure, this one's and the change.
 """
@@ -86,9 +87,22 @@ CSV_ROWS = [
 ]
 
 
+def run_dirs(bench):
+    if os.path.isfile(os.path.join(bench, "report.json")):
+        return [bench]
+    return sorted(os.path.dirname(p) for p in glob.glob(os.path.join(bench, "run*", "report.json")))
+
+
+def phase_names(runs):
+    # Preserve the usual benchmark order, then include custom routes in flight order.
+    recorded = dict.fromkeys(name for run in runs for name in run)
+    return [ph for ph in PHASES if ph in recorded] + [ph for ph in recorded if ph not in PHASES]
+
+
 def load_runs(bench):
     runs = []
-    for path in sorted(glob.glob(os.path.join(bench, "run*", "report.json"))):
+    for rd in run_dirs(bench):
+        path = os.path.join(rd, "report.json")
         with open(path, encoding="utf-8") as f:
             rep = json.load(f)
         runs.append({p["name"]: p for p in rep["phases"]})
@@ -241,7 +255,7 @@ def csv_figure(caps, phase, col, stat):
 
 def load_caps(bench):
     caps = []
-    for rd in sorted(glob.glob(os.path.join(bench, "run*"))):
+    for rd in run_dirs(bench):
         files = sorted(glob.glob(os.path.join(rd, "Profile*.csv")))
         if files:
             caps.append(load_csv(files[-1]))
@@ -253,7 +267,10 @@ def timers(bench, prefix, phase, top):
     a run's export lacks ran no time in it: counted as 0 there, so the median is over every run read."""
     per = {}
     nruns = 0
-    for path in sorted(glob.glob(os.path.join(bench, "run*", f"{prefix}_{phase}.csv"))):
+    for rd in run_dirs(bench):
+        path = os.path.join(rd, f"{prefix}_{phase}.csv")
+        if not os.path.isfile(path):
+            continue
         with open(path, encoding="utf-8-sig", newline="") as f:
             rows = list(csv.DictReader(f))
         if not rows:
@@ -305,9 +322,7 @@ def main():
         print(f"Settings: {open(settings, encoding='utf-8').read().strip()}. {len(runs)} runs; each figure the median of the runs'.\n")
     if base:
         print(f"Against the baseline `{os.path.basename(os.path.normpath(base))}` ({len(bruns)} runs).\n")
-    for ph in PHASES:
-        if not any(ph in r for r in runs):
-            continue
+    for ph in phase_names(runs):
         secs, frames = figure(runs, ph, "@seconds", None), figure(runs, ph, "@frames", None)
         print(f"## {ph}\n")
         print(f"{fmt(secs)} s of wall time, {fmt(frames)} frames.\n")

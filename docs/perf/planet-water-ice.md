@@ -6,7 +6,7 @@ The [Starship Simulator estuary](https://www.youtube.com/watch?v=43IVH5ZYjJs&t=9
 
 * **Point bars.** Compare the alternating shelves of light deposits and the steeper opposite bank against the [USGS Landsat examples](https://eros.usgs.gov/earthshots/point-bars). Follow one reach through two bends. Look for a margin that changes width, a dark wet edge and a distinct deeper channel.
 * **Delta.** In [NASA’s Wax Lake imagery](https://science.nasa.gov/earth/earth-observatory/airborne-instruments-look-for-changes-in-the-delta-86104/), submerged channels continue beyond the islands. Check whether the channels in Slonk reach the sea, where they divide and whether the shallow water makes the outlet legible. Shelf shading is still an approximation.
-* **Ice.** Compare [NASA’s Alaska flights](https://science.nasa.gov/earth/earth-observatory/dirty-crevassed-glaciers-in-alaska-92277/) for debris along valley glaciers and [NSIDC’s tabular berg](https://nsidc.org/learn/cryosphere-glossary/tabular-berg) for the difference between a broad shelf and a high broken crown. Look for icefalls across steep runs and snow on upward faces. Debris here is procedural. The model does not transport material from one tributary to another.
+* **Ice.** Compare [NASA’s Alaska flights](https://science.nasa.gov/earth/earth-observatory/dirty-crevassed-glaciers-in-alaska-92277/) for debris along valley glaciers and [NSIDC’s tabular berg](https://nsidc.org/learn/cryosphere-glossary/tabular-berg) for the difference between a broad shelf and a high broken crown. Look for icefalls across steep runs and snow on upward faces. Debris here is procedural. Snow supply travels downslope, but the debris streaks do not track individual rock sources.
 
 ## Generation and rendering
 
@@ -36,3 +36,38 @@ The five short, stationary samples used an M1 Pro, the packaged Mac Development 
 Each stop reached the requested refinement. Until that happens a channel can appear to stop on land. Earlier combined flights exposed this at both coastal stops. During the stationary samples GPU time closely tracked frame time. A per-pass GPU profile is needed to separate the water material from terrain, foliage, atmospheric rendering and other costs. The samples are too short to establish a performance change across revisions.
 
 The delta still has long parallel channels. The estuary has a hard boundary across the mouth, and the ice against rock has a jagged edge on some slopes. Check these at full detail as well as during descent.
+
+## R174 · Channel and glacier changes
+
+* **Distributaries.** Start the extra outlets tangent to a parent, carry some of that heading through each bend and let the local coast gradient steer the final approach. Reject tightly grouped forks and crossings against the sampled channel segments on that fan. Only a single-channel fan still adds a braid that rejoins the parent. The check operates on centerlines. Wide banks or curves between samples can still overlap.
+* **Deposits.** Locate the first crossing from built land into the sea on each outlet. Use the downstream direction and end width to form two uneven shoals on the sides of the exit. Apply the strongest deposit at each sea cell to the derived shoreline and sediment fields after routing all branches. This leaves a deeper path out through the center. Inland, the inside of a bend gains a low shelf up to 1.15 m high. Shallow water picks up the sand color and gravel extends across the bar. The shapes are static, with no sediment budget or evolving tide.
+* **Glacier supply.** On the finest shaped grid, snow near and above the local snowline feeds the two steepest downhill land neighbors in proportion to grade. Each of 12 steps passes on 90% of the incoming pulse. The stencil fits inside the tile overlap. Store a byte per sample on tiles with snow and blend it across tile boundaries with the height field. Ice thickens where paths converge in sheltered valleys. The relief cap keeps it below the valley sides. Blue ice and dirty margins follow thickness. This estimates accumulation during generation. There is no moving ice front or time integration during play.
+* **Material cost.** Reuse wrapped noise indices, skip fully filtered fine noise beyond 3 km and avoid settlement detail on uninhabited worlds and submerged surfaces. Ruined cities still use settlement detail. Regenerate the terrain material after changing its Python source.
+
+### Reproducing the GPU comparison
+
+Use [the delta profile](../../tools/perf/planet_gpu_delta.txt) and [the glacier profile](../../tools/perf/planet_gpu_ice.txt) as the flight scripts, one per process. Keep the same app settings, land cache and output resolution. Each flight takes the ordinary reference images first. After returning to the initial view, it records four seven-second phases, with a four-second settling interval before each. Compare Full (100% internal resolution), NoCloud (100% with volumetric clouds off), Reduced (70% with clouds) and Return (100% again). The final repeat helps identify drift. These commands only affect the test process.
+
+Run `python3 tools/perf/summarize.py <flight-directory> --baseline <previous-flight-directory>` from the repository root. A single flight directory contains report.json and Profile*.csv. A parent directory of run* folders also works. The initial Delta or Ice phase is comparable to the original route. The later diagnostic phases need a matching script for a baseline. Use Slonk.Terrain.Streaming.SnowTransport and Slonk.Terrain.Streaming.RiverMargins to check downhill routing, slopes, outlet intersections and deposition.
+
+### Packaged Mac results
+
+Same M1 Pro, seed 5 cache and 1280 × 720 offscreen Metal SM5 Development configuration as R173. Both Metal targets cooked. Each route ran in a fresh process. A temporary namespace change for the unrelated Mac unity conflict in CornerPictures.cpp was reverted after compiling. The estuary and delta were rerun after limiting sand tint to clearer, submerged shoals. The inland river and glacier samples precede that last material adjustment.
+
+| Site | R173 GPU | R174 GPU | R174 base pass | R174 frame p95 | R173 first wait | R174 first wait |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Delta | 221.7 ms | 135.0 ms | 90.8 ms | 142.9 ms | 144.1 s | 128.9 s |
+| Glacier | 154.9 ms | 135.5 ms | 58.0 ms | 171.5 ms | 113.5 s | 162.9 s |
+| Estuary | 123.1 ms | 97.7 ms | 61.0 ms | 107.8 ms | 64.5 s | 65.7 s |
+| River | 164.0 ms | 141.5 ms | 98.6 ms | 152.5 ms | 243.4 s | 205.6 s |
+
+GPU and base pass are medians of the initial six-second CSV regions. Frame p95 comes from the game recorder. First wait is the wall time until the view reaches target terrain detail after the jump. All four initial waits completed. The glacier was especially slow to refine. Both the 100 m and 400 m terrain grids took longer in its log, although only the fine grid routes snow. Isolate tile generation and queue delays before attributing the difference to any one change.
+
+| Median GPU | Full | Clouds off | 70% with clouds | Full again |
+| --- | ---: | ---: | ---: | ---: |
+| Delta | 137.2 ms | 126.1 ms | 99.4 ms | 136.4 ms |
+| Glacier | 140.6 ms | 104.1 ms | 111.1 ms | 140.7 ms |
+
+The base pass still dominates the delta. It includes other visible geometry, so these measurements cannot isolate the water shader. At the glacier the cloud pass alone measured 33 ms at 100% and 32 ms at 70%. The game retains its normal settings. The short, single-run samples suggest where to profile next. They cannot establish a sustained speedup.
+
+In the matched delta view, the lower crossing is gone and two projections flank the tip. The first fork is still too straight. One small outlet fades between the two camera heights. The estuary retains a color boundary and the glacier still has stepped margins on some slopes.

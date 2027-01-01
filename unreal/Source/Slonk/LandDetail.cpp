@@ -14,6 +14,8 @@
 // "Large Scale Terrain Generation from Tectonic Uplift and Fluvial Erosion", 2016, written from its description).
 
 #include "LandDetail.h"
+#include "GlacierTransport.h"
+#include "WorldGenome.h"
 #include "LandModel.h"
 #include "LandShape.h"
 #include "Async/ParallelFor.h"
@@ -273,6 +275,16 @@ struct FLandDetailTiles::FTile
 	TArray<uint16> L[Levels];
 	/** Shaped: how much of each is ground, not water, 0..255, at each level. */
 	TArray<uint8> G[Levels];
+	TArray<uint8> SnowSupply;
+	double SupplyAt(double X, double Y) const
+	{
+		if (SnowSupply.IsEmpty()) { return 0.; }
+		const double U = FMath::Clamp(X - X0, 0., S - 1.), V = FMath::Clamp(Y - Y0, 0., S - 1.);
+		const int32 I = FMath::Min(FMath::FloorToInt32(U), S - 2), J = FMath::Min(FMath::FloorToInt32(V), S - 2);
+		const uint8* A = SnowSupply.GetData() + J * S + I;
+		return FMath::Lerp(FMath::Lerp((double)A[0], (double)A[1], U - I),
+			FMath::Lerp((double)A[S], (double)A[S + 1], U - I), V - J) / 255.;
+	}
 	int32 SL[Levels] = { 0 };
 
 	static uint16 Quantize(double V) { return (uint16)FMath::Clamp(FMath::RoundToInt32(V / Q), 0, 65535); }
@@ -474,6 +486,22 @@ TSharedPtr<FLandDetailTiles::FTile, ESPMode::ThreadSafe> FLandDetailTiles::MakeS
 	const int32 Num = Grounds->Shape(Face, T->X0, T->Y0, Sc, H, Shaped);
 	float Lo = H[0], Hi = H[0];
 	for (const float V : H) { Lo = FMath::Min(Lo, V); Hi = FMath::Max(Hi, V); }
+	static_assert(SlonkAlpine::FlowSteps + 2 < Band);
+	if (Grid == 0 && Hi > 4.e4f && World.bRained && World.SnowlineCm > 0. && !World.bAirless && !World.bLava &&
+		World.Solvent == static_cast<uint8>(ESolvent::Water) && World.Moisture > 0.12)
+	{
+		TArray<float> Snow;
+		Snow.SetNumZeroed(Sc * Sc);
+		bool bSnow = false;
+		for (int32 K = 0; K < H.Num(); ++K)
+		{
+			if (!Shaped[K] || H[K] <= 40000.f) { continue; }
+			const FVector D = SlonkTerrain::CubeDir(Face, (T->X0 + K % Sc + 0.5) * NodeU - 1., (T->Y0 + K / Sc + 0.5) * NodeU - 1.);
+			Snow[K] = (float)FMath::SmoothStep(-6000., 18000., H[K] - SlonkTerrain::SnowlineCm(World, D));
+			bSnow |= Snow[K] > 0.f;
+		}
+		if (bSnow) { SlonkAlpine::RouteSnow(Sc, H, Shaped, MoveTemp(Snow), T->SnowSupply); }
+	}
 	T->Low = Lo; T->Unit = FMath::Max(((double)Hi - (double)Lo) / 65535.0, 1.0e-6);
 	T->L[0].SetNumUninitialized(Sc * Sc); T->SL[0] = Sc;
 	for (int32 k = 0; k < Sc * Sc; ++k) { T->L[0][k] = (uint16)FMath::Clamp(FMath::RoundToInt32(((double)H[k] - T->Low) / T->Unit), 0, 65535); }
@@ -712,7 +740,7 @@ void FLandDetailTiles::Prefetch(const FVector& Dir, double RadiusCm, int32 MaxIn
 	}
 }
 
-double FLandDetailTiles::FaceAt(int32 Face, double U, double V, double Level, bool bMay, double& OutCover, double& OutGround) const
+double FLandDetailTiles::FaceAt(int32 Face, double U, double V, double Level, bool bMay, double& OutCover, double& OutGround, double* OutSupply) const
 {
 	// (On the face's grid of cells; each tile in full over its core, shading into its neighbour's over the band about
 	// their edge.)
@@ -739,6 +767,7 @@ double FLandDetailTiles::FaceAt(int32 Face, double U, double V, double Level, bo
 			const TSharedPtr<FTile, ESPMode::ThreadSafe> T = Find(Face, A.T, B.T, bMay);
 			if (!T.IsValid()) { continue; }
 			Sum += W * T->Sample(X, Y, Level);
+			if (OutSupply) { *OutSupply += W * T->SupplyAt(X, Y); }
 			OutCover += W;
 			if (Kind == EKind::Shaped) { OutGround += W * T->Ground(X, Y, Level); }
 		}
@@ -746,9 +775,10 @@ double FLandDetailTiles::FaceAt(int32 Face, double U, double V, double Level, bo
 	return Sum;
 }
 
-double FLandDetailTiles::At(const FVector& Dir, double MinWavelengthCm, double& OutCover, double& OutGround, double AboutCm) const
+double FLandDetailTiles::At(const FVector& Dir, double MinWavelengthCm, double& OutCover, double& OutGround, double AboutCm, double* OutSupply) const
 {
 	OutCover = OutGround = 0.0;
+	if (OutSupply) { *OutSupply = 0.; }
 	const bool bByLevel = CVarLandTileLevels.GetValueOnAnyThread() != 0;
 	const double Keep = 1.0 - FMath::SmoothStep(bByLevel || Kind == EKind::Shaped ? FullUnder : OldFullUnderCm, bByLevel || Kind == EKind::Shaped ? NoneOver : OldNoneOverCm, MinWavelengthCm);
 	if (Keep <= 0.0) { return 0.0; }
@@ -771,7 +801,8 @@ double FLandDetailTiles::At(const FVector& Dir, double MinWavelengthCm, double& 
 	if (1.0 - FMath::Max(FMath::Abs(U0), FMath::Abs(V0)) >= BandU)
 	{
 		double Cv = 0.0, Gd = 0.0;
-		const double V = FaceAt(F0, U0, V0, Level, bMay, Cv, Gd);
+		const double V = FaceAt(F0, U0, V0, Level, bMay, Cv, Gd, OutSupply);
+		if (OutSupply) { *OutSupply *= Keep; }
 		OutCover = Keep * Cv;
 		OutGround = Keep * Gd;
 		return Keep * V;
@@ -787,7 +818,9 @@ double FLandDetailTiles::At(const FVector& Dir, double MinWavelengthCm, double& 
 		const double W = FMath::SmoothStep(-BandU, BandU, 1.0 - FMath::Max(FMath::Abs(U), FMath::Abs(V)));
 		if (W <= 0.0) { continue; }
 		double C = 0.0, G = 0.0;
-		Sum += W * FaceAt(F, U, V, Level, bMay, C, G);
+		double Supply = 0.;
+		Sum += W * FaceAt(F, U, V, Level, bMay, C, G, OutSupply ? &Supply : nullptr);
+		if (OutSupply) { *OutSupply += W * Supply; }
 		Cv += W * C;
 		Gd += W * G;
 		Wt += W;
@@ -795,12 +828,13 @@ double FLandDetailTiles::At(const FVector& Dir, double MinWavelengthCm, double& 
 	if (Wt <= 0.0) { return 0.0; }
 	OutCover = Keep * Cv / Wt;
 	OutGround = Keep * Gd / Wt;
+	if (OutSupply) { *OutSupply *= Keep / Wt; }
 	return Keep * Sum / Wt;
 }
 
-double FLandDetailTiles::HeightAt(const FVector& Dir, double MinWavelengthCm, double& OutCover, double& OutGround, double AboutCm) const
+double FLandDetailTiles::HeightAt(const FVector& Dir, double MinWavelengthCm, double& OutCover, double& OutGround, double AboutCm, double* OutSupply) const
 {
-	double Sum = At(Dir, MinWavelengthCm, OutCover, OutGround, AboutCm);
+	double Sum = At(Dir, MinWavelengthCm, OutCover, OutGround, AboutCm, OutSupply);
 	// (What this grid does not give, too coarsely asked or not made yet, the next coarser's.)
 	if (OutCover < 0.9999 && Coarser.IsValid())
 	{

@@ -1609,13 +1609,14 @@ namespace SlonkTerrain
 		// (SoilOn: how far soil can lie on it, below: the same where a sample is too coarse to read that land, or it is not made, or
 		// the far ranges stood bare and turned green at a line some 500 km off; and up to the water, not by how much of it is
 		// ground there, or a rim of bare rock a cell wide stood round every lake in a rainy range.)
+		double SnowDelivery = 0.;
 		double Shaped = 0.0, ShapedGround = 0.0, ShapedCm = 0.0, SoilOn = 0.0;
 		if (P.bSmallValleys && P.Detail.IsValid() && P.Detail->IsShaped() && HeightCm > 0.0 && !P.bAirless)
 		{
 			const double Free = 1.0 - SmoothStep(0.0, 0.3, Tableland);
 			if (Free > 0.0)
 			{
-				ShapedCm = P.Detail->HeightAt(Dir, AskedWavelengthCm, Shaped, ShapedGround);
+				ShapedCm = P.Detail->HeightAt(Dir, AskedWavelengthCm, Shaped, ShapedGround, 0., &SnowDelivery);
 				SoilOn = Free * SmoothStep(0.0, 1000.0, HeightCm);
 				Shaped *= Free;
 			}
@@ -1706,9 +1707,9 @@ namespace SlonkTerrain
 					(1. - SmoothStep(0., 0.12, (double)River)) * (1. - SmoothStep(2.e4, 8.e4, AskedWavelengthCm));
 				const double Trough = SlonkAlpine::ConfinementCm(About - ShapedCm,
 					FMath::Lerp(About, Side, FMath::Clamp(SideCover, 0., 1.)) - ShapedCm);
-				const double IceCm = Free * SlonkAlpine::TongueCm(Trough, HeightCm, SnowlineCm(P, Dir), P.Moisture);
+				const double IceCm = Free * SlonkAlpine::MovingIceCm(Trough, HeightCm, SnowlineCm(P, Dir), P.Moisture, SnowDelivery);
 				HeightCm += IceCm;
-				Out.Glacier = (float)SmoothStep(120., 2900., IceCm);
+				Out.Glacier = (float)SmoothStep(120., 5300., IceCm);
 			}
 			if (!bHeightOnly)
 			{

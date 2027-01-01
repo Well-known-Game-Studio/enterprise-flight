@@ -9,6 +9,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkRiverMarginsTest, "Slonk.Terrain.Streamin
 bool FSlonkRiverMarginsTest::RunTest(const FString& Parameters)
 {
 	using namespace SlonkMargins;
+	const FVector2D A(0., 0.), B(2., 0.), C(1., -1.), D(1., 1.);
+	TestTrue(TEXT("Reject crossing routes"), Crosses(A, B, C, D));
+	TestFalse(TEXT("Allow a fork at a knot"), Crosses(A, B, B, D));
+	TestEqual(TEXT("Do not deposit across the open channel"), Deposit(1., 0., 1., 0.), 0.);
+	TestTrue(TEXT("Asymmetric bar"), Deposit(1., 1.6, 1., 0.8) > Deposit(1., -1.6, 1., 0.8));
+	TestTrue(TEXT("Larger outlets carry sediment farther"), Deposit(3., 1.6, 1., 0.) > Deposit(3., 1.6, 0.1, 0.));
+	TestEqual(TEXT("Finite seaward reach"), Deposit(5., 1.6, 1., 0.), 0.);
 	const FBank Inner = Bank(-5000., 10000., 1., 0., 1.);
 	const FBank Outer = Bank(5000., 10000., 1., 0., 1.);
 	TestTrue(TEXT("Inside shelf and eroded outside bank"), Inner.Run > Outer.Run && Inner.Width < Outer.Width && Inner.Bar > Outer.Bar);

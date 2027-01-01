@@ -1,5 +1,6 @@
 #include "Misc/AutomationTest.h"
 #include "../AlpineTerrain.h"
+#include "../GlacierTransport.h"
 #include "../CloudSampleBudget.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -30,6 +31,42 @@ bool FSlonkAlpineTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Hard layers rise higher"), UpliftCm(80000., Wet, 0.6) > UpliftCm(80000., Wet, -0.25));
 	TestEqual(TEXT("Relief is capped at extreme uplift"), UpliftCm(9.e5, Wet, 0.6), UpliftCm(1.25e5, Wet, 0.6));
 	TestTrue(TEXT("Gentle main stem"), FallFactor(10., Wet) < 0.94);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkSnowTransportTest, "Slonk.Terrain.Streaming.SnowTransport",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FSlonkSnowTransportTest::RunTest(const FString& Parameters)
+{
+	using namespace SlonkAlpine;
+	constexpr int32 Size = 32, Centre = 16;
+	TArray<float> H, Snow;
+	TArray<uint8> Land, Single, Joined;
+	Land.Init(1, Size * Size);
+	Snow.Init(0.f, Size * Size);
+	for (int32 Y = 0; Y < Size; ++Y)
+	{
+		for (int32 X = 0; X < Size; ++X)
+		{
+			H.Add(500000.f + 4000.f * FMath::Abs(X - Centre) - 1200.f * Y);
+		}
+	}
+	const int32 Head = Size * 6 + Centre;
+	Snow[Head - 3] = 1.f;
+	RouteSnow(Size, H, Land, Snow, Single);
+	Snow[Head + 3] = 1.f;
+	RouteSnow(Size, H, Land, Snow, Joined);
+	const int32 Bed = Head + 6 * Size;
+	TestTrue(TEXT("Tributaries reinforce each other"), Single[Bed] > 0 && Joined[Bed] > Single[Bed]);
+	TestTrue(TEXT("No upstream gain"), Joined[Head - 2 * Size] == 0);
+	TestTrue(TEXT("Finite travel"), Joined[Head + (FlowSteps + 2) * Size] == 0);
+	for (int32 X = 0; X < Size; ++X) { Land[9 * Size + X] = 0; }
+	RouteSnow(Size, H, Land, Snow, Joined);
+	TestTrue(TEXT("No crossing a lake"), Joined[Bed] == 0);
+	TestTrue(TEXT("Supplied ice reaches below the local terminus"),
+		MovingIceCm(24000., 320000., 400000., 0.7, 1.) > MovingIceCm(24000., 320000., 400000., 0.7, 0.));
+	TestEqual(TEXT("No ice on a divide"), MovingIceCm(-5., 500000., 400000., 1., 1.), 0.);
 	return true;
 }
 

@@ -375,13 +375,21 @@ float val[5]; float wgt[5];
     int wrap = 655 << k;
     float cs = NoisePeriodCm / (float)wrap;
     float w = saturate(cs / (dist * 0.0045) - 0.35);
+    [branch] if (k >= 3 && w <= 0.0 && dist > 3.e5)
+    {
+        val[k] = 0.5; wgt[k] = 0.0;
+        norm += amp; amp *= 0.6;
+        continue;
+    }
     float3 q = p / cs;
     float3 fl = floor(q); float3 t = q - fl; float3 sm = t * t * (3.0 - 2.0 * t); float3 dsm = 6.0 * t * (1.0 - t);
-    int3 c0 = (int3)fl;
+    int3 c0 = ((int3)fl % wrap + wrap) % wrap;
+    int3 c1 = c0 + 1;
+    c1 -= (int3)(c1 == wrap) * wrap;
     float h[8];
     [unroll] for (int i = 0; i < 8; i++)
     {
-        int3 c = ((c0 + int3(i & 1, (i >> 1) & 1, (i >> 2) & 1)) % wrap + wrap) % wrap;
+        int3 c = int3((i & 1) ? c1.x : c0.x, (i & 2) ? c1.y : c0.y, (i & 4) ? c1.z : c0.z);
         uint hh = ((uint)c.x * 73856093u) ^ ((uint)c.y * 19349663u) ^ ((uint)c.z * 83492791u) ^ ((uint)k * 2654435761u);
         hh = (hh ^ (hh >> 13)) * 0x5bd1e995u; hh ^= hh >> 15;
         h[i] = (float)(hh & 0xffffu) / 65535.0;
@@ -436,11 +444,13 @@ float cn = 0, cnorm = 0, camp = 1.0, weathered = 0.0;
     int wrapc = kc == 3 ? 64 : (3 << kc);
     float ccs = NoisePeriodCm / (float)wrapc;
     float3 q = p / ccs; float3 fl = floor(q); float3 fr = q - fl; fr = fr * fr * (3.0 - 2.0 * fr);
-    int3 c0 = (int3)fl;
+    int3 c0 = ((int3)fl % wrapc + wrapc) % wrapc;
+    int3 c1 = c0 + 1;
+    c1 -= (int3)(c1 == wrapc) * wrapc;
     float h[8];
     [unroll] for (int i = 0; i < 8; i++)
     {
-        int3 c = ((c0 + int3(i & 1, (i >> 1) & 1, (i >> 2) & 1)) % wrapc + wrapc) % wrapc;
+        int3 c = int3((i & 1) ? c1.x : c0.x, (i & 2) ? c1.y : c0.y, (i & 4) ? c1.z : c0.z);
         uint hh = ((uint)c.x * 73856093u) ^ ((uint)c.y * 19349663u) ^ ((uint)c.z * 83492791u) ^ ((uint)(kc + 11) * 2654435761u);
         hh = (hh ^ (hh >> 13)) * 0x5bd1e995u; hh ^= hh >> 15;
         h[i] = (float)(hh & 0xffffu) / 65535.0;
@@ -617,6 +627,13 @@ float wayCover = 0.0, wayGlow = 0.0; float3 streetGlow = 0.0; float streetNear =
 float3 regionP[12] = { (float3)0, (float3)0, (float3)0, (float3)0, (float3)0, (float3)0, (float3)0, (float3)0, (float3)0, (float3)0, (float3)0, (float3)0 };
 float3 clusterP[12] = { (float3)0, (float3)0, (float3)0, (float3)0, (float3)0, (float3)0, (float3)0, (float3)0, (float3)0, (float3)0, (float3)0, (float3)0 };
 int nRegionP = 0, nClusterP = 0;
+// The ground's glow comes with the people's light (Civilization.h's GroundLights): a city's electric light, or the dim
+// warm firelight of a stone- or iron-age people's hearths; a world with nobody keeps its bare ground.
+// (Lit: that anyone lives here to build at all, or did, Glassed. A gone people's towns have no lights, and their ground all the same.)
+float lit = NightLightIntensity > 0.0 || Glassed > 0.5 ? 1.0 : 0.0;
+// Avoid 81 cell searches on uninhabited worlds and fully submerged pixels.
+// Glassed cities still need the original layout.
+[branch] if (lit > 0.0 && (wD <= 0.0 || water < 1.0))
 {
     int3 tile = int3(round(TX), round(TY), round(TZ));
     float dmin[3] = { 9.0, 9.0, 9.0 };
@@ -664,10 +681,6 @@ int nRegionP = 0, nClusterP = 0;
     clusterK = 1.0 - smoothstep(0.02, 0.5, dkept[1]);
     townK = 1.0 - smoothstep(0.03, 0.3, dkept[2]);
 }
-// The ground's glow comes with the people's light (Civilization.h's GroundLights): a city's electric light, or the dim
-// warm firelight of a stone- or iron-age people's hearths; a world with nobody keeps its bare ground.
-// (Lit: that anyone lives here to build at all, or did, Glassed. A gone people's towns have no lights, and their ground all the same.)
-float lit = NightLightIntensity > 0.0 || Glassed > 0.5 ? 1.0 : 0.0;
 // The people live at only SettleDensity of the settlement points (SlonkCities' cut on each point's hash): the ground
 // is paved and lit under the ones they live at.
 uint hdT = townH ^ (0xD5u + 0x9e3779b9u + (townH << 6) + (townH >> 2)); hdT = (hdT ^ (hdT >> 13)) * 0x5bd1e995u; hdT ^= hdT >> 15;
@@ -693,7 +706,7 @@ float settled = lit * region * max(cluster * townK, clusterK * town * smoothstep
 float treeD = min(max(UV3.y, 0.0) * TreeLife, 0.9);
 float clearing = 0.0;
 float farOff = smoothstep(5.0e6, 2.0e7, dist);
-if (lit > 0.0 && Clearings > 0.5 && treeD > 0.0 && farOff < 1.0)
+[branch] if (lit > 0.0 && (wD <= 0.0 || water < 1.0) && Clearings > 0.5 && treeD > 0.0 && farOff < 1.0)
 {
     float3 cityU[6] = { (float3)0, (float3)0, (float3)0, (float3)0, (float3)0, (float3)0 };
     float cityR[6] = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
@@ -801,7 +814,7 @@ float glacial = alpineMask * smoothstep(0.53, 0.96, ice) * smoothstep(0.03, 0.75
               * (1.0 - smoothstep(0.035, 0.16, slope)) * snowy;
 // Keep a compressed blue-grey centre even where seasonal powder melts.
 float iceDepth = saturate(tongue + tongue * (1.0 - tongue) * (0.58 * weathered + 0.19 * fb0));
-float iceBody = smoothstep(0.025, 0.62, iceDepth) * (1.0 - smoothstep(0.15, 0.39, slope));
+float iceBody = smoothstep(0.012, 0.49, iceDepth) * (1.0 - smoothstep(0.15, 0.39, slope));
 glacial = max(glacial, iceBody);
 // Fractures cross descending icefalls, keyed to true elevation. Break
 // their spacing with weathering and fade them on the flat glacier bed.
@@ -820,7 +833,14 @@ compactIce = lerp(compactIce, blueIce, iceBody);
 compactIce *= 1.0 - (0.34 + 0.27 * fineSnow) * iceCut - 0.24 * moraine;
 float rockDust = smoothstep(0.14, 0.35, weathered + 0.31 * fb0 + 0.16 * dipWave);
 compactIce = lerp(compactIce, debris, rockDust * iceBody * (0.12 + 0.27 * moraine));
-compactIce = lerp(compactIce, debris, 0.41 * iceBody * till);
+// A dirty ice margin follows the changing depth of the moving tongue.
+// Filter subpixel streaks and lose them beneath fresh snow.
+float flankDepth = iceDepth + 0.041 * weathered + 0.025 * fb0;
+float lateralTill = smoothstep(0.035, 0.17, flankDepth) * (1.0 - smoothstep(0.18, 0.38, flankDepth));
+lateralTill *= (1.0 - smoothstep(0.12, 0.45, fwidth(flankDepth))) * (1.0 - 0.65 * powder);
+compactIce = lerp(compactIce, float3(0.29,0.58,0.67) * IceColor,
+                  0.36 * smoothstep(0.5,0.95,iceDepth) * (1.0 - 0.8 * powder));
+compactIce = lerp(compactIce, debris, saturate(0.42 * iceBody * till + lateralTill * (0.36 + 0.31 * weathered)));
 land = lerp(land, compactIce, glacial);
 float3 dpx = ddx(p), dpy = ddy(p);
 // A salt crust (UV5.x: a closed basin's salt pan, flat at its level, or the dry rim just over a salt lake's water):
@@ -923,7 +943,9 @@ float scrollMark = (0.5 + 0.5 * cos(6.283185 * scrollPhase)) * (1.0 - smoothstep
 gravel *= (1.0 - 0.42 * wetLip - 0.15 * scrollMark * shoalSide) * (1.01 + 0.56 * fb0);
 // Salt marsh, exposed tidal mud and low levees interleave on the delta plain.
 float marshPatch = smoothstep(-0.20, 0.18, 1.26 * weathered + 0.82 * (cn - 0.5) + 0.38 * fb0);
-float3 tidalFlat = lerp(sand * float3(0.64, 0.56, 0.42), land * float3(0.25, 0.46, 0.32), marshPatch);
+float3 tidalFlat = lerp(sand * float3(0.57, 0.45, 0.30), land * float3(0.17, 0.36, 0.20), marshPatch);
+float barApron = (1.0 - smoothstep(0.0, 1.15, abs(strand))) * bankDetail * shoalSide;
+tidalFlat = lerp(tidalFlat, gravel, 0.56 * barApron);
 land = lerp(land, tidalFlat, saturate(0.86 * floodMud * (1.0 - reedD)));
 land = lerp(land, gravel, margin * saturate(0.51 + 0.52 * barPatch + 0.45 * wetLip));
 float brineMix = saturate(UV6.y - 1.0);
@@ -1043,6 +1065,15 @@ if (water > 0.001)
     float suspended = saturate(0.76 * brineMix + 0.40 * plume + 0.21 * mixing);
     turbidity *= saturate(0.85 + 0.24 * weathered + 0.15 * fb0);
     sea = lerp(sea, lerp(ShallowColor, siltColor, 0.22 + 0.57 * suspended + 0.14 * pointBar), 0.68 * turbidity);
+    // Sand under shallow water on the lobes at a river mouth. Keep
+    // deeper channels dark enough to see where they cross the shelf.
+    // At the fresh-to-marine mesh boundary the sea flag changes over
+    // one triangle. Keep the tint off that zero-depth line and off the
+    // turbid plume. Show the bed on the submerged flanks of the outlet.
+    float barDepth = smoothstep(18.0, 105.0, depthCm) * (1.0 - smoothstep(130.0, 460.0, depthCm));
+    float clearShelf = 1.0 - smoothstep(0.18, 0.66, max(UV6.y, plume));
+    float shoalSand = barDepth * clearShelf * saturate(UV6.x) * saturate(Col.g) * (1.0 - channel);
+    sea = lerp(sea, lerp(ShallowColor, sand, 0.36 + 0.28 * pointBar), 0.66 * shoalSand);
     // A river narrower than a pixel or two, with the bars of dry sand along it in the same pixel: what shows a small river
     // from orbit, whose water may be as dark as the ground (rPx: a pixel, in its half-widths). None from nearer, where its
     // water is seen and its banks are the land's; nor on a lake, nor where rivers meet, which only great ones are drawn at

@@ -70,6 +70,15 @@ namespace SlonkAlpine
 		return Supply * 7200. * Depth / (Depth + 11500.);
 	}
 
+	// Concentrated flow infills the trough and carries ice below the
+	// local snowline. Isolated hanging hollows keep a thinner cover.
+	inline double MovingIceCm(double TroughCm, double ElevationCm, double LineCm, double Moisture, double Delivery)
+	{
+		const double Trunk = FMath::SmoothStep(0.10, 0.76, Delivery);
+		const double Thickness = TongueCm(TroughCm, ElevationCm, LineCm - 39000. * Trunk, Moisture);
+		return FMath::Min(0.88 * FMath::Max(0., TroughCm), Thickness * (0.72 + 1.22 * Trunk));
+	}
+
 	// Long, dipping belts of resistant rock broken up by a cross fold.
 	// Planet coordinates keep strike continuous across tiles and cube faces.
 	// Filter out the narrow limbs before the coarsest grid undersamples them.

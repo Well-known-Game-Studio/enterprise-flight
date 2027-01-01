@@ -171,7 +171,7 @@ namespace
 		const TArray<float>& Sd, int32 Seed, TArray<uint8>& Fields)
 	{
 		const int32 G = S[0], CountAt = Fields.Add(0);
-		if (!S[1] || !LandGet16(S + 2)) { return; }
+		if (!S[1] || !LandGet16(S + 2) || CellCm <= 0.) { return; }
 		const uint8* Ch = S + LandShapeHead + 2 * LandMaskBytes(G);
 		const uint8* Channels[LandMaxChannels];
 		for (int32 C = 0; C < S[1]; ++C)
@@ -191,9 +191,19 @@ namespace
 		};
 		TArray<FVector2D, TInlineAllocator<LandMaxChannels>> Tips;
 		for (int32 C = 0; C < S[1]; ++C) { Tips.Add(Point(Channels[C], Channels[C][0] - 1)); }
+		struct FSpan { FVector2D A, B; };
+		TArray<FSpan, TInlineAllocator<64>> Spans;
+		TArray<FVector2D, TInlineAllocator<6>> Forks;
+		for (int32 C = 0; C < S[1]; ++C)
+		{
+			for (int32 I = 2; I < Channels[C][0]; ++I)
+			{
+				Spans.Add({ Point(Channels[C], I - 1), Point(Channels[C], I) });
+			}
+		}
 		FRandomStream Rand(Seed);
 		const int32 Limit = FMath::Min(6, LandMaxChannels - (int32)S[1]);
-		for (int32 Try = 0; Try < 6 && Fields[CountAt] < Limit; ++Try)
+		for (int32 Try = 0; Try < 10 && Fields[CountAt] < Limit; ++Try)
 		{
 			for (int32 C = 0; C < S[1] && Fields[CountAt] < Limit; ++C)
 			{
@@ -207,19 +217,28 @@ namespace
 				const FVector2D Axis = (Point(Parent, K + 1) - Point(Parent, K - 1)).GetSafeNormal();
 				const double Side = (Try + C) % 2 ? -1. : 1.;
 				const FVector2D Out(-Axis.Y * Side, Axis.X * Side);
-				const double Turn = Rand.FRandRange(0.63f, 1.32f), Phase = Rand.FRandRange(-1.9f, 1.9f);
+				const double Turn = Rand.FRandRange(0.48f, 1.05f), Phase = Rand.FRandRange(-1.9f, 1.9f);
 				const double Width = LandGet16(Parent + 2) * Rand.FRandRange(0.46f, 0.76f);
 				FVector2D Path[LandMaxPoints];
 				Path[0] = Start - Axis * 0.6;
 				Path[1] = Start;
+				if (Axis.IsNearlyZero() || Forks.ContainsByPredicate([&](FVector2D P) { return (P - Start).SizeSquared() < 2.25; })) { continue; }
+				// Carry momentum out of the parent, turning gradually toward
+				// the nearest coast. A seeded bend is strongest on the plain.
+				FVector2D Heading = Axis;
 				int32 End = 0;
 				for (int32 I = 2; I < LandMaxPoints - 3; ++I)
 				{
-					const double T = (I - 1) * 0.62;
-					const double Lateral = Turn * (T - 1.2 * (1. - FMath::Exp(-T / 1.2)))
-						+ FMath::SmoothStep(0., 3., T) * (0.92 * FMath::Sin(0.85 * T + Phase)
-							+ 0.39 * FMath::Sin(1.69 * T - Phase));
-					Path[I] = Start + Axis * T + Out * Lateral;
+					const FVector2D Prev = Path[I - 1];
+					const int32 At = Cell(Prev);
+					if (At < G || At >= G * (G - 1) || At % G == 0 || At % G == G - 1) { break; }
+					const FVector2D Coast(Sd[At - 1] - Sd[At + 1], Sd[At - G] - Sd[At + G]);
+					const double Bend = 0.63 * FMath::Sin(0.86 * I + Phase) + 0.27 * FMath::Sin(1.46 * I - Phase);
+					const double Exit = 1. - FMath::SmoothStep(0., 2.5, (double)Sd[At]);
+					const FVector2D Target = Axis + Out * (Turn + (1. - Exit) * Bend) + Coast * (0.17 + 0.35 * Exit);
+					Heading = (0.43 * Heading + 0.57 * Target.GetSafeNormal()).GetSafeNormal();
+					if (FVector2D::DotProduct(Heading, Axis) < 0.05) { break; }
+					Path[I] = Prev + Heading * 0.94;
 					const int32 Index = Cell(Path[I]);
 					if (Index < 0 || (Sd[Index] > 0.f && !Built[Index])) { break; }
 					if (Sd[Index] < -1.5f) { End = I; break; }
@@ -227,6 +246,17 @@ namespace
 				if (End < 6) { continue; }
 				const double Separation = FMath::Max(2.2, 30. * Width / CellCm);
 				if (Tips.ContainsByPredicate([&](const FVector2D& Tip) { return (Tip - Path[End]).SizeSquared() < Separation * Separation; })) { continue; }
+				bool bCrossing = false;
+				for (int32 I = 2; I <= End && !bCrossing; ++I)
+				{
+					bCrossing = Spans.ContainsByPredicate([&](const FSpan& Span)
+					{
+						return SlonkMargins::Crosses(Span.A, Span.B, Path[I - 1], Path[I]);
+					});
+				}
+				if (bCrossing) { continue; }
+				Forks.Add(Start);
+				for (int32 I = 2; I <= End; ++I) { Spans.Add({ Path[I - 1], Path[I] }); }
 				Tips.Add(Path[End]);
 				// Another delta can overlap this one's offshore mask. Extend through
 				// open cells, as the saved outlets do, without cutting the old coast.
@@ -258,6 +288,64 @@ namespace
 					LandPut16(Fields, FMath::RoundToInt32(Level * (1. - FMath::SmoothStep(1., Mouth - 2., (double)I))));
 				}
 			}
+		}
+	}
+
+	// Build mouth bars once on the same grid used to blend the delta
+	// front into the sea. Keep the source mask unchanged for routing.
+	void LandMouthBars(const uint8* S, const uint8* Extra, double CellWidth,
+		TArray<float>& Sd, TArray<float>& Db)
+	{
+		const int32 G = S[0];
+		if (!LandGet16(S + 2) || !S[1] || CellWidth <= 0.) { return; }
+		const uint8* Q = S + LandShapeHead + 2 * LandMaskBytes(G);
+		TArray<float> Bars;
+		Bars.SetNumZeroed(G * G);
+		for (int32 C = 0; C < S[1] + Extra[0]; ++C)
+		{
+			if (C == S[1]) { Q = Extra + 1; }
+			const uint8* Curve = Q;
+			Q += LandChannelHead + Curve[0] * LandPointBytes;
+			const double Load = FMath::Clamp(LandGet16(Curve + 4) * 10. / CellWidth, 0.12, 1.);
+			auto Point = [Curve, G](int32 K)
+			{
+				const uint8* P = Curve + LandChannelHead + K * LandPointBytes;
+				return FVector2D((int16)LandGet16(P), (int16)LandGet16(P + 2)) / 256. + FVector2D(G * 0.5 - 0.5);
+			};
+			auto Index = [G](FVector2D P)
+			{
+				const int32 X = FMath::RoundToInt32(P.X), Y = FMath::RoundToInt32(P.Y);
+				return X >= 0 && X < G && Y >= 0 && Y < G ? X + G * Y : -1;
+			};
+			for (int32 K = 2; K < Curve[0]; ++K)
+			{
+				const FVector2D A = Point(K - 1), B = Point(K);
+				const int32 From = Index(A), To = Index(B);
+				if (From < 0 || To < 0 || Sd[From] < 0.f || Sd[To] >= 0.f || Db[From] > 1.f) { continue; }
+				const FVector2D Centre = FMath::Lerp(A, B, Sd[From] / (Sd[From] - Sd[To]));
+				const FVector2D Axis = (B - A).GetSafeNormal(), Right(-Axis.Y, Axis.X);
+				const double Drift = FMath::Sin(A.X * 1.7 + A.Y * 0.58);
+				const int32 I = FMath::RoundToInt32(Centre.X), J = FMath::RoundToInt32(Centre.Y);
+				for (int32 Y = FMath::Max(0, J - 6); Y <= FMath::Min(G - 1, J + 6); ++Y)
+				{
+					for (int32 X = FMath::Max(0, I - 6); X <= FMath::Min(G - 1, I + 6); ++X)
+					{
+						const int32 Id = X + Y * G;
+						if (Sd[Id] > 0.f) { continue; }
+						const FVector2D Offset = FVector2D(X, Y) - Centre;
+						const double Bar = SlonkMargins::Deposit(FVector2D::DotProduct(Offset, Axis),
+							FVector2D::DotProduct(Offset, Right), Load, Drift);
+						Bars[Id] = FMath::Max(Bars[Id], (float)Bar);
+					}
+				}
+				break;
+			}
+		}
+		for (int32 I = 0; I < Bars.Num(); ++I)
+		{
+			if (Bars[I] <= 0.f) { continue; }
+			Sd[I] += Bars[I];
+			Db[I] = FMath::Max(0.f, Db[I] - Bars[I]);
 		}
 	}
 
@@ -1370,6 +1458,7 @@ void FLandModel::MarkMouths()
 	{
 		TArray<uint8> IsLand, Built;
 		TArray<float> Sd, Bs, Db;
+		TArray<uint8> Branches;
 		for (int32 i = 0; i < NM; ++i)
 		{
 			if (MouthShapes[i] < 0) { continue; }
@@ -1377,6 +1466,10 @@ void FLandModel::MarkMouths()
 			const int32 Gs = S[0];
 			LandShapeMasks(S, IsLand, Built);
 			LandShapeFields(Gs, IsLand, Built, Sd, Bs, &Db);
+			const double CellWidth = ((MouthRecords[i] >> 16) & 0x3FFF) * 1.e4 / Gs;
+			Branches.Reset();
+			LandDistributaries(S, CellWidth, Built, Sd, MouthCells[i], Branches);
+			LandMouthBars(S, Branches.GetData(), CellWidth, Sd, Db);
 			int32 Ci0 = Gs, Cj0 = Gs, Ci1 = -1, Cj1 = -1;
 			for (int32 k = 0; k < Gs * Gs; ++k) { if (Db[k] < 9.0f) { Ci0 = FMath::Min(Ci0, k % Gs); Ci1 = FMath::Max(Ci1, k % Gs); Cj0 = FMath::Min(Cj0, k / Gs); Cj1 = FMath::Max(Cj1, k / Gs); } }
 			int32 Cw = 0, Chh = 0;
@@ -1390,8 +1483,7 @@ void FLandModel::MarkMouths()
 			DeltaFields.Add((uint8)Ci0); DeltaFields.Add((uint8)Cj0); DeltaFields.Add((uint8)Cw); DeltaFields.Add((uint8)Chh);
 			for (int32 j = Cj0; j < Cj0 + Chh; ++j) { for (int32 c = Ci0; c < Ci0 + Cw; ++c) { DeltaFields.Add((uint8)(int8)FMath::Clamp(FMath::RoundToInt32(Sd[j * Gs + c] * 8.f), -127, 127)); } }
 			for (int32 j = Cj0; j < Cj0 + Chh; ++j) { for (int32 c = Ci0; c < Ci0 + Cw; ++c) { DeltaFields.Add((uint8)FMath::Clamp(FMath::RoundToInt32(Db[j * Gs + c] * 16.f), 0, 255)); } }
-			const double CellWidth = ((MouthRecords[i] >> 16) & 0x3FFF) * 1.e4 / Gs;
-			LandDistributaries(S, CellWidth, Built, Sd, MouthCells[i], DeltaFields);
+			DeltaFields.Append(Branches);
 		}
 	}
 	const double CellCm = RadiusCm * UE_DOUBLE_PI / (2.0 * N);
@@ -2628,7 +2720,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 				Reaches[NumReaches - 1].Stem = (uint16)FMath::Max<uint32>((((uint32)Fn.C * 31u + (uint32)c + 7u) * 2654435761u) >> 16, 1u);
 				// Cut a second thread around a bar only on a long, built fan.
 				// Share the parent water level and keep the cached outlet intact.
-				if (!bOutletArm && Fn.bBuilt && Acc > 22. * We && Beyond < 1. && NumReaches < MaxReaches && Dist < 5. * We)
+				if (Fn.NumCh + Extra[0] == 1 && Fn.bBuilt && Acc > 22. * We && Beyond < 1. && NumReaches < MaxReaches && Dist < 5. * We)
 				{
 					const FReach& Main = Reaches[NumReaches - 1];
 					const double Sign = (Main.Stem & 1) ? -1. : 1.;
@@ -2715,7 +2807,12 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 			const double BankStart = 0.5 * ChannelWidth;
 			const double BankEnd = BankStart + 20.0 * FMath::Min(Profile.Run, 1.) * FMath::Max(Bank, 1.);
 			const double BankRise = FMath::SmoothStep(BankStart, BankEnd, Rc.Across);
-			const double Floor0 = Rc.Level + Bank * FMath::Lerp(BankRise, BankRise * BankRise, Profile.Bar);
+			// A shallow inside shelf grades into a raised point bar. Leave
+			// the thalweg and the outer bank at their hydraulic levels.
+			const double BarRun = Rc.Across / FMath::Max(ChannelWidth, 1.);
+			const double DepositCm = Profile.Bar * FMath::Min(0.44 * Bank, 115.)
+				* FMath::SmoothStep(0.5, 0.77, BarRun) * (1. - FMath::SmoothStep(0.77, 1.62, BarRun));
+			const double Floor0 = Rc.Level + Bank * FMath::Lerp(BankRise, BankRise * BankRise, Profile.Bar) + DepositCm;
 			double Floor = Floor0;
 			for (int32 k = 0; k < NumFans; ++k)
 			{

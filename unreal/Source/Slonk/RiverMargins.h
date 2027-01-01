@@ -29,6 +29,33 @@ namespace SlonkMargins
 		return 1. - FMath::SmoothStep(0.58, 1.45, WavelengthCm / FMath::Max(1., WidthCm));
 	}
 
+	// Interior crossings make two outlets into a grid. A shared endpoint
+	// at the fork itself is fine.
+	inline bool Crosses(FVector2D A, FVector2D B, FVector2D C, FVector2D D)
+	{
+		auto Side = [](FVector2D P, FVector2D Q, FVector2D R)
+		{
+			return (Q.X - P.X) * (R.Y - P.Y) - (Q.Y - P.Y) * (R.X - P.X);
+		};
+		return Side(A, B, C) * Side(A, B, D) < 0. && Side(C, D, A) * Side(C, D, B) < 0.;
+	}
+
+	// Paired lobes flank a free central jet. Distances are in fan cells.
+	// The wider channel carries sediment farther and drift favours one bank.
+	inline double Deposit(double Along, double Across, double Load, double Drift)
+	{
+		const double Reach = 1.9 + 2.6 * Load;
+		const double X = Along / Reach;
+		const double Core = 0.32 + 0.32 * Load;
+		const double Bank = FMath::Abs(Across) - Core;
+		const double Side = Across < 0. ? -Drift : Drift;
+		const double Radius = 0.9 + 0.58 * X + 0.31 * Load;
+		const double Fall = 1. - FMath::SmoothStep(0.22 + 0.18 * Side, 1., X);
+		const double Bar = FMath::SmoothStep(0., 0.75, Bank)
+			* (1. - FMath::SmoothStep(Radius, Radius + 1.35, Bank));
+		return (1.7 + 1.45 * Load) * (1. + 0.29 * Side) * Fall * Bar * FMath::SmoothStep(-1.5, 0.65, Along);
+	}
+
 	// Cross section of a secondary braid. The arm leaves and rejoins
 	// its parent tangentially, travelling around a long depositional bar.
 	inline double BraidOffset(double Fraction, double LengthCm, double WidthCm)

@@ -174,8 +174,9 @@ public:
 	/** Shaped: the land's height at a unit direction, cm, as fine as MinWavelengthCm asks, from the finest grid that is read
 	 *  at that and is made (the next coarser's standing in for one that is not); OutCover how much of it is had there, 0..1 (as At's; 0: none, and the height is nothing), and OutGround how much of that is ground, 0..1 (0 in
 	 *  the land model's water, whose bed stays as the model has it; easing between over a cell). With
-	 *  AboutCm, the mean over squares so wide of the same grid's land. */
-	double HeightAt(const FVector& Dir, double MinWavelengthCm, double& OutCover, double& OutGround, double AboutCm = 0.0) const;
+	 *  AboutCm, the mean over squares so wide of the same grid's land. OutSupply is the
+	 *  finest grid's downhill snow delivery, 0..1, faded with its coverage. */
+	double HeightAt(const FVector& Dir, double MinWavelengthCm, double& OutCover, double& OutGround, double AboutCm = 0.0, double* OutSupply = nullptr) const;
 
 	/** Shaped: whether the tiles of the grid that gives the land at a unit direction, as fine as MinWavelengthCm asks, are made
 	 *  there, 0..1 (1 where no grid is read at that, and for the other kind): under 1, HeightAt on the game thread stands in
@@ -207,8 +208,8 @@ private:
 	TSharedPtr<FTile, ESPMode::ThreadSafe> MakeShaped(int32 Face, int32 TX, int32 TY) const;
 	/** Makes a slot's tile and puts it out for the samples waiting on it, letting the least lately used go past MaxTiles. */
 	void Fill(const TSharedPtr<FSlot, ESPMode::ThreadSafe>& Slot, int32 Face, int32 TX, int32 TY) const;
-	double At(const FVector& Dir, double MinWavelengthCm, double& OutCover, double& OutGround, double AboutCm = 0.0) const;
-	double FaceAt(int32 Face, double U, double V, double Level, bool bMay, double& OutCover, double& OutGround) const;
+	double At(const FVector& Dir, double MinWavelengthCm, double& OutCover, double& OutGround, double AboutCm = 0.0, double* OutSupply = nullptr) const;
+	double FaceAt(int32 Face, double U, double V, double Level, bool bMay, double& OutCover, double& OutGround, double* OutSupply) const;
 
 	FLandDetailTiles(const FPlanetTerrainParams& World, int32 ChunkSteps, EKind Kind, int32 Grid, const TSharedPtr<const FLandValleys, ESPMode::ThreadSafe>& Shared);
 	FPlanetTerrainParams World;
