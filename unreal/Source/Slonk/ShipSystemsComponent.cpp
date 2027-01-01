@@ -322,7 +322,7 @@ void UShipSystemsComponent::TickRoster(float DeltaTime, float RealDeltaTime)
 	for (const FCrewReport& C : Said)
 	{
 		const EStation St = UCrewRosterSubsystem::StationOf(C.From);
-		if (St != EStation::Count) { Report(St, C.Text, C.Color); }
+		if (St != EStation::Count) { Report(St, C.Text, C.Color, C.Grade); }
 		else if (const FCrewMember* H = R->Head(C.From)) { ReportAs(H->Styled(), C.Text, C.Color); }
 		else { ReportAs(UCrewRosterSubsystem::DepartmentName(C.From), C.Text, C.Color); }
 	}
@@ -396,7 +396,7 @@ void UShipSystemsComponent::TickMissions(float DeltaTime, const TArray<FString>&
 	for (const FCrewReport& C : Said)
 	{
 		const EStation Stn = UCrewRosterSubsystem::StationOf(C.From);
-		if (Stn != EStation::Count) { Report(Stn, C.Text, C.Color); }
+		if (Stn != EStation::Count) { Report(Stn, C.Text, C.Color, C.Grade); }
 		else if (R) { if (const FCrewMember* H = R->Head(C.From)) { ReportAs(H->Styled(), C.Text, C.Color); } else { ReportAs(UCrewRosterSubsystem::DepartmentName(C.From), C.Text, C.Color); } }
 		else { ReportAs(TEXT("Operations"), C.Text, C.Color); }
 	}

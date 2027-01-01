@@ -42,8 +42,11 @@ namespace SlonkEar
 		/** Whether what comes now is meant for the bridge: a key is held or was touched, or the end of the word after it is still to come. */
 		bool IsCalled() const { return Now == EMode::Held || Now == EMode::Once || Tail > 0; }
 		/** Listening to whatever is said, and somebody else is loud in the room, the crew out of the loudspeakers: what was half said till now is
-		 *  dropped, and nothing counts till it has been quiet for a moment. The rest of an order that was begun meanwhile may be another order. */
+		 *  dropped, and nothing counts till it has been quiet for a moment, or, if the captain was heard to speak meanwhile, for as long as ends an
+		 *  order. The rest of one that was begun before may be another order. */
 		void Deafen();
+		/** What comes now is no microphone's, or is known to be a beginning. */
+		void Hear() { Deaf = 0; bHalf = false; }
 		bool IsDeaf() const { return Deaf > 0; }
 		/** How loud it is, from 0 to 1 over what a voice does. */
 		float Level() const { return Loud; }
@@ -60,8 +63,10 @@ namespace SlonkEar
 		/** In frames: what is still to come after the key, how long nothing was said, how long it has been listening, and when in
 		 *  that somebody began. */
 		int32 Tail = 0, Quiet = 0, Since = 0, Begun = 0;
-		/** In frames: for how long it has to be quiet yet before anything counts. */
-		int32 Deaf = 0;
+		/** In frames: for how long it has to be quiet yet before anything counts, and how long somebody has gone on since the crew stopped. */
+		int32 Deaf = 0, Stray = 0;
+		/** The captain had begun something. */
+		bool bHalf = false;
 		uint32 Recent = 0;
 		float Loud = 0.f;
 		/** The quietest of the last seconds, a second to each. */

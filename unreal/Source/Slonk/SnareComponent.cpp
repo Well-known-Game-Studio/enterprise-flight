@@ -54,7 +54,7 @@ ASpaceTraffic* USnareComponent::Traffic() const
 void USnareComponent::Say(EStation From, const FString& Words, int32 Grade) const
 {
 	static const FLinearColor Colors[3] = { FLinearColor(0.75f, 0.9f, 1.f), FLinearColor(1.f, 0.85f, 0.4f), FLinearColor(1.f, 0.45f, 0.35f) };
-	if (const AStarshipPawn* S = Us(); S && S->Systems && !Words.IsEmpty()) { S->Systems->Report(From, Words, Colors[FMath::Clamp(Grade, 0, 2)]); }
+	if (const AStarshipPawn* S = Us(); S && S->Systems && !Words.IsEmpty()) { S->Systems->Report(From, Words, Colors[FMath::Clamp(Grade, 0, 2)], EReportGrade(FMath::Clamp(Grade, 0, 2))); }
 }
 
 FString USnareComponent::WorldName() const { return World.IsValid() ? World->GetDisplayName() : FString(TEXT("that world")); }

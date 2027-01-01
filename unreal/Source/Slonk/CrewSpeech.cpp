@@ -66,6 +66,8 @@ struct FBridgeSpeechState
 	{
 		if (Worker.IsValid()) { return true; }
 		if (bLaunchFailed) { return false; }
+		// What the last one said is not what this one died of.
+		IFileManager::Get().Delete(*WorkerLog, false, false, true);
 		if (FFileHelper::SaveStringToFile(TEXT("1"), *(Queue / TEXT("alive"))))
 		{
 			Worker = FPlatformProcess::CreateProc(*Interpreter, *Arguments, false, true, true, nullptr, -1, *WorkingDirectory, nullptr);
@@ -119,10 +121,14 @@ struct FBridgeSpeechState
 		IFileManager::Get().Delete(*Line.Failure);
 		Line.Job = Stem + TEXT(".job");
 		const FString Temp = Stem + TEXT(".tmp");
-		if (!FFileHelper::SaveStringToFile(Payload, *Temp, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM) ||
-			// A virus scanner may hold the new file. Lose this line rather than wait for it on the game thread.
-			!IFileManager::Get().Move(*Line.Job, *Temp, true, false, false, true)) { return false; }
-		return true;
+		bool bThere = FFileHelper::SaveStringToFile(Payload, *Temp, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		// A virus scanner may hold the new file for a moment. (By itself the engine would wait for it for seconds, on the game thread.)
+		for (int32 Try = 0; bThere && !IFileManager::Get().Move(*Line.Job, *Temp, true, false, false, true); ++Try)
+		{
+			if (Try == 3) { bThere = false; } else { FPlatformProcess::Sleep(.004f); }
+		}
+		if (!bThere) { UE_LOG(LogTemp, Warning, TEXT("CrewSpeech could not write the request for %s. Keeping text."), *Line.Label); }
+		return bThere;
 	}
 
 	void PrepareNext(double Now)
@@ -608,8 +614,12 @@ uint64 UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool b
 			}
 			if (S.ForecastJobs.Contains(Line.Key) || S.ForecastJobs.Num() >= 4) { return 0; }
 		}
-		if (!S.EnsureWorker()) { return 0; }
-		if (!S.Submit(Line, Payload, bWarm)) { return 0; }
+		if (!S.EnsureWorker() || !S.Submit(Line, Payload, bWarm))
+		{
+			// There may be a prepared clip of the next reading.
+			if (!bWarm && !bEmergency) { S.NextTake.Add(Id, (Take + 1) % 4); }
+			return 0;
+		}
 		if (bWarm && !bEmergency)
 		{
 			S.ForecastJobs.Add(Line.Key, Line.Job);
@@ -780,7 +790,8 @@ bool UCrewSpeech::Pump(float DeltaTime)
 				FString Said;
 				FFileHelper::LoadFileToString(Said, *S.WorkerLog, FFileHelper::EHashOptions::None, FILEREAD_Silent);
 				S.bLaunchFailed = true;
-				S.Fault = LastWords(Said);
+				// Python ends with 1 after an error of its own, which is the last line. A crash leaves something else there, or nothing.
+				S.Fault = Code == 1 ? LastWords(Said) : FString();
 				if (S.Fault.IsEmpty()) { S.Fault = FString::Printf(TEXT("Their program ended with code %d"), Code); }
 				UE_LOG(LogTemp, Warning, TEXT("CrewSpeech worker exited with code %d: %s. Using prepared clips and text. See %s"), Code, *S.Fault, *S.WorkerLog);
 			}
@@ -944,7 +955,7 @@ bool UCrewSpeech::Pump(float DeltaTime)
 				S.bPlayingAlert = Line.bEmergency;
 			}
 			Component->Play();
-			if (!Line.bCached) { S.Fault.Reset(); }
+			if (!Line.bCached && !S.bLaunchFailed) { S.Fault.Reset(); }
 			UE_LOG(LogTemp, Log, TEXT("CrewSpeech play %s %s %s %s delay=%.3f duration=%.3f lane=%s source=%s"),
 				*Line.Label, *Line.Tone, Line.bCached ? TEXT("hit") : TEXT("miss"), *Line.Key,
 				Now - Line.Start, Buffered, Line.bAside ? TEXT("aside") : TEXT("direct"),

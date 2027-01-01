@@ -502,9 +502,9 @@ void UMissionSubsystem::RenameTarget(const FString& OldName, const FString& NewN
 	if (bAny) { Dirty(); }
 }
 
-void UMissionSubsystem::Report(const FString& Text, const FLinearColor& Color, ECrewDepartment From)
+void UMissionSubsystem::Report(const FString& Text, const FLinearColor& Color, ECrewDepartment From, EReportGrade Grade)
 {
-	FCrewReport R; R.From = From; R.Text = Text; R.Color = Color;
+	FCrewReport R; R.From = From; R.Text = Text; R.Color = Color; R.Grade = Grade;
 	Reports.Add(R);
 	UE_LOG(LogTemp, Log, TEXT("Missions: %s"), *Text);
 }
@@ -1091,7 +1091,7 @@ void UMissionSubsystem::LeaveLeviathan(FMission& M)
 		if (Want == 1) { PutCoreOut(12.0); }
 		Felt(TEXT("Beast.Struck"), 0.7f, TEXT("A leviathan took what it came for from the ship, and nobody stopped it"), false);
 		Report(Want == 1 ? TEXT("It has taken what it came for and gone, Captain, and the core has gone with it: twelve hours to relight. Damage and casualties to follow.")
-			: TEXT("It has taken what it came for and gone, Captain. Damage and casualties to follow."), Grave, ECrewDepartment::Engineering);
+			: TEXT("It has taken what it came for and gone, Captain. Damage and casualties to follow."), Grave, ECrewDepartment::Engineering, EReportGrade::Urgent);
 		if (Body) { Body->Lash(); Body->Depart(false); }
 	}
 	else if (M.Exit == FName(TEXT("Driven")))
@@ -1100,7 +1100,7 @@ void UMissionSubsystem::LeaveLeviathan(FMission& M)
 		if (Ship && Ship->Systems) { Ship->Systems->OnHit(35.f, 35.f); }
 		Legacy.AddUnique(TEXT("Leviathan.Blooded")); Legacy.Remove(TEXT("Leviathan.Given"));
 		Felt(TEXT("Beast.Harmed"), 0.9f, TEXT("A living thing that had done the ship no harm, burned until it turned"), true);
-		Report(TEXT("It struck us as it went, Captain. The pieces are aboard for Science."), Grave, ECrewDepartment::Tactical);
+		Report(TEXT("It struck us as it went, Captain. The pieces are aboard for Science."), Grave, ECrewDepartment::Tactical, EReportGrade::Urgent);
 		if (Body) { Body->Lash(); Body->Depart(false); }
 	}
 	else if (M.Exit == FName(TEXT("Slipped")))
@@ -1305,7 +1305,7 @@ void UMissionSubsystem::EndGlass(FMission& M, const TCHAR* Exit)
 		Done(0, TEXT("out, and armed"), TEXT("The shell went, and what came out of it came out in ranks: one house's ships, with the rest of that world burning under them. They fired on the first thing they saw in the sky."));
 		Contact(-1, TEXT("Out from under their glass one house over the rest, and shooting"));
 		Struck(30.f);
-		Report(FString::Printf(TEXT("We are hit, Captain. The %s are out, those who won. They have broken off; I do not think they are done with us."), *People), Grave, ECrewDepartment::Tactical);
+		Report(FString::Printf(TEXT("We are hit, Captain. The %s are out, those who won. They have broken off; I do not think they are done with us."), *People), Grave, ECrewDepartment::Tactical, EReportGrade::Urgent);
 		Felt(TEXT("Contact.Hostile"), 0.7f, TEXT("The ones who came out from under the glass came out shooting"), true);
 		Felt(TEXT("World.Lost"), 0.4f, TEXT("The rest of that world did not come out at all"), true);
 		if (Body) { Body->Burn(); Body->Open(true); }
@@ -4970,7 +4970,7 @@ void UMissionSubsystem::ImpactOutcome(const FString& Rock, const FString& World,
 	const bool bColony = F && F->ColonyWorlds().Contains(World);
 	if (F) { F->Strike(World, bEvacuated, Text); }   // a colony's lights are its own: dimmed by its scar
 	if (!bColony && F) { F->ScarWorld(World, bEvacuated ? 0.5f : 0.25f); }   // a world of theirs: the scar kept and put back next session
-	Report(FString::Printf(TEXT("%s has struck %s. %s"), *Rock, *World, *Text), FLinearColor(1.f, 0.4f, 0.3f), ECrewDepartment::Science);
+	Report(FString::Printf(TEXT("%s has struck %s. %s"), *Rock, *World, *Text), FLinearColor(1.f, 0.4f, 0.3f), ECrewDepartment::Science, EReportGrade::Urgent);
 	if (UCrewRosterSubsystem* R = Roster())
 	{
 		FCrewExperience E; E.Tag = TEXT("Loss.Civilians"); E.Intensity = bEvacuated ? 0.6f : 0.9f; E.Place = World; E.Text = FString::Printf(TEXT("%s struck %s"), *Rock, *World);

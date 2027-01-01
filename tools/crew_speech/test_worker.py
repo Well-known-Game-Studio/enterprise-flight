@@ -198,9 +198,13 @@ class TestBridgeRenderer(unittest.TestCase):
                 made.append(line.text)
                 if line.text == 'Bad':
                     raise ValueError('bad synthesis')
+                if line.text == 'Dropped':
+                    dropped.unlink()
+                    raise ValueError('nobody asks')
                 yield np.full(7000, 500, '<i2').tobytes()
 
             bad = enqueue('Bad')
+            dropped = enqueue('Dropped')
             good = enqueue('Good')
             held = {'stat': 3, 'unlink': 3, 'replace': 3}
             real = {'stat': Path.stat, 'unlink': Path.unlink, 'replace': worker.os.replace}
@@ -226,7 +230,8 @@ class TestBridgeRenderer(unittest.TestCase):
                     patch.object(worker.sys, 'stderr', log):
                 worker.serve(root, queue, 'unused')
             self.assertEqual(held, dict.fromkeys(held, 0))
-            self.assertEqual(made, ['Bad', 'Good'])  # The held job was found again, and its clip was there.
+            self.assertEqual(sorted(made), ['Bad', 'Dropped', 'Good'])  # The held job was found again, and its clip was there.
+            self.assertNotIn('nobody asks', log.getvalue())
             self.assertEqual(bad.with_suffix('.error').read_text(), 'ValueError: bad synthesis')
             self.assertIn('ValueError: bad synthesis', log.getvalue())
             self.assertEqual(len(list((root / 'clips').glob('*.pcm'))), 1)

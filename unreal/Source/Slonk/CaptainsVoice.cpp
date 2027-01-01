@@ -115,7 +115,7 @@ void UCaptainsVoice::Release()
 /** As it listens when nobody holds anything. */
 void UCaptainsVoice::Settle() { Turns.Set(How() == EVoiceOrders::Always && !bMuted ? FTurns::EMode::Open : FTurns::EMode::Closed); }
 
-void UCaptainsVoice::Show(EIs Is, const FString& Words, float Seconds) { Shown = Is; ShownWords = Words; ShownTill = FPlatformTime::Seconds() + Seconds; }
+void UCaptainsVoice::Show(EIs Is, const FString& Words, float Seconds) { Shown = Is; ShownWords = Words; ShownAt = FPlatformTime::Seconds(); ShownTill = ShownAt + Seconds; }
 
 void UCaptainsVoice::TickComponent(float Dt, ELevelTick TickType, FActorComponentTickFunction* Fn)
 {
@@ -168,7 +168,12 @@ void UCaptainsVoice::Listen(float Dt)
 			const ECaptainTalk Is = bHeld || Turns.IsCalled() ? ECaptainTalk::Calls : Turns.IsSpeaking() || Asked.Num() > 0 ? ECaptainTalk::Speaks : ECaptainTalk::Silent;
 			const UGameInstance* GI = GetWorld() ? GetWorld()->GetGameInstance() : nullptr; UCrewSpeech* Crew = GI ? GI->GetSubsystem<UCrewSpeech>() : nullptr;
 			bHushed = StandInCrew ? StandInCrew(Is) : Crew && Crew->GateMicrophone(Is);
-			if (bHushed) { Turns.Deafen(); At16.Reset(); }
+			if (bHushed)
+			{
+				Turns.Deafen(); At16.Reset();
+				// (There is time yet for an answer when they are done. And what was made of the last order is not to hide for long that the next is not heard.)
+				ShownTill = Asked.Num() > 0 ? FMath::Max(ShownTill, FPlatformTime::Seconds() + 3.0) : FMath::Min(ShownTill, ShownAt + 1.5);
+			}
 		}
 	}
 	Turns.Add(At16);
@@ -241,7 +246,7 @@ void UCaptainsVoice::Answer(bool bYes)
 FVoiceReadout UCaptainsVoice::Read() const
 {
 	FVoiceReadout R; const EVoiceOrders As = How(); if (As == EVoiceOrders::Off || !Ship()) { return R; }
-	R.Level = Turns.Level();
+	R.Level = Turns.Level(); R.bHushed = bHushed || Turns.IsDeaf();
 	if (bNoNet) { R.Is = EIs::Deaf; R.Words = TEXT("No voice. It does not run here"); return R; }
 	if (!Net || !Net->IsReady()) { R.Is = EIs::Early; return R; }
 	const bool bFresh = FPlatformTime::Seconds() < ShownTill;
@@ -250,7 +255,7 @@ FVoiceReadout UCaptainsVoice::Read() const
 	if (Turns.IsSpeaking()) { R.Is = EIs::Speaks; return R; }
 	if (bHearing || Waiting.Num() > 0) { R.Is = EIs::Thinks; return R; }
 	if (bFresh && Shown != EIs::Asks) { R.Is = Shown; R.Words = ShownWords; return R; }
-	R.Is = As == EVoiceOrders::Always && bMuted ? EIs::Muted : bHushed || Turns.IsDeaf() ? EIs::Hushed : Turns.Wants() ? EIs::Listens : EIs::Rests; return R;
+	R.Is = As == EVoiceOrders::Always && bMuted ? EIs::Muted : R.bHushed ? EIs::Hushed : Turns.Wants() ? EIs::Listens : EIs::Rests; return R;
 }
 
 bool UCaptainsVoice::Play(const FString& File)
@@ -258,5 +263,5 @@ bool UCaptainsVoice::Play(const FString& File)
 	TArray<uint8> Bytes; FWaveModInfo W; if (!FFileHelper::LoadFileToArray(Bytes, *File) || !W.ReadWaveInfo(Bytes.GetData(), Bytes.Num()) || !W.pBitsPerSample || *W.pBitsPerSample != 16 || !W.pChannels || !W.pSamplesPerSec) { return false; }
 	const int16* S = (const int16*)W.SampleDataStart; const int32 n = W.SampleDataSize / 2; PlayingRate = *W.pSamplesPerSec; PlayingChannels = FMath::Max((int32)*W.pChannels, 1);
 	Playing.SetNumZeroed(n + PlayingRate * PlayingChannels); for (int32 i = 0; i < n; ++i) { Playing[i] = S[i] / 32768.f; }
-	PlayRate.Start(PlayingRate, PlayingChannels); return true;
+	PlayRate.Start(PlayingRate, PlayingChannels); Turns.Hear(); return true;
 }

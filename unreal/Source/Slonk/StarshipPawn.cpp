@@ -1406,7 +1406,7 @@ void AStarshipPawn::HandleCollision(const FHitResult& Hit)
 		const float Loss = Movement ? FMath::Min((float)(Movement->ImpactSpeed / 1.0e5), 4.f) : 0.f; const double Now = GetWorld()->GetTimeSeconds();
 		if (Loss < 0.05f || Now - LastScrape < 2.0) { return; }
 		LastScrape = Now; HullIntegrity = FMath::Max(HullIntegrity - Loss, 1.f);
-		if (Systems) { Systems->Report(EStation::Engineering, FString::Printf(TEXT("We've hit something, with nothing between it and the plating. Hull at %d percent."), FMath::RoundToInt(HullIntegrity)), FLinearColor(1.f, 0.7f, 0.5f)); }
+		if (Systems) { Systems->Report(EStation::Engineering, FString::Printf(TEXT("We've hit something, with nothing between it and the plating. Hull at %d percent."), FMath::RoundToInt(HullIntegrity)), FLinearColor(1.f, 0.7f, 0.5f), EReportGrade::Urgent); }
 		return;
 	}
 	if (Shield)

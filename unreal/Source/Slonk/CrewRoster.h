@@ -331,6 +331,7 @@ struct FCrewReport
 	UPROPERTY() ECrewDepartment From = ECrewDepartment::Command;
 	UPROPERTY() FString Text;
 	UPROPERTY() FLinearColor Color = FLinearColor(0.75f, 0.9f, 1.f);
+	UPROPERTY() EReportGrade Grade = EReportGrade::Routine;
 };
 
 /** What the roster needs to know of the ship each tick. */

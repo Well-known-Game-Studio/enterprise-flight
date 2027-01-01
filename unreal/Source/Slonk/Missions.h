@@ -511,7 +511,7 @@ private:
 	void IssueFleetMission(const FFleetRequest& Q);
 	void OfferAssists();
 	class AStarshipPawn* CrewedShip() const;
-	void Report(const FString& Text, const FLinearColor& Color = FLinearColor(0.75f, 0.9f, 1.f), ECrewDepartment From = ECrewDepartment::Command);
+	void Report(const FString& Text, const FLinearColor& Color = FLinearColor(0.75f, 0.9f, 1.f), ECrewDepartment From = ECrewDepartment::Command, EReportGrade Grade = EReportGrade::Routine);
 	/** Any change: the panels refresh and a save follows in a couple of seconds. */
 	void Dirty() { ++Revision; bSaveWanted = true; SaveDelaySeconds = 2.f; }
 	// generation

@@ -361,12 +361,13 @@ void USettingsPanel::Light(const FChoiceRow& Row)
 	for (int32 i = 0; i < Row.Buttons.Num(); ++i) { Row.Buttons[i]->SetBase(i == Row.Current ? Lcars::Orange : Lcars::Darker(Lcars::Lilac, 0.35f)); }
 }
 
-void USettingsPanel::AddChoiceRow(UVerticalBox* Into, const FString& Label, const FString& Note, const TArray<FString>& Choices, int32 Current, TFunction<int32(int32)> OnPick)
+URichTextBlock* USettingsPanel::AddChoiceRow(UVerticalBox* Into, const FString& Label, const FString& Note, const TArray<FString>& Choices, int32 Current, TFunction<int32(int32)> OnPick)
 {
 	UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
 	UVerticalBox* What = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
 	What->AddChildToVerticalBox(Lcars::MakeText(WidgetTree, Label, 18.f, Lcars::Peach, false, true));
-	if (!Note.IsEmpty()) { What->AddChildToVerticalBox(Lcars::Prose(WidgetTree, SlonkProse::Marked(Note), Lcars::NoteType, Lcars::Dim)); }
+	URichTextBlock* Written = nullptr;
+	if (!Note.IsEmpty()) { UWidget* W = Lcars::Prose(WidgetTree, SlonkProse::Marked(Note), Lcars::NoteType, Lcars::Dim); What->AddChildToVerticalBox(W); Written = Cast<URichTextBlock>(W); }
 	if (UHorizontalBoxSlot* S = Row->AddChildToHorizontalBox(Sized(What, 470.f))) { S->SetPadding(FMargin(0.f, 0.f, 30.f, 0.f)); }
 	// (As many choices to a line as there is room for.)
 	UWrapBox* Wrap = WidgetTree->ConstructWidget<UWrapBox>(UWrapBox::StaticClass());
@@ -389,6 +390,20 @@ void USettingsPanel::AddChoiceRow(UVerticalBox* Into, const FString& Label, cons
 	Light(Rows[RowIndex]);
 	if (UHorizontalBoxSlot* S = Row->AddChildToHorizontalBox(Wrap)) { S->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); S->SetVerticalAlignment(VAlign_Center); }
 	Put(Into, Row, 4.f, 14.f);
+	return Written;
+}
+
+FString USettingsPanel::AboutReports() const
+{
+	const UCrewSpeech* Speech = System<UCrewSpeech>();
+	return TEXT("Direct includes station reports and replies, without background remarks. Emergencies keeps urgent calls only. The bridge log stays on. ") + (Speech ? Speech->Status() : FString());
+}
+
+void USettingsPanel::NativeOnActivated()
+{
+	Super::NativeOnActivated();
+	// (The page is made once and kept, and the voices may have come or gone since.)
+	if (OfReports) { OfReports->SetText(FText::FromString(SlonkProse::Marked(AboutReports()))); }
 }
 
 void USettingsPanel::BuildContent()
@@ -398,8 +413,7 @@ void USettingsPanel::BuildContent()
 
 	USlonkSettingsSubsystem* Settings = System<USlonkSettingsSubsystem>();
 	AddHeading(All, TEXT("Bridge audio"), 0.f);
-	const UCrewSpeech* Speech = System<UCrewSpeech>();
-	AddChoiceRow(All, TEXT("Spoken reports"), TEXT("Direct includes station reports and replies, without background remarks. Emergencies keeps urgent calls only. The bridge log stays on. ") + (Speech ? Speech->Status() : FString()),
+	OfReports = AddChoiceRow(All, TEXT("Spoken reports"), AboutReports(),
 		{ TEXT("Off"), TEXT("Emergencies"), TEXT("Direct"), TEXT("All") },
 		Settings ? int32(Settings->GetReports()) : 3, [Settings](int32 Pick)
 		{

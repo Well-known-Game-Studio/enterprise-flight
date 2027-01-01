@@ -1,4 +1,5 @@
 """Shared local worker for block and streaming speech adapters."""
+import faulthandler
 import os
 from pathlib import Path
 import re
@@ -14,6 +15,8 @@ if __name__ == '__main__':
         sys.stderr = open(Path(sys.argv[2]).parent / 'worker.log', 'w', encoding='utf-8', errors='backslashreplace', buffering=1)
     except OSError:
         pass  # The voices do without it.
+    else:
+        faulthandler.enable()  # A crash inside a library says where.
 
 import numpy as np
 
@@ -146,9 +149,9 @@ def serve(root, queue, model):
                 raise ValueError('bad job name')
             deferred = process(job, cache, render) == 'defer'
         except Exception as exc:
-            print(f'{job.stem}: {type(exc).__name__}: {exc}', file=sys.stderr)
             try:
-                if job.exists():
+                if job.exists():  # Or the game has dropped it, and there is nothing to tell.
+                    print(f'{job.stem}: {type(exc).__name__}: {exc}', file=sys.stderr)
                     job.with_suffix('.error').write_text(f'{type(exc).__name__}: {exc}', encoding='utf-8')
             except OSError:
                 pass
