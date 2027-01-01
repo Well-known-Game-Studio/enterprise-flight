@@ -16,7 +16,9 @@
 #include "../StarshipWeaponsComponent.h"
 #include "Engine/GameInstance.h"
 
-using namespace SlonkReadings;
+// (Inside the readings' own names: the snares have an EKind and an EEnd as well, and may be compiled in one piece with this.)
+namespace SlonkReadings
+{
 using SlonkPowers::EPower;
 static constexpr EAutomationTestFlags READINGS_TEST_FLAGS = EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter;
 
@@ -81,7 +83,8 @@ bool FSlonkReadingsThere::RunTest(const FString&)
 			if (T.Kind == EKind::SpyProbe) { ++Spies; ++Whose[(int32)T.Whose]; TestTrue(TEXT("One of its makers' designs"), T.Design >= 0 && T.Design < 12 && T.Whose == (EPower)TArray<EPower>{ EPower::Klingon, EPower::Romulan, EPower::Orion, EPower::Andorian, EPower::Vulcan, EPower::Tellarite }[T.Design / 2]); }
 			if (T.Kind == EKind::Ground) { TestTrue(TEXT("On ground that has it"), W[T.World].bLandmarks); } if (T.Kind == EKind::Wreck) { TestFalse(TEXT("A ship with a name"), T.Name.IsEmpty()); }
 		}
-		With += Had.Num();
+		With += Had.Num(); auto Count = [&A](TFunctionRef<bool(EKind)> Is) { int32 N = 0; for (const FThing& T : A) { N += Is(T.Kind) ? 1 : 0; } return N; };
+		TestTrue(TEXT("Never a crowd of them"), Count([](EKind K) { return K == EKind::LostProbe || K == EKind::Wreck || K == EKind::Rock; }) <= MostLasting && Count([](EKind K) { return K == EKind::SpyProbe; }) <= MostSpies && Count([](EKind K) { return K == EKind::Ghost; }) <= MostGhosts);
 	}
 	FString S; for (int32 k = 0; k < (int32)EKind::Count; ++k) { S += FString::Printf(TEXT("%s %d, "), Word((EKind)k), Of[k]); TestTrue(*FString::Printf(TEXT("%s is among them"), Word((EKind)k)), Of[k] >= 20); }
 	AddInfo(FString::Printf(TEXT("400 stars, %d worlds, %d with something, at most %d at a star: %s"), Worlds, With, Most, *S)); TestTrue(TEXT("Something by a third to a half of the worlds"), With > Worlds * 0.33 && With < Worlds * 0.6);
@@ -126,7 +129,7 @@ bool FSlonkReadingsFound::RunTest(const FString&)
 		M.Near(3000.0); TestEqual(TEXT("It can be scanned from three thousand kilometres"), M.Why(TEXT("scan.this"), It), FString()); TestTrue(TEXT("Scanning"), M.Order(TEXT("scan.this"), It)); M.Go(40.f, [&]() { return !M.Us->Scanner->IsBusy(); });
 		TestTrue(TEXT("Made out"), M.One().State == EState::MadeOut && M.Logged(TEXT("one of ours"))); AddInfo(M.Last()); O = M.Listed(); TestTrue(TEXT("Listed as what it is"), O && O->Label == M.One().T.Name); TestTrue(TEXT("In the log"), M.Log->GetRecords().ContainsByPredicate([&](const FScanRecord& R) { return R.Kind == EScanKind::Find && R.Label == M.One().T.Name && R.Points == PointsFor(EKind::LostProbe) && R.Facts.Num() > 1; })); TestTrue(TEXT("and it is the probe now"), M.Found.ByWord(TEXT("probe")) == It);
 		TestFalse(TEXT("Too far off to be taken"), M.Why(TEXT("reading.take"), It).IsEmpty()); M.Near(400.0); M.Us->ShieldsForTest(true); TestTrue(TEXT("Not through our shields"), M.Why(TEXT("reading.take"), It).Contains(TEXT("shields"))); M.Us->ShieldsForTest(false);
-		TestTrue(TEXT("Read where it is"), M.Order(TEXT("reading.read"), It)); TestTrue(TEXT("It takes a while"), M.Found.Doing() == UReadingsComponent::EWork::Read && M.Go(20.f, [&]() { return M.Found.Doing() == UReadingsComponent::EWork::None; }) > 5.f); TestTrue(TEXT("Read"), M.One().End == EEnd::Read && M.Logged(TEXT("It's all there"))); TestTrue(TEXT("and worth it"), M.Log->GetRecords().ContainsByPredicate([](const FScanRecord& R) { return R.Kind == EScanKind::Reward && R.Points == 90; }));
+		TestTrue(TEXT("Read where it is"), M.Order(TEXT("reading.read"), It)); TestTrue(TEXT("It takes a while"), M.Found.Doing() == UReadingsComponent::EWork::Read && M.Go(20.f, [&]() { return M.Found.Doing() == UReadingsComponent::EWork::None; }) > 5.f); TestTrue(TEXT("Read"), M.One().End == EEnd::Read && M.Logged(TEXT("It's all there"))); TestTrue(TEXT("and worth it"), M.Log->GetRecords().ContainsByPredicate([](const FScanRecord& R) { return R.Kind == EScanKind::Find && R.Points == 90 && R.Key.StartsWith(TEXT("reading/")); }));
 		TestFalse(TEXT("Once"), M.Why(TEXT("reading.read"), It).IsEmpty()); TestTrue(TEXT("It is there still"), M.Listed() != nullptr); TestTrue(TEXT("Beamed aboard"), M.Order(TEXT("reading.take"), It)); M.Go(10.f); TestTrue(TEXT("It is aboard"), M.One().End == EEnd::Taken && !IsValid(It) && M.Logged(TEXT("is aboard"))); TestNull(TEXT("and off the list"), M.Listed()); TestTrue(TEXT("And stays so"), M.Mind->Find(M.One().T.Key) && M.Mind->Find(M.One().T.Key)->End == (uint8)EEnd::Taken);
 	}
 	// Nobody has time for it with an enemy at us; and with the sensors in good hands it is quicker.
@@ -188,10 +191,12 @@ bool FSlonkReadingsSaid::RunTest(const FString&)
 	M.Lay(EKind::LostProbe, 4); M.Notices(); AActor* It = M.It(); auto Is = [&](const TCHAR* Said, const TCHAR* Id, bool bIt = true) { const bool b = Read(Us, Said, O); TestTrue(*FString::Printf(TEXT("\"%s\" is %s (%s, %s)"), Said, Id, b ? *O.Id.ToString() : TEXT("nothing"), *Named(Us, O.Of.Get())), b && O.Is(Id) && (!bIt || O.Of == It)); };
 	Is(TEXT("Scan it"), TEXT("scan.this")); Is(TEXT("Scan reading one"), TEXT("scan.this")); Is(TEXT("Scan reading 1 quietly"), TEXT("scan.quiet")); Is(TEXT("Set a course for reading one"), TEXT("course.lay")); Is(TEXT("Send a probe to reading one"), TEXT("probe.send")); Is(TEXT("Launch a probe"), TEXT("probe.send"), false); Is(TEXT("Ignore it"), TEXT("reading.leave")); Is(TEXT("Leave it alone"), TEXT("reading.leave"));
 	M.Near(40.0); M.Go(2.f); TestTrue(TEXT("It is a probe"), M.One().State == EState::MadeOut); const FString Name = M.One().T.Name;
+	Is(TEXT("Take us to reading one"), TEXT("course.go")); Is(TEXT("Beam reading one aboard"), TEXT("reading.take")); TestTrue(TEXT("The number is heard as well"), FAround::Of(Us).Things.Contains(TEXT("Reading 1")));
 	Is(TEXT("Beam the probe aboard"), TEXT("reading.take")); Is(TEXT("Beam it aboard"), TEXT("reading.take"), false); TestTrue(TEXT("It is the one that can be"), Why(Us, O).IsEmpty() && M.Found.Likeliest(UReadingsComponent::EWork::Take) == It); Is(*FString::Printf(TEXT("Bring %s aboard"), *Name), TEXT("reading.take")); Is(TEXT("Read its memory"), TEXT("reading.read"), false); Is(TEXT("Download the memory of the probe"), TEXT("reading.read")); Is(TEXT("Read the probe's memory"), TEXT("reading.read"), false);
-	M.Lay(EKind::Wreck, 9); M.Go(160.f); M.Notices(); It = M.It(); M.Near(30.0); M.Go(2.f); Is(TEXT("Tell her people about the wreck"), TEXT("reading.tell")); Is(TEXT("Report the wreck to Starfleet"), TEXT("reading.tell")); Is(TEXT("Scan the wreck"), TEXT("scan.this")); M.Lay(EKind::Rock, 12); M.Go(160.f); M.Notices(); It = M.It(); M.Near(30.0); M.Go(2.f); Is(TEXT("Name it after yourself"), TEXT("reading.name"), false); Is(TEXT("Name the rock after you"), TEXT("reading.name"));
+	M.Lay(EKind::Wreck, 9); M.Go(160.f); M.Notices(); It = M.It(); M.Near(30.0); M.Go(2.f); Is(TEXT("Tell her people about the wreck"), TEXT("reading.tell")); Is(TEXT("Report the wreck to Starfleet"), TEXT("reading.tell")); Is(TEXT("Scan the wreck"), TEXT("scan.this")); Is(TEXT("Take us to the Patient Ox"), TEXT("course.go")); Is(TEXT("Tell her people about the Patient Ox"), TEXT("reading.tell")); TestTrue(TEXT("The ear knows her by it"), FAround::Of(Us).Things.Contains(TEXT("Patient Ox"))); M.Lay(EKind::Rock, 12); M.Go(160.f); M.Notices(); It = M.It(); M.Near(30.0); M.Go(2.f); Is(TEXT("Name it after yourself"), TEXT("reading.name"), false); Is(TEXT("Name the rock after you"), TEXT("reading.name"));
 	// What is listed can be ordered by what the order calls itself, of whatever kind it is.
 	for (const auto& X : { TPair<EKind, int32>(EKind::LostProbe, 4), TPair<EKind, int32>(EKind::SpyProbe, 6), TPair<EKind, int32>(EKind::Wreck, 9), TPair<EKind, int32>(EKind::Rock, 12) }) { M.Lay(X.Key, X.Value); M.Go(160.f); M.Notices(); It = M.It(); for (int32 k = 0; k < 2; ++k) { for (const TCHAR* Id : { TEXT("reading.take"), TEXT("reading.read"), TEXT("reading.tell"), TEXT("reading.name"), TEXT("reading.leave"), TEXT("scan.this"), TEXT("scan.quiet"), TEXT("course.go"), TEXT("probe.send") }) { const FOrder Of(Id, It); FOrder Back; TestTrue(*(FString(TEXT("In its own words: ")) + Say(Us, Of)), Read(Us, Say(Us, Of), Back) && Back.Id == Of.Id && Back.Of == It); } M.Near(30.0); M.Go(2.f); } TestTrue(TEXT("Made out"), M.One().State == EState::MadeOut); }
 	return true;
+}
 }
 #endif

@@ -315,7 +315,7 @@ namespace SlonkCorner::PictureDetail
 		struct FBlip { TWeakObjectPtr<AActor> Of; FString Name; FLinearColor Color; int32 Which = INDEX_NONE, Rank = 0; float Dot = 3.f; bool bOn = false; };
 		struct FNow
 		{
-			TWeakObjectPtr<AStarshipPawn> Us; TArray<FBlip> Blips; double From = 1.0e7, To = 1.0e12; float Cone = 75.f; FString Name, About, Word; bool bBusy = false, bHeld = false, bDone = false, bLight = false; FLinearColor Color = Gold;
+			TWeakObjectPtr<AStarshipPawn> Us; TArray<FBlip> Blips; double From = 1.0e7, To = 1.0e12; float Cone = 75.f; FString Name, About, Word; bool bHer = false, bBusy = false, bHeld = false, bDone = false, bLight = false; FLinearColor Color = Gold;
 			TArray<FBand> Bands; TArray<FString> Facts; float Kelvin = 0.f; FString System; int32 Done = 0, All = 0;
 		};
 		const TSharedRef<FNow> N = MakeShared<FNow>(); N->Us = &Us; N->Cone = Scan->ConeDeg; const TArray<FThing> Things = ThingsAbout(Us); N->bBusy = Scan->IsBusy(); N->bHeld = Scan->GetState() == EScanState::Held; const bool bDown = Us.Movement && Us.Movement->bLanded;
@@ -339,6 +339,7 @@ namespace SlonkCorner::PictureDetail
 			// (The ground has an entry of its own, beside that of its world as it was scanned from afar. What was read last may be out of reach by
 			// now, and is in the log all the same.)
 			const bool bGround = P && (bJust ? Scan->GetTargetLabel() == P->GetDisplayName() + TEXT(" surface") : Of == Ground); const FScanRecord* R = Log && Of ? Log->Find(UScienceScannerComponent::KeyFor(Of, bGround ? P->GetDisplayName() + TEXT(" surface") : V ? V->GetDisplayName() : T ? T->Name : P ? P->GetDisplayName() : Scan->GetTargetLabel())) : nullptr; N->bDone = R && (bGround || (T ? T->Rank == 2 : !V || UContactWatchComponent::KnownOf(&Us, V) == EContactKnown::Name)); if (R && N->bDone) { N->Facts = R->Facts; }
+			N->bHer = V && !V->bReading;
 			N->About = N->bHeld || Scan->IsJammed() ? Scan->GetStatusText() : N->bBusy ? FString(Scan->IsQuiet() ? TEXT("quietly, by what she gives off") : TEXT("being scanned")) : N->bDone && N->Facts.Num() ? N->Facts[0] : bGround ? FString(TEXT("not surveyed yet")) : T && T->Rank == 0 ? FString(TEXT("not in the log yet")) : T ? H_->FormatDistance(T->Far) + TEXT(" off") : FString();
 			if (P) { N->bLight = true; BandsOf(*P, N->Bands); } else if (const AStarBody* Star = Cast<AStarBody>(Of)) { const AStarSystem* S = AStarSystem::Nearest(Us.GetWorld(), Star->GetActorLocation()); static const float K[] = { 3200.f, 4600.f, 5780.f, 6800.f, 9000.f, 14000.f, 5780.f }; N->bLight = true; N->Kelvin = K[FMath::Clamp(S ? (int32)S->StarClass : 2, 0, 6)]; }
 			if (N->bBusy) { Out.Put(FCornerCell(TEXT("Stop"), FString(), Orange).Does(FOrder(TEXT("scan.stop"))), X, 134.f, (Wide - 3.f) * 0.5f, 25.f); }
@@ -348,7 +349,8 @@ namespace SlonkCorner::PictureDetail
 		}
 		const float Half = (Wide - 3.f) * 0.5f, Left = Scan->SweepSecondsLeft(); Out.Put(Can(Us, TEXT("Sweep"), FOrder(TEXT("scan.sweep")), Sky, Left > 0.f ? FString::Printf(TEXT("%.0f"), FMath::CeilToFloat(Left)) : FString()), X + Half + 3.f, 134.f, Half, 25.f);
 		Out.Put(Can(Us, TEXT("Probe"), FOrder(TEXT("probe.send")), Sky), X, 162.f, Half, 25.f); Out.Put(FCornerCell(TEXT("Log"), FString(), Ink).Does(FOrder(TEXT("board"), nullptr, 7)), X + Half + 3.f, 162.f, Half, 25.f); if (!Survey(Us, N->System, N->Done, N->All)) { N->All = 0; }
-		const bool bSearch = Us.Readings && Us.Readings->Doing() == UReadingsComponent::EWork::Search; Out.Put(Can(Us, TEXT("Search"), FOrder(TEXT("scan.search")), Sky, bSearch ? FString::Printf(TEXT("%.0f"), FMath::CeilToFloat(Us.Readings->WorkLeft())) : FString()), X, 190.f, Half, 19.f);
+		const bool bSearch = Us.Readings && Us.Readings->Doing() == UReadingsComponent::EWork::Search; // (There is not the room for the word and the seconds.)
+		Out.Put(Can(Us, bSearch ? FString::Printf(TEXT("In %.0f s"), FMath::CeilToFloat(Us.Readings->WorkLeft())) : FString(TEXT("Search")), FOrder(TEXT("scan.search")), Sky), X, 190.f, Half, 19.f);
 		Out.Put(FCornerCell(TEXT("Chart"), FString(), Ink).Does(FOrder(TEXT("board"), nullptr, 0)), X + Half + 3.f, 190.f, Half, 19.f); Out.HintAt = FSlateRect(2.f, 198.f, 210.f, 212.f);
 
 		Out.Picture = [N](FOkudaInk& Pen, const TArray<FCornerCell>&)
@@ -393,7 +395,7 @@ namespace SlonkCorner::PictureDetail
 					if (Seen <= 0.f) { Pen.Say(TEXT("Not scanned"), X + Wide * 0.5f, Py + High * 0.45f, Small, Dim, ESide::Middle, Wide - 8.f, false, false); }
 				}
 				else if (N->Facts.Num() > 1) { for (int32 f = 1; f < FMath::Min(N->Facts.Num(), 5); ++f) { Pen.Say(N->Facts[f], Gx, Py - 4.f + f * 13.5f, 7.f, Lcars::Ink, ESide::Left, Gw, false, false); } }
-				else { Pen.Say(N->bBusy ? TEXT("Reading her") : TEXT("Not scanned"), X + Wide * 0.5f, Py + High * 0.5f, Small, Dim, ESide::Middle, Wide - 8.f, false, false); }
+				else { Pen.Say(N->bBusy ? (N->bHer ? TEXT("Reading her") : TEXT("Reading it")) : TEXT("Not scanned"), X + Wide * 0.5f, Py + High * 0.5f, Small, Dim, ESide::Middle, Wide - 8.f, false, false); }
 				Pen.Say(N->bHeld ? TEXT("Held") : N->bBusy ? TEXT("Scanning") : N->bDone ? TEXT("In the log") : TEXT("Scan"), X, 113.f, Small, N->bHeld ? Orange : N->bBusy ? Gold : Dim); Pen.Say(Percent(Seen), X + Wide, 113.f, Small, Lcars::Ink, ESide::Right); Pen.Blocks(X, 121.f, Wide, 8.f, 20, Seen, N->bHeld ? Orange : Gold);
 			}
 			if (N->All > 0) { Pen.Say(TEXT("The survey of ") + N->System, 5.f, 219.f, Small, Lilac, ESide::Left, 250.f); Pen.Say(FString::Printf(TEXT("%d of %d"), N->Done, N->All), W - 5.f, 219.f, Small, Lcars::Ink, ESide::Right); Pen.Blocks(4.f, 228.f, W - 8.f, 7.f, N->All, (float)N->Done / N->All, Lilac, false, Hex(0x1C1B2B), 3.f); }

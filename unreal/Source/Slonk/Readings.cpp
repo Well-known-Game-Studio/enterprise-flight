@@ -91,22 +91,25 @@ namespace SlonkReadings
 			// (No two of one name at one star: the log would take them for one.)
 			if (!Out.ContainsByPredicate([&T](const FThing& X) { return !T.Name.IsEmpty() && X.Name == T.Name; })) { Out.Add(MoveTemp(T)); }
 		};
-		for (int32 W = 0; W < Worlds.Num(); ++W)
+		// (A few of each, however many worlds there are: of a dozen none is worth a word. Which worlds have them goes by the roll.)
+		auto SeedAt = [SystemSeed](int32 W) { return (int32)(Stir(SystemSeed, W + 1000) & 0x3fffffffu); };
+		auto NowAt = [&SeedAt, Season](int32 W) { return (int32)(Stir(SeedAt(W), Season + 2000) & 0x3fffffffu); };
+		auto Some = [&Worlds](int32 Most, TFunctionRef<int32(int32)> Of, TFunctionRef<bool(int32, int32)> Is)
 		{
-			const FWorld& In = Worlds[W];
-			// What has been there for years, and stays till somebody takes it away.
-			const int32 Seed = (int32)(Stir(SystemSeed, W + 1000) & 0x3fffffffu);
-			if (Roll(Seed, 1) < 0.27f) { const float P = Roll(Seed, 2); Put(P < 0.38f ? EKind::LostProbe : P < 0.7f ? EKind::Wreck : EKind::Rock, W, Seed, TEXT("")); }
-			if (In.bGround && In.bLandmarks) { Put(EKind::Ground, W, Seed + 1, TEXT(":g")); }
-			// And what comes and goes: whoever there is anybody to watch is watched, now and then; and not everything that is seen is there.
-			const int32 Now = (int32)(Stir(Seed, Season + 2000) & 0x3fffffffu);
-			if (Roll(Now, 1) < (In.bPeople || In.bStation ? 0.4f : 0.05f)) { Put(EKind::SpyProbe, W, Now, FString::Printf(TEXT(":s%d"), Season)); }
-			else if (Roll(Now, 2) < 0.06f) { Put(EKind::Ghost, W, Now, FString::Printf(TEXT(":s%d"), Season)); }
-		}
+			TArray<int32> Have; for (int32 W = 0; W < Worlds.Num(); ++W) { if (Is(W, Of(W))) { Have.Add(W); } }
+			Have.Sort([&Of](int32 A, int32 B) { const float a = Roll(Of(A), 3), b = Roll(Of(B), 3); return a != b ? a < b : A < B; }); if (Have.Num() > Most) { Have.SetNum(Most); } return Have;
+		};
+		auto IsWatched = [&Worlds](int32 W, int32 Seed) { return Roll(Seed, 1) < (Worlds[W].bPeople || Worlds[W].bStation ? 0.4f : 0.05f); };
+		// What has been there for years, and stays till somebody takes it away. (Before what comes and goes, or that would have a say in it.)
+		for (const int32 W : Some(MostLasting, SeedAt, [](int32, int32 Seed) { return Roll(Seed, 1) < 0.27f; })) { const int32 Seed = SeedAt(W); const float P = Roll(Seed, 2); Put(P < 0.38f ? EKind::LostProbe : P < 0.7f ? EKind::Wreck : EKind::Rock, W, Seed, TEXT("")); }
 		if (!Out.ContainsByPredicate([](const FThing& T) { return T.Kind == EKind::LostProbe || T.Kind == EKind::Wreck || T.Kind == EKind::Rock; }))
 		{
 			const int32 Seed = FMath::Abs(SystemSeed * 53 + 29); Put(Seed % 2 ? EKind::LostProbe : EKind::Wreck, Seed % Worlds.Num(), Seed, TEXT(":a"));
 		}
+		for (int32 W = 0; W < Worlds.Num(); ++W) { if (Worlds[W].bGround && Worlds[W].bLandmarks) { Put(EKind::Ground, W, SeedAt(W) + 1, TEXT(":g")); } }
+		// And what comes and goes: whoever there is anybody to watch is watched, now and then; and not everything that is seen is there.
+		for (const int32 W : Some(MostSpies, NowAt, IsWatched)) { Put(EKind::SpyProbe, W, NowAt(W), FString::Printf(TEXT(":s%d"), Season)); }
+		for (const int32 W : Some(MostGhosts, NowAt, [&IsWatched](int32 W, int32 Seed) { return !IsWatched(W, Seed) && Roll(Seed, 2) < 0.06f; })) { Put(EKind::Ghost, W, NowAt(W), FString::Printf(TEXT(":s%d"), Season)); }
 		return Out;
 	}
 

@@ -695,7 +695,7 @@ namespace SlonkOrders
 					for (int32 To = End; To > i; --To)
 					{
 						FString Is = Text(i, To); AActor* A = nullptr; const bool bIt = Among(Is, TEXT("it|that|this|that thing|this thing|her|them"));
-						if (bIt) { A = Lately && Us.Readings->Find(Lately) ? Lately : Us.Readings->JustFound(); } else { Gather(); for (const TCHAR* One : { TEXT("that "), TEXT("this "), TEXT("lost "), TEXT("their ") }) { Is.RemoveFromStart(One); } A = Us.Readings->ByWord(Is); if (!A) { A = Named(Key(TArray<FString>(W.GetData() + i, To - i))); } if (!Us.Readings->Find(A)) { continue; } }
+						if (bIt) { A = Lately && Us.Readings->Find(Lately) ? Lately : Us.Readings->JustFound(); } else { Gather(); for (const TCHAR* One : { TEXT("that "), TEXT("this "), TEXT("lost "), TEXT("their ") }) { Is.RemoveFromStart(One); } A = Us.Readings->ByWord(Is); if (!A) { const FString Its = Key(TArray<FString>(W.GetData() + i, To - i)); A = Named(Its); if (!A) { A = Us.Readings->ByWord(Its.Mid(1)); } } if (!Us.Readings->Find(A)) { continue; } }
 						G.Of = A; G.bOf = A != nullptr; if (Then(To, G)) { return true; }
 					}
 					return false;
@@ -1504,6 +1504,8 @@ namespace SlonkOrders
 			// (Who is near before who is far, and no more than anybody could have in mind.)
 			TArray<FNavObject> All = Hud->GetNavObjects(true); const FVector Here = Us.GetActorLocation(); All.Sort([&Here](const FNavObject& X, const FNavObject& Y) { return FVector::DistSquared(X.Location, Here) < FVector::DistSquared(Y.Location, Here); });
 			for (const FNavObject& O : All) { if (O.Actor && O.Actor != &Us && A.Things.Num() < 120) { Add(A.Things, O.Label); if (const FString Whose = Heard::PeopleOf(Us, O.Actor); !Whose.IsEmpty()) { Add(A.Things, Whose.Left(1).ToUpper() + Whose.Mid(1)); } } }
+			// (What is on no chart goes by what it is as well, once that is known.)
+			if (Us.Readings && Us.Readings->HasAny()) { for (const TCHAR* X : { TEXT("reading"), TEXT("probe"), TEXT("wreck"), TEXT("rock") }) { if (Us.Readings->ByWord(X)) { Add(A.Things, X); } } for (const FString& X : Us.Readings->Names()) { Add(A.Things, X); } }
 			A.Things.Sort();
 		}
 		Had.Reset();

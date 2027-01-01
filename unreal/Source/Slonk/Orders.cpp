@@ -245,7 +245,7 @@ namespace SlonkOrders
 	}
 
 	/** The sensors are ready, and what they are to look at is not where they look. */
-	static FString NotAhead(const FAsk& K, bool bMinds = false) { return bMinds ? TEXT("She has to be ahead of us for that, Captain. I'll scan her when she is, but they may not like it.") : K.Of->IsA<ASpaceVessel>() ? TEXT("She has to be ahead of us for that, Captain. I'll scan her when she is.") : TEXT("It has to be ahead of us for that, Captain. I'll scan it when it is."); }
+	static FString NotAhead(const FAsk& K, bool bMinds = false) { return bMinds ? TEXT("She has to be ahead of us for that, Captain. I'll scan her when she is, but they may not like it.") : K.Of->IsA<ASpaceVessel>() && !UReadingsComponent::FindIn(&K.Us, K.Of) ? TEXT("She has to be ahead of us for that, Captain. I'll scan her when she is.") : TEXT("It has to be ahead of us for that, Captain. I'll scan it when it is."); }
 
 	static TArray<FKind> Make()
 	{
@@ -975,6 +975,7 @@ namespace SlonkOrders
 	{
 		const FKind* K = Find(O.Id); if (!K) { return FString(); }
 		// (What an order is of besides the thing is to be told with it.)
+		if (UReadingsComponent::FindIn(&Us, O.Of.Get())) { if (O.Is(TEXT("helm.nose"))) { return TEXT("Put our nose on it"); } if (O.Is(TEXT("scan.quiet"))) { return TEXT("Scan it quietly"); } }
 		if (O.Is(TEXT("orbit.hold")) && IsVessel(O.Of.Get())) { return TEXT("Keep station on her"); }
 		if (O.Is(TEXT("helm.nose")) && IsVessel(O.Of.Get())) { return TEXT("Put our nose on her"); }
 		if (O.Is(TEXT("helm.match")) && O.A > 0.0) { return TEXT("Come alongside"); }

@@ -57,6 +57,8 @@ namespace SlonkReadings
 
 	/** What comes and goes stays this long (stardates: a day each). */
 	constexpr double SeasonDays = 40.0;
+	/** No more than so many of each at one star. */
+	constexpr int32 MostLasting = 3, MostSpies = 2, MostGhosts = 1;
 	inline int32 SeasonOf(double Stardate) { return FMath::FloorToInt(Stardate / SeasonDays); }
 
 	/** Everything that there is to be found at a star, the same whenever it is asked within a season: always something. Ly is where the star is, in

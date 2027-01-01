@@ -7011,7 +7011,9 @@ void AStarshipPawn::ToggleAutopilot()
 	}
 	else
 	{
-		SetAutopilot(2, FMath::Max(5.0e5, O.RadiusCm * 2.0) / 1.0e5, 0.5f);
+		// (To a probe, which is a few metres of it, as near as there is anything to be seen of it.)
+		const UReadingsComponent::FHeld* Found = UReadingsComponent::FindIn(this, O.Actor); const bool bSmall = Found && Found->State >= SlonkReadings::EState::MadeOut && O.Actor->IsA<ASpaceVessel>() && O.RadiusCm < 5.0e3;
+		SetAutopilot(2, bSmall ? 0.6 : FMath::Max(5.0e5, O.RadiusCm * 2.0) / 1.0e5, 0.5f);
 	}
 }
 
@@ -7357,8 +7359,8 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 		if (bOwnDrop || Dist < AutopilotStandoffCm + DropCoverCm) { AutopilotState = 2; AutopilotSeconds = ApproachEase; }
 	}
 	// An impulse leg already at its standoff is done, whatever stands nearby: within a per cent of the standoff (or
-	// a kilometre), since the ease-in approaches it asymptotically.
-	if (AutopilotState == 2 && Dist - AutopilotStandoffCm <= FMath::Max(1.0e5, AutopilotStandoffCm * 0.01))
+	// a kilometre, or a fifth of one that is less than five), since the ease-in approaches it asymptotically.
+	if (AutopilotState == 2 && Dist - AutopilotStandoffCm <= FMath::Max(FMath::Min(1.0e5, AutopilotStandoffCm * 0.2), AutopilotStandoffCm * 0.01))
 	{
 		Movement->SetThrottle(0.0);
 		SetAutopilot(0, 0.0, 0.f);

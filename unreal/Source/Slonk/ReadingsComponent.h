@@ -120,6 +120,8 @@ public:
 	AActor* JustFound() const;
 	/** What is meant by a word for one of them ("probe", "wreck", "reading"): the nearest. */
 	AActor* ByWord(const FString& Word) const;
+	/** What else they go by, once we know what they are: a dead ship by her own name, and each by the number that it had. */
+	TArray<FString> Names() const;
 	/** Of which that is to be done, if nobody says of which: the nearest that it can be done with, or else the nearest that it would suit. */
 	AActor* Likeliest(EWork What) const;
 	bool HasAny() const { return All.ContainsByPredicate([](const FHeld& H) { return H.IsListed(); }); }
