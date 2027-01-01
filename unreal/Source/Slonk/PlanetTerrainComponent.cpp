@@ -3541,7 +3541,12 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 				LatticeSlope(a0, b0 + 1, G01x, G01y); LatticeSlope(a0 + 1, b0 + 1, G11x, G11y);
 				const double Gx = FMath::Lerp(FMath::Lerp(G00x, G10x, Fa), FMath::Lerp(G01x, G11x, Fa), Fb);
 				const double Gy = FMath::Lerp(FMath::Lerp(G00y, G10y, Fa), FMath::Lerp(G01y, G11y, Fa), Fb);
-				SlonkTerrain::Refine(P, Dirs[k], FMath::Sqrt(Gx * Gx + Gy * Gy), MinWavelength, Smp[k]);
+				// FFaceStep resolves the slope along U and perpendicular to U.
+				// Convert back to a planet tangent before orienting the gullies.
+				const FVector AlongU = FVector::VectorPlaneProject(Dirs[k+1] - Dirs[k-1], Dirs[k]).GetSafeNormal(1.e-28);
+				FVector AlongV = FVector::CrossProduct(Dirs[k], AlongU);
+				if (FVector::DotProduct(AlongV, Dirs[k+W] - Dirs[k-W]) < 0.) { AlongV = -AlongV; }
+				SlonkTerrain::Refine(P, Dirs[k], FMath::Sqrt(Gx * Gx + Gy * Gy), MinWavelength, Smp[k], AlongU * Gx + AlongV * Gy);
 			}
 		}
 	}

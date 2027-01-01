@@ -420,11 +420,9 @@ namespace
 				OutLowCm = FMath::Min(OutLowCm, S.HeightCm + Rise);
 			}
 		}
-		// (Ledges begin at 0.24, and on a rib at 0.14, hardly any there. Of 237,000 lots on rock on two worlds without rivers every one
-		// that would not do, 462, was steeper than 0.24 by this; and of 28,000 passed over here on two shaped by theirs, all would do,
-		// their lowest ground 33 cm at the most under where the building's foot is put, before its sink (60 cm for a hut, a metre and more for a house). A
-		// badland's gullies, and a strange world's columns, stand on level ground too.)
-		if (Hill.Slope.Size() + 4.0 * Bend < 0.18 && S.Badland <= 0.f && S.Geo <= 0.f) { return true; }
+		// Check the whole footprint wherever regional shelves can start (0.13).
+		// Badland gullies and alien columns can also stand on level ground.
+		if (Hill.Slope.Size() + 4.0 * Bend < 0.13 && S.Badland <= 0.f && S.Geo <= 0.f) { return true; }
 		for (int32 j = 0; j < Num; ++j)
 		{
 			for (int32 i = 0; i < Num; ++i)
@@ -446,7 +444,8 @@ namespace
 			{
 				if (i == Half && j == Half) { continue; }
 				const int32 k = j * Num + i;
-				SlonkTerrain::Refine(P, At[k], FMath::Sqrt(FMath::Square(SlopeAlong(k, i, 1, StepX)) + FMath::Square(SlopeAlong(k, j, Num, StepY))), 100.0, G[k]);
+				const double Dx = SlopeAlong(k, i, 1, StepX), Dy = SlopeAlong(k, j, Num, StepY);
+				SlonkTerrain::Refine(P, At[k], FMath::Sqrt(Dx * Dx + Dy * Dy), 100.0, G[k], X * Dx + Y * Dy);
 				if (FMath::Abs(G[k].HeightCm - S.HeightCm) > Most) { return false; }
 				OutLowCm = FMath::Min(OutLowCm, G[k].HeightCm);
 			}

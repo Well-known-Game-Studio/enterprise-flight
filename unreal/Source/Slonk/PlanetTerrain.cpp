@@ -1249,6 +1249,30 @@ namespace SlonkTerrain
 							if (B > Cap) { CapSide = FMath::Lerp(CapSide, Side, SmoothStep(0.0, 0.05, B - Cap)); Cap = B; }
 						}
 					}
+					// A kilometre-high butte can rise several metres per horizontal
+					// metre. Shape the whole cap here, before measuring its slope.
+					// These broad benches survive when the finer beds are filtered out.
+					if (Cap > 0. && Cap < 1. && P.Strata > 0.2f)
+					{
+						const FLedgeTune& Tune = GLedgeTuneHere ? *GLedgeTuneHere : GLedgeTune;
+						const FLinearColor Region = SlonkSurface::Regime(P);
+						const double Layered = Tune.Amount * Tune.Formations * SmoothStep(0.2, 0.65, P.Strata)
+							* (1. - Region.R) * (1. - Region.G) * (1. - Region.B);
+						if (Layered > 0.)
+						{
+							const double Bedding = Fbm(Dir * (R / MesaCellCm * 1.8) + P.Seed * 3.75, 3);
+							const double Split = Fbm(Dir * (R / ButteCellCm * 3.4) + P.Seed * 7.1, 3);
+							const double Level = Cap + (0.18 * Bedding + 0.23 * Split) * Cap * (1. - Cap);
+							// Weights sum to one, keeping the top and foot fixed. The
+							// soft lower beds retreat further than the hard crown.
+							const double Profile = 0.12 * SmoothStep(0.035, 0.14, Level)
+								+ 0.18 * SmoothStep(0.21, 0.31, Level)
+								+ 0.15 * SmoothStep(0.36, 0.46, Level)
+								+ 0.32 * SmoothStep(0.51, 0.69, Level)
+								+ 0.23 * SmoothStep(0.81, 0.98, Level);
+							Cap = FMath::Lerp(Cap, Profile, Layered * (0.58 + 0.26 * SmoothStep(-0.35, 0.26, Bedding)));
+						}
+					}
 					// The islands' tops are the bare caprock.
 					CapTop = SmoothStep(0.9, 1.0, Cap);
 					// The soft beds bared under the cap near the scarp: badlands, where it is dry enough (the biome below).
@@ -2219,8 +2243,85 @@ namespace SlonkTerrain
 		return Out;
 	}
 
-	void Refine(const FPlanetTerrainParams& P, const FVector& Dir, double Slope, double MinWavelengthCm, FPlanetTerrainSample& S)
+	// A regional bed crosses multiple cliff faces. Its elevation changes slowly
+	// across the landscape, interrupted by shorter breaks and runoff paths.
+	// Keep its placement signals independent of the mesh's sampling interval.
+	static double FormationRelief(const FPlanetTerrainParams& P, const FVector& Dir, const FVector& Gradient,
+		double Slope, double Wavelength, double Amount, double LedgeHeap, FPlanetTerrainSample& S)
 	{
+		const double Strength = Amount * SmoothStep(0.20, 0.49, P.Strata);
+		if (Strength <= 0. || Wavelength >= 9500. || P.bLava || P.Crust == (uint8)ECrust::Lunar) { return 0.; }
+		const FLinearColor Regime = SlonkSurface::Regime(P);
+		const double Clear = (1. - FMath::Clamp(FMath::Max3((double)S.Laid, (double)S.Held, (double)S.Geo), 0., 1.))
+			* (1. - FMath::Clamp(FMath::Max3((double)S.Bank, (double)S.Salt, (double)S.Marsh), 0., 1.))
+			* (1. - FMath::Clamp(FMath::Max3((double)S.Ice, (double)S.Glacier, (double)S.River), 0., 1.));
+		const double Zone = Strength * Clear * (1. - Regime.B) * (1. - Regime.G) * (1. - Regime.R);
+		if (Zone <= 0.) { return 0.; }
+		const double Scar = FMath::Max3((double)S.Wall, (double)S.Table, (double)S.Badland);
+		const double Shoulder = SmoothStep(0.13, 0.35, Slope);
+		const double Bare = SmoothStep(0.10, 0.67, FMath::Max(Scar, (double)S.Rock) + 0.34 * Shoulder);
+		const double Ridge = Zone * Shoulder * (0.28 + 0.72 * Bare) * (1. - SmoothStep(1.3, 2.7, Slope));
+		// Loose rock also reaches the gentler toe of a tall cap.
+		const double Toe = SmoothStep(0.04, 0.35, S.Wall) * (1. - SmoothStep(0.38, 0.95, Slope));
+		S.Scree = (float)(Zone * FMath::Max(LedgeHeap, Toe));
+		if (Ridge < 0.001) { return 0.; }
+
+		const FVector Q = Dir * (P.RadiusCm / 24000.) + P.Seed * 1.89;
+		const double Dip = Fbm(Q * 0.31, 3);
+		const double Joint = Fbm(Q * 3.8 + FVector(5.7, 1.3, 2.6), 3);
+		const double Course = 2700. + 480. * FMath::Sin(P.Seed.Y);
+		const double Bed = (S.HeightCm + Dip * 4200. + Joint * 390.) / Course;
+		// Smoothly vary the spacing without changing which beds meet across chunks.
+		const double Phase = Bed + 0.23 * FMath::Sin(1.51 * Bed + P.Seed.Z);
+		const double Index = FMath::FloorToDouble(Phase);
+		const double X = Phase - Index;
+		const double Hardness = 0.56 + 0.44 * FMath::Cos(Index * 4.1 + P.Seed.X);
+		const double Run = SmoothStep(-0.42, 0.22, Fbm(Q * 0.82 + FVector(Index * 1.7, 17., 3.), 2));
+		const double Lintel = Ridge * (0.46 + 0.54 * Hardness) * (0.28 + 0.72 * Run);
+		const double Fault = SmoothStep(-0.33, 0.12, Joint);
+		const double Width = 0.095 + 0.045 * (1. - Hardness);
+		const double Foot = 0.5 - Width;
+		const double Apron = SmoothStep(0.015, Foot, X) * (1. - SmoothStep(Foot, Foot + 0.10, X));
+		const double Lip = SmoothStep(0.5, 0.5 + Width, X) * (1. - SmoothStep(0.5 + Width, 0.92, X));
+
+		// Steer tributaries by the gradient of the larger channel. Use a
+		// normalized tangent in planet space so the network crosses cube edges.
+		double Cut = 0., Channel = 0.;
+		if (P.bRained && !P.bAirless && SlonkLand::Wears(P))
+		{
+			const FVector Lean = Gradient + FVector(S.MountainSlope) * 0.28;
+			const FVector Side = FVector::CrossProduct(Dir, Lean).GetSafeNormal();
+			if (!Side.IsNearlyZero())
+			{
+				double Main, Turn, Branch, SideTurn;
+				GullyOctave3(Q * 2.6, Side, 13591, Main, Turn);
+				const FVector Fork = (Side + FVector::CrossProduct(Side, Dir) * (0.63 * Turn)).GetSafeNormal();
+				GullyOctave3(Q * 7.4 + FVector(4., 1., 11.), Fork, 29363, Branch, SideTurn);
+				const double Supply = (0.34 + 0.66 * SmoothStep(0., 0.65, S.Wet + 0.30 * S.Lie))
+					* SmoothStep(0.06, 0.23, Lean.Size()) * Ridge;
+				const double Trunk = SmoothStep(0.18, 0.98, -Main);
+				const double Feeder = SmoothStep(0.35, 0.97, -Branch) * (1. - Trunk) * SmoothStep(-0.83, 0.24, -Main);
+				Channel = Supply * (Trunk + 0.64 * Feeder);
+				Cut = Supply * ((395. * Trunk - 55.) * (1. - SmoothStep(640., 5400., Wavelength))
+					+ 142. * Feeder * (1. - SmoothStep(220., 1800., Wavelength)));
+			}
+		}
+		S.Runoff = (float)Channel;
+		S.Shelf = (float)(Lintel * Lip * (1. - Channel));
+		S.Scree = (float)FMath::Max((double)S.Scree, Apron * Lintel * (0.67 + 0.33 * Fault));
+		// Zero displacement at both ends of each course even when neighbouring
+		// beds have different hardness. Broaden the riser on coarser meshes.
+		const double Riser = FMath::Clamp(Wavelength * Slope / Course, Width, 0.49);
+		const double Step = SmoothStep(0.5 - Riser, 0.5 + Riser, X) - X;
+		const double Show = 1. - SmoothStep(850., 9500., Wavelength);
+		const double Wall = 0.79 * Course * Lintel * Step * (1. - 0.64 * Channel);
+		const double FootFill = 144. * S.Scree * (1. - Channel) * (1. - SmoothStep(320., 2200., Wavelength));
+		return Show * Wall + FootFill - Cut;
+	}
+
+	void Refine(const FPlanetTerrainParams& P, const FVector& Dir, double Slope, double MinWavelengthCm, FPlanetTerrainSample& S, const FVector& Gradient)
+	{
+		S.Shelf = S.Scree = S.Runoff = 0.f;
 		S.Slope = (float)FMath::Min(Slope, 4.0);
 		if (S.bWater || (MinWavelengthCm > 0.0 && MinWavelengthCm >= RefineStartCm)) { return; }
 		const double R = P.RadiusCm;
@@ -2308,6 +2409,10 @@ namespace SlonkTerrain
 				}
 			}
 		}
+		const FLedgeTune& SurfaceTune = GLedgeTuneHere ? *GLedgeTuneHere : GLedgeTune;
+		LedgeAdd += FormationRelief(P, Dir, Gradient, Slope, MinWavelengthCm,
+			SurfaceTune.Amount * SurfaceTune.Formations, LedgeHeap, S);
+
 		// Three regimes of the coarse slope: cliff (over about 40 degrees), the slopes under it, the flats.
 		const double Cliff = FMath::Max(SmoothStep(0.7, 1.3, Slope), LedgeFace * SmoothStep(0.7, 1.3, (double)S.Slope));
 		const double Talus = SmoothStep(0.18, 0.5, Slope) * (1.0 - Cliff);
@@ -2323,13 +2428,13 @@ namespace SlonkTerrain
 			const int32 Oct = OctavesFor(RefineStartCm / 4.0, MinWavelengthCm, 12, 2.0);
 			const double Rk = Ridged(Q * 4.0 + FVector(3.7, 1.1, 9.2), Oct, 2.0, 0.62, 0.8) - 0.45;
 			// (On a ledge's cliff less: its own height is no more than that.)
-			Add += Rk * 450.0 * Rocky * (1.0 - 0.65 * LedgeFace);
+			Add += Rk * 450.0 * Rocky * (1.0 - 0.65 * LedgeFace) * (1. - 0.72 * S.Shelf);
 		}
 		// Talus and colluvium: smooth lumps from 60 m down, with boulders where the cell can show them.
 		if (Talus > 0.002)
 		{
 			const int32 Oct = OctavesFor(RefineStartCm / 3.3, MinWavelengthCm, 10, 2.0);
-			Add += FbmN(Q * 3.3 + FVector(0.0, 5.5, 2.2), Oct, 2.0, 0.5) * 320.0 * Talus * Air;
+			Add += FbmN(Q * 3.3 + FVector(0.0, 5.5, 2.2), Oct, 2.0, 0.5) * 320.0 * Talus * Air * (1. - 0.65 * S.Shelf);
 			if (MinWavelengthCm > 0.0 && MinWavelengthCm < 800.0)
 			{
 				// Boulders (Boulders()): the crater field's feature points with an upturned profile, in two sizes, and only in
@@ -2491,7 +2596,6 @@ namespace SlonkTerrain
 		Add += LedgeAdd;
 		// Shallow continuous ribs beneath the loose scatter. Use planet coordinates
 		// throughout and fade with the shortest wavelength supported by this chunk.
-		const FLedgeTune& SurfaceTune = GLedgeTuneHere ? *GLedgeTuneHere : GLedgeTune;
 		const double Detail = SurfaceTune.SurfaceRelief * SurfaceTune.Amount * (1. - SmoothStep(65., 620., MinWavelengthCm));
 		if (Detail > 0. && S.Geo < 1.f && S.Ice < 1.f)
 		{
@@ -2574,7 +2678,7 @@ namespace SlonkTerrain
 		const double Hn1 = SampleStructureHeightCm(P, (Dir + N * (EpsCm / P.RadiusCm)).GetSafeNormal(), MinWavelengthCm);
 		const double Gx = (He1 - He0) / (2.0 * EpsCm), Gy = (Hn1 - Hn0) / (2.0 * EpsCm);
 		OutHill.Slope = E * Gx + N * Gy;
-		Refine(P, Dir, FMath::Sqrt(Gx * Gx + Gy * Gy), MinWavelengthCm, S);
+		Refine(P, Dir, FMath::Sqrt(Gx * Gx + Gy * Gy), MinWavelengthCm, S, OutHill.Slope);
 		return S;
 	}
 
@@ -2625,10 +2729,12 @@ namespace SlonkTerrain
 	double LedgeReliefCm(const FPlanetTerrainParams& P, const FPlanetTerrainSample& S)
 	{
 		// (By the slope as Refine leaves it, never gentler than the hillside's: every place that has any, and some that have none.
-		// Of 960 edges on steep rock between chunks a level apart, 2 stood over 20 m apart, 20.6 m at the most.)
+		// Account separately for local shelves on less rocky ground.)
 		const FLedgeTune& Tn = GLedgeTuneHere ? *GLedgeTuneHere : GLedgeTune;
 		if (Tn.Amount <= 0.0 || S.bWater) { return 0.0; }
-		return 3000.0 * Tn.Amount * SmoothStep(0.1, 0.3, (double)S.Slope) * SmoothStep(0.25, 0.4, (double)S.Rock) * SmoothStep(0.2, 0.3, (double)P.Strata);
+		const double Original = 3000.0 * Tn.Amount * SmoothStep(0.1, 0.3, (double)S.Slope) * SmoothStep(0.25, 0.4, (double)S.Rock) * SmoothStep(0.2, 0.3, (double)P.Strata);
+		// Regional beds also cross shoulders with little exposed rock.
+		return Original + 1550. * Tn.Amount * Tn.Formations * SmoothStep(0.1, 0.3, S.Slope) * SmoothStep(0.2, 0.4, P.Strata);
 	}
 
 	double MariaAt(const FPlanetTerrainParams& P, const FVector& Dir)

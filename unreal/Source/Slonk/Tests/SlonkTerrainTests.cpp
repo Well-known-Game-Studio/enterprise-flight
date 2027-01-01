@@ -560,7 +560,7 @@ namespace
 		return P;
 	}
 
-	/** Every field of a sample, in turn, into a CRC (not the struct's bytes: its padding is not the field's). */
+	/** Historical sample fields, in turn, into a CRC (not the struct's bytes: its padding is not the field's). */
 	uint32 CrcSample(const FPlanetTerrainSample& S, uint32 Crc)
 	{
 		const double D[4] = { S.HeightCm, S.GroundCm, S.WaterCm, S.ShoreCm };
@@ -657,6 +657,50 @@ bool FSlonkTerrainRockMixTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("Impact ejecta without shelves"), Counts[(int32)EGroundRock::Splinter] > 0 && Counts[(int32)EGroundRock::Shelf] == 0);
 		}
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainFormationTest, "Slonk.Terrain.RocksFormations", SLONK_TEST_FLAGS)
+bool FSlonkTerrainFormationTest::RunTest(const FString& Parameters)
+{
+	FPlanetTerrainParams P = EarthLike(6371.);
+	FPlanetTerrainSample Ground;
+	Ground.HeightCm = 200000.; Ground.Table = 1.f; Ground.Rock = 0.75f; Ground.Wet = 0.84f;
+	auto Read = [&](const FVector& D, const FVector& Uphill, double Wave, bool bOn = true)
+	{
+		SlonkTerrain::FLedgeTune Tune;
+		Tune.Formations = bOn ? 1. : 0.;
+		SlonkTerrain::FLedgeTuneHere Here(Tune);
+		FPlanetTerrainSample A = Ground;
+		SlonkTerrain::Refine(P, D, 0.44, Wave, A, Uphill);
+		return A;
+	};
+	int32 Lips = 0, Aprons = 0, Channels = 0, Turned = 0, Errors = 0;
+	double Peak = 0.;
+	for (int32 I = 0; I < 512; ++I)
+	{
+		const FVector D = Fibonacci(I, 512);
+		const FVector E = FVector::CrossProduct(D, FVector::ZAxisVector).GetSafeNormal() * 0.44;
+		const FPlanetTerrainSample A = Read(D, E, 25.);
+		const FPlanetTerrainSample B = Read(D, E, 100.);
+		Peak = FMath::Max(Peak, FMath::Abs(A.HeightCm - Read(D, E, 25., false).HeightCm));
+		Lips += A.Shelf > 0.1f;
+		Aprons += A.Scree > 0.1f;
+		Channels += A.Runoff > 0.12f;
+		Turned += FMath::Abs(A.Runoff - Read(D, FVector::CrossProduct(D, E), 25.).Runoff) > 0.1f;
+		Errors += A.Shelf != B.Shelf || A.Scree != B.Scree || A.Runoff != B.Runoff;
+		P.bRained = false;
+		Errors += Read(D, E, 25.).Runoff != 0.f;
+		P.bRained = true;
+		Ground.Ice = 1.f;
+		Errors += Read(D, E, 25.).HeightCm != Read(D, E, 25., false).HeightCm;
+		Ground.Ice = 0.f;
+		Errors += Read(D, E, 10000.).HeightCm != Read(D, E, 10000., false).HeightCm;
+	}
+	AddInfo(FString::Printf(TEXT("512 rock samples, %d lips, %d aprons, %d channels, maximum relief %.1f cm"), Lips, Aprons, Channels, Peak));
+	TestTrue(TEXT("Shelves expose lips and collect scree below"), Lips > 20 && Aprons > 20 && Peak > 300.);
+	TestTrue(TEXT("Runoff follows the terrain gradient"), Channels > 20 && Turned > 20);
+	TestEqual(TEXT("Stable placement at close levels, no runoff without rain, no uplift on ice or at distance"), Errors, 0);
 	return true;
 }
 
@@ -806,6 +850,7 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 	// The historical field hashes predate the near-surface ribs.
 	SlonkTerrain::FLedgeTune Historical = SlonkTerrain::GLedgeTune;
 	Historical.SurfaceRelief = 0.;
+	Historical.Formations = 0.;
 	const SlonkTerrain::FLedgeTuneHere ScopedHistorical(Historical);
 	const float OriginalStrength = Ribs->GetFloat();
 	Ribs->SetWithCurrentPriority(0.f);

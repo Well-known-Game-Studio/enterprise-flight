@@ -368,6 +368,7 @@ namespace
 	{
 		using SlonkScatter::SmoothStep;
 		SlonkScatter::FSpot Sp;
+		Sp.Shelf = T.Shelf; Sp.Scree = T.Scree; Sp.Runoff = T.Runoff;
 		Sp.Slope = T.Slope; Sp.Rock = T.Rock; Sp.Wet = T.Wet; Sp.Ice = T.Ice; Sp.Canyon = T.Canyon; Sp.Wall = T.Wall;
 		Sp.Crater = T.Crater; Sp.Table = T.Table; Sp.River = T.River; Sp.HeightCm = T.HeightCm; Sp.Stratum = T.Stratum;
 		Sp.Geo = T.Geo;
@@ -1020,6 +1021,21 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 					const double Hard = SlonkLand::Traits(Site.Rock).Hardness;
 					const bool bFine = bChips || Cl.Kind == EClass::Pebble;
 					const bool bLarge = bBedrock || Cl.Kind == EClass::Boulder;
+					// Anchor outcrops on the lip. The largest blocks stop close
+					// to the wall, smaller fragments spread down the apron.
+					const double Fallen = FMath::Clamp(Sp.Scree * 1.65, 0., 1.);
+					if (bBedrock)
+					{
+						Site.Bedding = FMath::Max(Site.Bedding, Sp.Shelf);
+						Density = (Density + 1.6 * Sp.Shelf * Cover * (1. - Sp.Cliff)) * (1. - 0.84 * Fallen);
+					}
+					else
+					{
+						const double Spread = bLarge ? Fallen * Fallen : (bFine ? FMath::Sqrt(Fallen) : Fallen);
+						Density += Spread * Cover * (0.66 + 0.72 * Band);
+						Site.Abrasion *= 1. - 0.83 * Fallen;
+					}
+					Density *= 1. - (bFine ? 0.42 : 0.91) * Sp.Runoff;
 					if (bLarge)
 					{
 						Density *= (0.45 + 0.64 * Hard + 0.61 * Site.Exposure) * (1. - 0.80 * Site.Deposit)
@@ -1150,7 +1166,7 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 				// ground would otherwise stand clear of it.
 				const double CosG = FMath::Clamp(FVector::DotProduct(Sp.Nt, Sp.Up), 0.2, 1.0);
 				const double TanG = FMath::Sqrt(1.0 - CosG * CosG) / CosG;
-				const double Bury = FMath::Min(Sz * (bBedrock ? 0.39 : 0.22) + Sx * 0.5 * FMath::Tan(FMath::Atan(TanG) * 0.35), Sz * 0.6);
+				const double Bury = FMath::Min(Sz * (bBedrock ? 0.39 + 0.14 * Sp.Shelf : 0.22) + Sx * 0.5 * FMath::Tan(FMath::Atan(TanG) * 0.35), Sz * 0.6);
 				const FTransform Xf(Rot, Sp.Pt + Z * (Sz * 0.5 - Bury), FVector(Sx, Sy, Sz) / SlonkGroundRocks::UnitCm);
 				// Its colour: the shader's rock colour, warmed in a canyon; a rock at a wall's foot is a piece of a bed
 				// above it, and the rock material colours the bed by its index as the terrain material does.

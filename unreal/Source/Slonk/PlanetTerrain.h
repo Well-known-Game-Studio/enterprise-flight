@@ -272,6 +272,8 @@ struct FPlanetTerrainSample
 	/** The range's slope across the ground there (cm over cm, uphill; planet-local), as its gullies are steered by: worked
 	 *  out with it, where the ranges are worn (FMountainTune); zero elsewhere. */
 	FVector3f MountainSlope = FVector3f::ZeroVector;
+	// Local formation masks after refinement, sampled by ground scatter.
+	float Shelf = 0.f, Scree = 0.f, Runoff = 0.f;
 };
 
 /** How the mountains are worn (SlonkTerrain::SampleStructure; the lab tries others): the ranges' ridges drawn no finer
@@ -375,6 +377,8 @@ namespace SlonkTerrain
 		double Stands = 0.57;
 		/** Strength of fractured bedrock at walking distances. */
 		double SurfaceRelief = 1.;
+		/** Strength of regional benches, local shelves and associated erosion. */
+		double Formations = 1.;
 	};
 	SLONK_API extern FLedgeTune GLedgeTune;
 	/** While one stands, the samples on this thread read these ledges in place of GLedgeTune's (as FMountainTuneHere, for the
@@ -455,8 +459,9 @@ namespace SlonkTerrain
 	SLONK_API FPlanetTerrainSample BlendSamples(const FPlanetTerrainSample* const* Samples, const double* Weights, int32 Num);
 
 	/** The refinement stage: adds detail from RefineStartCm down to MinWavelengthCm to a structure sample, given the
-	 *  structure's slope there as rise over run. Does nothing under water or when MinWavelengthCm is coarser. */
-	SLONK_API void Refine(const FPlanetTerrainParams& P, const FVector& Dir, double SlopeRiseOverRun, double MinWavelengthCm, FPlanetTerrainSample& S);
+	 *  structure's slope there as rise over run. Gradient is the uphill tangent in planet coordinates, scaled
+	 *  by that slope, used to orient channels. Does nothing under water or when MinWavelengthCm is coarser. */
+	SLONK_API void Refine(const FPlanetTerrainParams& P, const FVector& Dir, double SlopeRiseOverRun, double MinWavelengthCm, FPlanetTerrainSample& S, const FVector& Gradient = FVector::ZeroVector);
 
 	/** What a height comes to for what stands or flies there, cm: the sea's level where the ground lies under it. A world without
 	 *  air has no sea, and its ground may lie as far under 0 as its craters and canyons go. */
@@ -483,7 +488,7 @@ namespace SlonkTerrain
 	SLONK_API double GeologyReliefCm(const FPlanetTerrainParams& P, float Geo);
 	/** The field's own version: raised with any change to SampleStructure, Refine, TemperatureN or the snowline that moves a
 	 *  world's land, so the worn land models kept on the disk (LandCache.cpp) for the field as it was are made again. */
-	constexpr uint32 FieldVersion = 5;
+	constexpr uint32 FieldVersion = 6;
 	/** How much of a world's maria lies at a direction, 0..P.Maria: the dark lowland plains its structure sinks. */
 	SLONK_API double MariaAt(const FPlanetTerrainParams& P, const FVector& Dir);
 	/** How hard the bed a canyon's wall shows at a stratum is (FPlanetTerrainSample::Stratum), 0.35..1: a hard bed stands
