@@ -20,7 +20,7 @@ FNature NatureOf(EStarshipClass Class, int32 Seed)
 	if (SlonkDesign::IsKlingon(Class))
 	{
 		N.Temper = ETemper::Proud; N.Voice = EVoice::Klingon; N.Weapon = FLinearColor(0.25f, 1.f, 0.3f);
-		N.Patience = 22.f; N.ArmSeconds = 3.f; N.SpaceCm = 5.0e7; N.BreakAt = 0.2f;
+		N.Patience = 22.f; N.ArmSeconds = 3.f; N.Aim = 0.78f; N.SpaceCm = 5.0e7; N.BreakAt = 0.2f;
 		Build(380.f, 320.f, 20.f, 22.f, 8.f); Fly(480.0, 260.0, 1.2f);
 		if (Class == C::Ktinga) { Build(420.f, 380.f, 22.f, 24.f, 8.f); }
 		if (Class == C::KtingaFlagship) { Build(560.f, 520.f, 22.f, 26.f, 8.f); Fly(420.0, 220.0, 1.f); }
@@ -28,7 +28,7 @@ FNature NatureOf(EStarshipClass Class, int32 Seed)
 	else if (SlonkDesign::IsRomulan(Class))
 	{
 		N.Temper = ETemper::Sly; N.Voice = EVoice::Romulan; N.Weapon = FLinearColor(0.07f, 1.f, 0.32f); N.bCloaks = true;
-		N.Patience = 30.f; N.ArmSeconds = 2.5f; N.SpaceCm = 6.0e7; N.BreakAt = 0.45f;
+		N.Patience = 30.f; N.ArmSeconds = 2.5f; N.Aim = 0.84f; N.SpaceCm = 6.0e7; N.BreakAt = 0.45f;
 		Build(260.f, 240.f, 18.f, 40.f, 12.f); Fly(520.0, 300.0, 1.3f);
 		if (Class == C::RomulanStormwing) { Build(420.f, 420.f, 22.f, 34.f, 10.f); Fly(440.0, 220.0, 1.f); }
 		if (Class == C::RomulanScout) { Build(140.f, 140.f, 12.f, 0.f, 9.f); N.Temper = ETemper::Wary; Fly(640.0, 380.0, 1.6f); }
@@ -43,7 +43,7 @@ FNature NatureOf(EStarshipClass Class, int32 Seed)
 	else if (SlonkDesign::IsOrion(Class))
 	{
 		N.Temper = ETemper::Greedy; N.Voice = EVoice::Orion; N.Weapon = FLinearColor(1.f, 0.72f, 0.1f);
-		N.Patience = 18.f; N.ArmSeconds = 2.5f; N.SpaceCm = 2.5e7; N.BreakAt = 0.5f; N.YieldAt = 0.35f;
+		N.Patience = 18.f; N.ArmSeconds = 2.5f; N.Aim = 0.66f; N.SpaceCm = 2.5e7; N.BreakAt = 0.5f; N.YieldAt = 0.35f;
 		Build(240.f, 220.f, 20.f, 0.f, 9.f); Fly(600.0, 360.0, 1.6f);
 		if (Class == C::OrionMerchant) { Build(260.f, 160.f, 6.f, 0.f, 9.f); N.Temper = ETemper::Meek; N.YieldAt = 0.5f; Fly(260.0, 90.0, 0.7f); }
 		if (Class == C::OrionInterceptor) { Build(80.f, 80.f, 12.f, 0.f, 9.f); Fly(780.0, 500.0, 2.2f); }
@@ -51,7 +51,7 @@ FNature NatureOf(EStarshipClass Class, int32 Seed)
 	else if (SlonkDesign::IsAndorian(Class))
 	{
 		N.Temper = ETemper::Proud; N.Voice = EVoice::Andorian; N.Weapon = FLinearColor(0.35f, 0.75f, 1.f);
-		N.Patience = 25.f; N.SpaceCm = 2.0e7; N.BreakAt = 0.3f; N.YieldAt = 0.12f;
+		N.Patience = 25.f; N.Aim = 0.84f; N.SpaceCm = 2.0e7; N.BreakAt = 0.3f; N.YieldAt = 0.12f;
 		Build(260.f, 240.f, 22.f, 0.f, 9.f); Fly(560.0, 320.0, 1.4f);
 		if (Class == C::AndorianCruiser) { Build(460.f, 440.f, 22.f, 22.f, 9.f); Fly(420.0, 200.0, 1.f); }
 		if (Class == C::AndorianPatrol) { Build(130.f, 110.f, 14.f, 0.f, 9.f); Fly(660.0, 420.0, 1.9f); }
@@ -59,7 +59,7 @@ FNature NatureOf(EStarshipClass Class, int32 Seed)
 	else if (SlonkDesign::IsVulcan(Class))
 	{
 		N.Temper = ETemper::Steady; N.Voice = EVoice::Vulcan; N.Weapon = FLinearColor(1.f, 0.35f, 0.1f);
-		N.SpaceCm = 1.0e7; N.BreakAt = 0.5f; N.YieldAt = 0.25f;
+		N.SpaceCm = 1.0e7; N.BreakAt = 0.5f; N.YieldAt = 0.25f; N.Aim = 0.88f;
 		Build(240.f, 300.f, 8.f, 0.f, 9.f); Fly(360.0, 160.0, 0.9f);
 		if (Class == C::VulcanCruiser) { Build(460.f, 560.f, 24.f, 0.f, 9.f); }
 		if (Class == C::VulcanLaunch) { Build(40.f, 40.f, 0.f, 0.f, 9.f); N.Temper = ETemper::Meek; }
@@ -67,7 +67,7 @@ FNature NatureOf(EStarshipClass Class, int32 Seed)
 	else if (SlonkDesign::IsTellarite(Class))
 	{
 		N.Temper = ETemper::Steady; N.Voice = EVoice::Tellarite; N.Weapon = FLinearColor(1.f, 0.45f, 0.2f);
-		N.SpaceCm = 1.0e7; N.BreakAt = 0.35f; N.YieldAt = 0.2f;
+		N.SpaceCm = 1.0e7; N.BreakAt = 0.35f; N.YieldAt = 0.2f; N.Aim = 0.65f;
 		Build(460.f, 300.f, 20.f, 22.f, 9.f); Fly(380.0, 180.0, 0.9f);
 		if (Class != C::TellariteCruiser) { const bool bTug = Class == C::TellariteTug; Build(bTug ? 200.f : 300.f, bTug ? 80.f : 140.f, 0.f, 0.f, 9.f); N.Temper = ETemper::Meek; N.YieldAt = 0.5f; Fly(240.0, 80.0, 0.6f); }
 	}
@@ -89,7 +89,7 @@ FNature NatureOf(EStarshipClass Class, int32 Seed)
 	else
 	{
 		N.Temper = ETemper::Steady; N.Voice = EVoice::Starfleet;
-		N.SpaceCm = 0.0; N.BreakAt = 0.35f; N.YieldAt = 0.f; N.Patience = 30.f;
+		N.SpaceCm = 0.0; N.BreakAt = 0.35f; N.YieldAt = 0.f; N.Patience = 30.f; N.Aim = 0.8f;
 		Build(400.f, 400.f, 22.f, 22.f, 8.f); Fly(460.0, 240.0, 1.1f);
 		if (Class == C::Miranda) { Build(340.f, 320.f, 20.f, 20.f, 9.f); Fly(500.0, 280.0, 1.2f); }
 		if (Class == C::Excelsior) { Build(560.f, 560.f, 26.f, 24.f, 7.f); Fly(400.0, 200.0, 0.9f); }
@@ -100,6 +100,7 @@ FNature NatureOf(EStarshipClass Class, int32 Seed)
 	N.BreakAt = FMath::Clamp(N.BreakAt + Rng.FRandRange(-0.08f, 0.08f), 0.05f, 0.95f);
 	if (N.YieldAt > 0.f) { N.YieldAt = FMath::Clamp(N.YieldAt + Rng.FRandRange(-0.06f, 0.06f), 0.05f, N.BreakAt - 0.02f); }
 	N.Patience *= Rng.FRandRange(0.8f, 1.25f);
+	N.Aim *= Rng.FRandRange(0.9f, 1.1f);
 	return N;
 }
 
@@ -162,7 +163,7 @@ void FMind::Meet(const FOther& Other, const FOwn& Own)
 void FMind::Enter(EMood To)
 {
 	if (To == Mood) { return; }
-	Mood = To; InMood = 0.f; bAwaits = false; Refusals = 0; Deaf = 0.f; bWillAct = false; Content = 0.f;
+	Mood = To; InMood = FarFor = 0.f; bAwaits = false; Refusals = 0; Deaf = 0.f; bWillAct = false; Content = 0.f;
 	bCloak = bOrdered = bCaught = bOnlyWatched = false; ArmLeft = 0.f;
 	Move = To == EMood::Fighting ? EMove::Attack : To == EMood::Leaving ? EMove::Away : To == EMood::Calm ? EMove::Own : EMove::Stand;
 	if (To == EMood::Yielded) { bShields = false; } else if (To != EMood::Calm) { bShields = true; }
@@ -290,7 +291,9 @@ void FMind::Think(float Dt, const FOther& Other, const FOwn& Own)
 		if (bOrdered && (Other.bBeaten || Other.bGone || Other.RangeCm > 3.0e8)) { Released(); return; }
 		if (Other.bBeaten) { Leave(ESay::Won); return; }
 		// (However far off they are, whoever is still hitting her is not gone.)
-		if (!bOrdered && (Other.bGone || (Other.RangeCm > Nature.SpaceCm * 1.5 + 2.0e7 && SinceStruck > 10.f))) { Enter(EMood::Calm); Truce = 60.f; return; }
+		// (Nor is one who has only got ahead of her for a moment, or gone behind a world: she goes after them for as long as she has patience.)
+		FarFor = Other.RangeCm > Nature.SpaceCm * 1.5 + 2.0e7 && SinceStruck > 10.f ? FarFor + Dt : 0.f;
+		if (!bOrdered && (Other.bGone || FarFor > Nature.Patience)) { Enter(EMood::Calm); Truce = 60.f; return; }
 		if (Own.Hull < Nature.YieldAt) { Yield(); return; }
 		if (Own.Hull < Nature.BreakAt || (Own.Shields < 0.15f && Other.Might > 2.2f)) { Leave(ESay::Leave); return; }
 		// Nothing left to fight with: she runs for it, and if there is nothing to run with either, gives in, if she is one who ever does.

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GunAim.h"
 #include "BridgeDisplays.h"
 #include "HullHit.h"
 #include "GameFramework/Pawn.h"
@@ -814,8 +815,9 @@ public:
 	/** A place by another ship that the helm keeps, wherever she goes, till another order or a hand on the stick (HelmPlaces.cpp). Behind
 	 *  her, nose on her, so far off. With her on one side of us (Bearing, degrees from our nose and to starboard): round one that lies still
 	 *  at the pace that the captain has set, and running with one that is under way. Or with her: where we were by her when it was
-	 *  ordered, on her course and at her speed; or abeam of her as she turns (bHers). */
-	enum class EHelmPlace : uint8 { None, Behind, Side, With };
+	 *  ordered, on her course and at her speed; or abeam of her as she turns (bHers). Or with a world or a station between us and
+	 *  whoever is at us, on whichever side of it that is just now (Screen). */
+	enum class EHelmPlace : uint8 { None, Behind, Side, With, Screen };
 	struct FHelmPlace
 	{
 		EHelmPlace Kind = EHelmPlace::None; double RangeCm = 0.0, Bearing = 0.0; bool bHers = false;
@@ -833,6 +835,10 @@ public:
 		bool bThere = false, bWaits = false, bRuns = false, bMost = false;
 		/** It has been said that something is in the way; and for so long (seconds of the captain's) it is not said again, however often it comes and goes. */
 		bool bSaid = false; float Quiet = 0.f;
+		/** On whichever bearing the strongest of our shields is to her (Side): she is only turned so, and how fast she goes is the captain's. */
+		bool bStrong = false;
+		/** Away from whoever is at us, as seen from what is between us; and for how long there has been nobody (Screen). */
+		FVector Shade = FVector::ZeroVector, Axis = FVector::ZeroVector; float Alone = 0.f;
 	};
 	const FHelmPlace& GetPlace() const { return HelmPlace; }
 	/** Keep it (RangeCm 0: as far off as we are, or near enough to see her by). And what there is against it. */
@@ -855,6 +861,49 @@ public:
 	/** She is to move after us from now on: then we do not wait for her, by whom we keep our place. */
 	void MovesBefore(AActor* Her);
 	void AskSpeed(double Throttle);
+	/** Evasive (HelmFight.cpp): whatever else she is doing, and whoever steers her, the helm throws her about with the thrusters, across the
+	 *  line of fire, so that whoever fires at us points where she was (GunAim.h). How much of it misses is a matter of who has the helm. It
+	 *  is over when the captain says so, or when nobody has been at us for a while. Our own phasers are the less steady for it. */
+	struct FEvade
+	{
+		bool bOn = false;
+		/** The way that she is thrown (cm/s), for how long yet, and how far she has been thrown off her course altogether (cm). */
+		FVector Way = FVector::ZeroVector, Off = FVector::ZeroVector; float Left = 0.f;
+		/** Nobody has been at us for so long; a hand is on the thrusters for so long yet; and nothing is said about a torpedo for so long. */
+		float Alone = 0.f, Hand = 0.f, Quiet = 0.f;
+		/** How she leans: what the helm has put on, and what it is to be (degrees). */
+		float Bank = 0.f, BankRate = 0.f, BankTo = 0.f;
+		int32 Shaken = 0;
+	};
+	bool IsEvading() const { return Evading.bOn; }
+	const FEvade& GetEvading() const { return Evading; }
+	FString WhyNoEvade() const;
+	void Evade(bool bOn);
+	/** How far off our own gunners point while she is thrown about (cm). */
+	FVector AimShake() const { return Evading.bOn ? OwnAim.Off : FVector::ZeroVector; }
+	/** Whoever is at us: one that fires before one that only comes on, and the nearest of them. */
+	AActor* WhoIsAtUs() const;
+	/** Everybody that is. */
+	TArray<AActor*> AllAtUs() const;
+	/** A beam that is pointed along Ray from there meets her: her hull, or the shields while they are up. Where. */
+	bool MeetsBeam(const FVector& From, const FVector& Ray, double Reach, FHitResult& Out) const;
+	/** We break off: round to where there is nobody and nothing, full impulse, and to warp as soon as she can. */
+	FString WhyNoBreak() const;
+	/** Warp: at that factor (0: as the drive is set, and no slower than five). */
+	void BreakOff(float Warp = 0.f);
+	bool IsBreakingOff() const { return BreakFor >= 0.f; }
+	/** Ordered while her nose is still coming round: with so much of full impulse then, and not to warp. */
+	void BreakOnImpulse(double Share) { BreakShare = Share; bBreakWarps = false; }
+	/** Which of our shields is the strongest; the one that is to her already, if it is as good as that. */
+	int32 StrongestTo(const AActor* Her) const;
+	static double BearingOfFacing(int32 Facing) { return Facing == 1 ? 180.0 : Facing == 2 ? -90.0 : Facing == 3 ? 90.0 : 0.0; }
+	/** The nearest world or station that we can have between us and whoever is at us. */
+	AActor* NearestCover() const;
+	/** Tests: what is drawn by lot, again as it was. */
+	void EvadeSeedForTest(int32 Seed) { EvadeRng.Initialize(Seed); }
+	/** Tests: the shields up or down, at once. */
+	void ShieldsForTest(bool bUp) { ShieldUp = bUp ? 1.f : 0.f; }
+
 	/** As near as we go to anything, centre to centre; and as far off as a place is kept, short of a course. */
 	double PlaceClearCm(const AActor* By) const;
 	static constexpr double MostPlaceCm = 1.0e11;
@@ -1075,6 +1124,17 @@ private:
 	bool TickPlace(float DeltaTime);
 	void ForgetPlace();
 	float PlaceClock() const;
+	FEvade Evading;
+	SlonkAim::FTrack OwnAim;
+	FRandomStream EvadeRng;
+	void TickEvade(float DeltaTime);
+	void Jinks(const FVector& Line, float Wits);
+	/** Going round somebody, as far off as she was: then the throttle is the helm's, and the captain's is what was asked. */
+	bool IsRounding() const { return HelmPlace.Kind == EHelmPlace::Side && !HelmPlace.bRuns && !HelmPlace.bStrong; }
+	/** Seconds since we began to break off; less than none when we do not. And whether she is round and under way. */
+	float BreakFor = -1.f; bool bBreakAway = false, bBreakWarps = true; double BreakShare = 1.0;
+	void TickBreakOff(float DeltaTime);
+	mutable TWeakObjectPtr<AActor> AtUs; mutable uint64 AtUsSeen = 0;
 public:
 	void HelmSays(const FString& Text) const;
 private:

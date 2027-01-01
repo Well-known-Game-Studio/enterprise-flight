@@ -537,10 +537,15 @@ void AStarshipHUD::ReadShip(const AStarshipPawn& Ship, FFlightReadout& Out)
 				Helm.Add(TEXT("Orbit"), FString::Printf(TEXT("%s, %s up"), *Movement->OrbitBodyName.ToUpper(), *FormatDistance(Movement->OrbitRadius - Movement->OrbitBodyRadius)), 0, Sky).With(Its + TEXT(". O releases, PgUp and PgDn the height."));
 			}
 		}
+		if (Ship.IsEvading()) { const int32 Lost = Ship.GetEvading().Shaken; Helm.Add(TEXT("Evasive"), Ship.GetEvading().Alone > 2.f ? TEXT("NOBODY AT US") : TEXT("ON"), 0, Orange).With(Lost > 0 ? FString::Printf(TEXT("%d torpedo%s shaken off. Our own aim suffers for it."), Lost, Lost == 1 ? TEXT("") : TEXT("es")) : FString(TEXT("Thrown about against their fire. Our own aim suffers for it."))); }
+		if (Ship.IsBreakingOff()) { Helm.Add(TEXT("Breaking off"), TEXT("GETTING CLEAR"), 0, Orange); }
 		// A place that the helm keeps by somebody.
 		if (const AStarshipPawn::FHelmPlace& Place = Ship.GetPlace(); Place.Kind != AStarshipPawn::EHelmPlace::None && Ship.GetNoseOn())
 		{
 			const AActor* By = Ship.GetNoseOn(); const FString Who = UContactWatchComponent::Label(&Ship, By).ToUpper(); const bool bBehind = Place.Kind == AStarshipPawn::EHelmPlace::Behind, bSide = Place.Kind == AStarshipPawn::EHelmPlace::Side;
+			if (Place.Kind == AStarshipPawn::EHelmPlace::Screen) { Helm.Add(TEXT("In cover"), FString::Printf(TEXT("behind %s"), *Who), 0, Sky).With(Place.bThere ? TEXT("Out of their sight. The stick takes the helm back.") : TEXT("Going round it. The stick takes the helm back.")); }
+			else if (Place.bStrong) { Helm.Add(TEXT("Shield"), FString::Printf(TEXT("%s TO %s"), *UShipSystemsComponent::FacingName(Ship.StrongestTo(By)).ToUpper(), *Who), 0, Sky).With(TEXT("The strongest of them to her. The stick takes the helm back.")); }
+			else
 			Helm.Add(bBehind ? TEXT("Following") : bSide ? TEXT("Keeping") : TEXT("Alongside"), bSide ? FString::Printf(TEXT("%s %s"), *Who, *AStarshipPawn::SayPlace(Place.Bearing)) : Who, 0, Sky)
 				.With(FString::Printf(TEXT("%s off%s. The stick takes the helm back."), *FormatDistance(FVector::Dist(By->GetActorLocation(), Ship.GetActorLocation()) - AStarshipPawn::PlaceBaseCm(By)), Place.bWaits ? TEXT(", with something in the way") : bSide && !Place.bRuns && Place.bMost && Place.bThere ? TEXT(", as fast as we can go round") : Place.bThere ? TEXT("") : *FString::Printf(TEXT(", making it %s"), *FormatDistance(Place.RangeCm - AStarshipPawn::PlaceBaseCm(By)))));
 		}

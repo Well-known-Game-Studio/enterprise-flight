@@ -100,7 +100,7 @@ The nav target is the pulsing ring with four ticks (white to blue), the weapons 
 
 ## By voice
 
-Say it as you would on the bridge: "twenty degrees to port", "come to 213 mark 15", "ahead one quarter", "put our nose on the station", "follow her at ten kilometres", "keep her to starboard", "take us down to 300 metres and follow the ground", "hail the Long Haul", "red alert, raise shields", "target her port nacelle and fire", "belay that". Choose it first in the settings (The flight display, Orders by voice): *while held* listens while Left Ctrl or the Voice button at the foot of the view is held, or to the next thing said after either is touched; *all the time* needs no hands at all.
+Say it as you would on the bridge: "twenty degrees to port", "come to 213 mark 15", "ahead one quarter", "put our nose on the station", "follow her at ten kilometres", "keep her to starboard", "take us down to 300 metres and follow the ground", "hail the Long Haul", "red alert, raise shields", "target her port nacelle and fire", "evasive manoeuvres", "put that moon between us", "belay that". Choose it first in the settings (The flight display, Orders by voice): *while held* listens while Left Ctrl or the Voice button at the foot of the view is held, or to the next thing said after either is touched; *all the time* needs no hands at all.
 
 What was heard stands beside the button. If the bridge is not sure it asks "Did you say...?", which is answered with "yes" or "no", said or pressed. For a shot, or to lower the shields, it wants to be surer, and if you named a target it asks with that name. All of it is made out on your own computer, and nothing is kept or sent anywhere. [How it works](voice-design.md).
 

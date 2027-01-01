@@ -161,7 +161,7 @@ void UStarshipMovementComponent::TickComponent(float DeltaTime, ELevelTick TickT
 	const FRotator TargetRates(
 		SteeringInput.X * MaxPitchRate * SteerScale,
 		SteeringInput.Y * MaxYawRate * SteerScale,
-		SteeringInput.Z * MaxRollRate * SteerScale);
+		FMath::Clamp(SteeringInput.Z + (bWarpActive ? 0.0 : Lean), -1.0, 1.0) * MaxRollRate * SteerScale);
 
 	// Frame-rate independent exponential approach to the target rates.
 	const float Alpha = 1.f - FMath::Exp(-AngularResponse * DeltaTime);
@@ -238,7 +238,12 @@ void UStarshipMovementComponent::TickComponent(float DeltaTime, ELevelTick TickT
 		// Manoeuvring thrusters add a small body-frame velocity on top of the impulse drive: enough to translate
 		// alongside a station or back out of a dock, nothing like the drive itself.
 		const FVector Right = NewQuat.GetRightVector();
-		const FVector Thrusters = (Forward * ThrusterInput.X + Right * ThrusterInput.Y + Up * ThrusterInput.Z) * ThrusterMaxSpeed;
+		if (!Jink.IsZero() && ThrusterMaxSpeed > 0.0)
+		{
+			const FVector J = NewQuat.UnrotateVector(Jink) / ThrusterMaxSpeed;
+			ThrusterInput = FVector(FMath::Clamp(ThrusterInput.X + J.X, -1.0, 1.0), FMath::Clamp(ThrusterInput.Y + J.Y, -1.0, 1.0), FMath::Clamp(ThrusterInput.Z + J.Z, -1.0, 1.0)); LastThrusterInput = ThrusterInput;
+		}
+		const FVector Thrusters = Thrown = (Forward * ThrusterInput.X + Right * ThrusterInput.Y + Up * ThrusterInput.Z) * ThrusterMaxSpeed;
 		// Vertical thrust: a fraction of full impulse in deep space (1500 km/s), but near a planet a climb rate that
 		// grows with the square root of the height above ground: 60 m/s at 100 m, 190 at 1 km, 600 at 10 km. The
 		// fixed fraction was 1500 km/s next to the ground, and only felt fine going down because the terrain

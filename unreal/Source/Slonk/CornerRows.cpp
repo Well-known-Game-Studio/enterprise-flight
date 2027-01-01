@@ -106,6 +106,8 @@ namespace SlonkCorner
 			else { R.Add(FCornerCell(TEXT("Phasers"), Percent(Arms->GetPhaserEnergy()), Gold).Gauge(Arms->GetPhaserEnergy()).Does(Beam).Dull(!SlonkOrders::Why(Us, Beam).IsEmpty())); }
 			R.Add(FCornerCell(TEXT("Torpedo"), FString::FromInt(Ready), Salmon).Does(Tube).Dull(!SlonkOrders::Why(Us, Tube).IsEmpty()));
 			R.Add(FCornerCell(TEXT("Release"), FString(), Ink, 0.62f).Does(Free).Dull(!SlonkOrders::Why(Us, Free).IsEmpty()));
+			// (Only with somebody at us, and for as long as she is thrown about.)
+			if (Us.IsEvading() || Us.WhoIsAtUs()) { const FOrder Dodge(Us.IsEvading() ? TEXT("helm.settle") : TEXT("helm.evade")); R.Add(FCornerCell(TEXT("Evasive"), FString(), Periwinkle, 0.7f).Does(Dodge).Lit(Us.IsEvading()).Dull(!SlonkOrders::Why(Us, Dodge).IsEmpty())); }
 		}
 		auto* Target = Arms ? Cast<ASpaceVessel>(Arms->LockedTarget.Get()) : nullptr;
 		if (Target && !Target->Sectors.Sites.IsEmpty() && SlonkCloak::CanTrack(Target))

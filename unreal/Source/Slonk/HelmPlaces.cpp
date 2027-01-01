@@ -71,6 +71,12 @@ FString AStarshipPawn::WhyNoPlace(const AActor* By, EHelmPlace Kind) const
 	if (!By || By == this || !SlonkCloak::CanTrack(By)) { return TEXT("By whom, Captain?"); }
 	if (WarpDrive && WarpDrive->IsWarpEngaged()) { return TEXT("Not at warp, Captain."); }
 	if (Movement->Harbour.IsValid()) { return TEXT("Not in harbour, Captain."); }
+	if (Kind == EHelmPlace::Screen)
+	{
+		if (PlaceBaseCm(By) <= 0.0 && !By->IsA<ASpaceStation>()) { return TEXT("There's nothing of it to get behind, Captain."); }
+		if (FVector::Dist(By->GetActorLocation(), GetActorLocation()) > MostPlaceCm + PlaceClearCm(By)) { return TEXT("It's too far off, Captain."); }
+		return AllAtUs().Num() == 0 ? FString(TEXT("There's nobody to hide from, Captain.")) : FString();
+	}
 	const AProceduralStarship* Ship = Cast<AProceduralStarship>(By);
 	if (Kind != EHelmPlace::Side && !Ship) { return By->IsA<ASpaceStation>() || PlaceBaseCm(By) > 0.0 ? TEXT("It isn't going anywhere, Captain.") : TEXT("I can't keep that place by it, Captain."); }
 	if (Ship && Ship->IsInWarp()) { return TEXT("She's at warp, Captain."); }
@@ -87,6 +93,9 @@ void AStarshipPawn::KeepPlace(AActor* By, FHelmPlace Its)
 	const FVector Rel = By->GetActorLocation() - GetActorLocation(); const double Clear = PlaceClearCm(By), Dist = Rel.Size();
 	const double Own = OwnSpeed(); Its.bNamed = Its.RangeCm > 0.0; if (Its.bNamed) { Its.RangeCm += PlaceBaseCm(By); }
 	LeaveHeight(); SteerTo(Rel.IsNearlyZero() ? GetActorForwardVector() : Rel, FString(), By);
+	// (As near in behind it as we go to it, and no further: the nearer, the more of the sky it covers. And to show her our best side we lie still and turn.)
+	if (Its.Kind == EHelmPlace::Screen) { Its.RangeCm = Clear; Its.Shade = -Rel.GetSafeNormal(); }
+	if (Its.bStrong) { Its.Bearing = BearingOfFacing(StrongestTo(By)); Its.RangeCm = Dist; }
 	// (How far off nobody has said: as far as we are now; and to follow her, near enough to see her by.)
 	if (Its.RangeCm <= 0.0) { Its.RangeCm = Its.Kind == EHelmPlace::Behind ? FMath::Min(Dist, FMath::Max(1.0e6, Clear * 2.0)) : Its.bHers ? FMath::Min(Dist, FMath::Max(8.0e4, Clear * 1.1)) : Dist; }
 	Its.RangeCm = FMath::Max(Its.RangeCm, Clear);
@@ -96,8 +105,8 @@ void AStarshipPawn::KeepPlace(AActor* By, FHelmPlace Its)
 		Its.Offset = Its.bHers ? FVector(0.0, FVector::DotProduct(-Rel, By->GetActorRightVector()) < 0.0 ? -Its.RangeCm : Its.RangeCm, 0.0) : (Dist > 1.0 ? -Rel / Dist : GetActorRightVector()) * Its.RangeCm;
 	}
 	// (What is asked with it, or else what she had.)
-	if (Its.Asked == 0.0) { Its.Asked = Own; }
-	if (Its.Kind == EHelmPlace::Side) { const double Goes = SlonkPlaces::WayOn(By, this).Size() * FMath::Max((double)UGameClockSubsystem::ScaleOf(this), 1.0); Its.bGoes = FMath::Abs(Its.Bearing) <= 160.0 && Goes > 1.0e4 && Goes > 0.4 * SlonkPlaces::RoundRate * Dist; GetUnderWay(Its, Dist - Its.RangeCm, PlaceBaseCm(By)); }
+	if (Its.Asked == 0.0 && !Its.bStrong) { Its.Asked = Own; }
+	if (Its.Kind == EHelmPlace::Side && !Its.bStrong) { const double Goes = SlonkPlaces::WayOn(By, this).Size() * FMath::Max((double)UGameClockSubsystem::ScaleOf(this), 1.0); Its.bGoes = FMath::Abs(Its.Bearing) <= 160.0 && Goes > 1.0e4 && Goes > 0.4 * SlonkPlaces::RoundRate * Dist; GetUnderWay(Its, Dist - Its.RangeCm, PlaceBaseCm(By)); }
 	Its.Set = Movement->Throttle; bStruck = false; HelmPlace = Its;
 	// (She is to have moved for this frame before we look where she is, as when an orbit is held.)
 	PlaceBy = By; const AProceduralStarship* Ship = Cast<AProceduralStarship>(By); if (!(Ship && Ship->Conduct && Ship->Conduct->MovesAfterUs())) { AddTickPrerequisiteActor(By); Movement->AddTickPrerequisiteActor(By); }
@@ -133,11 +142,11 @@ void AStarshipPawn::TakeThrottle()
 	if (HelmPlace.Kind == EHelmPlace::Behind) { ForgetPlace(); } else if (HelmPlace.Kind == EHelmPlace::With || HelmPlace.bRuns) { BelayComeAbout(); }
 }
 
-double AStarshipPawn::SpeedAsked() const { return !Movement ? 0.0 : HelmPlace.Kind == EHelmPlace::Side && !HelmPlace.bRuns ? HelmPlace.Asked : Movement->Throttle; }
+double AStarshipPawn::SpeedAsked() const { return !Movement ? 0.0 : IsRounding() ? HelmPlace.Asked : Movement->Throttle; }
 
 double AStarshipPawn::OwnSpeed() const
 {
-	if (!Movement || HelmPlace.Kind == EHelmPlace::None || (HelmPlace.Kind == EHelmPlace::Side && !HelmPlace.bRuns)) { return SpeedAsked(); }
+	if (!Movement || HelmPlace.Kind == EHelmPlace::None || HelmPlace.bStrong || IsRounding()) { return SpeedAsked(); }
 	const AActor* By = PlaceBy.Get(); const double Goes = By ? SlonkPlaces::WayOn(By, this).Size() : 0.0;
 	return Goes < 1.0e4 ? 0.0 : FMath::Pow(FMath::Min(Goes / Movement->FullImpulseSpeed, 1.0), 1.0 / FMath::Max((double)Movement->ThrottleExponent, 0.1));
 }
@@ -146,7 +155,7 @@ void AStarshipPawn::AskSpeed(double Throttle)
 {
 	if (!Movement) { return; }
 	// (Going round somebody the helm goes no faster than she can turn, not for one frame.)
-	if (HelmPlace.Kind == EHelmPlace::Side && !HelmPlace.bRuns) { HelmPlace.Asked = FMath::Clamp(Throttle, -Movement->ReverseThrottleLimit, 1.0); HelmPlace.bHand = true; } else { Movement->SetThrottle(Throttle); }
+	if (IsRounding()) { HelmPlace.Asked = FMath::Clamp(Throttle, -Movement->ReverseThrottleLimit, 1.0); HelmPlace.bHand = true; } else { Movement->SetThrottle(Throttle); }
 }
 
 /** The place that the helm keeps, for one frame: where her head is to be (ComeAboutTo), how far she is to lean, and how fast she goes.
@@ -175,11 +184,29 @@ bool AStarshipPawn::TickPlace(float DeltaTime)
 	if (Dist > MostPlaceCm * 2.0 + Clear) { return Over(FString::Printf(TEXT("%s is too far off to keep our place by, Captain. Steady as she goes."), *Her)); }
 
 	// A hand on the throttle. Going round her it is how fast we go; by one that is under way it was the helm's to say, and is not any more.
-	if (!FMath::IsNearlyEqual(Movement->Throttle, HelmPlace.Set, 1.0e-9))
+	if (!HelmPlace.bStrong && !FMath::IsNearlyEqual(Movement->Throttle, HelmPlace.Set, 1.0e-9))
 	{
 		if (HelmPlace.Kind == EHelmPlace::Side && !HelmPlace.bRuns) { HelmPlace.Asked = Movement->Throttle; HelmPlace.bHand = true; }
 		else if (HelmPlace.Kind == EHelmPlace::Behind) { ForgetPlace(); HelmSays(TEXT("The throttle's yours, Captain. Our nose is on her still.")); return true; }
 		else { return Over(TEXT("The throttle's yours, Captain. Steady as she goes.")); }
+	}
+
+	if (HelmPlace.bStrong)
+	{
+		// The strongest of our shields to her; and another, when that one has taken more than the rest: but not to and fro.
+		HelmPlace.Alone = FMath::Max(HelmPlace.Alone - DeltaTime, 0.f); HelmPlace.RangeCm = Dist;
+		if (const double Best = BearingOfFacing(StrongestTo(By)); Best != HelmPlace.Bearing && HelmPlace.Alone <= 0.f) { HelmPlace.Bearing = Best; HelmPlace.Alone = 3.f; HelmPlace.bThere = false; }
+		const double Across = FMath::IsNearlyEqual(FMath::Abs(HelmPlace.Bearing), 90.0) ? FMath::Sign(HelmPlace.Bearing) : 0.0;
+		FVector Up = FVector::VectorPlaneProject(GetActorUpVector(), To); Up = Up.IsNearlyZero(0.01) ? FVector::CrossProduct(To, GetActorRightVector()).GetSafeNormal() : Up.GetSafeNormal();
+		ComeAboutTo = To.RotateAngleAxis(-HelmPlace.Bearing, Up).GetSafeNormal();
+		const double High = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(FVector::DotProduct(To, GetActorUpVector()), -1.0, 1.0)));
+		if (Across != 0.0 && (Movement->AltitudeAGLCm < 0.0 || Movement->AltitudeAGLCm > 5.0e6)) { PlaceRoll = FMath::Clamp(-Across * High * 0.05, -0.4, 0.4); }
+		if (!HelmPlace.bThere && NoseDelay <= 0.f && Degrees(F, ComeAboutTo) < 15.0)
+		{
+			HelmPlace.bThere = true; HelmPlace.Quiet = FMath::Max(HelmPlace.Quiet, 0.f);
+			if (HelmPlace.Quiet <= 0.f) { HelmPlace.Quiet = 12.f; HelmSays(FString::Printf(TEXT("Our %s shield is to her, Captain."), *UShipSystemsComponent::FacingName(StrongestTo(By)))); }
+		}
+		HelmPlace.Quiet = FMath::Max(HelmPlace.Quiet - DeltaTime, 0.f); HelmPlace.Set = Movement->Throttle; bPlaceMoved = false; return true;
 	}
 
 	// A world, a star or a station that a line from us meets, before so much of it is behind us.
@@ -283,6 +310,36 @@ bool AStarshipPawn::TickPlace(float DeltaTime)
 			bIn = Off < 6.0 && (bAhead || bAstern || FMath::Abs(High) < 10.0) && (!(bNamed || Beam > 0.0) || (FMath::Abs(From) < PlaceNearCm(HelmPlace.RangeCm - Base) && (bAhead || bAstern || bAbeam || bLies)));
 		}
 	}
+	else if (HelmPlace.Kind == EHelmPlace::Screen)
+	{
+		// Away from all who are at us, as it sees them, the nearer the more.
+		FVector Shade = FVector::ZeroVector; const FVector C = By->GetActorLocation();
+		for (const AActor* A : AllAtUs()) { const FVector Off = C - A->GetActorLocation(); const double D = FMath::Max(Off.Size(), 1.0); Shade += Off / D / D; }
+		if (!Shade.IsNearlyZero(1.0e-30)) { HelmPlace.Shade = Shade.GetSafeNormal(1.0e-60); HelmPlace.Alone = 0.f; }
+		else if ((HelmPlace.Alone += DeltaTime) > 3.f) { Movement->SetThrottle(0.0); return Over(TEXT("They've lost us, Captain. All stop.")); }
+		const double Hold = HelmPlace.RangeCm, Way_ = Degrees(-To, HelmPlace.Shade); const FVector There = Rel + HelmPlace.Shade * Hold;
+		// There, we lie still till they have come so far round that it is time to go: then it is round again, and by no more than is needed.
+		const bool bLies = HelmPlace.bThere && Way_ < 22.0 && Dist < Hold * 1.15;
+		bIn = Way_ < 6.0 && Dist < Hold * 1.1; if (!bLies && !bIn) { HelmPlace.bThere = false; }
+		// (Her nose along the way that she has come, and will have to go on: not at the world, which she would go nearer to as she got under way.)
+		if (bLies || bIn) { ComeAboutTo = FVector::CrossProduct(HelmPlace.Axis, -To).GetSafeNormal(UE_SMALL_NUMBER, F); Leg = 0.0; }
+		else
+		{
+			// The shorter way round. With them on our heels one way is as short as the other, and it is the one that she has begun: so long as they keep up there is no far side.
+			FVector Axis = FVector::VectorPlaneProject(Way_ > 140.0 ? HelmPlace.Axis : FVector::CrossProduct(-To, HelmPlace.Shade), To);
+			if (Axis.Size() < 0.05) { Axis = FVector::CrossProduct(-To, FVector::VectorPlaneProject(F + GetActorRightVector() * 0.1, To)); }
+			HelmPlace.Axis = Axis.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector); const FVector Round_ = FVector::CrossProduct(HelmPlace.Axis, -To).GetSafeNormal();
+			const bool bRound = FMath::PointDistToSegment(Rel, FVector::ZeroVector, There) < Hold * 0.95; double Left = There.Size(), Most = Full;
+			if (bRound)
+			{
+				// Along the edge of it, no nearer than we may; and no faster than she can turn as she goes.
+				const double Edge = Dist > Hold ? FMath::Asin(FMath::Clamp(Hold / Dist, 0.0, 1.0)) : UE_DOUBLE_HALF_PI + FMath::Clamp((Hold - Dist) / (0.2 * Hold), 0.0, 1.0) * 0.8;
+				ComeAboutTo = To * FMath::Cos(Edge) + Round_ * FMath::Sin(Edge); Left = FMath::Max(Dist - Hold, 0.0) + Hold * FMath::DegreesToRadians(Way_); Most = FMath::DegreesToRadians(Turn) * FMath::Lerp(0.3, 0.55, (double)HelmWits()) * FMath::Max(Dist, Hold) + FMath::Max(Dist - Hold * 1.3, 0.0) * 0.5;
+			}
+			else { ComeAboutTo = There.GetSafeNormal(UE_SMALL_NUMBER, To); }
+			const double Off = Degrees(F, ComeAboutTo); Leg = Left; Speed = Off < (bRound && Dist < Hold * 1.3 ? 25.0 : 60.0) ? FMath::Min(Most, UStarshipMovementComponent::ImpulseLegSpeed(Left, FMath::Max(Left, 0.3 * Hold), Off, Turn, Step, Accel, Full, 1.4)) : 0.0;
+		}
+	}
 	else
 	{
 		// (The captain has moved us with the thrusters or the lifters: then it is there that we stay.)
@@ -306,7 +363,7 @@ bool AStarshipPawn::TickPlace(float DeltaTime)
 	if (bHelmThrusts && Movement->ThrusterMaxSpeed > 0.0) { Movement->SetThrusterInput(GetActorTransform().InverseTransformVectorNoScale(Push) / Movement->ThrusterMaxSpeed); }
 	// One that will be where we are in a moment is gone over, or under. (Not one that we are only coming up to.)
 	const FVector Past = Way - Movement->Velocity; const double Fast = Past.SizeSquared(), T = Fast > 1.0e8 ? -FVector::DotProduct(Rel, Past) / Fast : -1.0;
-	if (T > 0.0 && T < 5.0 && bHigh && (HelmPlace.Kind == EHelmPlace::Behind ? FVector::DotProduct(Way, To) < -1.0e4 : Dist < Clear * 8.0))
+	if (T > 0.0 && T < 5.0 && bHigh && HelmPlace.Kind != EHelmPlace::Screen && (HelmPlace.Kind == EHelmPlace::Behind ? FVector::DotProduct(Way, To) < -1.0e4 : Dist < Clear * 8.0))
 	{
 		const FVector Miss = Rel + Past * T; const double Room = Clear - Miss.Size();
 		if (Room > 0.0)
@@ -324,6 +381,7 @@ bool AStarshipPawn::TickPlace(float DeltaTime)
 	{
 		HelmPlace.bThere = true;
 		HelmSays(HelmPlace.Kind == EHelmPlace::Behind ? FString::Printf(TEXT("We're on her, Captain, %s off."), *SayRange(HelmPlace.RangeCm))
+			: HelmPlace.Kind == EHelmPlace::Screen ? FString::Printf(TEXT("%s is between us and them, Captain."), *Her)
 			: HelmPlace.Kind == EHelmPlace::Side ? FString::Printf(TEXT("%s is %s, Captain, %s off."), *Her, *SayPlace(FMath::RadiansToDegrees(FMath::Atan2(FVector::DotProduct(To, GetActorRightVector()), FVector::DotProduct(To, F)))), *SayRange(Dist - PlaceBaseCm(By)))
 			: HelmPlace.bHers ? FString(TEXT("Alongside, Captain.")) : FString(TEXT("Course and speed matched, Captain.")));
 	}
@@ -418,4 +476,5 @@ void AStarshipPawn::HandOnHelm(const FVector& Stick, float Lift, bool bThrusters
 	// (Half way down, a hand on the lifters is the captain's own height. There, it moves the height that she keeps.)
 	if (FMath::Abs(Lift) > 0.15f) { if (bKeepsHeight && !bHeightThere) { LeaveHeight(); } bHelmLifts = false; bPlaceMoved = HelmPlace.Kind != EHelmPlace::None; }
 	if (bThrusters && HelmPlace.Kind != EHelmPlace::None) { bHelmThrusts = false; bPlaceMoved = true; }
+	if (bThrusters || FMath::Abs(Lift) > 0.15f) { Evading.Hand = 0.5f; }
 }
