@@ -89,9 +89,14 @@ shields and the alert. That is one rule for all of these, and any other order in
 `ship say <words>` in the console gives one.
 
 **Scans** are of two kinds. "Scan her" is with all our sensors, and she notices. "Scan her quietly", "run a passive scan", "have a quiet
-look at her", "scan her without being noticed" is the other (`scan.quiet`); it is in the list of any ship that is not at us or with us.
-Science says beforehand when a ship is likely to object, and "stop the scan" is heard at any time. What is not ahead of us is scanned as
-soon as it is, and the answer says so. "Match phasers to her shields" and "find the frequency of her shields" are a scan by what it is for.
+look at her", "scan her without being noticed" is the other (`scan.quiet`); it is in the list of a ship that is not at us or with us, if it can be done from where we are.
+Science says beforehand when a ship is likely to object. "Stop the scan" and "call off the scan" are heard at any time, and "belay that" is
+for the scan when she is jamming us or when there is nothing else to belay. What is not ahead of us is scanned as
+soon as it is, and the answer says so. "Match phasers to her shields" and "find the frequency of her shields" (`scan.match`) are a scan by what it is for.
+
+A ship can be named by what sort she is, once that has been made out: "the freighter", "that cruiser", "the bird of prey". Of several it is
+the one we are about or locked on, then one that is at us, then the one everybody calls so, then the nearest. "Her" is never a world where
+only a ship will do.
 
 ## 4. The helm
 

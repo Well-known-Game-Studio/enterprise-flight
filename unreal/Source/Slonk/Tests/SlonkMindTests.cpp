@@ -60,6 +60,18 @@ bool FSlonkMindScanned::RunTest(const FString&)
 	{ FHead H(C::D7); Scan(H, 3.f); TestTrue(TEXT("We mean no harm by it"), H.Say(EHail::Peace, 0.f)); H.Said.Reset(); H.Run(30.f); TestTrue(TEXT("She lets us look"), H.Mind.GetMood() == EMood::Calm && H.Said.Num() == 0 && !H.Mind.MindsScan(H.Own)); TestFalse(TEXT("and has nothing to say of it after"), H.Mind.Looked(H.Other, H.Own)); }
 	// At odds with us already, she has that against us too.
 	{ FHead H(C::D7); H.Own.Regard = -0.3f; H.Other.bLocked = true; H.Run(4.f); TestTrue(TEXT("Aimed at, she says so"), H.Heard(ESay::Locked) && !H.Mind.IsJamming()); Scan(H, 2.f); TestTrue(TEXT("and scanned as well, that"), H.Heard(ESay::Scanned) && H.Mind.IsJamming() && H.Mind.Looked(H.Other, H.Own)); }
+	// Locked on and scanned in one: she speaks of the scan, and, that stopped, of the lock, with time to take that off as well.
+	for (const bool bOff : { true, false })
+	{
+		FHead H(C::D7); H.Own.Regard = -0.3f; H.Other.bLocked = true; Scan(H, 2.f); TestTrue(TEXT("Of the scan first"), H.Heard(ESay::Scanned) && !H.Heard(ESay::Locked)); H.Other.bScans = false; H.Run(3.f); TestTrue(TEXT("Then of the lock"), H.Heard(ESay::Locked) && H.Mind.GetMood() == EMood::Warning && H.Mind.AwaitsAnswer());
+		H.Run(6.f); TestTrue(TEXT("There is time to put it right"), H.Mind.GetMood() == EMood::Warning); H.Other.bLocked = !bOff; H.Run(bOff ? 9.f : 30.f); TestTrue(bOff ? TEXT("and then it is settled") : TEXT("and she does not wait for ever"), H.Mind.GetMood() == (bOff ? EMood::Calm : EMood::Fighting)); TestEqual(TEXT("It is said once"), H.Said.FilterByPredicate([](ESay X) { return X == ESay::Locked; }).Num(), 1);
+	}
+	// A fight later it is all new: neither what was said of it counts any more, nor the leave that was given.
+	for (const bool bPeace : { false, true })
+	{
+		FHead H(C::D7); H.Own.Regard = -0.3f; Scan(H, 3.f); if (bPeace) { H.Say(EHail::Peace, 0.f); } H.Other.bScans = false; H.Run(2.f); H.Hit(20.f); H.Run(1.f); TestTrue(TEXT("Fired on, she fights"), H.Mind.GetMood() == EMood::Fighting);
+		H.Other.bGone = true; H.Run(2.f); TestTrue(TEXT("We are gone"), H.Mind.GetMood() == EMood::Calm); H.Other.bGone = false; H.Said.Reset(); H.Run(5.f); Scan(H, 3.f); TestTrue(bPeace ? TEXT("No leave is left") : TEXT("She says it again"), H.Heard(ESay::Scanned) && H.Mind.IsJamming());
+	}
 	// In the middle of a fight nobody minds that.
 	{ FHead H(C::D7); H.Hit(20.f); H.Run(1.f); H.Said.Reset(); Scan(H, 5.f); TestFalse(TEXT("In a fight nobody speaks of it"), H.Heard(ESay::Scanned) || H.Mind.Looked(H.Other, H.Own)); }
 	// Nor does a promise not to fight have to do with it.

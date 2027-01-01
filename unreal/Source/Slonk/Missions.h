@@ -426,11 +426,13 @@ public:
 	/** A ship met on the way, that there is nothing known of but what can be seen: our sensors can tell those who deal with her what
 	 *  they are going into. Whether she has been scanned, and what it is worth to them. */
 	static constexpr float ScanWorth = 8.f;
-	static bool WantsScan(const FMission& M) { return M.Source == EMissionSource::Event && M.TargetKind == EMissionTarget::Vessel && (M.Kind == EMissionKind::Rescue || M.Kind == EMissionKind::Derelict || M.Kind == EMissionKind::Smuggler || M.Kind == EMissionKind::Contact); }
+	static bool WantsScan(const FMission& M) { return M.Source == EMissionSource::Event && M.Stage == 0 && M.TargetKind == EMissionTarget::Vessel && (M.Kind == EMissionKind::Rescue || M.Kind == EMissionKind::Derelict || M.Kind == EMissionKind::Smuggler || M.Kind == EMissionKind::Contact); }
 	static bool IsScanned(const FMission& M) { return M.Marks.Contains(FName(TEXT("Scanned"))); }
 	static float FromScan(const FMission& M) { return WantsScan(M) && IsScanned(M) ? ScanWorth : 0.f; }
 	/** A ship of this name has been scanned, quietly or not. */
 	void NoteScan(const FString& Ship);
+	/** For tests, where there is no game to ask for them. */
+	static TWeakObjectPtr<UMissionSubsystem> StandIn;
 	/** One of several answers, of which not all can be right. */
 	static bool IsGuess(const FMission& M, const FMissionOption& O);
 	/** An order that stands until it is taken back, and takes no time: how she is to meet an hour, how she puts her case. */

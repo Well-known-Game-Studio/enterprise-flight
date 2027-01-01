@@ -158,7 +158,7 @@ bool FMind::Looked(const FOther& Other, const FOwn& Own)
 	if (Mood != EMood::Warning || !bScanWarned || bLooked) { return false; }
 	// (Who would fight for it gives us a last chance to put it right; the others have no more reason to stay.)
 	if (Dares(Other) && Own.Regard < -0.1f && Nature.Temper != ETemper::Sly) { bLooked = true; Say(ESay::Looked); Patience = FMath::Clamp(Patience, 10.f, 15.f); bWillAct = bAwaits = true; }
-	else if (Nature.Temper == ETemper::Proud) { Enter(EMood::Calm); Say(ESay::Looked); bToldScanned = false; ScannedFor = 0.f; }
+	else if (Nature.Temper == ETemper::Proud) { Enter(EMood::Calm); Say(ESay::Looked); ScannedFor = 0.f; }
 	else { Leave(ESay::Looked); }
 	return true;
 }
@@ -178,9 +178,9 @@ void FMind::Enter(EMood To)
 	Move = To == EMood::Fighting ? EMove::Attack : To == EMood::Leaving ? EMove::Away : To == EMood::Calm ? EMove::Own : EMove::Stand;
 	if (To == EMood::Yielded) { bShields = false; } else if (To != EMood::Calm) { bShields = true; }
 	// (Whatever had been agreed is not worth much now.)
-	if (To == EMood::Fighting) { Truce = 0.f; }
+	if (To == EMood::Fighting) { Truce = 0.f; bLeave = false; }
 	// It is over, and what comes after is another matter.
-	if (To == EMood::Calm) { bWeBegan = bSpared = bBetrayed = false; Promises = 0; }
+	if (To == EMood::Calm) { bToldScanned = false; bWeBegan = bSpared = bBetrayed = false; Promises = 0; }
 }
 
 void FMind::Warn(ESay What, bool bAct)
@@ -294,7 +294,10 @@ void FMind::Think(float Dt, const FOther& Other, const FOwn& Own)
 		}
 		// (At odds with us over something else, she has this against us as well.)
 		if (ScannedFor > 1.f && !bToldScanned && ResentsScan(Own)) { bToldScanned = bScanWarned = true; Say(ESay::Scanned); }
-		const bool bTrouble = bLocked || (bScans && !bLeave) || bLooked || Unwelcome(Other, Own, 1.2) || SinceStruck < 10.f || (bCaught && Other.RangeCm < Nature.SpaceCm * 1.2);
+		const bool bLooks = bScans && !bLeave, bNear = Unwelcome(Other, Own, 1.2) || (bCaught && Other.RangeCm < Nature.SpaceCm * 1.2);
+		// (What she spoke of is put right, and our weapons are on her still: she says so, and gives us the time to do something about that.)
+		if (bLocked && LockedFor > 3.f && !bToldLocked && bScanWarned && !bLooks && !bLooked && !bNear) { bToldLocked = true; Say(ESay::Locked); Patience = FMath::Max(Patience, 12.f); bAwaits = true; }
+		const bool bTrouble = bLocked || bLooks || bLooked || bNear || SinceStruck < 10.f;
 		Content = bTrouble ? 0.f : Content + Dt;
 		if (Content > 4.f) { Peace(ESay::Satisfied, 90.f); return; }
 		// (One that stands on the law stands there for as long as it takes. The others do something about it, or go.)

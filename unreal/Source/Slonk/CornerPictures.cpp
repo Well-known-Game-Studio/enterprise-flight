@@ -80,13 +80,15 @@ namespace SlonkCorner::PictureDetail
 			const bool bParts = V && !V->Sectors.Sites.IsEmpty() && SlonkCloak::CanTrack(V); const float Y0 = bParts ? 199.f : 180.f, High = bParts ? 18.f : 27.f, Y1 = bParts ? 219.f : 210.f;
 			if (bParts)
 			{
-				const bool bScans = Us.Scanner && Us.Scanner->IsBusy() && Us.Scanner->GetTarget() == On, bKnown = Arms->CanSelectSector(); const FOrder Whole(TEXT("target.sector"), On, 0.0), Scan(TEXT("scan.this"), On);
+				const bool bScans = Us.Scanner && Us.Scanner->IsBusy() && Us.Scanner->GetTarget() == On, bSoft = bScans && Us.Scanner->IsQuiet(), bKnown = Arms->CanSelectSector(); const FOrder Whole(TEXT("target.sector"), On, 0.0), Scan(TEXT("scan.this"), On), Tune(TEXT("scan.match"), On);
 				FCornerCell C = bKnown ? FCornerCell(TEXT("Aim"), Arms->SectorReadout(), Orange).Does(Whole).Lit(Arms->SectorNumber() > 0) : Can(Us, bScans ? TEXT("Scanning") : TEXT("Scan sectors"), Scan, Lilac, Arms->IsToAim() ? First(Arms->AimText().Replace(TEXT(", once scanned"), TEXT(""))) : FString());
+				// (Looked at quietly, she is not to be looked at openly for a click on what only says so: that is in the list.)
+				if (bSoft && !bKnown) { C = FCornerCell(TEXT("Quiet scan"), FString(), Lilac).Opens(On); }
 				// (In a fight her shields are worth a scan for themselves, and another when she has changed them. Side by side there is room for what
 				// we aim at, and not for the word as well.)
 				N->bMatched = Us.Scanner && Us.Scanner->IsMatchedTo(On); const bool bMatch = bKnown && !N->bMatched && V->bShieldsUp && V->MaxShields > 0.f && UShipConductComponent::IsAtUs(*V); const float Aim = bMatch ? Wide * 0.6f : Wide;
 				if (bMatch) { C.Text = Arms->SectorReadout(); C.Value.Reset(); } else if (bScans) { C.Gauge(Us.Scanner->GetProgress()); } Out.Put(C, X, 178.f, Aim, 18.f, ECornerLook::Edge, 8.f);
-				if (bMatch) { FCornerCell T = Can(Us, bScans ? TEXT("Scan") : TEXT("Match"), Scan, Lilac); if (bScans) { T.Gauge(Us.Scanner->GetProgress()); } Out.Put(T, X + Aim + 3.f, 178.f, Wide - Aim - 3.f, 18.f, ECornerLook::Edge, 8.f); }
+				if (bMatch) { FCornerCell T = Can(Us, bScans && !bSoft ? TEXT("Scan") : TEXT("Match"), Tune, Lilac); if (bScans && !bSoft) { T.Gauge(Us.Scanner->GetProgress()); } Out.Put(T, X + Aim + 3.f, 178.f, Wide - Aim - 3.f, 18.f, ECornerLook::Edge, 8.f); }
 			}
 			Fire(Y0, High); const FOrder Hail(TEXT("hail.open"), On); Out.Put(Can(Us, TEXT("Hail"), Hail, Sky), X, Y1, Half, High); Out.Put(bDodge ? Dodge : Can(Us, TEXT("Release"), Free, Ink), X + Half + 3.f, Y1, Half, High);
 		}
@@ -327,7 +329,7 @@ namespace SlonkCorner::PictureDetail
 			const FThing& T = Things[i]; const APlanetBody* P = Cast<APlanetBody>(T.A); FBlip& B = N->Blips.AddDefaulted_GetRef(); B.Of = T.A; B.Name = Brief(First(T.Name)); B.Rank = T.Rank; B.bOn = T.A == Of; B.Dot = Cast<AStarBody>(T.A) ? 6.f : P ? (P->IsMoon() ? 3.f : P->IsGiant() ? 5.5f : 4.5f) : 2.5f;
 			B.Color = T.Rank == 0 ? Gold : T.Rank == 2 ? Green : Dim; const FOrder O(TEXT("scan.this"), T.A); FCornerCell C(B.Name, T.Rank == 2 ? FString(TEXT("in the log")) : T.Rank == 0 ? FString(TEXT("in range")) : H_->FormatDistance(T.Far), B.Color);
 			// (What can be scanned from here is scanned; of anything else a click has all that can be ordered.)
-			if (T.Rank == 0 && SlonkOrders::Why(Us, O).IsEmpty()) { C.Does(O); } else { C.Opens(T.A); } B.Which = Out.Part(C);
+			if (T.Rank == 0 && !Scan->IsQuietlyOn(T.A) && SlonkOrders::Why(Us, O).IsEmpty()) { C.Does(O); } else { C.Opens(T.A); } B.Which = Out.Part(C);
 		}
 		constexpr float X = 214.f, Wide = W - X - 3.f; const FThing* T = Things.FindByPredicate([Of](const FThing& Q) { return Q.A == Of; }); const UScienceLogSubsystem* Log = H_->ScienceLog();
 		if (Of || N->bBusy)

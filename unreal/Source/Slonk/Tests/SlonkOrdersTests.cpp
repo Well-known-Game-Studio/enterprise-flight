@@ -315,7 +315,22 @@ bool FSlonkOrdersWordsTest::RunTest(const FString& Parameters)
 	FOrder O; M.Hud->NavTarget = Haul; TestTrue(TEXT("The one we steer for"), Read(Us, TEXT("hail her"), O) && O.Of == Haul);
 	M.Hud->OnChannel = Hood; TestTrue(TEXT("The one we speak to"), Read(Us, TEXT("scan her"), O) && O.Of == Hood);
 	for (const TCHAR* Quietly : { TEXT("Scan her quietly"), TEXT("Quietly scan her"), TEXT("Run a quiet scan"), TEXT("Scan her without being noticed"), TEXT("Have a quiet look at her") }) { TestTrue(Quietly, Read(Us, Quietly, O) && O.Is(TEXT("scan.quiet")) && O.Of == Hood); }
-	for (const TCHAR* Tuned : { TEXT("Match phasers to her shields"), TEXT("Find the frequency of her shields"), TEXT("Get me her shield frequency") }) { TestTrue(Tuned, Read(Us, Tuned, O) && O.Is(TEXT("scan.this")) && O.Of == Hood); }
+	for (const TCHAR* Tuned : { TEXT("Match phasers to her shields"), TEXT("Find the frequency of her shields"), TEXT("Get me her shield frequency") }) { TestTrue(Tuned, Read(Us, Tuned, O) && O.Is(TEXT("scan.match")) && O.Of == Hood); }
+	TestFalse(TEXT("Ours is no secret of hers"), Read(Us, TEXT("Find our shield frequency"), O)); TestTrue(TEXT("but they are our phasers"), Read(Us, TEXT("Match our phasers to her shield frequencies"), O) && O.Is(TEXT("scan.match")));
+	for (const TCHAR* Off : { TEXT("Stop the scan"), TEXT("Stop scanning"), TEXT("Stop scanning her"), TEXT("Stop the quiet scan"), TEXT("Call off the scan"), TEXT("Break off the scan"), TEXT("Belay the scan"), TEXT("Cancel the scan of the Hood") }) { TestTrue(Off, Read(Us, Off, O) && O.Is(TEXT("scan.stop"))); }
+	// No world is "her" to whoever wants a ship: with a course laid for one it is the ship there is.
+	{
+		FHelmStage N(TEXT("SlonkOrdersWorldHer"), 1.f); AProceduralStarship* One = N.Add(EStarshipClass::D7, TEXT("IKS Kesh"), FVector(60.0, 0.0, 0.0)); APlanetBody* World = N.World->SpawnActor<APlanetBody>(FVector(0.0, 5.0e9, 0.0), FRotator::ZeroRotator); World->RadiusKm = 6000.f; N.Us->Watch->TickComponent(0.25f, LEVELTICK_All, nullptr); N.Hud->GetNavObjects(true); N.Hud->NavTarget = World;
+		for (const TCHAR* Of : { TEXT("Scan her quietly"), TEXT("Match phasers to her shields") }) { { const bool b = Read(*N.Us, Of, O); TestTrue(*FString::Printf(TEXT("%s: %s"), Of, O.Of.IsValid() ? *O.Of->GetName() : TEXT("nobody")), b && O.Of == One); } } TestTrue(TEXT("It is what we steer for that is scanned"), Read(*N.Us, TEXT("Scan it"), O) && O.Of == World);
+	}
+	// By the sort of ship that she is: the one that we are about, or that is at us, before another that happens to be nearer.
+	{
+		FHelmStage N(TEXT("SlonkOrdersSorts"), 1.f); AProceduralStarship* Kesh = N.Add(EStarshipClass::D7, TEXT("IKS Kesh"), FVector(60.0, 0.0, 0.0)), *Tal = N.Add(EStarshipClass::VulcanCruiser, TEXT("T'Lar"), FVector(0.0, 30.0, 0.0), 8), *Bird = N.Add(EStarshipClass::RomulanBirdOfPrey, TEXT("Vesper"), FVector(0.0, -90.0, 0.0), 9), *Trade = N.Add(EStarshipClass::OrionMerchant, TEXT("Red Sky"), FVector(-40.0, 0.0, 0.0), 10);
+		for (AProceduralStarship* S : { Kesh, Tal, Bird, Trade }) { N.Us->Watch->NoteScan(S); } for (int32 i = 0; i < 5; ++i) { N.Us->Watch->TickComponent(0.25f, LEVELTICK_All, nullptr); } N.Hud->GetNavObjects(true);
+		auto Is = [&](const TCHAR* Words, const AActor* Of) { const bool b = Read(*N.Us, Words, O); TestTrue(*FString::Printf(TEXT("\"%s\": %s"), Words, O.Of.IsValid() ? *O.Of->GetName() : TEXT("nobody")), b && O.Of == Of); };
+		Is(TEXT("Scan the cruiser"), Tal); Is(TEXT("Scan the battlecruiser"), Kesh); Is(TEXT("Scan the bird of prey"), Bird); Is(TEXT("Hail the merchant"), Trade); Is(TEXT("Scan that freighter"), Trade); N.Us->Weapons->LockedTarget = Kesh; Is(TEXT("Fire on the cruiser"), Kesh); N.Us->Weapons->LockedTarget = nullptr;
+		Is(TEXT("Match phasers to the Klingon's shields"), Kesh); TestFalse(TEXT("Nobody of that sort"), Read(*N.Us, TEXT("Scan the tug"), O)); TestTrue(TEXT("Told by her sort"), Read(*N.Us, TEXT("Tell the freighter we mean no harm"), O) && O.Is(TEXT("hail.say")) && O.Of == Trade);
+	}
 	Us.Weapons->LockedTarget = Haul; TestTrue(TEXT("The one we are locked on"), Read(Us, TEXT("take us to her"), O) && O.Of == Haul);
 	// What is said to somebody is said to whoever is on the channel, whomever we are locked on; and "stand down" by itself is still for us.
 	auto Said = [&](const TCHAR* What, SlonkMind::EHail Is) { return Read(Us, What, O) && O.Is(TEXT("hail.say")) && O.Of == Hood && (int32)O.A == (int32)Is; };
@@ -368,7 +383,7 @@ bool FSlonkOrdersAsWrittenTest::RunTest(const FString& Parameters)
 	{
 		FOrder O; O.Id = Id;
 		if (Id == TEXT("helm.turn")) { O.B = -20.0; } if (Id == TEXT("helm.to")) { O.A = 213.0; O.B = 15.0; } if (Id == TEXT("helm.impulse")) { O.A = 0.25; } if (Id == TEXT("helm.warp")) { O.A = 6.0; } if (Id == TEXT("helm.range")) { O.A = 5000.0; }
-		if (Id == TEXT("target.part")) { O.A = O.B = 1.0; } if (Id == TEXT("target.this") || Id == TEXT("target.part") || Id == TEXT("hail.open") || Id == TEXT("scan.this") || Id == TEXT("scan.quiet") || Id == TEXT("tractor.on") || Id == TEXT("course.lay") || Id == TEXT("course.go") || Id == TEXT("helm.nose") || Id == TEXT("orbit.hold") || Id == TEXT("hail.say") || Id == TEXT("company.ask") || Id == TEXT("dark.prove") || Id == TEXT("dark.accuse")) { O.Of = Hood; }
+		if (Id == TEXT("target.part")) { O.A = O.B = 1.0; } if (Id == TEXT("target.this") || Id == TEXT("target.part") || Id == TEXT("hail.open") || Id == TEXT("scan.this") || Id == TEXT("scan.quiet") || Id == TEXT("scan.match") || Id == TEXT("tractor.on") || Id == TEXT("course.lay") || Id == TEXT("course.go") || Id == TEXT("helm.nose") || Id == TEXT("orbit.hold") || Id == TEXT("hail.say") || Id == TEXT("company.ask") || Id == TEXT("dark.prove") || Id == TEXT("dark.accuse")) { O.Of = Hood; }
 		const FString Said = Say(Us, O); TestFalse(*FString::Printf(TEXT("%s has words"), *Id.ToString()), Said.IsEmpty()); TestFalse(*FString::Printf(TEXT("%s has a short word"), *Id.ToString()), Short(Us, O).IsEmpty());
 		if (Own.Contains(Id)) { continue; }
 		FOrder Back; TestTrue(*FString::Printf(TEXT("%s: \"%s\" is made out"), *Id.ToString(), *Said), Read(Us, Said, Back)); TestEqual(*FString::Printf(TEXT("\"%s\" is what it was"), *Said), Back.Id.ToString(), Id.ToString());

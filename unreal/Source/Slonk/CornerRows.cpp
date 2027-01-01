@@ -115,8 +115,15 @@ namespace SlonkCorner
 			if (Arms->CanSelectSector())
 			{
 				const int32 Number = Arms->SectorNumber();
-				Out.Row().Add(FCornerCell(TEXT("Center mass"),Number ? FString(TEXT("Reset aim")) : FString(TEXT("Locked")),Orange)
+				FCornerRow& Whole = Out.Row(); Whole.Add(FCornerCell(TEXT("Center mass"),Number ? FString(TEXT("Reset aim")) : FString(TEXT("Locked")),Orange)
 					.Does(FOrder(TEXT("target.sector"),Target,0)).Lit(Number==0));
+				// (Her shields: what our phasers are matched to, or may be. Beside it, for every row there is has its use.)
+				if (const AProceduralStarship* Her = Cast<AProceduralStarship>(Target); Her && Us.Scanner && Her->bShieldsUp && Her->MaxShields > 0.f)
+				{
+					const FOrder Tune(TEXT("scan.match"), Target);
+					if (Us.Scanner->IsMatchedTo(Her)) { Whole.Add(FCornerCell(TEXT("Matched"), FString::Printf(TEXT("%.0f s"), FMath::CeilToFloat(Us.Scanner->GetMatchedFor())), Green).Lit(true)); }
+					else if (UShipConductComponent::IsAtUs(*Her)) { const bool bOn = Us.Scanner->IsBusy() && !Us.Scanner->IsQuiet() && Us.Scanner->GetTarget() == Her; Whole.Add(FCornerCell(TEXT("Match phasers"), bOn ? TEXT("Scanning") : TEXT(""), Periwinkle).Does(Tune).Dull(!SlonkOrders::Why(Us, Tune).IsEmpty())); }
+				}
 				const auto& Sites = Target->Sectors.Sites;
 				for (int32 I=0; I<Sites.Num(); I+=2)
 				{
@@ -135,16 +142,11 @@ namespace SlonkCorner
 			{
 				const FOrder Scan(TEXT("scan.this"),Target);
 				const bool Active=Us.Scanner && Us.Scanner->IsBusy() && Us.Scanner->GetTarget()==Target;
-				Out.Row().Add(FCornerCell(TEXT("Scan sectors"),Active ? TEXT("Scanning") : TEXT("Science"),Periwinkle)
-					.Does(Scan).Dull(!SlonkOrders::Why(Us,Scan).IsEmpty()));
+				// (Looked at quietly, she is not to be looked at openly for a click on what only says so.)
+				if (Us.Scanner && Us.Scanner->IsQuietlyOn(Target)) { Out.Row().Add(FCornerCell(TEXT("Quiet scan"),TEXT("Scanning"),Periwinkle).Opens(Target)); }
+				else { Out.Row().Add(FCornerCell(TEXT("Scan sectors"),Active ? TEXT("Scanning") : TEXT("Science"),Periwinkle)
+					.Does(Scan).Dull(!SlonkOrders::Why(Us,Scan).IsEmpty())); }
 			}
-		}
-		// (Her shields: what our phasers are matched to, or may be.)
-		if (const AProceduralStarship* Her = Arms ? Cast<AProceduralStarship>(Arms->LockedTarget.Get()) : nullptr; Her && Us.Scanner && Her->bShieldsUp && Her->MaxShields > 0.f && Arms->CanSelectSector())
-		{
-			const FOrder Scan(TEXT("scan.this"), Arms->LockedTarget.Get());
-			if (Us.Scanner->IsMatchedTo(Her)) { Out.Row().Add(FCornerCell(TEXT("Phasers matched to her shields"), FString::Printf(TEXT("%.0f s"), FMath::CeilToFloat(Us.Scanner->GetMatchedFor())), Green).Lit(true)); }
-			else if (UShipConductComponent::IsAtUs(*Her)) { const bool bOn = Us.Scanner->IsBusy() && Us.Scanner->GetTarget() == Her; Out.Row().Add(FCornerCell(TEXT("Match phasers to her shields"), bOn ? TEXT("Scanning") : TEXT("Science"), Periwinkle).Does(Scan).Dull(!SlonkOrders::Why(Us, Scan).IsEmpty())); }
 		}
 		// (Once there they keep their places.)
 		const TArray<FSeen> Seen = SeenAbout(Us);
@@ -302,7 +304,9 @@ namespace SlonkCorner
 		for (const AActor* A : Settle(Us, ECornerTab::Science, All, Shown, Out.Places))
 		{
 			const FThing& T = *Things.FindByPredicate([A](const FThing& X) { return X.A == A; }); const FOrder O(TEXT("scan.this"), T.A); FCornerRow& R = Out.Row();
-			R.Add(FCornerCell(First(T.Name), T.Rank == 2 ? FString(TEXT("in the log")) : T.Rank == 0 ? FString(TEXT("in range")) : H->FormatDistance(T.Far), T.Rank == 0 ? Gold : Dim).Does(O).Dull(T.Rank != 0 || !SlonkOrders::Why(Us, O).IsEmpty()).Lit(bBusy && Scan->GetTarget() == T.A)); R.Add(Rest(T.A));
+			FCornerCell C(First(T.Name), T.Rank == 2 ? FString(TEXT("in the log")) : T.Rank == 0 ? FString(TEXT("in range")) : H->FormatDistance(T.Far), T.Rank == 0 ? Gold : Dim); C.Lit(bBusy && Scan->GetTarget() == T.A);
+			if (Scan->IsQuietlyOn(T.A)) { C.Opens(T.A); } else { C.Does(O).Dull(T.Rank != 0 || !SlonkOrders::Why(Us, O).IsEmpty()); }
+			R.Add(C); R.Add(Rest(T.A));
 		}
 		if (Shown < All.Num()) { FCornerCell& C = Out.Row().Add(More(All.Num() - Shown, 0)); C.Text = TEXT("On the star chart"); }
 		if (Things.Num() == 0) { Out.Row().Add(Line(TEXT("Nothing near enough to scan"))); }

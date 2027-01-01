@@ -360,6 +360,8 @@ public:
 	/** She is where she is for the sake of something else (a mission's ship): she minds nobody till she is fired on, and does not move
 	 *  from there. */
 	bool bStays = false;
+	/** How many are aboard, if that is settled (nobody, in a derelict); otherwise it goes by what she is. */
+	int32 Aboard = -1;
 	/** She lies with everything turned off that can be: seen from close by, and otherwise by who looks for her. */
 	bool bDark = false;
 	void SetDark(bool bNow) { if (bDark != bNow) { bDark = bNow; ApplyHidden(); } }

@@ -51,6 +51,12 @@ public:
 	void Cancel();
 	bool IsBusy() const { return State != EScanState::Idle; }
 	bool IsQuiet() const { return IsBusy() && bQuiet; }
+	/** That one is being looked at quietly. */
+	bool IsQuietlyOn(const AActor* A) const { return A && IsQuiet() && Target.Get() == A; }
+	/** It is for the frequency of her shields that she is scanned: the captain hears when we have it. */
+	void TellOfShields() { bForShields = true; }
+	/** What we knew of anybody's shields is no more good. */
+	void ForgetMatch() { Matched = nullptr; MatchedFor = 0.f; }
 	/** Whoever is scanned keeps our sensors out as well as they can. */
 	bool IsJammed() const;
 	/** The sensors of some craft of ours are on this ship, for anybody aboard her to see. */
@@ -146,7 +152,7 @@ private:
 	float Duration() const;
 
 	EScanState State = EScanState::Idle;
-	bool bQuiet = false, bToldJammed = false;
+	bool bQuiet = false, bToldJammed = false, bForShields = false;
 	/** Whose shields we have the measure of, for how much longer, and whether she has been hit with it yet. */
 	TWeakObjectPtr<AActor> Matched;
 	float MatchedFor = 0.f;

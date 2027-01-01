@@ -135,7 +135,7 @@ bool USnareComponent::Set(EKind Kind, FRandomStream& From, TOptional<bool> Means
 		}
 		AProceduralStarship* Ship = Make(C::Freighter, At); if (!Ship) { return false; }
 		// (She lies where she is, whatever is done about her, till it is over.)
-		Ship->bStays = true; Caller = Ship;
+		Ship->bStays = true; Ship->Aboard = 11; Caller = Ship;
 		// (With a course for somewhere else laid in, that is not to be meddled with.)
 		FNavObject Laid; AStarshipHUD* H = Display(); bMark = H && !H->GetNavTargetInfo(Laid);
 		if (bMeans)
