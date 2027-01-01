@@ -451,16 +451,18 @@ namespace SlonkOrders
 				}
 				return S;
 			}
+			/** With the captain out of the chair our own ship is one of the things about: nobody on her bridge means her by any of this. */
+			bool IsThere(const FNavObject& O) const { return O.Actor && O.Actor != &Us; }
 			void Gather()
 			{
 				if (bNamed || !Hud) { return; }
 				bNamed = true; const FVector Here = Us.GetActorLocation();
-				for (const FNavObject& O : Hud->GetNavObjects(true)) { if (O.Actor) { const FString Its = Key(FReader(Us, O.Label).W); if (Its.Len() > 1) { Names.Add({ Its, O.Actor, FVector::DistSquared(O.Location, Here) }); } } }
+				for (const FNavObject& O : Hud->GetNavObjects(true)) { if (IsThere(O)) { const FString Its = Key(FReader(Us, O.Label).W); if (Its.Len() > 1) { Names.Add({ Its, O.Actor, FVector::DistSquared(O.Location, Here) }); } } }
 			}
 			AActor* Nearest(TFunctionRef<bool(ENavObjectKind)> Is) const
 			{
 				AActor* A = nullptr; double D = TNumericLimits<double>::Max(); const FVector Here = Us.GetActorLocation();
-				if (Hud) { for (const FNavObject& O : Hud->GetNavObjects()) { const double Off = FVector::DistSquared(O.Location, Here); if (O.Actor && Is(O.Kind) && Off < D) { D = Off; A = O.Actor; } } }
+				if (Hud) { for (const FNavObject& O : Hud->GetNavObjects()) { const double Off = FVector::DistSquared(O.Location, Here); if (IsThere(O) && Is(O.Kind) && Off < D) { D = Off; A = O.Actor; } } }
 				return A;
 			}
 			/** "Her": whoever was spoken of just before, the one we are locked on, the one we speak to, the one we steer for; or the only
@@ -480,7 +482,7 @@ namespace SlonkOrders
 				AActor* Near = nullptr; double First = TNumericLimits<double>::Max(), Second = First; const FVector Here = Us.GetActorLocation();
 				for (const FNavObject& O : Hud->GetNavObjects())
 				{
-					if (!O.Actor || (O.Kind != ENavObjectKind::Ship && O.Kind != ENavObjectKind::Stranger && O.Kind != ENavObjectKind::Hostile)) { continue; }
+					if (!IsThere(O) || (O.Kind != ENavObjectKind::Ship && O.Kind != ENavObjectKind::Stranger && O.Kind != ENavObjectKind::Hostile)) { continue; }
 					const double Off = FVector::Dist(O.Location, Here); if (Off < First) { Second = First; First = Off; Near = O.Actor; } else { Second = FMath::Min(Second, Off); }
 				}
 				if (Near && Second < First * 5.0) { bWhich = true; return nullptr; }
@@ -517,7 +519,7 @@ namespace SlonkOrders
 				// "The Klingon": the one that we are about, if she is one, or the nearest that is known to be. ("Vulcan" by itself is a world.)
 				bool bShip = false; for (const TCHAR* Kind : { TEXT(" ship"), TEXT(" vessel") }) { bShip |= Is.RemoveFromEnd(Kind); } if (!Among(Is, Peoples) || !(bWhose || bShip || Has(TEXT("the"), i, End))) { return nullptr; }
 				for (AActor* A : { Lately, Us.Weapons ? Us.Weapons->LockedTarget.Get() : nullptr }) { if (A && PeopleOf(Us, A) == Is) { return A; } }
-				AActor* Best = nullptr; double Least = TNumericLimits<double>::Max(); if (Hud) { for (const FNavObject& O : Hud->GetNavObjects()) { const double Off = FVector::DistSquared(O.Location, Us.GetActorLocation()); if (O.Actor && Off < Least && PeopleOf(Us, O.Actor) == Is) { Best = O.Actor; Least = Off; } } }
+				AActor* Best = nullptr; double Least = TNumericLimits<double>::Max(); if (Hud) { for (const FNavObject& O : Hud->GetNavObjects()) { const double Off = FVector::DistSquared(O.Location, Us.GetActorLocation()); if (IsThere(O) && Off < Least && PeopleOf(Us, O.Actor) == Is) { Best = O.Actor; Least = Off; } } }
 				return Best;
 			}
 			/** "The enemy's": of the one we are locked on, if she may be one; whoever is said to be the enemy when that is another, and no
@@ -1262,7 +1264,7 @@ namespace SlonkOrders
 		{
 			// (Who is near before who is far, and no more than anybody could have in mind.)
 			TArray<FNavObject> All = Hud->GetNavObjects(true); const FVector Here = Us.GetActorLocation(); All.Sort([&Here](const FNavObject& X, const FNavObject& Y) { return FVector::DistSquared(X.Location, Here) < FVector::DistSquared(Y.Location, Here); });
-			for (const FNavObject& O : All) { if (O.Actor && A.Things.Num() < 120) { Add(A.Things, O.Label); if (const FString Whose = Heard::PeopleOf(Us, O.Actor); !Whose.IsEmpty()) { Add(A.Things, Whose.Left(1).ToUpper() + Whose.Mid(1)); } } }
+			for (const FNavObject& O : All) { if (O.Actor && O.Actor != &Us && A.Things.Num() < 120) { Add(A.Things, O.Label); if (const FString Whose = Heard::PeopleOf(Us, O.Actor); !Whose.IsEmpty()) { Add(A.Things, Whose.Left(1).ToUpper() + Whose.Mid(1)); } } }
 			A.Things.Sort();
 		}
 		Had.Reset();

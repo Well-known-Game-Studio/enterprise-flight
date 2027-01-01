@@ -5,7 +5,9 @@
 #include "../FleetAid.h"
 #include "../FleetCompany.h"
 #include "../Orders.h"
+#include "../PersonPawn.h"
 #include "../PlanetBody.h"
+#include "../StarshipPlayerController.h"
 #include "../StarshipWeaponsComponent.h"
 #include "../TractorBeamComponent.h"
 #include "../WarpDriveComponent.h"
@@ -466,6 +468,15 @@ bool FSlonkOrdersAboutTest::RunTest(const FString& Parameters)
 	{ const FVector Was = Us.GetActorLocation(); Us.SetActorLocation(World->GetActorLocation() + FVector(World->GetRadiusCm() * 30.0, 0.0, 0.0)); TestFalse(TEXT("From far off there is no orbit to be held"), Can(World, TEXT("orbit.hold"))); Us.SetActorLocation(Was); }
 	// Something that has gone.
 	FOrder Gone(TEXT("target.this"), Far); Far->Destroy(); CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); M.Ships.Remove(Far); TestFalse(TEXT("Gone"), Why(Us, Gone).IsEmpty());
+	// The captain out of the chair: our own ship is then one of the things about, and the nearest of all of them; but it is not she whom anybody on her bridge means.
+	{
+		FHelmStage K(TEXT("SlonkOrdersAfoot"), 1.f); AProceduralStarship* By = K.Add(EStarshipClass::Freighter, TEXT("Long Haul"), FVector(20.0, 3.0, 0.0)); APersonPawn* Afoot = K.World->SpawnActor<APersonPawn>(); K.Us->ActivePerson = Afoot; K.Captain->Possess(Afoot); if (!K.World->GetFirstPlayerController()) { K.World->AddController(K.Captain); } K.Hud->GetNavObjects(true); for (int32 i = 0; i < 40; ++i) { K.Us->Watch->TickComponent(0.05f, LEVELTICK_All, nullptr); }
+		const FNavObject* Ours = K.Hud->GetNavObjects(true).FindByPredicate([&](const FNavObject& O) { return O.Actor == K.Us; }); if (TestNotNull(TEXT("She is one of them"), Ours))
+		{
+			const FString Name = Ours->Label; FOrder O; for (const TCHAR* Said : { TEXT("Scan the nearest ship"), TEXT("Hail the nearest ship"), TEXT("Follow the nearest ship"), TEXT("Hail her"), TEXT("Lock on that ship") }) { TestTrue(Said, Read(*K.Us, Said, O) && O.Of == By); }
+			TestTrue(TEXT("Nor by her name"), !Read(*K.Us, TEXT("Scan the ") + Name, O) || O.Of != K.Us); const FAround Around = FAround::Of(*K.Us); TestTrue(TEXT("nor is it listened for"), Around.Things.Contains(TEXT("Long Haul")) && !Around.Things.Contains(Name));
+		}
+	}
 	return true;
 }
 
