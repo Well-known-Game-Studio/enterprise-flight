@@ -187,13 +187,14 @@ Four orders (`HelmFight.cpp`, and the places in `HelmPlaces.cpp`):
   for as long as they have patience; out of sight for three quarters of a minute, and with nobody of theirs who sees us, they have lost
   us. A station stops part of what they fire, but nobody is lost behind one: it is taken only where there is no world, or by name.
   Once one of them has cloaked we stay there for a minute, since she may be anywhere. How near we lie to it is the helm's: "hold at 500 kilometres" does not
-  take us out of there.
+  take us out of there, but "close to 500 kilometres" does, for that is to the enemy.
 - **"Keep our strongest shield to her"**: she is turned so, and turned again when another side is clearly the better. No way is
   put on her for it.
 - **"Get us out of here"**, "break off", "retreat": round to where there is nobody and nothing, full impulse as her nose comes on, and
   then warp, at five or more or as it is ordered ("get us out of here, warp six"; "break off, ahead one half" is on impulse). What is ordered of her speed while she is still
   turning is for when she is round; after that it is done at once. "Belay that" ends it, and warp that is still charging, whoever ordered that.
-  The height over the ground at which an approach has left her does not hold her back.
+  From low over a world it is up and away from it, by as much as 15 degrees over the horizon: the lower, the steeper. "Stop following her" and "cancel the autopilot"
+  end that alone, and not warp that was ordered besides.
 
 "Withdraw", "break off" and "take cover" are also what one says to the other side, or to one's own people. In a message ("tell them to
 stand down and withdraw"), in a question to whoever is on the channel ("will you withdraw?"), to "Captain" with a channel open, or to

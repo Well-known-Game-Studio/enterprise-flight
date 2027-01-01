@@ -232,20 +232,24 @@ void AStarshipPawn::BreakOff(float Warp)
 	const FVector Here = GetActorLocation(); FVector Away = FVector::ZeroVector;
 	for (const AActor* A : All) { const FVector Off = Here - A->GetActorLocation(); const double D = FMath::Max(Off.Size(), 1.0); Away += Off / D / D; }
 	Away = Away.GetSafeNormal(1.0e-60, GetActorForwardVector());   // (one over a distance: small, and no less a direction)
+	double Near = UE_BIG_NUMBER; FVector Up = Away;
 	auto Free = [&](const FVector& Dir)
 	{
 		for (const FClockBody& B : ClockBodies)
 		{
 			const AActor* A = B.Actor.Get(); if (!A || A->IsA<AProceduralStarship>()) { continue; }
-			const FVector To = A->GetActorLocation() - Here; const double R = FMath::Min(B.RadiusCm * 1.5 + Movement->HullExtentCm.X, To.Size() * 0.98), T = FVector::DotProduct(To, Dir);
-			if (T > 0.0 && To.SizeSquared() - T * T < R * R) { return false; }
+			// (Nearer to it than we would pass it by, it is up and away from it, and the steeper the nearer: not along the ground, and not into it.)
+			const FVector To = A->GetActorLocation() - Here; const double R = B.RadiusCm * 1.5 + Movement->HullExtentCm.X, D = FMath::Max(To.Size(), 1.0);
+			const double Least = D > R ? FMath::Asin(R / D) : UE_DOUBLE_HALF_PI + FMath::Min((R - D) / FMath::Max(B.RadiusCm * 0.5, 1.0), 1.0) * FMath::DegreesToRadians(15.0);
+			if (D / R < Near) { Near = D / R; Up = -To / D; }
+			if (FVector::DotProduct(To, Dir) > D * FMath::Cos(Least)) { return false; }
 		}
 		return true;
 	};
 	FVector Dir = Away; const FVector Side = FVector::CrossProduct(Away, FVector::UpVector).GetSafeNormal(UE_SMALL_NUMBER, FVector::RightVector);
-	for (int32 i = 1; i < 49 && !Free(Dir); ++i) { Dir = Away.RotateAngleAxis(15.0 * ((i + 7) / 8), Side.RotateAngleAxis(45.0 * (i % 8), Away)); }
+	for (int32 i = 1; !Free(Dir); ++i) { if (i > 96) { Dir = Up; break; } Dir = Away.RotateAngleAxis(15.0 * ((i + 7) / 8), Side.RotateAngleAxis(45.0 * (i % 8), Away)); }
 	if (AutopilotState != 0) { SetAutopilot(0, 0.0, 0.f); }
-	// (Nor is she held over the ground, where a glide has left her: she would only creep along it.)
+	// (Nor is she held over the ground any longer: she would only creep along it.)
 	SetOrbitHold(false); LeaveHeight(); Movement->ClearTerrainFollow(); SteerTo(Dir); Movement->SetThrottle(0.0);
 	BreakFor = 0.f; bBreakAway = false; bBreakWarps = true; BreakShare = 1.0;
 	if (WarpDrive) { WarpDrive->SetWarpFactor(Warp >= 1.f ? Warp : FMath::Max(WarpDrive->WarpFactor, 5.f)); }

@@ -903,14 +903,15 @@ namespace SlonkOrders
 				TGuardValue<bool> Helms(bHelm, false), Follows(bFollows, false), Quiet(bQuiet, false), Hides(bHides, false); const int32 First = Skip(i, End);
 				for (const FRule& R : Rules())
 				{
-					bHelm = R.Id.ToString().StartsWith(TEXT("helm.")); bFollows = R.Id == TEXT("helm.follow") || R.Id == TEXT("helm.nose") || R.Id == TEXT("helm.screen"); bHides = R.Id == TEXT("helm.screen");
+					bHelm = R.Id.ToString().StartsWith(TEXT("helm.")); bFollows = R.Id == TEXT("helm.follow") || R.Id == TEXT("helm.nose") || R.Id == TEXT("helm.screen"); bHides = R.Id == TEXT("helm.screen") || R.Id == TEXT("helm.range") || (R.Id == TEXT("helm.follow") && Has(TEXT("behind"), i, End));
 					bQuiet = bHelm && First < End && Among(W[First], TEXT("stay|keep|stick|hold|put|dont|do"));
 					FFound F; if (!Whole(R.Ways, i, End, F)) { continue; }
 					// ("Stop the fire on deck six" is for those with the water.)
 					if (R.Id == TEXT("weapons.cease")) { bool bBurns = false; for (int32 k = i + 2; k < End; ++k) { bBurns |= W[k] == TEXT("fire") && Among(W[k - 1], TEXT("the|a|that|this")) && W[k - 2] == TEXT("stop"); } if (bBurns) { bBurns = false; for (int32 k = i; k < End; ++k) { bBurns |= Among(W[k], TEXT("deck|decks|section|engineering|sickbay|bay|corridor|galley|quarters|engine|room|hangar|aboard")); } } if (bBurns) { return false; } }
 					if (bHelm && IsTalk(R.Id, First, End)) { continue; }
 					// ("Security, fall back", "tell the crew to take cover": that is for them to do, and not for the ship.)
-					if ((R.Id == TEXT("helm.away") || R.Id == TEXT("helm.screen")) && !OfUs(i, End) && ForOurs(First, End)) { continue; }
+					// (Behind a world that is named there is no going but for a ship.)
+					if ((R.Id == TEXT("helm.away") || (R.Id == TEXT("helm.screen") && !F.bOf)) && !OfUs(i, End) && ForOurs(First, End)) { continue; }
 					Out = FOrder(); Out.Id = R.Id; Out.Of = F.Of; Out.A = F.bA ? F.A : R.A; Out.B = F.B;
 					// ("Hold at 500 metres", low over the ground, is how high; and "come to ten kilometres", out in space or high in orbit, and by somebody, is how near.)
 					const bool bByHer = Us.GetPlace().Kind != AStarshipPawn::EHelmPlace::None; const double Up = Us.Movement ? Us.Movement->AltitudeAGLCm : -1.0;
@@ -918,8 +919,8 @@ namespace SlonkOrders
 					if (Out.Is(TEXT("helm.height")) && F.bA && bByHer && (Up < 0.0 || Up >= AStarshipPawn::MostHeightCm) && First + 1 < End && Among(W[First], TEXT("come|go")) && W[First + 1] == TEXT("to")) { Out.Id = TEXT("helm.range"); Out.Of = Us.GetNoseOn(); return true; }
 					if (R.bHer && !F.bOf && bLost) { bWhich = true; return false; }
 					if (R.bHer && !F.bOf) { const bool bScan = Out.Is(TEXT("scan.this")); Out.Of = bScan && Us.Movement && Us.Movement->bLanded ? nullptr : Her(!bScan); }
-					// (Hiding behind a world, it is from that world that we keep a distance, if it is not said from whom.)
-					if (Out.Is(TEXT("helm.range")) && !F.bOf && !Lately && Us.GetPlace().Kind == AStarshipPawn::EHelmPlace::Screen) { Out.Of = Us.GetNoseOn(); bWhich = false; }
+					// (Hiding behind a world, it is from that world that we keep a distance, if it is not said from whom. But nobody closes in to what he hides behind: that is to her.)
+					if (Out.Is(TEXT("helm.range")) && !F.bOf && !IsNearer(First) && (!Lately || Lately == Us.GetNoseOn()) && Us.GetPlace().Kind == AStarshipPawn::EHelmPlace::Screen) { Out.Of = Us.GetNoseOn(); bWhich = false; }
 					// (To whom we turn our shields is whoever is at us, if there is anybody: of several the one that we are locked on.)
 					if (Out.Is(TEXT("helm.strong")) && !F.bOf) { const TArray<AActor*> All = Us.AllAtUs(); if (AActor* Foe = Us.WhoIsAtUs(); Foe && !All.Contains(Out.Of.Get())) { Out.Of = Us.Weapons && All.Contains(Us.Weapons->LockedTarget.Get()) ? Us.Weapons->LockedTarget.Get() : Foe; bWhich = false; } }
 					if (bHelm && R.bHer && !F.bOf && !Out.Of.IsValid() && bWhich) { return false; }
@@ -1089,14 +1090,21 @@ namespace SlonkOrders
 			static bool Fires(const FOrder& O) { return O.Is(TEXT("weapons.phasers")) || O.Is(TEXT("weapons.torpedo")); }
 			/** What takes us out of a fight, or out of sight: a thing that the other side is told to do as well. */
 			static bool Leaves(const FOrder& O) { return O.Is(TEXT("helm.away")) || O.Is(TEXT("helm.screen")); }
-			/** It is said of us: "get us out of here", "between our ship and her". */
-			bool OfUs(int32 i, int32 End) const { return Has(TEXT("us"), i, End) || Has(TEXT("our"), i, End); }
+			/** It is said of us: "get us out of here", "between our ship and her", "let's run". */
+			bool OfUs(int32 i, int32 End) const { return Has(TEXT("us"), i, End) || Has(TEXT("our"), i, End) || Has(TEXT("lets"), i, End); }
+			/** "Close to ...", "shorten the range to ...". */
+			bool IsNearer(int32 First) const { return First < W.Num() && Among(W[First], TEXT("close|reduce|cut|shorten")); }
 			/** Said to our own people, who are named before it or after it, in the same sentence: "security, fall back", "take cover, everyone". */
 			bool ForOurs(int32 First, int32 End) const
 			{
 				static const TCHAR* const Ours = TEXT("security|crew|hands|everyone|everybody|team|teams|party|people|men");
-				int32 k = First - 1; while (k >= 0 && !Ends[k] && (Among(W[k], Filler) || Among(W[k], TEXT("to|that")))) { --k; }
-				if (k >= 0 && !Ends[k] && Among(W[k], Ours)) { return true; }
+				bool bNew = false; int32 k = First - 1; for (; k >= 0; --k) { bNew |= Ends[k]; if (!Among(W[k], Filler) && !Among(W[k], TEXT("to|that"))) { break; } }
+				if (k >= 0 && Among(W[k], Ours))
+				{
+					// ("Security! Fall back!": a call that is a sentence of its own is still to whom it is said. But "battle stations, all hands!" is an order to them, and the next one is ours.)
+					bool bCall = true; for (int32 j = k; bNew && j >= 0 && (j == k || !Ends[j]); --j) { bCall &= Among(W[j], Ours) || Among(W[j], Filler) || Among(W[j], TEXT("all|to|attention|bridge|captain")); }
+					if (bCall) { return true; }
+				}
 				for (k = End - 1; k > First && Among(W[k], Filler); --k) {} if (k > First && Among(W[k], Ours)) { return true; }
 				if (End >= W.Num() || Ends[End - 1]) { return false; }
 				bool bTheirs = false; for (k = End; k < W.Num(); ++k) { if (Among(W[k], Ours)) { bTheirs = true; } else if (!Among(W[k], Filler) && W[k] != TEXT("all")) { return false; } if (Ends[k]) { break; } } return bTheirs;
@@ -1165,6 +1173,8 @@ namespace SlonkOrders
 				{
 					if (End < W.Num() && !Stop[End - 1]) { continue; }
 					FOrder O; if (!One(i, End, O) || (bHeld && Fires(O)) || (bTill && Lowers(O)) || ForThem(O, i, End, Out)) { continue; }
+					// ("Take cover, and hold at 500 kilometres": from what we are to hide behind.)
+					if (O.Is(TEXT("helm.range")) && Out.Num() > 0 && Out.Last().Is(TEXT("helm.screen")) && !IsNearer(Skip(i, End)) && !Has(TEXT("from"), i, End) && !Has(TEXT("of"), i, End) && !Has(TEXT("with"), i, End)) { O.Of = Out.Last().Of; }
 					Out.Add(O); if (O.Of.IsValid()) { Lately = O.Of.Get(); bLost = false; }
 					// ("Next target. Fire on her": on that one.)
 					else if (O.Is(TEXT("target.next")) || (O.Is(TEXT("target.nearest")) && !IsBareLock(O)))
@@ -1190,7 +1200,7 @@ namespace SlonkOrders
 					auto Insists = [](const FOrder& O) { return O.Is(TEXT("dock.insist")); }; TArray<FOrder> Rest = Out; Rest.RemoveAll(Insists);
 					if (Rest.Num() == 0 || (Insists(Out[0]) && Us.DockPilot && Us.DockPilot->IsAsked() && !Rest.ContainsByPredicate([](const FOrder& O) { return O.Is(TEXT("helm.impulse")); }))) { const FOrder First = Out[0]; Rest.Insert(First, 0); } Out = Rest;
 				}
-				for (FOrder& O : Out) { if (IsTill(O) || O.Is(TEXT("helm.belay"))) { O.A = 0.0; } }
+				for (FOrder& O : Out) { if (O.Is(TEXT("helm.belay"))) { O.B = O.A == 0.0 ? 1.0 : 0.0; } if (IsTill(O) || O.Is(TEXT("helm.belay"))) { O.A = 0.0; } }
 				// (The beams stay on what is aimed at now, and a torpedo on what was aimed at when it left. At two parts of her, it goes first.)
 				for (int32 i = 1; i < Out.Num(); ++i) { const FOrder &One = Out[i - 1], &Two = Out[i]; if (One.Is(TEXT("weapons.phasers")) && Two.Is(TEXT("weapons.torpedo")) && One.A > 0.0 && Two.A > 0.0 && (One.A != Two.A || One.B != Two.B) && One.Of == Two.Of) { Out.Swap(i - 1, i); } }
 				return bRead;
