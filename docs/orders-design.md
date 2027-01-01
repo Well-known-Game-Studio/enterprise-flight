@@ -95,8 +95,8 @@ for the scan when she is jamming us or when there is nothing else to belay. What
 soon as it is, and the answer says so. "Match phasers to her shields" and "find the frequency of her shields" (`scan.match`) are a scan by what it is for.
 
 A ship can be named by what sort she is, once that has been made out: "the freighter", "that cruiser", "the bird of prey". Of several it is
-the one we are about or locked on, then one that is at us, then the one everybody calls so, then the nearest. "Her" is never a world where
-only a ship will do.
+the one we are about or locked on, then one that is at us, then the one everybody calls so, then the nearest. For the sensors a
+world is "it" and "her" is a ship, if there is one: "scan her" with a course laid for a world is not about the world.
 
 ## 4. The helm
 

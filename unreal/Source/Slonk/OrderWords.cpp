@@ -583,7 +583,13 @@ namespace SlonkOrders
 				// ("Our ship" is no other.)
 				// (Out of sight behind a world, "keep it between us" is that world.)
 				if (bHides && Is == TEXT("it") && !Lately && Us.GetPlace().Kind == AStarshipPawn::EHelmPlace::Screen) { return Us.GetNoseOn(); }
-				if (IsPronoun(Is)) { return Among(Is, TEXT("ship|vessel")) && Has(TEXT("our"), i, End) ? nullptr : Her(bShips && !Among(Is, TEXT("it|that|this"))); }
+				if (IsPronoun(Is))
+				{
+					if (Among(Is, TEXT("ship|vessel")) && Has(TEXT("our"), i, End)) { return nullptr; }
+					// (For the sensors a world is "it", and "her" is a ship, if there is one.)
+					if (bShips && !Among(Is, TEXT("it|that|this"))) { if (AActor* A = Her(true); A || bWhich) { return A; } }
+					return Her();
+				}
 				// "The Klingon": the one that we are about, if she is one, or the nearest that is known to be. ("Vulcan" by itself is a world.)
 				bool bShip = false; for (const TCHAR* Kind : { TEXT(" ship"), TEXT(" vessel") }) { bShip |= Is.RemoveFromEnd(Kind); } for (const TCHAR* One : { TEXT("that "), TEXT("this ") }) { bShip |= Is.RemoveFromStart(One); } if (!(Among(Is, Peoples) || Among(Is, Sorts)) || !(bWhose || bShip || Has(TEXT("the"), i, End))) { return nullptr; }
 				return OfKind(Is);
@@ -937,7 +943,7 @@ namespace SlonkOrders
 				TGuardValue<bool> Helms(bHelm, false), Follows(bFollows, false), Quiet(bQuiet, false), Hides(bHides, false), Ships(bShips, false); const int32 First = Skip(i, End);
 				for (const FRule& R : Rules())
 				{
-					bShips = R.Id == TEXT("scan.quiet"); bHelm = R.Id.ToString().StartsWith(TEXT("helm.")); bFollows = R.Id == TEXT("helm.follow") || R.Id == TEXT("helm.nose") || R.Id == TEXT("helm.screen"); bHides = R.Id == TEXT("helm.screen") || R.Id == TEXT("helm.range") || (R.Id == TEXT("helm.follow") && Has(TEXT("behind"), i, End));
+					bShips = R.Id == TEXT("scan.quiet") || R.Id == TEXT("scan.this"); bHelm = R.Id.ToString().StartsWith(TEXT("helm.")); bFollows = R.Id == TEXT("helm.follow") || R.Id == TEXT("helm.nose") || R.Id == TEXT("helm.screen"); bHides = R.Id == TEXT("helm.screen") || R.Id == TEXT("helm.range") || (R.Id == TEXT("helm.follow") && Has(TEXT("behind"), i, End));
 					bQuiet = bHelm && First < End && Among(W[First], TEXT("stay|keep|stick|hold|put|dont|do"));
 					FFound F; if (!Whole(R.Ways, i, End, F)) { continue; }
 					// ("Stop the fire on deck six" is for those with the water.)

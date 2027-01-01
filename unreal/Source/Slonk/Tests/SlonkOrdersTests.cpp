@@ -321,7 +321,7 @@ bool FSlonkOrdersWordsTest::RunTest(const FString& Parameters)
 	// No world is "her" to whoever wants a ship: with a course laid for one it is the ship there is.
 	{
 		FHelmStage N(TEXT("SlonkOrdersWorldHer"), 1.f); AProceduralStarship* One = N.Add(EStarshipClass::D7, TEXT("IKS Kesh"), FVector(60.0, 0.0, 0.0)); APlanetBody* World = N.World->SpawnActor<APlanetBody>(FVector(0.0, 5.0e9, 0.0), FRotator::ZeroRotator); World->RadiusKm = 6000.f; N.Us->Watch->TickComponent(0.25f, LEVELTICK_All, nullptr); N.Hud->GetNavObjects(true); N.Hud->NavTarget = World;
-		for (const TCHAR* Of : { TEXT("Scan her quietly"), TEXT("Match phasers to her shields") }) { { const bool b = Read(*N.Us, Of, O); TestTrue(*FString::Printf(TEXT("%s: %s"), Of, O.Of.IsValid() ? *O.Of->GetName() : TEXT("nobody")), b && O.Of == One); } } TestTrue(TEXT("It is what we steer for that is scanned"), Read(*N.Us, TEXT("Scan it"), O) && O.Of == World);
+		for (const TCHAR* Of : { TEXT("Scan her"), TEXT("Scan that ship"), TEXT("Scan her quietly"), TEXT("Match phasers to her shields") }) { { const bool b = Read(*N.Us, Of, O); TestTrue(*FString::Printf(TEXT("%s: %s"), Of, O.Of.IsValid() ? *O.Of->GetName() : TEXT("nobody")), b && O.Of == One); } } TestTrue(TEXT("It is what we steer for that is scanned"), Read(*N.Us, TEXT("Scan it"), O) && O.Of == World); One->Destroy(); N.Hud->GetNavObjects(true); TestTrue(TEXT("With no ship about, a world may be her"), Read(*N.Us, TEXT("Scan her"), O) && O.Of == World);
 	}
 	// By the sort of ship that she is: the one that we are about, or that is at us, before another that happens to be nearer.
 	{

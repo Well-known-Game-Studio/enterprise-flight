@@ -102,7 +102,7 @@ bool FSlonkScanQuiet::RunTest(const FString&)
 	for (const int32 Aboard : { 0, 11 })
 	{
 		FScanStage N(TEXT("SlonkScanAboard")); AProceduralStarship* S = N.Meet(C::Freighter, TEXT("Long Haul"), 60.0); S->bStays = true; S->Aboard = Aboard; Give(*N.Us, FOrder(TEXT("scan.this"), S)); N.Go(20.f); const FScanRecord* R = N.Log->GetRecords().FindByPredicate([](const FScanRecord& X) { return X.Label.Contains(TEXT("Long Haul")); });
-		const FString All = R ? FString::Join(R->Facts, TEXT("; ")) : FString(); AddInfo(All); TestTrue(*FString::Printf(TEXT("%d: %s"), Aboard, *All), Aboard ? All.Contains(TEXT("; 11 aboard")) && All.Contains(TEXT("megahertz")) : All.Contains(TEXT("Nobody aboard")) && All.Contains(TEXT("no power")) && !All.Contains(TEXT("megahertz")));
+		const FString All = R ? FString::Join(R->Facts, TEXT("; ")) : FString(); AddInfo(All); TestTrue(*FString::Printf(TEXT("%d: %s"), Aboard, *All), Aboard ? All.Contains(TEXT("; 11 aboard")) && All.Contains(TEXT("megahertz")) : All.Contains(TEXT("Nobody aboard")) && All.Contains(TEXT("no power")) && !All.Contains(TEXT("megahertz")) && !All.Contains(TEXT("drive")));
 	}
 	// "Belay that" is for the scan when nothing else is going on, or when she objects to it.
 	{

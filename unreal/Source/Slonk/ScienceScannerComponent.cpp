@@ -444,7 +444,8 @@ void UScienceScannerComponent::Complete()
 	R.Key = UScienceLogSubsystem::MakeKey(R.System, TargetLabel);
 	const bool bRepeat = Log->IsScanned(R.Key);
 	BuildRecord(R);
-	if (Vessel && bOpen)
+	// (Without power there is nothing to be read of what it should go to.)
+	const AProceduralStarship* Hulk = Cast<AProceduralStarship>(T); if (Vessel && bOpen && !(Hulk && Hulk->Aboard == 0))
 	{
 		const auto& Sites=Vessel->Sectors.Sites;
 		for (int32 I=0; I<Sites.Num(); I+=2)
