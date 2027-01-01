@@ -620,7 +620,7 @@ namespace SlonkOrders
 				{
 					// (It is a leg to it, and there is none away from it.)
 					const double Now = FVector::Dist(K.Of->GetActorLocation(), K.Us.GetActorLocation()), About = FMath::Min(1.0e5, To * 0.2);
-					if (Now < To - About) { return FString(TEXT("We're nearer than that, Captain. Give me somewhere to go and I'll take her off.")); }
+					if (Now < Rock + K.Order.A * 100.0 - About) { return FString(TEXT("We're nearer than that, Captain. Give me somewhere to go and I'll take her off.")); }
 					if (Now < To + About) { return FString(TEXT("We're as near as that already, Captain.")); }
 				}
 				return !No.IsEmpty() ? No : TooFar(K.Order.A) ? FString(SoFar) : K.Order.A <= 0.0 ? FString(TEXT("How far off, Captain?")) : Kept(K) == EPlace::Screen ? FString(TEXT("We're as far off as hides us best, Captain.")) : FString();
