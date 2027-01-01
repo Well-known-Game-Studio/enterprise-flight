@@ -1,0 +1,66 @@
+wait 4
+exec showhud
+exec DisableAllScreenMessages
+exec csvprofile start
+wait 1
+spawnplanet terrestrial seed 5 day 24
+wait 25
+camera chase
+clock 1
+terrain goto packice 680 across
+camera orbit 0 -18 3
+waitterrain 52
+perf begin Pack
+wait 6
+perf end
+exec shot
+wait 2
+terrain watch dir:0.469950,-0.052288,0.881143 940 330 92 8
+wait 5
+exec shot
+wait 2
+terrain watch off
+terrain goto dir:0.293036,0.651817,0.699474 2700 across
+terrain watch dir:0.293036,0.651817,0.699474 1450 4500 90 2
+waitterrain 76
+perf begin Delta
+wait 6
+perf end
+exec shot
+wait 2
+terrain watch dir:0.293036,0.651817,0.699474 1650 1600 235 2
+wait 5
+exec shot
+wait 2
+terrain watch off
+terrain goto dir:0.396392,0.624551,0.672911 2100 across
+terrain watch dir:0.396392,0.624551,0.672911 840 1520 32 5
+waitterrain 76
+perf begin Estuary
+wait 6
+perf end
+exec shot
+wait 2
+terrain watch off
+terrain goto dir:0.313270,0.648492,0.693772 1500 across
+terrain watch dir:0.313270,0.648492,0.693772 890 680 295 10
+waitterrain 76
+perf begin River
+wait 6
+perf end
+exec shot
+wait 2
+terrain watch off
+terrain goto dir:0.878346,-0.472408,0.073071 2600 across
+terrain watch dir:0.878346,-0.472408,0.073071 3700 1850 302 120
+waitterrain 70
+perf begin Ice
+wait 6
+perf end
+exec shot
+wait 2
+terrain watch off
+exec csvprofile stop
+perf report OUTPUT/report.json
+wait 3
+quit

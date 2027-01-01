@@ -1,6 +1,7 @@
 #include "PlanetTerrainComponent.h"
 #include "LandModel.h"
 #include "LandDetail.h"
+#include "IceMargins.h"
 #include "LandLiquids.h"
 #include "FloraProfile.h"
 #include "FaunaMeshes.h"
@@ -441,11 +442,9 @@ void UPlanetTerrainComponent::Configure(const FPlanetTerrainParams& InParams, UM
 		MID->SetScalarParameterValue(TEXT("OceanDepthCm"), (float)Params.OceanDepthCm);
 		MID->SetScalarParameterValue(TEXT("NoisePeriodCm"), (float)NoisePeriodCm);
 		MID->SetScalarParameterValue(TEXT("Beds"), (float)SlonkTerrain::BedsOf(Params));
-		// The material reads no temperature: the climate reaches the ground through each vertex's ice, wet and forest
-		// cover, which the field sets from it. The material only paints the ice over a locked world's frozen seas (its
-		// far side's, and the ring's cold edge); a spinning world's seas stay open as its strangeness-0 twin's do, so a
-		// faintly strange world looks as that twin does.
-		MID->SetScalarParameterValue(TEXT("SeaIce"), Params.Climate == EClimateModel::Locked ? 1.f : 0.f);
+		// Locked seas freeze solid. Rotating water worlds retain open
+		// channels between floes, with reduced swell in the pack.
+		MID->SetScalarParameterValue(TEXT("SeaIce"), Params.Climate == EClimateModel::Locked ? 1.f : SlonkIce::OpenPack(Params) ? 0.5f : 0.f);
 		ApplyScatterToMaterial();
 	}
 	for (UDynamicMeshComponent* C : Pool)
@@ -3032,6 +3031,11 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 			const double SunUp = FVector::DotProduct(D, SunDirLocal.GetSafeNormal());
 			Temperate += 3.0 * (1.0 - FMath::Clamp(FMath::Abs(SunUp - CVarTerrainSunUp.GetValueOnGameThread()) / CVarTerrainSunUpWidth.GetValueOnGameThread() - 1.0, 0.0, 1.0));
 		}
+		if (K == TEXT("packice"))
+		{
+			if (!SlonkIce::OpenPack(Params) || !SlonkIce::Offshore(S)) { return -1e9; }
+			return 2.0 * Near - 5.0 * FMath::Abs(S.Ice - 0.76f) - FMath::Abs(S.HeightCm + 55000.0) / 1.e5;
+		}
 		// The deepest cut wins, not merely the widest floor.
 		if (K == TEXT("canyon")) { return S.bWater ? -1e9 : S.Canyon * 4.0 + S.CutCm / FMath::Max(Params.CanyonDepthCm, 1.0) * 10.0 + Temperate + Near * 0.5; }
 		// The rim: top of a canyon's wall, just outside the cut, high up (a wall with no cut is a scarp's, not a rim).
@@ -3744,6 +3748,33 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 		{
 			M->ReverseOrientation(false);
 		}
+	}
+	// Cosmetic ice rides the sea, separate from the terrain height field.
+	// Ice facets use Unreal winding independently of the cube face.
+	if (bStillWater && FMath::Abs(CentreDir.Z) + N_EdgeCm * 2.0 / R > P.IceCapStart - 0.06)
+	{
+		SlonkLand::FNoDetailTiles NoTiles;
+		SlonkIce::VisitCells(P, Face, Depth, X, Y, [&](const FVector& Up, FRandomStream& Stream, double SpanCm)
+		{
+			// Use the same wavelength at every LOD. Open water only, clear
+			// of beds, shallow shelves, river mouths and closed basins.
+			if (!SlonkIce::Offshore(SlonkTerrain::Sample(P, Up, 1.e4))) { return; }
+			const FVector Centre = Up * R - Origin;
+			SlonkIce::Berg(Up, Stream, SpanCm, [&](const FVector& A, const FVector& B, const FVector& C, double Height)
+			{
+				const FVector Normal = FVector::CrossProduct(C - A, B - A).GetSafeNormal();
+				const FVector2f Zero(0.f, 0.f);
+				auto Point = [&](const FVector& Offset)
+				{
+					Bounds += Centre + Offset;
+					const float Elevation = static_cast<float>(FVector::DotProduct(Offset, Up) / Height);
+					return AddVert(Centre + Offset, FVector3f(Normal), FVector2f(0.f, 1.f - static_cast<float>(FVector::DotProduct(Normal, Up))),
+						Zero, FVector2f(2.f, Elevation), Zero, Zero, Zero, Zero, Zero, FVector4f(0.f, 0.f, 0.f, 0.f));
+				};
+				const int32 Va = Point(A), Vb = Point(B), Vc = Point(C);
+				AddTri(Va, Vb, Vc);
+			});
+		});
 	}
 	Out.Mesh = MoveTemp(M);
 	Out.Origin = Origin;

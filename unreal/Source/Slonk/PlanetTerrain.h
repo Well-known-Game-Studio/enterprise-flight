@@ -18,8 +18,7 @@ enum class EClimateModel : uint8
 	 *  falls with the latitude, moved up or down by the warmth. The field reads its temperature as a locked world's
 	 *  does: the heat dries the ground where the air runs past half the liquid range (a warm desert's equator), and
 	 *  the snow is measured from the sea's surface, so the field's ice runs over the seas wherever even their surface
-	 *  lies below freezing. The material still draws those seas open, as its strangeness-0 twin's polar seas are
-	 *  drawn: only a locked world's seas are painted frozen (the terrain material's SeaIce). */
+	 *  lies below freezing. Water worlds draw broken polar ice with open leads. A locked world can freeze solid. */
 	Spin,
 	/** A world held to its star by the tides: hot under the star, cold on the far side for ever, with a temperate ring
 	 *  between, about ClimateAxis instead of the spin's. */

@@ -12,7 +12,7 @@ wait 18
 terrain goto dir:0.878346,-0.472408,0.073071 5500 across
 wait 22
 terrain watch dir:0.878346,-0.472408,0.073071 11900 5300 85 120
-waitterrain 120
+waitterrain 185
 perf begin Range
 wait 5
 perf end

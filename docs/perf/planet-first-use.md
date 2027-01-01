@@ -91,6 +91,19 @@ The erosion solve varies uplift, the slope limit and soil creep according to alt
 
 The camera's speculative terrain budget is shared across the 100 m, 400 m and 1.6 km grids. A tile's priority comes from its closest probe. A chunk that needs a tile directly can still build it, and exact height queries can still block while the ground is being generated.
 
+## Inspect ice and shorelines
+
+[The water route](../../tools/perf/planet_waters.txt) samples polar pack ice, a delta, an estuary, a large river and the high pass. Use the same seed 5 land cache as the ridge route. The fixed cameras target the coordinates returned by `terrain goto delta`, `terrain goto estuary` and `terrain goto stream` on that planet. Regenerate the coordinates for another seed.
+
+```sh
+python3 tools/perf/mac_planet_flight.py /tmp/water/run1 --script tools/perf/planet_waters.txt --land /tmp/cloud-first/run1/user/Saved/LandCache/dcfd49d5b8fefc64.land
+```
+
+* `terrain goto packice 680 across` searches for a sunlit cold sea on a rotating water world. The material uses the climate's ice channel and a warped cell pattern to break the surface into floes with open leads. Tidally locked seas keep their continuous freeze.
+* Icebergs are static visual geometry in the terrain mesh. A seeded lattice assigns each centre to one chunk as the view refines. The centre must be over 120 metres of seawater, clear of lake and river channels. The mesh carries an ice marker and relative height in UV2 to tint the waterline and crown. They have no separate buoyancy, drift, collision or navigation model.
+* The glacier shading follows snow cover in sheltered alpine hollows. The existing planet model widens glaciated valleys. This pass adds the colour of compressed ice, filtered crevasses and moraine streaks. It does not simulate glacier advance.
+* River depth cues use the signed distance from the channel centre. Sediment shading at river mouths uses the liquid map, shelter and salinity. The river network and floodplain heights come from the land model.
+
 ## Metal stalls on descent
 
 `Config/Mac/MacEngine.ini` sets `r.AsyncPipelineCompile=2` at startup. In UE 5.8 the Mac branch of `FCompilePipelineStateTask::GetDesiredThread` schedules live pipeline work on background workers. Large river and terrain jobs also use these workers. The render thread can end up waiting for a missing pipeline while those jobs are still running. Mode 2 keeps file-cache precompilation asynchronous and handles on-demand misses inline. This is independent of requesting planet materials early. It does not eliminate pipeline misses.
