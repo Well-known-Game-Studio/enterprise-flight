@@ -156,11 +156,11 @@ bool UDockPilotComponent::InTheWay(FVector& Round) const
 	const AStarshipPawn* S = Ship(); AStarshipHUD* H = S->PlayerHUD(); FNavObject Goal; if (!H || !Dock.IsValid() || !H->GetNavTargetInfo(Goal)) { return false; }
 	const FVector C = Dock->GetActorLocation(), P = S->GetActorLocation() - C, To = (Goal.Location - S->GetActorLocation()).GetSafeNormal(); const double D = Dock->SizeCm, T = -FVector::DotProduct(P, To);
 	if (T <= 0.0 || P.Size() > 9.0 * D || (P + To * T).Size() > D || T > FVector::Dist(Goal.Location, S->GetActorLocation()) || FVector::Dist(Goal.Location, C) < 1.3 * D) { return false; }
-	// (Over the top of it: the other entrances have their lanes at the sides.)
-	// (What lies nearly straight over it or under it is not gone to over the top: then it is by the side that she is on already, or any.)
-	auto Across = [&To](const FVector& V) { return V - To * FVector::DotProduct(V, To); }; const FVector By = P + To * T; FVector Over = Across(Dock->GetActorUpVector()); if (Over.Size() < 0.5) { Over = By.Size() > 0.01 * D ? By : Across(Dock->GetActorForwardVector()); }
+	// Round to the side that it lies on, and rather by the top, for the other entrances have their lanes at the sides. (So much of the one and the other that from anywhere
+	// about the station it leads to one place, and from there the goal is in sight, wherever that is: there is no other place for her to hang at.)
+	const FVector In = -P.GetSafeNormal(), Up = Dock->GetActorUpVector(); FVector Along = FVector::VectorPlaneProject((Goal.Location - C).GetSafeNormal() + Up * 0.6, In);
+	if (Along.Size() < 0.01) { Along = FVector::VectorPlaneProject(Up, In); } if (Along.Size() < 0.01) { Along = Dock->GetActorForwardVector(); } Along.Normalize();
 	// (No nearer to the middle of it, on the way there, than one that only goes past.)
-	const FVector In = -P.GetSafeNormal(), Along = (Over - In * FVector::DotProduct(Over, In)).GetSafeNormal(); if (Along.IsNearlyZero()) { return false; }
 	const double A = FMath::Asin(FMath::Min(1.1 * D / FMath::Max(P.Size(), 1.0), 1.0)); Round = S->GetActorLocation() + (In * FMath::Cos(A) + Along * FMath::Sin(A)) * D; return true;
 }
 
