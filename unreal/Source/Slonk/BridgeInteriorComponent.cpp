@@ -1149,7 +1149,7 @@ void UBridgeInteriorComponent::BuildViewerGlass()
 	}
 }
 
-UConsoleScreens* UBridgeInteriorComponent::GetDisplays() const { return (bLiveConsoles || !FApp::CanEverRender()) && SetFrame && SetFrame != this ? Consoles : nullptr; }
+UConsoleScreens* UBridgeInteriorComponent::GetDisplays() const { return (bLiveConsoles || !FApp::CanEverRender()) && UConsoleScreens::AreLive() && SetFrame && SetFrame != this ? Consoles : nullptr; }
 
 FTransform UBridgeInteriorComponent::GetSetTransform() const { return SetFrame ? SetFrame->GetComponentTransform() : GetComponentTransform(); }
 
@@ -1158,7 +1158,7 @@ void UBridgeInteriorComponent::TickConsoles(AStarshipPawn& Us, const APlayerCont
 	const APlayerCameraManager* Cam = Whose.PlayerCameraManager; if (!bLiveConsoles || !Consoles || !SetFrame || !Cam) { return; }
 	int32 W = 0, H = 0; Whose.GetViewportSize(W, H); Consoles->Tick(Us, SetFrame->GetComponentTransform(), Cam->GetCameraLocation(), Cam->GetCameraRotation().Vector(), UConsoleScreens::HalfOf(Cam->GetFOVAngle(), W > 0 && H > 0 ? (double)W / H : 16.0 / 9.0));
 	// (After they are drawn: what comes up has its picture on it already.)
-	for (int32 h = 0; h < 2; ++h) { if (ViewerGlass[h]) { ViewerGlass[h]->SetHiddenInGame(!Us.Displays.Viewer[h].IsSet()); } }
+	for (int32 h = 0; h < 2; ++h) { if (ViewerGlass[h]) { ViewerGlass[h]->SetHiddenInGame(!Us.Displays.Viewer[h].IsSet() || !UConsoleScreens::AreLive()); } }
 }
 
 FTransform UBridgeInteriorComponent::BeforeConsole(int32 Which) const

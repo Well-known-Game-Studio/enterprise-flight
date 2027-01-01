@@ -1,5 +1,6 @@
 // Slonk - the bridge's consoles, drawn onto their glass.
 #include "ConsoleScreens.h"
+#include "StarshipHUD.h"
 #include "LcarsTheme.h"
 #include "StarshipPawn.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -128,7 +129,10 @@ void UConsoleScreens::LookTo(const AStarshipPawn& Us, EBridgeLean To, FVector& E
 	if (To == EBridgeLean::Mine) { Eye = All.GetCenter() + FVector(-78.0, 0.0, 104.0); }
 	const FVector Way = All.GetCenter() - Eye; OutWay = Way.Rotation();
 	// So much of the view's breadth is the display's: one alone is nearly square, and the view is not.
-	const double Share = N > 1 ? 0.84 : To == EBridgeLean::Mine ? 0.5 : 0.64; OutFov = (float)FMath::RadiansToDegrees(2.0 * FMath::Atan(All.GetSize().Y * 0.5 / (FMath::Max(Way.Size(), 1.0) * Share)));
+	const double Share = N > 1 ? 0.84 : To == EBridgeLean::Mine ? 0.5 : 0.64;
+	// (A camera's angle is that of a view of 16 to 9, and a narrower window shows less to the sides: there it is as much wider as all of it needs to be seen.)
+	const AStarshipHUD* Hud = Us.PlayerHUD(); const double Narrow = Hud ? FMath::Max(1.0, 16.0 / 9.0 / FMath::Max(Hud->ViewShape(), 0.1) * Share / 0.94) : 1.0;
+	OutFov = (float)FMath::RadiansToDegrees(2.0 * FMath::Atan(All.GetSize().Y * 0.5 * Narrow / (FMath::Max(Way.Size(), 1.0) * Share)));
 }
 
 TOptional<FCornerCell> UConsoleScreens::TouchAt(AStarshipPawn& Us, int32 Which, const FVector2f& At)
@@ -139,6 +143,8 @@ TOptional<FCornerCell> UConsoleScreens::TouchAt(AStarshipPawn& Us, int32 Which, 
 	for (int32 i = Sheet.Parts.Num() - 1; i >= 0; --i) { const FConsoleSheet::FPart& P = Sheet.Parts[i]; if (!P.Cells) { continue; } FOkudaInk Pen(To * P.Scale, FApp::GetCurrentTime()); P.Draw(Pen); if (const int32 k = SpotOn(P, Pen, On); k != INDEX_NONE) { return (*P.Cells)[k]; } }
 	return {};
 }
+
+bool UConsoleScreens::AreLive() { return CVarLiveConsoles.GetValueOnGameThread(); }
 
 bool UConsoleScreens::IsOnSomething() const
 {
@@ -196,6 +202,8 @@ static bool IsNear(const AStarshipPawn& Us, int32 Which) { const EConsole Is = U
 void UConsoleScreens::Tick(AStarshipPawn& Us, const FTransform& Bridge, const FVector& Eye, const FVector& Look, double Half)
 {
 	if (!CVarLiveConsoles.GetValueOnGameThread() || Glass.Num() != Places().Num()) { return; }
+	// (Nobody has pointed at one since: whoever did is out of the chair.)
+	if (GFrameCounter > PointedFrame + 2) { Pointed = INDEX_NONE; }
 	// (By the time that what they show goes by: a film is made slower than it runs.)
 	const double Now = FApp::GetCurrentTime(); TArray<double, TInlineAllocator<32>> Since;
 	// Something else put on one is there at once; and under the pointer, or leaned to, it goes with the hand.

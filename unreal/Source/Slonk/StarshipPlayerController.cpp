@@ -509,6 +509,8 @@ void AStarshipPlayerController::PlayerTick(float DeltaTime)
 		Ship->SetFreeLook(bFreeLookHeld);
 	}
 
+	// (Whoever takes the stick has to see where she goes, by whichever hand.)
+	if (Ship->Leans() != EBridgeLean::Back && FMath::Max3(StickInput.Size(), (double)FMath::Abs(YawKeyInput), (double)FMath::Abs(RollInput)) > 0.3) { Ship->LeanTo(EBridgeLean::Back); }
 	// An order to come about is the helm's until the stick is touched.
 	if (Ship->IsComingAbout() && FMath::Max3(FMath::Abs(Pitch), FMath::Abs(Yaw + YawKeyInput), FMath::Abs(RollInput)) > 0.15f) { Ship->BelayComeAbout(); }
 	Ship->HandOnHelm(FVector(Pitch, FMath::Clamp(Yaw + YawKeyInput, -1.f, 1.f), RollInput), VerticalInput, FMath::Abs(ThrusterFore) + FMath::Abs(ThrusterSide) > 0.15f);
@@ -568,7 +570,9 @@ void AStarshipPlayerController::OnSteerMouse(const FInputActionValue& Value)
 
 bool AStarshipPlayerController::WantsPointer() const
 {
-	if (!GetStarship()) { return false; }
+	const AStarshipPawn* Ship = GetStarship(); if (!Ship) { return false; }
+	// (What is on a display is there to be clicked, whatever the mouse does otherwise; nobody flies her with their nose in it.)
+	if (Ship->ReadsDisplay()) { return true; }
 	const UGameInstance* GI = GetGameInstance(); const USlonkSettingsSubsystem* Set = GI ? GI->GetSubsystem<USlonkSettingsSubsystem>() : nullptr;
 	return !Set || Set->IsPointer();
 }
@@ -578,16 +582,19 @@ void AStarshipPlayerController::TickPointer()
 	if (!UIRoot) { return; }
 	AStarshipHUD* H = Cast<AStarshipHUD>(GetHUD());
 	const bool bMenu = UIRoot->IsMenuOpen(), bWas = UIRoot->IsPointing(), bAway = bMenu || (H && H->IsLoading());
-	UIRoot->SetPointing(WantsPointer());
+	UIRoot->SetPointing(WantsPointer()); if (bWas && !UIRoot->IsPointing()) { PointerLetGo(); }
 	if (bAway) { PointerLetGo(); Pointed = nullptr; if (UOrderList* L = UIRoot->GetOrders()) { L->Shut(); } }
 	// (With the mouse free nothing gives the keys back to the view when a panel closes.)
 	if (UIRoot->IsPointing() && !bMenu && (bMenuWas || !bWas) && FSlateApplication::IsInitialized()) { FSlateApplication::Get().SetAllUserFocusToGameViewport(); }
 	bMenuWas = bMenu;
 	// What is under it is looked for every frame: the view goes on under a pointer that stands still.
 	const bool bLooks = H && UIRoot->IsPointing() && !bAway && bPointerIn && !IsPointerHeld(); FVector2f On = FVector2f::ZeroVector;
-	PointedGlass = bLooks ? H->GlassAt(PointerAt, On) : INDEX_NONE; Pointed = bLooks && PointedGlass == INDEX_NONE ? H->ThingAt(PointerAt) : nullptr;
+	AStarshipPawn* Ship = GetStarship(); const bool bReading = Ship && Ship->ReadsDisplay();
+	PointedGlass = bLooks ? H->GlassAt(PointerAt, On) : INDEX_NONE; Pointed = bLooks && PointedGlass == INDEX_NONE && !bReading ? H->ThingAt(PointerAt) : nullptr;
+	// (What was asked about a display is not asked any more once the captain has sat back from it.)
+	if (bWasReading && !bReading && UIRoot->GetOrders()) { UIRoot->GetOrders()->Shut(); } bWasReading = bReading;
 	// (What is on a display lights up under it once that is near enough to be read.)
-	AStarshipPawn* Ship = GetStarship(); bGlassTakes = PointedGlass != INDEX_NONE;
+	bGlassTakes = PointedGlass != INDEX_NONE;
 	if (UConsoleScreens* C = Ship && Ship->HasDisplays() ? Ship->BridgeInterior->GetDisplays() : nullptr)
 	{
 		const bool bReads = PointedGlass != INDEX_NONE && Ship->Leans() == UConsoleScreens::LeanOf(PointedGlass); C->Point(bReads ? PointedGlass : INDEX_NONE, On);
@@ -692,7 +699,8 @@ void AStarshipPlayerController::PickAt(const FVector2D& At)
 {
 	AStarshipPawn* Ship = GetStarship(); AStarshipHUD* H = Cast<AStarshipHUD>(GetHUD()); if (!Ship || !H) { return; }
 	UOrderList* L = UIRoot ? UIRoot->GetOrders() : nullptr;
-	FVector2f On; const int32 Glass = H->GlassAt(At, On); AActor* Thing = Glass == INDEX_NONE ? H->ThingAt(At) : nullptr;
+	FVector2f On; const int32 Glass = H->GlassAt(At, On); AActor* Thing = Glass == INDEX_NONE && !Ship->ReadsDisplay() ? H->ThingAt(At) : nullptr;   // (the world that is under the bridge's floor is not what is beside a display)
+
 	// (With a list open a click elsewhere closes it, and no more; on another thing it opens that one's.)
 	if (L && L->IsUp()) { const bool bSame = L->About() == Thing; L->Shut(); if (!Thing || bSame) { return; } }
 	if (Glass != INDEX_NONE) { PickGlass(Glass, On, At); return; }

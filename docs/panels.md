@@ -87,15 +87,18 @@ Click the display in front of the chair to lean over it. Along its top is a key 
 
 "To main viewer" puts what it shows up on the main viewer as well, on the starboard half. A second one goes to the port half, "Off main viewer" takes this one down again, and "Clear viewer" both. Click a display on the viewer to read it close up, and again for a list of what else can be there.
 
-Click beside a display, or press the right button, to sit back. While you read one, the figures and names that stand over the view are put away; what the bridge says stays.
+Click beside a display, press the right button, or take the stick, to sit back. While you read one, the figures and names that stand over the view are put away; what the bridge says stays. The mouse is a pointer as long as you do, also when it flies the ship otherwise.
 
 | By voice, or in the order line | |
 |---|---|
 | "Tactical on my display", "switch my display to sensors" | on the captain's own |
 | "Put the map on the main viewer", "... on the port side of the main viewer" | on the viewer |
-| "On screen" | whoever is on the channel, on the viewer |
-| "Clear the main viewer" | nothing but the view ahead |
+| "Put that on the main viewer" | what is on the captain's own |
+| "On screen", "put her on the main viewer" | whoever is on the channel, on the viewer |
+| "Take the map off the main viewer", "clear the main viewer" | that one down, or nothing but the view ahead |
 | "Let me see my display", "show me the main viewer", "sit back" | lean over one, or back |
+
+With no side named, an order puts a panel in the place of the last one that was put up.
 
 From the chair a click on the empty view is a heading only where you see out, through the main viewer.
 

@@ -1,4 +1,5 @@
 #include "StarshipHUD.h"
+#include "ConsoleScreens.h"
 #include "SectorSchematic.h"
 #include "SlonkSettings.h"
 #include "CloakContact.h"
@@ -147,14 +148,15 @@ void AStarshipHUD::DrawHUD()
 		for (const FSlateRect& R : Covers) { Taken.Add(FBox2D(FVector2D(R.Left, R.Top) * UIScale, FVector2D(R.Right, R.Bottom) * UIScale)); }
 	}
 	Parts = Taken; TakeGlass(Ship); Reserved = Taken.Num(); Marks.Reset(); MarksAt = GFrameCounter; if (!ShowsFlight()) { return; }
-	DrawReticle(UIScale);
+	// (Under what is on the whole of the main viewer nothing is steered by. With a half of it clear her bow is still seen.)
+	{ const FVector2D Mid = FVector2D(Canvas->ClipX, Canvas->ClipY) * 0.5, By(16.0 * UIScale, 0.0); if (!IsBehindViewer(Mid - By) || !IsBehindViewer(Mid + By)) { DrawReticle(UIScale); } }
 	if (Ship) { DrawHelm(*Ship, UIScale); }
 
 	if (Ship && Ship->Weapons && Ship->Weapons->LockedTarget && SlonkCloak::CanTrack(Ship->Weapons->LockedTarget) && UContactWatchComponent::Has(Ship, Ship->Weapons->LockedTarget))
 	{
 		// The weapons' lock: the corners of a box. (Not round one that nobody can see any more: it would say where she is.)
 		const FVector Screen = Project(Ship->Weapons->GetAimPoint());
-		if (Screen.Z > 0.f)
+		if (Screen.Z > 0.f && !IsBehindViewer(FVector2D(Screen.X, Screen.Y)))
 		{
 			const float S = 18.f * UIScale;
 			const FLinearColor BoxColor(Warning.R, Warning.G, Warning.B, 0.9f);
@@ -221,6 +223,8 @@ AStarshipHUD::FViewNow AStarshipHUD::ViewNow() const
 	return V;
 }
 
+double AStarshipHUD::ViewShape() const { const FVector2D Size = ViewNow().Size; return Size.X / FMath::Max(Size.Y, 1.0); }
+
 double AStarshipHUD::FocalFor(FMinimalViewInfo Camera, int32 Axis, const FVector2D& Size)
 {
 	Camera.FOV = FMath::Clamp(Camera.FOV, 5.f, 170.f); const FIntRect Whole(0, 0, FMath::Max((int32)Size.X, 1), FMath::Max((int32)Size.Y, 1));
@@ -248,10 +252,10 @@ bool AStarshipHUD::IsOutside(const FVector2D& Px) const
 void AStarshipHUD::TakeGlass(const AStarshipPawn* Ship)
 {
 	// What is out there is not marked over a display that stands before it.
-	TArray<FVector> At; if (Ship) { Ship->GlassInView(At); } const FViewNow V = ViewNow();
+	TArray<FVector> At; TArray<int32> Which; Viewers.Reset(); if (Ship) { Ship->GlassInView(At, &Which); } const FViewNow V = ViewNow();
 	for (int32 i = 0; i + 3 < At.Num(); i += 4)
 	{
-		FBox2D Its(ForceInit); for (int32 k = 0; k < 4 && At[i + k].X > 1.0; ++k) { Its += V.Size * 0.5 + FVector2D(At[i + k].Y, -At[i + k].Z) * (V.Focal / At[i + k].X); if (k == 3) { Taken.Add(Its); } }
+		FBox2D Its(ForceInit); for (int32 k = 0; k < 4 && At[i + k].X > 1.0; ++k) { Its += V.Size * 0.5 + FVector2D(At[i + k].Y, -At[i + k].Z) * (V.Focal / At[i + k].X); if (k == 3) { Taken.Add(Its); if (UConsoleScreens::LeanOf(Which[i / 4]) == EBridgeLean::Viewer) { Viewers.Add(Its); } } }
 	}
 }
 
@@ -279,6 +283,8 @@ AActor* AStarshipHUD::ThingAt(const FVector2D& Px)
 		if (IsOnDisplay(Px)) { return nullptr; }
 	}
 	// Then the things themselves: the first that the eye meets that way. (Without the marks a ship is as large as one would be.)
+	// (From the chair that is out of the main viewer: a world is not seen through the deck.)
+	if (!IsOutside(Px)) { return nullptr; }
 	const FViewNow V = ViewNow(); const FVector Way = WayAt(Px); double First = TNumericLimits<double>::Max(), Deep = 0.0, Down = 0.0; AActor* Under = nullptr;
 	for (const FNavObject& O : GetNavObjects())
 	{
@@ -307,7 +313,7 @@ void AStarshipHUD::DrawHelm(const AStarshipPawn& Ship, float UIScale)
 	// Where her head is being brought to: an open cross, there till it is there.
 	if (!Ship.IsComingAbout() || Ship.GetNoseOn()) { return; }
 	const FVector Screen = Project(ViewNow().Eye + Ship.HeadingFor() * 1.0e7);
-	if (Screen.Z <= 0.f) { return; }
+	if (Screen.Z <= 0.f || IsBehindViewer(FVector2D(Screen.X, Screen.Y))) { return; }
 	const float In = 6.f * UIScale, Out = 17.f * UIScale; const FLinearColor C(Accent.R, Accent.G, Accent.B, 0.95f);
 	for (const FVector2D& D : { FVector2D(1.0, 0.0), FVector2D(-1.0, 0.0), FVector2D(0.0, 1.0), FVector2D(0.0, -1.0) }) { DrawLine(Screen.X + D.X * In, Screen.Y + D.Y * In, Screen.X + D.X * Out, Screen.Y + D.Y * Out, C, 2.f); }
 }
@@ -1348,10 +1354,13 @@ void AStarshipHUD::DrawNavMarkers(const AActor* Ship, float UIScale)
 		// Under the display's own parts a mark could not be told from what is written there. An enemy is pointed at from the
 		// edge of them, as if it were out of the view.
 		const FVector2D At(Screen.X, Screen.Y);
-		bool bUnder = false; for (int32 k = 0; k < Reserved && bOnScreen; ++k) { bUnder = bUnder || Taken[k].IsInside(At); }
+		// (Behind what is on the main viewer nothing is marked, nor pointed at: it is straight ahead, and the captain has put that there. The captain's own display lies low, and what is
+		// behind it is pointed at from there like what is behind the other parts, the nav target as well.)
+		if (bOnScreen && IsBehindViewer(At)) { continue; }
+		bool bUnder = false, bGlass = false; for (int32 k = 0; k < Reserved && bOnScreen; ++k) { const bool bIn = Taken[k].IsInside(At); bUnder |= bIn; bGlass |= bIn && k >= Parts.Num(); }
 		if (bUnder && !bIsNavTarget && O.Kind != ENavObjectKind::Hostile) { continue; }
 
-		if (bOnScreen && (!bUnder || bIsNavTarget))
+		if (bOnScreen && (!bUnder || (bIsNavTarget && !bGlass)))
 		{
 			// A diamond on what is far, and round a ship or a station; a world near enough to be seen as one is its own
 			// mark, and the course's ring goes round it. What fills the view has none. (A nebula or a belt has no edge

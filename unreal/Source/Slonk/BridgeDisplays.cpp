@@ -91,9 +91,9 @@ bool AStarshipPawn::IsWayOut(const FVector& InView) const
 	const FTransform To = ViewOnBridge(); FVector2f At; const int32 i = UConsoleScreens::Met(*this, To.GetLocation(), To.TransformVectorNoScale(InView), At, true); return UConsoleScreens::LeanOf(i) == EBridgeLean::Viewer && !UConsoleScreens::IsUp(*this, i);
 }
 
-void AStarshipPawn::GlassInView(TArray<FVector>& OutCorners) const
+void AStarshipPawn::GlassInView(TArray<FVector>& OutCorners, TArray<int32>* OutWhich) const
 {
-	OutCorners.Reset(); if (!SitsOnBridge() || !HasDisplays()) { return; }
+	OutCorners.Reset(); if (OutWhich) { OutWhich->Reset(); } if (!SitsOnBridge() || !HasDisplays()) { return; }
 	const FTransform To = ViewOnBridge(); FVector Corner, Across, Down;
-	for (int32 i = 0; i < UConsoleScreens::Places().Num(); ++i) { if (UConsoleScreens::IsUp(*this, i) && UConsoleScreens::FaceOf(i, Corner, Across, Down)) { for (const FVector& C : { Corner, Corner + Across, Corner + Down, Corner + Across + Down }) { OutCorners.Add(To.InverseTransformPosition(C)); } } }
+	for (int32 i = 0; i < UConsoleScreens::Places().Num(); ++i) { if (UConsoleScreens::IsUp(*this, i) && UConsoleScreens::FaceOf(i, Corner, Across, Down)) { if (OutWhich) { OutWhich->Add(i); } for (const FVector& C : { Corner, Corner + Across, Corner + Down, Corner + Across + Down }) { OutCorners.Add(To.InverseTransformPosition(C)); } } }
 }

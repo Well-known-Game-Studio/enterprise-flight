@@ -37,7 +37,9 @@ public:
 	/** What can be clicked at a place on it, as it is now. */
 	TOptional<FCornerCell> TouchAt(AStarshipPawn& Us, int32 Which, const FVector2f& At);
 	/** The pointer is there (INDEX_NONE: on none of them). */
-	void Point(int32 Which, const FVector2f& At) { Pointed = Which; PointedAt = At; }
+	void Point(int32 Which, const FVector2f& At) { Pointed = Which; PointedAt = At; PointedFrame = GFrameCounter; }
+	/** They show what the ship has to say, and can be put to use (slonk.Bridge.LiveConsoles). */
+	static bool AreLive();
 	/** Something that can be clicked was under it when that one was drawn last. */
 	bool IsOnSomething() const;
 
@@ -66,7 +68,7 @@ public:
 
 private:
 	struct FGlass { TSharedPtr<SConsoleGlass> Its; TSharedPtr<SVirtualWindow> Window; TSharedPtr<FHittestGrid> Grid; FCornerPlaces Rows; double At = -1.0e9; /** What the captain had on it when it was last drawn. */ int32 Had = INDEX_NONE; };
-	int32 Pointed = INDEX_NONE; FVector2f PointedAt = FVector2f::ZeroVector;
+	int32 Pointed = INDEX_NONE; FVector2f PointedAt = FVector2f::ZeroVector; uint64 PointedFrame = 0;
 	void DrawOne(AStarshipPawn& Us, int32 Which);
 	/** One for each of Places(); made when it is first asked for. */
 	UPROPERTY(Transient) TArray<TObjectPtr<UTextureRenderTarget2D>> Targets;

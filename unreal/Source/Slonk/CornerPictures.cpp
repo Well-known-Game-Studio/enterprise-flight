@@ -437,6 +437,8 @@ namespace SlonkCorner
 		using namespace PictureDetail;
 		struct FNow { TWeakObjectPtr<AStarshipHUD> Hud; TSharedPtr<const FCornerMap> Own; FString System, Count, To, Name; bool bShip = false; }; const TSharedRef<FNow> N = MakeShared<FNow>(); N->Hud = &Hud; N->Own = Own; N->bShip = Us != nullptr; N->Name = Us ? CraftOf(*Us) : FString(TEXT("You")); Out.bDrawn = true;
 		if (Us) { FString System; int32 Done = 0, All = 0; if (Survey(*Us, System, Done, All)) { N->System = System; N->Count = FString::Printf(TEXT("%d of %d in the log"), Done, All); } }
+		// (In the corner the map's dots are among the marks of the view, and are found there. On a display they are things on it, by their place in the list.)
+		if (Own) { for (const FCornerMap::FBody& B : Own->Bodies) { Out.Part(FCornerCell(B.Name, FString(), B.Color).Opens(B.Of.Get())); } }
 		FNavObject To; if (Us && Hud.GetNavTargetInfo(To)) { const double Far = Hud.RangeOfTarget(Us); const FString Time = WarpTime(*Us, Far); N->To = To.Label + TEXT(", ") + Hud.FormatDistance(Far) + (Time.IsEmpty() ? TEXT("") : TEXT(", ")) + Time; }
 
 		Out.Picture = [N](FOkudaInk& Pen, const TArray<FCornerCell>&)
@@ -458,8 +460,9 @@ namespace SlonkCorner
 				if (bStar && !B.bFaint) { Pen.Glow(B.At, 19.f, FLinearColor(1.f, 0.62f, 0.2f, 0.95f)); Pen.Disc(B.At, Dot, FLinearColor(1.f, 0.9f, 0.62f)); }
 				else if (bStar || P) { Pen.Disc(B.At, Dot, C); }
 				else { Pen.Box(B.At.X - Dot, B.At.Y - Dot, Dot * 2.f, Dot * 2.f, C, 0.8f); }
-				if (B.bTo) { Pen.Ring(B.At, Dot + 4.5f, Orange, 1.4f); } else if (B.bPointed) { Pen.Ring(B.At, Dot + 3.5f, Lcars::Ink, 1.2f); }
-				Pen.Keep(FSlateRect(B.At.X - Dot - 1.5f, B.At.Y - Dot - 1.5f, B.At.X + Dot + 1.5f, B.At.Y + Dot + 1.5f)); if (B.bTo || B.bPointed || bStar || bWorld) { Names.Add({ &B, Dot, B.bTo ? Orange : B.bPointed ? Lcars::Ink : bStar ? Hex(0xFFD98A) : FMath::Lerp(C, Lcars::Ink, 0.25f), B.bTo ? 0 : B.bPointed ? 1 : bStar ? 3 : 4 }); }
+				const int32 Its = (int32)(&B - M->Bodies.GetData()); const bool bPointed = N->Own ? Pen.Under == Its : B.bPointed; if (N->Own && B.Of.IsValid()) { Pen.Touch(Its, B.At, 0.f, FMath::Max(Dot + 3.5f, 8.f)); }
+				if (B.bTo) { Pen.Ring(B.At, Dot + 4.5f, Orange, 1.4f); } else if (bPointed) { Pen.Ring(B.At, Dot + 3.5f, Lcars::Ink, 1.2f); }
+				Pen.Keep(FSlateRect(B.At.X - Dot - 1.5f, B.At.Y - Dot - 1.5f, B.At.X + Dot + 1.5f, B.At.Y + Dot + 1.5f)); if (B.bTo || bPointed || bStar || bWorld) { Names.Add({ &B, Dot, B.bTo ? Orange : bPointed ? Lcars::Ink : bStar ? Hex(0xFFD98A) : FMath::Lerp(C, Lcars::Ink, 0.25f), B.bTo ? 0 : bPointed ? 1 : bStar ? 3 : 4 }); }
 			}
 			// (Where she stands against the plane, and which way she points on it.)
 			const V2 Tip = M->Tip - M->Ship; if (FMath::Abs(M->Ship.Y - M->Foot.Y) > 2.f) { Pen.Line(M->Foot, M->Ship, Clear(Orange, 0.4f), 0.8f); }

@@ -125,6 +125,8 @@ public:
 	/** The view that a frame is seen by. */
 	struct FViewNow { FVector Eye = FVector::ZeroVector; FRotator Look = FRotator::ZeroRotator; double Focal = 960.0; FVector2D Size = FVector2D(1920.0, 1080.0); };
 	FViewNow ViewNow() const;
+	/** How broad the window is for its height. */
+	double ViewShape() const;
 	/** How many of the view's pixels it is from the eye to the picture, for a camera and a window of that size: as the engine makes
 	 *  its picture (here it is the height that a field of view is kept for, and a broader window sees more to the sides). */
 	static double FocalFor(struct FMinimalViewInfo Camera, int32 Axis, const FVector2D& Size);
@@ -219,6 +221,9 @@ private:
 	TArray<FBox2D> Taken;
 	/** And the displays of the bridge that are in the view. */
 	void TakeGlass(const AStarshipPawn* Ship);
+	/** Those of them that what is on the main viewer covers. */
+	TArray<FBox2D> Viewers;
+	bool IsBehindViewer(const FVector2D& Px) const { return Viewers.ContainsByPredicate([&Px](const FBox2D& B) { return B.IsInside(Px); }); }
 	int32 Reserved = 0;
 	void DrawMinimap(const AActor* Ship, float UIScale);
 	/** Where everything on it is; and the marks of what can be pointed at, for a map whose corner is there in the view. */

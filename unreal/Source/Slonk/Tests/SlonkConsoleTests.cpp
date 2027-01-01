@@ -258,7 +258,12 @@ bool FSlonkConsolesChosenTest::RunTest(const FString& Parameters)
 	FHelmStage M(TEXT("SlonkChosen"), 1.f); AStarshipPawn& Us = *M.Us; AStarshipHUD& H = *M.Hud; AStarshipPlayerController& PC = *M.Captain; Us.BridgeInterior->Build(); AStarshipHUD::FViewNow V; H.ViewForTest = V;
 	// (Far out, and turned any way: where she is makes no odds to what is where on her bridge.)
 	Us.SetActorLocationAndRotation(FVector(4.0e9, -2.0e9, 7.0e8), FRotator(20.0, 130.0, -35.0)); if (!TestTrue(TEXT("Her bridge has them"), Us.HasDisplays())) { return false; } UConsoleScreens& C = *Us.BridgeInterior->GetDisplays();
-	auto Turn = [&](float Seconds) { for (float T = 0.f; T < Seconds; T += 1.f / 30.f) { Us.CamerasForTest(1.f / 30.f); } V.Size = FVector2D(1920.0, 1080.0); V.Focal = 960.0 / FMath::Tan(FMath::DegreesToRadians((double)Us.GetActiveCamera()->FieldOfView) * 0.5); H.ViewForTest = V; };
+	FVector2D Window(1920.0, 1080.0);
+	auto Turn = [&](float Seconds)
+	{
+		V.Size = Window; H.ViewForTest = V; for (float T = 0.f; T < Seconds; T += 1.f / 30.f) { Us.CamerasForTest(1.f / 30.f); } const UCameraComponent* Cam = Us.GetActiveCamera(); FMinimalViewInfo Seen; Seen.FOV = Cam->FieldOfView; Seen.AspectRatio = Cam->AspectRatio;
+		V.Eye = Cam->GetComponentLocation(); V.Look = Cam->GetComponentRotation(); V.Focal = AStarshipHUD::FocalFor(Seen, (int32)AspectRatio_MaintainYFOV, V.Size); H.ViewForTest = V;
+	};
 	auto Index = [](EConsole What) { return UConsoleScreens::Places().IndexOfByPredicate([What](const UConsoleScreens::FPlace& P) { return P.What == What; }); };
 	// Where a place of one of them is in the window.
 	auto Px = [&](EConsole What, FVector2f On) { TArray<FVector> At; Us.GlassInView(At); int32 k = 0; for (int32 i = 0; i < Index(What); ++i) { FVector A, B, D; k += UConsoleScreens::IsUp(Us, i) && UConsoleScreens::FaceOf(i, A, B, D) ? 4 : 0; } if (!At.IsValidIndex(k + 3)) { return FVector2D(-1.0); } const FVector Is = At[k] + (At[k + 1] - At[k]) * On.X + (At[k + 2] - At[k]) * On.Y; return V.Size * 0.5 + FVector2D(Is.Y, -Is.Z) * (V.Focal / Is.X); };
@@ -304,6 +309,28 @@ bool FSlonkConsolesChosenTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The view ahead"), Give(FOrder(TEXT("view.reset"))) && !Us.Displays.IsViewerUp() && Us.Leans() == EBridgeLean::Back && Us.GetCameraMode() == EStarshipCameraMode::Bridge); TestTrue(TEXT("and once more it is the ship from behind"), Give(FOrder(TEXT("view.reset"))) && Us.GetCameraMode() == EStarshipCameraMode::Chase);
 	TestTrue(TEXT("From outside, on screen is the corner display"), Give(FOrder(TEXT("panel.screen"), nullptr, (double)EBridgePanel::Power)) && H.GetCorner().Now() == ECornerTab::Systems && !Us.Displays.IsViewerUp()); TestTrue(TEXT("The captain's own is told"), Give(FOrder(TEXT("panel.mine"), nullptr, (double)EBridgePanel::Map)) && Us.Displays.Mine == EBridgePanel::Map && Said(TEXT("Map is on your display"))); TestTrue(TEXT("and the main viewer's"), Give(FOrder(TEXT("panel.viewer"), nullptr, (double)EBridgePanel::Helm, 1.0)) && Us.Displays.Viewer[0] == EBridgePanel::Helm && Said(TEXT("Helm is on the port side of the main viewer")));
 	TestTrue(TEXT("Let me see my display, from outside"), Give(FOrder(TEXT("look.mine"))) && Us.GetCameraMode() == EStarshipCameraMode::Bridge && Us.Leans() == EBridgeLean::Mine); { const int32 Lines = Us.Systems->GetLog().Num(); TestTrue(TEXT("On the bridge, on screen is the main viewer"), Give(FOrder(TEXT("panel.screen"), nullptr, (double)EBridgePanel::Comms)) && Us.Displays.Viewer[0] == EBridgePanel::Comms && Us.Systems->GetLog().Num() == Lines); }
+	// Over a world: it is behind all that is beside the display, and it is no more to be clicked through the deck than through the back wall.
+	{
+		APlanetBody* World = M.World->SpawnActor<APlanetBody>(FVector::ZeroVector, FRotator::ZeroRotator); World->RadiusKm = 6000.f; World->PlanetName = TEXT("Selene"); const double R = World->GetRadiusCm(), Far = R + 3.0e7; World->SetActorLocation(Us.GetActorLocation() - Us.GetActorUpVector() * Far); H.GetNavObjects(true);
+		auto Before = [&](const FVector2D& At) { return FMath::Acos(FVector::DotProduct(H.WayAt(At), (World->GetActorLocation() - V.Eye).GetSafeNormal())) < FMath::Asin(R / FVector::Dist(World->GetActorLocation(), V.Eye)); };
+		Us.Displays.ClearViewer(); Us.Displays.Mine = EBridgePanel::Map; Us.LeanTo(EBridgeLean::Mine); Turn(2.f); const FVector2D Beside(60.0, 540.0); TestTrue(TEXT("The world is that way"), Before(Beside)); TestNull(TEXT("and is not met through the deck"), H.ThingAt(Beside)); PC.PickAt(Beside); TestTrue(TEXT("The captain sits back with a world under them"), Us.Leans() == EBridgeLean::Back);
+		Turn(2.f); const FVector2D Deck(300.0, 1070.0); TestTrue(TEXT("From the chair it is under the deck"), Before(Deck)); TestNull(TEXT("and not met there either"), H.ThingAt(Deck));
+		// On the map it can be clicked, as in the corner.
+		Us.LeanTo(EBridgeLean::Mine); Turn(2.f); Click(TEXT("The world on the map"), EConsole::Plot, [World](const FCornerCell& X) { return X.Thing == World; }); TestTrue(TEXT("It is read still"), Us.Leans() == EBridgeLean::Mine); World->Destroy(); H.GetNavObjects(true);
+	}
+	// Looked down from there, the captain does not stand on their head.
+	Us.AddLookInput(0.f, -80.f); Us.SetFreeLook(true); Turn(0.1f); TestTrue(TEXT("The right way up"), Us.GetActiveCamera()->GetRelativeRotation().Pitch > -89.0 && Us.GetActiveCamera()->GetRelativeTransform().TransformVectorNoScale(FVector::UpVector).Z > 0.0); Us.AddLookInput(0.f, 80.f); Us.SetFreeLook(false); Turn(1.f);
+	// In windows of other shapes all of it is there to be read.
+	Us.Displays.PutOnViewer(EBridgePanel::Tactical, 0); Us.Displays.PutOnViewer(EBridgePanel::Map, 1);
+	for (const FVector2D& Its : { FVector2D(1280.0, 960.0), FVector2D(1280.0, 1024.0), FVector2D(1920.0, 1200.0), FVector2D(1080.0, 1920.0), FVector2D(2560.0, 1080.0), FVector2D(3840.0, 1080.0) })
+	{
+		Window = Its; for (const EBridgeLean To : { EBridgeLean::Mine, EBridgeLean::Viewer })
+		{
+			Us.LeanTo(To); Turn(3.f); FBox2D B(ForceInit); for (const EConsole W : { EConsole::Plot, EConsole::ViewerPort, EConsole::ViewerStarboard }) { if (UConsoleScreens::LeanOf(Index(W)) == To) { for (const FVector2f On : { FVector2f(0.f, 0.f), FVector2f(1.f, 0.f), FVector2f(0.f, 1.f), FVector2f(1.f, 1.f) }) { B += Px(W, On); } } }
+			TestTrue(*FString::Printf(TEXT("In %.0f by %.0f it is from %.0f, %.0f to %.0f, %.0f"), Its.X, Its.Y, B.Min.X, B.Min.Y, B.Max.X, B.Max.Y), B.Min.X >= 0.0 && B.Min.Y >= 0.0 && B.Max.X <= Its.X && B.Max.Y <= Its.Y && FMath::Max(B.GetSize().X / Its.X, B.GetSize().Y / Its.Y) > 0.55);   // (as in a window of 16 to 9, where the captain's own has 0.57 of the height)
+		}
+	}
+	Window = FVector2D(1920.0, 1080.0); Us.Displays.ClearViewer(); Us.LeanTo(EBridgeLean::Back); Turn(1.f);
 	// With the panels' motion off there is no leaning on the way.
 	Us.LeanTo(EBridgeLean::Back); Turn(2.f); Lcars::SetMotion(ELcarsMotion::Off); Us.LeanTo(EBridgeLean::Mine); Turn(0.03f); Settled(TEXT("With the motion off, at once"), { EConsole::Plot }, 0.45);
 	// The other bridges have no such displays.

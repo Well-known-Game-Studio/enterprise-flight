@@ -728,7 +728,7 @@ public:
 	/** That way in the view is out of the ship: for who sits on her bridge only through the main viewer. */
 	bool IsWayOut(const FVector& InView) const;
 	/** Where the corners of each that is up are, in the same view: four to each of them. */
-	void GlassInView(TArray<FVector>& OutCorners) const;
+	void GlassInView(TArray<FVector>& OutCorners, TArray<int32>* OutWhich = nullptr) const;
 	/** Places the cinematic camera for the Bay mode this frame; false when the craft has no such shots (the mode then drops to Chase). */
 	virtual bool UpdateBayCamera(float DeltaTime) { return false; }
 

@@ -2020,7 +2020,7 @@ void AStarshipPawn::UpdateCameras(float DeltaTime)
 		// (Leaned to a display all of it is as much less as the view is narrower: what shook the chair would shake the words off the glass.)
 		UpdateLean(DeltaTime); const float Near = LeanFov / BridgeFOV;
 		BridgeCamera->SetRelativeLocation(BridgeCameraOffset + LeanFrom + ShakeOffset * Amp * 40.f * Near * Near);
-		BridgeCamera->SetRelativeRotation(FRotator(LeanLook.Pitch + FreeLookAngles.Y, LeanLook.Yaw + FreeLookAngles.X, ShakeRoll * 0.5f * Near));
+		BridgeCamera->SetRelativeRotation(FRotator(FMath::Clamp(LeanLook.Pitch + (float)FreeLookAngles.Y, -88.f, 88.f), LeanLook.Yaw + FreeLookAngles.X, ShakeRoll * 0.5f * Near));
 		BridgeCamera->SetFieldOfView(LeanFov + (WarpFovBoost * Streak + 8.f * Flash) * Near);
 		break;
 	}

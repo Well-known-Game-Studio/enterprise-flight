@@ -803,12 +803,17 @@ namespace SlonkOrders
 			[Panel, Told](const FAsk& K, FString& Reply) { K.Us.ShowOnMine(SlonkPanels::Of(K.Order.A)); return Told(K, Panel(K) + TEXT(" is on your display, Captain."), Reply); });
 		Add(TEXT("panel.viewer"), Ops, TEXT("On the main viewer"), [Panel, Half](const FAsk& K) { return FString::Printf(TEXT("%s on %s"), *Panel(K), On[Half(K)]); }, Dark,
 			[Panel, Half, Told](const FAsk& K, FString& Reply) { K.Us.Displays.PutOnViewer(SlonkPanels::Of(K.Order.A), Half(K) - 1); return Told(K, FString::Printf(TEXT("%s is on %s, Captain."), *Panel(K), On[Half(K)]), Reply); });
+		// (With nothing left there to be read whoever leans to it sits back.)
+		auto Taken = [](AStarshipPawn& Us, int32 Its) { Us.Displays.ClearViewer(Its); if (Us.Leans() == EBridgeLean::Viewer && !Us.Displays.IsViewerUp()) { Us.LeanTo(EBridgeLean::Back); } };
 		// ("On screen": what the captain is looking at. That is the main viewer, for who sits before it, and else the corner display.)
 		Add(TEXT("panel.screen"), Ops, TEXT("On screen"), [Panel](const FAsk& K) { return Panel(K) + TEXT(" on screen"); }, [](const FAsk& K) { return K.Hud || (K.Us.SitsOnBridge() && K.Us.HasDisplays()) ? FString() : FString(TEXT("There's no display here.")); },
 			[](const FAsk& K, FString&) { const EBridgePanel P = SlonkPanels::Of(K.Order.A); if (K.Us.SitsOnBridge() && K.Us.HasDisplays()) { K.Us.Displays.PutOnViewer(P); } else { K.Hud->PickTab(SlonkPanels::TabOf(P)); } return true; });
 		Add(TEXT("viewer.clear"), Ops, TEXT("Clear the main viewer"), [Half](const FAsk& K) { return FString::Printf(TEXT("Clear %s"), On[Half(K)]); },
 			[Dark, Half](const FAsk& K) { const FString No = Dark(K); const int32 h = Half(K); return !No.IsEmpty() ? No : h == 0 ? (K.Us.Displays.IsViewerUp() ? FString() : FString(TEXT("The main viewer is clear, Captain."))) : K.Us.Displays.Viewer[h - 1].IsSet() ? FString() : FString(TEXT("There's nothing on that side of it, Captain.")); },
-			[Half, Told](const FAsk& K, FString& Reply) { K.Us.Displays.ClearViewer(Half(K) - 1); if (K.Us.Leans() == EBridgeLean::Viewer && !K.Us.Displays.IsViewerUp()) { K.Us.LeanTo(EBridgeLean::Back); } return Told(K, TEXT("The main viewer is clear, Captain."), Reply); });
+			[Half, Told, Taken](const FAsk& K, FString& Reply) { Taken(K.Us, Half(K) - 1); return Told(K, TEXT("The main viewer is clear, Captain."), Reply); });
+		Add(TEXT("panel.off"), Ops, TEXT("Off the main viewer"), [Panel](const FAsk& K) { return FString::Printf(TEXT("Take %s off the main viewer"), *Panel(K).ToLower()); },
+			[Dark, Panel](const FAsk& K) { const FString No = Dark(K); return !No.IsEmpty() || K.Us.Displays.HalfWith(SlonkPanels::Of(K.Order.A)) != INDEX_NONE ? No : FString::Printf(TEXT("%s isn't on the main viewer, Captain."), *Panel(K)); },
+			[Panel, Told, Taken](const FAsk& K, FString& Reply) { Taken(K.Us, K.Us.Displays.HalfWith(SlonkPanels::Of(K.Order.A))); return Told(K, Panel(K) + TEXT(" is off the main viewer, Captain."), Reply); });
 		// (From outside the ship, or from any other view of her, the captain is in the chair again first.)
 		auto Look = [](EBridgeLean To) { return [To](const FAsk& K, FString&) { if (!K.Us.SitsOnBridge()) { K.Us.SetCameraMode(EStarshipCameraMode::Bridge); } K.Us.LeanTo(To); return K.Us.Leans() == To; }; };
 		auto Seated = [Dark](const FAsk& K) { const FString No = Dark(K); return No.IsEmpty() && (K.Us.ActivePerson.IsValid() || !K.Us.IsPlayerControlled()) ? FString(TEXT("Not from here, Captain.")) : No; };

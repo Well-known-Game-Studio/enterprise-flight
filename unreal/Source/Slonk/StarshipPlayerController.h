@@ -188,6 +188,8 @@ public:
 	TWeakObjectPtr<AActor> Pointed;
 	int32 PointedGlass = INDEX_NONE;
 	bool bGlassTakes = false;
+	/** A display was being read a frame ago. */
+	bool bWasReading = false;
 	/** The console has put it where it is, and there it stays until the console says otherwise: the one on the desk is somewhere else. */
 	bool bPointerStays = false;
 	FVector2D PointerAt = FVector2D::ZeroVector, PressedAt = FVector2D::ZeroVector;
