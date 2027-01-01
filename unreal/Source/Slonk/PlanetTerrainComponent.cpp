@@ -3728,11 +3728,8 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 			}
 			else
 			{
-				const FVector Du = Pos[k + 1] - Pos[k - 1];
-				const FVector Dv = Pos[k + W] - Pos[k - W];
-				N = FVector::CrossProduct(Du, Dv).GetSafeNormal();
-				if (FVector::DotProduct(N, D) < 0.0) { N = -N; }
-				if (N.IsNearlyZero()) { N = D; }
+				const double Exposure = FMath::SmoothStep(0.04, 0.54, (double)S.Wall);
+				N = SlonkSurface::CliffNormal(&Pos[k], W, D, Exposure);
 			}
 			const float Slope = (float)FMath::Clamp(1.0 - FVector::DotProduct(N, D), 0.0, 1.0);
 			const float HeightN = (float)(S.HeightCm / FMath::Max(S.HeightCm >= 0.0 ? P.ReliefCm : P.OceanDepthCm, 1.0));

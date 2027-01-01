@@ -26,15 +26,49 @@ namespace SlonkSurface
 		return FMath::Lerp(T, Stand, Resistance * (0.92 - 0.74 * Break));
 	}
 
+	// A central difference on an oblique cliff samples alternating steps
+	// across its face. Average the gradient across three parallel rows
+	// using the existing one-cell border. All four diagonal samples are
+	// shared at tile edges, and the stencil reproduces a plane exactly.
+	inline FVector CliffNormal(const FVector* P, int32 Row, const FVector& Up, double Exposure)
+	{
+		FVector Du = P[1] - P[-1];
+		FVector Dv = P[Row] - P[-Row];
+		if (Exposure > 0.)
+		{
+			const FVector A = P[Row + 1] - P[-Row - 1];
+			const FVector B = P[Row - 1] - P[-Row + 1];
+			Du += (A - B - Du * 2.) * (0.25 * Exposure);
+			Dv += (A + B - Dv * 2.) * (0.25 * Exposure);
+		}
+		FVector N = FVector::CrossProduct(Du, Dv).GetSafeNormal();
+		if (FVector::DotProduct(N, Up) < 0.) { N = -N; }
+		return N.IsNearlyZero() ? Up : N;
+	}
+
+	// In the axes of a single outcrop, cut two oblique joint planes through
+	// the outer arc. A third fracture opens into a cleft on only one end.
+	// All terms are nonnegative so the rock stays inside the original apron.
+	inline double MesaRetreat(const FVector& Local, double Radius, double Weakness)
+	{
+		if (Radius <= 0.) { return 0.; }
+		const FVector Q = Local / Radius;
+		const double Plane = FMath::Max(0.87 * Q.Y + 0.46 * Q.Z - 0.48,
+			-0.78 * Q.Z - 0.54 * Q.X - 0.57);
+		// Round the arris over a narrow strip, with a linear face beyond it.
+		const double Cut = FMath::Clamp(Plane, 0., 0.16);
+		const double Shoulder = Cut * Cut / 0.32 + FMath::Max(0., Plane - 0.16);
+		const double Joint = Q.X + 0.37 * Q.Z + 0.14 * Q.Y + 0.31 - 0.59 * Weakness;
+		const double Mouth = FMath::SmoothStep(-0.26, 0.78, -Q.Y + 0.35 * Q.Z);
+		const double Slot = Mouth * (1. - FMath::SmoothStep(0.015, 0.33, FMath::Abs(Joint)));
+		return Radius * ((0.38 + 0.47 * Weakness) * Shoulder + (0.16 + 0.31 * Weakness) * Slot);
+	}
+
 	// The edge recedes into the old cap and the talus spreads into its existing
 	// footprint. Match slopes at the crown, the apron and the plain, even when
 	// the same wall runs from resistant rock into softer beds.
-	inline double MesaFlank(double Distance, double Radius, double Wear, double& Side)
+	inline double CliffProfile(double Distance, double Crest, double Toe, double Foot, double Fill, double& Side)
 	{
-		const double Crest = Radius - FMath::Min(Radius * 0.42, 0.012 + 0.055 * Wear);
-		const double Foot = Radius + 0.115 + 0.45 * Radius;
-		const double Toe = Radius + 0.047 + 0.008 * Wear;
-		const double Fill = 0.39 + 0.10 * Wear;
 		if (Distance <= Crest) { Side = 0.; return 1.; }
 		if (Distance >= Foot) { Side = 0.; return 0.; }
 		if (Distance >= Toe)
@@ -47,6 +81,15 @@ namespace SlonkSurface
 		// Cubic Hermite interpolation with the quadratic apron's derivative at the toe.
 		const double Tangent = -2. * Fill * (Toe - Crest) / (Foot - Toe);
 		return 1. - (1. - Fill) * T * T * (3. - 2. * T) + Tangent * T * T * (T - 1.);
+	}
+
+	inline double MesaFlank(double Distance, double Radius, double Wear, double& Side)
+	{
+		const double Crest = Radius - FMath::Min(Radius * 0.42, 0.012 + 0.055 * Wear);
+		const double Foot = Radius + 0.115 + 0.45 * Radius;
+		const double Toe = Radius + 0.047 + 0.008 * Wear;
+		const double Fill = 0.39 + 0.10 * Wear;
+		return CliffProfile(Distance, Crest, Toe, Foot, Fill, Side);
 	}
 
 	// Negative values share the ground material's Layer channel with non-negative stratum indices.

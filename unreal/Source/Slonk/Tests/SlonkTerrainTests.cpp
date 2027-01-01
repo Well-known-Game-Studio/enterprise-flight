@@ -719,6 +719,39 @@ bool FSlonkTerrainRocksCliffTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainJointTest, "Slonk.Terrain.RocksJoints", SLONK_TEST_FLAGS)
+bool FSlonkTerrainJointTest::RunTest(const FString& Parameters)
+{
+	// Compare opposite sides of a joint at the same original radius.
+	double Most = 0., Mean = 0.;
+	int32 Invalid = 0;
+	for (int32 I = 0; I < 256; ++I)
+	{
+		const FVector D = Fibonacci(I, 256);
+		const double A = SlonkSurface::MesaRetreat(D * 0.22, 0.22, 0.75);
+		const double B = SlonkSurface::MesaRetreat(-D * 0.22, 0.22, 0.75);
+		Invalid += !FMath::IsFinite(A) || A < 0. || A != SlonkSurface::MesaRetreat(D * 0.22, 0.22, 0.75);
+		Most = FMath::Max(Most, FMath::Abs(A - B));
+		Mean += FMath::Abs(A - B) / 256.;
+	}
+	TestTrue(TEXT("Cuts vary between the sheltered and exposed sides"), Most > 0.05 && Mean > 0.012);
+	TestEqual(TEXT("Retreat is deterministic and never grows the footprint"), Invalid, 0);
+	TestEqual(TEXT("No cut on a vanished outcrop"), SlonkSurface::MesaRetreat(FVector::ZeroVector, 0., 1.), 0.);
+
+	FVector P[9];
+	for (int32 J = -1; J <= 1; ++J)
+	{
+		for (int32 I = -1; I <= 1; ++I) { P[4 + J * 3 + I] = FVector(I, J, 4 * I + 3 * J); }
+	}
+	const FVector Expected = FVector(-4., -3., 1.).GetSafeNormal();
+	auto Normal = [&](double W) { return SlonkSurface::CliffNormal(P + 4, 3, FVector::ZAxisVector, W); };
+	TestTrue(TEXT("Filtered normals reproduce a tilted face"), Normal(1.).Equals(Expected));
+	// Put a one-cell alternating error in the perpendicular direction.
+	for (FVector& V : P) { V.Z += V.X * (V.Y == 0. ? 2. : -2.); }
+	TestTrue(TEXT("Reject grid-aligned striping without flattening the face"), Normal(1.).Equals(Expected) && !Normal(0.).Equals(Expected));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainMesaTest, "Slonk.Terrain.RocksMesa", SLONK_TEST_FLAGS)
 bool FSlonkTerrainMesaTest::RunTest(const FString& Parameters)
 {
@@ -749,6 +782,21 @@ bool FSlonkTerrainMesaTest::RunTest(const FString& Parameters)
 				const double Right = (Read(D + Delta) - H) / Delta;
 				SlopeJump = FMath::Max(SlopeJump, FMath::Abs(Right - Left));
 			}
+		}
+	}
+	// The continuous rim can recede past the original edge into the plateau.
+	for (double Crest : { -0.365, -0.055 })
+	{
+		for (double Toe : { 0.21, 0.33 })
+		{
+			double Last = 1., Flank = 0.;
+			for (int32 I = -400; I <= 1000; ++I)
+			{
+				const double H = SlonkSurface::CliffProfile(I / 1000., Crest, Toe, 1., 0.39, Flank);
+				Invalid += !FMath::IsFinite(H) || H > Last || H < 0. || Flank < 0. || Flank > 1.;
+				Last = H;
+			}
+			Invalid += Last != 0.;
 		}
 	}
 	TestEqual(TEXT("Mesa walls descend continuously from the cap to the existing apron footprint"), Invalid, 0);

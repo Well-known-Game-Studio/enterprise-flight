@@ -864,11 +864,22 @@ namespace
 			const double Worn = ((H3 >> 4) & 255) / 255.0;
 			if (Layered > 0.)
 			{
-				// The exposed side of a joint weathers back first. Use the same
-				// planet-space distortion as the outline on both sides of a chunk.
+				// Use the cell's axes, never the camera or the chunk frame. A cut
+				// follows the same seam from the plateau to a neighbouring tile.
+				const FVector Cross = FVector::CrossProduct(Axis, FMath::Abs(Axis.Z) > 0.85 ?
+					FVector::YAxisVector : FVector::ZAxisVector).GetSafeNormal();
+				const FVector Local(Along, FVector::DotProduct(Dv, Cross),
+					FVector::DotProduct(Dv, FVector::CrossProduct(Axis, Cross)));
 				const double Wear = SmoothStep(-0.12, 1.12, 0.75 * Worn + 0.25 * (1. - Tough) - 4. * Wig);
+				const double Cut = SlonkSurface::MesaRetreat(Local, Rad, Wear);
+				const double Limit = 0.55 * (CliffW + Apron);
+				const double Loss = Cut / (1. + Cut / Limit);
+				// Wider shoulders in weak rock. Fade the cut towards the foot so
+				// debris fills the cleft instead of engraving it into the plain.
+				const double Exposed = 1. - SmoothStep(Rad, Rad + CliffW + Apron, D);
 				double WornSide;
-				const double WornHeight = SlonkSurface::MesaFlank(D, Rad, Wear, WornSide);
+				const double Wall = SlonkSurface::MesaFlank(D + Exposed * Loss, Rad, Wear, WornSide);
+				const double WornHeight = Wall * (1. - (0.10 + 0.22 * Wear) * (1. - SmoothStep(0.05, 0.20, Rad)));
 				Hgt = FMath::Lerp(Hgt, WornHeight, Layered);
 				Side = FMath::Lerp(Side, WornSide, Layered);
 			}
@@ -1219,7 +1230,7 @@ namespace SlonkTerrain
 			// scarp's width (each noise kept under 1.2), the notches by 0.15 of a retreat: well inside the plateau the
 			// cap is whole and well out in the foreland nothing is left, and neither needs the noises at all.
 			const double Beyond0 = (TableLo + 0.07 - TableField) / FMath::Max(TablePerCm, 1e-15);
-			if (Beyond0 < -(1.35 * RetreatCm + 0.6 * ScarpCm)) { Cap = 1.0; }
+			if (Beyond0 < -(1.35 * RetreatCm + 1.0 * ScarpCm)) { Cap = 1.0; }
 			else if (Beyond0 > 2.2 * RetreatCm + 1.6 * ScarpCm) { Cap = 0.0; }
 			else
 			{
@@ -1236,13 +1247,32 @@ namespace SlonkTerrain
 				const double NotchCm = RetreatCm * 0.15 * FMath::Pow(FMath::Max(1.0 - FMath::Abs(Gully) * 2.0, 0.0), 3.0);
 				// How far out from the rim, cm (negative on the plateau).
 				const double Beyond = Beyond0 + EdgeWigCm + NotchCm;
-				if (Beyond > 0.0)
+				const FLedgeTune& Tune = GLedgeTuneHere ? *GLedgeTuneHere : GLedgeTune;
+				const FLinearColor Region = SlonkSurface::Regime(P);
+				const double Layered = FMath::Clamp(Tune.Amount * Tune.Formations, 0., 1.) * SmoothStep(0.2, 0.65, P.Strata)
+					* (1. - Region.R) * (1. - Region.G) * (1. - Region.B);
+				const double Rim = Beyond / ScarpCm;
+				if (Beyond > 0. || (Layered > 0. && Rim > -0.38))
 				{
-					Cap = ScarpProfile(Beyond / ScarpCm, CapSide);
-					const FLedgeTune& Tune = GLedgeTuneHere ? *GLedgeTuneHere : GLedgeTune;
-					const FLinearColor Region = SlonkSurface::Regime(P);
-					const double Layered = FMath::Clamp(Tune.Amount * Tune.Formations, 0., 1.) * SmoothStep(0.2, 0.65, P.Strata)
-						* (1. - Region.R) * (1. - Region.G) * (1. - Region.B);
+					Cap = ScarpProfile(Rim, CapSide);
+					// A narrow spur can be part of the continuous rim. Widen the
+					// upper slope here too, before taking the union with the islands.
+					// Closely spaced joints retreat farther into the cap than intact
+					// beds. The loose apron still terminates at the old foot.
+					if (Layered > 0. && Rim < 1.)
+					{
+						const FVector BedPos = Dir * (R / ScarpCm) + P.Seed * 2.82;
+						const double Strength = SmoothStep(-0.36, 0.32, Fbm(BedPos * 1.8, 3));
+						const double Joint = Fbm(BedPos * 4.7 + FVector(11., 23., 7.), 2);
+						const double Cleft = (1. - SmoothStep(0.012, 0.19, FMath::Abs(Joint))) * (1. - 0.63 * Strength);
+						const double Crest = -0.055 - 0.16 * (1. - Strength) - 0.15 * Cleft;
+						const double Toe = 0.21 + 0.12 * (1. - Strength);
+						const double Fill = 0.28 + 0.11 * Strength;
+						double ApronSide;
+						const double WornCap = SlonkSurface::CliffProfile(Rim, Crest, Toe, 1., Fill, ApronSide);
+						Cap = FMath::Lerp(Cap, WornCap, Layered);
+						CapSide = FMath::Lerp(CapSide, ApronSide, Layered);
+					}
 					const double Retreat = (Beyond - ScarpCm) / RetreatCm;
 					if (Retreat < 1.0)
 					{
@@ -1284,14 +1314,15 @@ namespace SlonkTerrain
 						const double Parting = SmoothStep(-0.18, 0.34, Bedding - Split + 0.4 * Joints);
 						const double Upper = FMath::Lerp(SmoothStep(0.49, 0.98, Level),
 							0.57 * SmoothStep(0.47, SplitAt, Level) + 0.43 * SmoothStep(SplitAt + 0.075, 0.99, Level), Parting);
-						const double Profile = 0.12 * SmoothStep(0.015, 0.16, Level)
-							+ 0.18 * SmoothStep(0.17, 0.34, Level)
-							+ 0.15 * SmoothStep(0.32, 0.49, Level) + 0.55 * Upper;
+						const double Lower = 0.12 * SmoothStep(0.015, 0.16, Level)
+							+ 0.18 * SmoothStep(0.17, 0.34, Level) + 0.15 * SmoothStep(0.32, 0.49, Level);
+						const double Profile = FMath::Lerp(Lower, 0.45 * SmoothStep(0., 0.49, Level), Parting)
+							+ 0.55 * Upper;
 						const double Exposure = SmoothStep(-0.34, 0.29, Bedding + 0.8 * Split);
 						Cap = FMath::Lerp(Cap, Profile, Layered * (0.32 + 0.43 * Exposure) * (1. - 0.65 * Alcove));
 					}
 					// The islands' tops are the bare caprock.
-					CapTop = SmoothStep(0.9, 1.0, Cap);
+					CapTop = SmoothStep(0.9, 1.0, Cap) * (Rim < 0. ? SmoothStep(-0.38, 0., Rim) * Layered : 1.);
 					// The soft beds bared under the cap near the scarp: badlands, where it is dry enough (the biome below).
 					// Both weighed by the tableland, as the wall is, so they fade with it instead of ending at its contour.
 					const double Province = SmoothStep(0.05, 0.3, Tableland);
@@ -1445,7 +1476,10 @@ namespace SlonkTerrain
 					double Side = 0.0;
 					// Faded in at the wall's foot (cut off there, a temple ended in a step down the lower wall) and over
 					// the octave of detail it appears at.
-					const double Temple = Outlier(Dir * (R / MesaCellCm) + P.Seed * 3.9, FMath::Max(Retreat, 0.0), 0.9, 0.5, 0.0, Side)
+					const double Erosion = FMath::Clamp(Beds, 0., 1.);
+					const double TempleOffset = Erosion * 0.085 * FbmN(Dir * (R / (0.3 * MesaCellCm)) + P.Seed * 2.4,
+						OctavesFor(0.3 * MesaCellCm, MinWavelengthCm, 3), 2., 0.5);
+					const double Temple = Outlier(Dir * (R / MesaCellCm) + P.Seed * 3.9, FMath::Max(Retreat, 0.0), 0.9, 0.5, TempleOffset, Side, Erosion)
 						* SmoothStep(-0.25, 0.0, Retreat) * SmoothStep(0.5 * MesaCellCm, 0.25 * MesaCellCm, MinWavelengthCm);
 					const double Raised = 1.0 - 0.8 * Temple;
 					// The bed on a temple's flank is the one the canyon's wall shows at that height.

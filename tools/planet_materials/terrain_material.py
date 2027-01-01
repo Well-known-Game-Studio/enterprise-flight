@@ -580,6 +580,10 @@ float rockEdge = rocky * (1.0 - rocky);
 rocky = saturate(rocky + rockEdge * strataRock * (1.1 * weathered + 1.35 * fb0 - 0.30 * lie));
 rocky *= 1.0 - 0.36 * slopeDust;
 float onwall = smoothstep(0.02, 0.79, wall) * (1.0 - sediment);
+// Sedimentary cliffs only. Keep snow, wet sediment and other crusts on
+// their own material responses. Use the same mask at each detail level.
+float sandstone = strataRock * max(onwall, smoothstep(0.19, 0.56, slope) * rocky)
+    * (1.0 - sediment) * (1.0 - smoothstep(0.18, 0.66, ice));
 float crackShade = 0.0;
 {
     // Sample neighbouring beds across each contact. Always meet at a
@@ -607,10 +611,20 @@ float crackShade = 0.0;
                      linesR.y * smoothstep(0.16, 0.75, 0.45 + weathered - fb0));
     crackShade = onwall * strataRock * face * (1.0 - smoothstep(7.0e4, 3.0e5, dist))
         * saturate(0.73 * cutR + 0.54 * fissure + 0.36 * bedding);
+    // Iron stains follow discontinuous, dipping beds. Vary their vertical
+    // separation in metres using height, independent of the texture tiles.
+    float seamHeight = hN * ReliefCm / 1420.0;
+    float seamPhase = seamHeight + 0.41 * sin(1.34 * seamHeight + 2.9 * cn)
+        + 0.53 * dipWave + 1.75 * fb0 + 0.52 * weathered;
+    float seamWidth = fwidth(seamPhase);
+    float seamBand = smoothstep(0.12, 0.63, 0.5 + 0.5 * sin(6.2831853 * seamPhase));
+    float stain = (seamBand - 0.5) * (1.0 - smoothstep(0.07, 0.37, seamWidth))
+        * smoothstep(0.18, 0.69, 0.49 + weathered + 0.62 * fb0);
     bed *= 0.91 + 0.21 * bedTone + 0.27 * weathered + 0.15 * fb0;
+    bed *= 1.0 + sandstone * stain * float3(0.065, 0.17, 0.21);
     float3 scree = lerp(bed, debris, 0.58);
     float3 wallc = lerp(scree, bed, smoothstep(0.06, 0.41, slope + ragged));
-    rockc = lerp(rockc, wallc, onwall) * (1.0 - 0.39 * crackShade);
+    rockc = lerp(rockc, wallc, onwall) * (1.0 - 0.23 * crackShade);
     rocky = max(rocky, onwall * (0.65 - 0.37 * slopeDust));
     rockc = lerp(rockc, soil, 0.35 * slopeDust * rocky);
 }
@@ -844,7 +858,7 @@ float reedD = min(saturate(UV7.x) * TreeLife, 0.9) * (1.0 - water);
     land = lerp(land, sandC, beach);
 }
 land *= 0.8 * (0.94 + 0.12 * (fb0 + 0.5));
-land *= 1.0 - saturate(rocky - sediment) * 0.45 * smoothstep(0.72, 1.0, crack);
+land *= 1.0 - saturate(rocky - sediment) * (0.45 - 0.33 * sandstone) * smoothstep(0.72, 1.0, crack);
 // Gentle snow fans against lee slopes and scoured, sharper edges on
 // exposed ribs. Most variation belongs to the 100 m to kilometre bands.
 // Thin the fine noise with distance and filter the margin on screen.
@@ -1283,6 +1297,10 @@ float nearFade = (1.0 - 0.5 * smoothstep(10000.0, 60000.0, dist)) * (1.0 - smoot
 // powder buries the rock, fade to the filtered procedural material.
 // Avoid running the triplanar texture projections past that point.
 float footprintSq = max(dot(dpx, dpx), dot(dpy, dpy));
+// Deflect the baked laminae by a few centimetres. Include the warp in the
+// mip footprint and take derivatives before any divergent texture branches.
+float3 driftR = U * (sandstone * (82.0 * fb0 + 21.0 * weathered + 17.0 * dipWave));
+float3 driftX = ddx(driftR), driftY = ddy(driftR);
 // Once the five-metre texture repeats span only a few pixels,
 // continue with the coarser procedural color and slope normal.
 nearFade *= (1.0 - smoothstep(22500.0, 122500.0, footprintSq))
@@ -1301,7 +1319,34 @@ nearFade = 0.0;
     float wG = max(1.0 - wC - wT - wS, 0.0);
     float3 mAcc = 0, nAcc = 0, oAcc = 0; float wAcc = 0;
 #define SLONK_LAYER(W, SET, MEAN, SALT) [branch] if (W > 0.1) { float3 m_, n_, o_; SlonkLayer(SET##BC, SET##BCSampler, SET##NR, SET##NRSampler, MEAN, p, dpx, dpy, U, Nn, NoisePeriodCm, nearFade, SALT, m_, n_, o_); float w_ = W * smoothstep(0.10, 0.24, W) * pow(0.25 + o_.b, 4.0); mAcc += w_ * m_; nAcc += w_ * n_; oAcc += w_ * o_; wAcc += w_; }
-    SLONK_LAYER(wC, Cliff, float3(0.571, 0.528, 0.485), 1u)
+    [branch] if (wC > 0.1)
+    {
+        float3 cliffBC, cliffN, cliffOrm;
+        SlonkLayer(CliffBC, CliffBCSampler, CliffNR, CliffNRSampler, float3(0.571, 0.528, 0.485),
+            p + driftR, dpx + driftX, dpy + driftY, U, Nn, NoisePeriodCm, nearFade, 1u, cliffBC, cliffN, cliffOrm);
+        // Keep the joint network in patches of resistant stone. Break up
+        // continuous dark seams with a finer, independent grain elsewhere.
+        float friable = smoothstep(0.14, 0.83, 0.54 + 1.1 * fb0 - weathered + 0.18 * dipWave);
+        float dust = sandstone * friable * (1.0 - smoothstep(3200.0, 14000.0, dist))
+            * (1.0 - smoothstep(225.0, 3600.0, footprintSq));
+        cliffBC = lerp(cliffBC, 1.0, sandstone * (0.35 + 0.36 * friable));
+        cliffOrm.r = lerp(cliffOrm.r, 1.0, 0.57 * sandstone);
+        // The projected normal carries part of the projection axis. Keep
+        // only its tangent component so it can't turn the rock away from the sun.
+        float3 detailN = cliffN - Nn * dot(Nn, cliffN);
+        cliffN = lerp(cliffN, detailN * (0.39 - 0.25 * friable), sandstone);
+        [branch] if (dust > 0.001)
+        {
+            float3 dustBC, dustN, dustOrm;
+            SlonkLayer(TalusBC, TalusBCSampler, TalusNR, TalusNRSampler, float3(0.462, 0.409, 0.363),
+                p * 5.0, dpx * 5.0, dpy * 5.0, U, Nn, NoisePeriodCm, nearFade, 43u, dustBC, dustN, dustOrm);
+            cliffBC *= lerp(1.0, clamp(dustBC, 0.58, 1.36), 0.48 * dust);
+            cliffN += (dustN - Nn * dot(Nn, dustN)) * (0.18 * dust);
+            cliffOrm.g = lerp(cliffOrm.g, dustOrm.g, 0.5 * dust);
+        }
+        float mixC = wC * smoothstep(0.10, 0.24, wC) * pow(0.25 + cliffOrm.b, 4.0);
+        mAcc += mixC * cliffBC; nAcc += mixC * cliffN; oAcc += mixC * cliffOrm; wAcc += mixC;
+    }
     SLONK_LAYER(wT, Talus, float3(0.462, 0.409, 0.363), 2u)
     SLONK_LAYER(wG, Soil, float3(0.666, 0.564, 0.429), 3u)
     SLONK_LAYER(wS, Scrub, float3(0.318, 0.275, 0.171), 4u)
@@ -1483,7 +1528,7 @@ base = lerp(base, IceColor * lerp(lerp(0.82, 1.0, smoothstep(0.7, 1.0, ice)).xxx
 // Detail bump from the analytic gradient, scaled by a height that grows with rockiness, plus the texture normals.
 float bumpCm = (25.0 + 320.0 * rocky) * (1.0 - water) * (1.0 - snowy * 0.6) * (1.0 - geoGloss);
 bumpCm *= 1.0 + 0.46 * outcropMask * (1.0 - snowy) - 0.47 * alpineMask * snowy;
-bumpCm *= 1.0 + 0.37 * crackShade - 0.29 * slopeDust;
+bumpCm *= (1.0 + 0.37 * crackShade - 0.29 * slopeDust) * (1.0 - 0.56 * sandstone);
 float dh1 = dot(gfb, T1) * bumpCm;
 float dh2 = dot(gfb, T2) * bumpCm;
 // A geology's glassy faces (crystal, a pool, a plate of glass) carry none of the soil's or the rock's texture.
