@@ -5616,7 +5616,7 @@ bool AStarshipPawn::StepOutside()
 	if (Movement && !Movement->bLanded)
 	{
 		// The craft parks while the crew is outside.
-		BelayComeAbout(); LeaveHeight();
+		if (DockPilot) { DockPilot->Belay(); } BelayComeAbout(); LeaveHeight();
 		Movement->SetThrottle(0.0);
 		Movement->ClearOrbitHold();
 		Movement->ClearTerrainFollow();
@@ -5882,6 +5882,7 @@ bool AStarshipPawn::GoOutside(APersonPawn* Person)
 		FString Why;
 		if (!CanStepOutside(Why)) { ScreenMessage(FString::Printf(TEXT("Airlock: %s"), *Why), FColor::Orange); return; }
 		SetInteriorRoom(EShipRoom::Count); // the hatch trace must not meet a wall
+		if (DockPilot) { DockPilot->Belay(); }
 		if (HelmPlace.Kind != EHelmPlace::None && Movement) { Movement->SetThrottle(0.0); }
 		BelayComeAbout(); LeaveHeight(); // (nor she be off after somebody with one of us on the hull)
 		const FTransform Airlock = GetAirlockTransform();
@@ -6311,6 +6312,7 @@ bool AStarshipPawn::LaunchShuttle()
 		ScreenMessage(FString::Printf(TEXT("Shuttle launch: drop out of warp and slow below %.0f m/s first"), ShuttleLaunchMaxSpeed / 100.0), FColor::Orange);
 		return false;
 	}
+	if (DockPilot) { DockPilot->Belay(); }   // (nobody takes her anywhere while the captain is out)
 	if (Movement)
 	{
 		// The ship parks: the shuttle has to find the bay again.
@@ -6964,6 +6966,8 @@ void AStarshipPawn::AllStop()
 
 void AStarshipPawn::ToggleAutopilot()
 {
+	// (Waiting till she is out of the dock, it is called off by the same hand as any other. She is taken out all the same.)
+	if (AutopilotState == 0 && DockPilot && DockPilot->HasCourse()) { DockPilot->DropCourse(); return; }
 	if (AutopilotState != 0)
 	{
 		SetAutopilot(0, 0.0, 0.f);

@@ -31,7 +31,8 @@ given there, or say one (`ship say take us out` in the console does the same):
 
 - **"Take us out"**: the helm backs her out of the cradle on thrusters, comes about on the apron, waits for the doors and takes her
   through. She stops outside, clear of the lane, or takes up the course you had laid in. It takes about a minute and a half.
-- **"Let the ensign take her out"**: the same, with a junior helm officer at the conn. Nobody forgets their first time.
+- **"Let the ensign take her out"**: the same, with a junior helm officer at the conn. You can ask for one by name. Nobody forgets
+  their first time.
 - **"Take us out on one quarter impulse"**: against regulations inside the dock, and everybody aboard knows it. Whether the helm
   does it at once, asks whether you mean it, or refuses depends on who has the helm and on what they think of you; how near she
   goes to the door depends on how good they are. [Trust](crew-and-missions.md#impulse-inside-spacedock) has the details.
@@ -39,7 +40,7 @@ given there, or say one (`ship say take us out` in the console does the same):
   stops her where she is.
 
 **"Take us in"**, near a Spacedock or with one as the target, brings her to an entrance, waits for a free lane and the doors,
-and moors her in a berth. "Dock at Starbase 11" does the same for the one you name; from far off
+and moors her in a berth. She can be told so on her way out as well. "Dock at Starbase 11" does the same for the one you name; from far off
 the autopilot takes her there first.
 
 Start the game with `-SlonkStart=open` to begin in open space instead.

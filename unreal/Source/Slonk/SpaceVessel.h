@@ -678,9 +678,13 @@ public:
 	/** She is leaving: her doors are opened, which are shut behind a ship that is moored. */
 	void LetOut(const class AStarshipPawn& Ship);
 	/** How far an entrance's doors are open, 0 to 1. */
+	/** She was on her way out, and comes back to the berth that she has: once in every frame of it, for what has left a berth is taken to be leaving. */
+	void TurnBack(const AStarshipPawn& Ship);
 	double DoorsOf(int32 Port) const { return Port >= 0 && Port < SlonkDock::Ports ? Gates[Port].Aperture : 0.0; }
 	/** The bay's own vessel is coming about before its doors, or about to. Nobody should be in her way then. */
 	bool ServiceComesAbout(int32 Bay) const;
+	/** The vessel that waits on that bay, where it is now. */
+	const USceneComponent* ServiceVessel(int32 Bay) const;
 
 protected:
 	virtual void BuildMeshes(UDynamicMesh* HullMesh, UDynamicMesh* GlowMesh, FRandomStream& Rng) override;

@@ -1078,7 +1078,10 @@ void AStarshipPlayerController::OnAutopilot()
 {
 	if (AStarshipPawn* Ship = GetStarship())
 	{
-		Ship->ToggleAutopilot();
+		const UDockPilotComponent* Pilot = Ship->DockPilot; const bool bHad = Pilot && Pilot->HasCourse(); Ship->ToggleAutopilot();
+		// (From a dock she is taken out first, and that is said; and so is that there is no course after all.)
+		const AStarshipHUD* H = Cast<AStarshipHUD>(GetHUD());
+		if (Pilot && bHad != Pilot->HasCourse()) { Ship->HelmSays(bHad ? FString(TEXT("Course belayed, Captain. I'll stop her outside the doors.")) : Pilot->SayCourse(H && H->NavTarget.IsValid() ? SlonkOrders::Named(*Ship, H->NavTarget.Get()) : FString(TEXT("open space")))); }
 	}
 }
 

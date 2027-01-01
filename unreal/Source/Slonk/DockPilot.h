@@ -47,11 +47,11 @@ public:
 	static ASpaceStation* NearestDock(const AStarshipPawn& Ship, double MostCm = TNumericLimits<double>::Max());
 
 	// ---- What can be ordered, what there is against it, and what the helm says.
-	FString WhyNotIn(const AActor* Station) const;
+	FString WhyNotIn(const AActor* Station, bool bSaid = true) const;
 	bool TakeIn(ASpaceStation& Station, FString& Reply);
 	FString WhyNotOut() const;
 	/** (bJunior: by the least practised of the helm's officers, who is given her for the occasion.) */
-	bool TakeOut(FString& Reply, bool bJunior = false);
+	bool TakeOut(FString& Reply, bool bJunior = false, int32 Who = INDEX_NONE);
 	FString WhyNotClear() const;
 	/** The moorings only: where she goes then is the captain's own affair. */
 	void ClearMoorings(FString& Reply);
@@ -59,13 +59,21 @@ public:
 	bool IsInside() const;
 	/** ...and behind the doors, or being taken out through them. */
 	bool IsWithinDoors() const;
+	FString WhyNotImpulse() const;
 	bool AskImpulse(double Share, FString& Reply);
+	/** The one that is meant when no dock is named: the one that is steered for, or one within 250,000 km. */
+	ASpaceStation* DockFor(const AActor* Of) const;
 	/** The officer has asked about it, and has not been answered. */
 	bool IsAsked() const { return Query > 0.0; }
 	void Insist(FString& Reply);
 	void Relent(FString& Reply);
-	/** Who would take her out if the junior is to. */
+	/** Who would take her out if the junior is to; and whether somebody can (by their number in the roster, or that one). */
 	const FCrewMember* Junior() const;
+	FString WhyNotJunior(int32 Who = INDEX_NONE) const;
+	/** As it stands in a list, and as it may be said: "Let Ensign Sela take her out". */
+	static FString SayJunior(const FCrewMember& M);
+	/** Who has the helm: the officer of the watch, or the junior who was given her. */
+	const FCrewMember* Helmsman() const;
 
 	// ---- The run.
 	ERun GetRun() const { return Run; }
@@ -81,11 +89,16 @@ public:
 	/** A course that is laid in and engaged in the harbour waits till she is out of it: whether it does. */
 	bool HoldsCourse(int32 Mode, double StandoffKm, float Seconds);
 	bool HasCourse() const { return ThenMode != 0; }
+	void DropCourse() { ThenMode = 0; ThenWarp = 0.f; }
+	/** What the helm says to a course that is given in there. */
+	FString SayCourse(const FString& Name) const;
 	void CourseAt(float Warp) { ThenWarp = Warp; }
 	/** What the helm is about, in a few words, for the displays ("" when nothing). */
 	FString Doing() const;
 	/** How it is to come off, whoever has the helm (tests, and the console). */
 	TOptional<float> MarginForTest;
+	/** How it came off, once that is settled. */
+	float GetMargin() const { return Margin; }
 	int32 GetPort() const { return Port; }
 	int32 GetSide() const { return Side; }
 	/** For one frame, after the rest of the helm has had its say. */
@@ -94,8 +107,6 @@ public:
 private:
 	AStarshipPawn* Ship() const;
 	UCrewRosterSubsystem* Roster() const;
-	/** Who has the helm: the officer of the watch, or the junior who was given her. */
-	const FCrewMember* Helmsman() const;
 	void Says(const FString& Text) const;
 	void Control(const FString& Text, const FLinearColor& Color = FLinearColor(0.75f, 0.9f, 1.f)) const;
 	/** Her place in an entrance's frame, in diameters, and back. */
@@ -117,6 +128,9 @@ private:
 	void Let();
 	void Done();
 	void GoOut(double Share);
+	/** Clear of the lane: on by the course that was given, if there is one still, and round the station if it lies in the way. */
+	bool Leaves();
+	bool InTheWay(FVector& Round) const;
 	FString SayOdds(const FCrewMember& M, double Share) const;
 
 	TWeakObjectPtr<ASpaceStation> Dock;
@@ -132,6 +146,20 @@ private:
 	double Set = 0.0;
 	/** The share of impulse that she goes out on (0: thrusters), and the one that was asked about. */
 	double Dash = 0.0, Asked = 0.0, Query = 0.0;
+	/** Impulse that was ordered where it is too late for it, or too early: taken when she is clear of the doors. */
+	double Later = 0.0;
+	/** Who was asked about it. */
+	int32 AskedOf = INDEX_NONE;
+	/** How it comes off, for the same officer and the same order: that is settled once, till she has left. */
+	int32 RolledBy = INDEX_NONE; double RolledAt = 0.0; float RolledMargin = 0.f;
+	/** In the doorway with her nose the wrong way: out of it first, and round. Clear, and on her way round the station. The autopilot is set by ourselves. */
+	bool bTurnsRound = false, bAround = false, bOurs = false;
+	/** Where she lay from the middle of the station in the last frame: who is carried off by the console or the Home key is not flown on from there. */
+	TOptional<FVector> WasAt;
+	/** How near the leg of the autopilot that brings her here ends. */
+	double Stand = 0.0;
+	/** What the course was for. */
+	TWeakObjectPtr<AActor> ThenFor;
 	bool bInsisted = false, bRolled = false;
 	float Margin = 0.f;
 	double Off = 0.0, Line = 0.0, Away = 0.0;

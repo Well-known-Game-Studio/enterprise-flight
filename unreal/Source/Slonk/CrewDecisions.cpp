@@ -247,15 +247,17 @@ namespace
 void UCrewRosterSubsystem::NoteHeeded(int32 Id)
 {
 	FCrewMember* M = FindMutable(Id); if (!M) { return; }
-	const double Now = GetCaptainHours(); if (M->Captain.LastListen >= 0. && Now - M->Captain.LastListen < .25) { return; }
-	M->Captain.LastListen = Now; M->Trust = FMath::Min(M->Trust + .02f, 1.f); Record(*M, ECrewEventKind::Moment, TEXT("Spoke up about impulse inside Spacedock, and the captain listened.")); UpdateMood(*M); Dirty(); RequestSave();
+	// (Once in a day, as with all that is thought better of a captain for about those doors.)
+	const double Now = GetCaptainHours(); if (M->Reaction.LastDoorsCredit >= 0. && Now - M->Reaction.LastDoorsCredit < 20.) { return; }
+	M->Reaction.LastDoorsCredit = Now; M->Trust = FMath::Min(M->Trust + .02f, 1.f); Record(*M, ECrewEventKind::Moment, TEXT("Spoke up about impulse inside Spacedock, and the captain listened.")); UpdateMood(*M); Dirty(); RequestSave();
 }
 
 void UCrewRosterSubsystem::NoteTookHerOut(int32 Id, bool bClean)
 {
 	FCrewMember* M = FindMutable(Id); if (!M) { return; }
 	const bool bFirst = !M->Memories.ContainsByPredicate([](const FCrewMemory& Its) { return Its.Command == TEXT("TookHerOut"); });
-	// (The first time is the one that is written home about.)
+	// (The first time is the one that is written home about. After that it is once in a day.)
+	const double Now = GetCaptainHours(); if (!bFirst && M->Reaction.LastDoorsCredit >= 0. && Now - M->Reaction.LastDoorsCredit < 20.) { return; } M->Reaction.LastDoorsCredit = Now;
 	M->Trust = FMath::Min(M->Trust + (bFirst ? .08f : .015f), 1.f); if (!bClean) { M->Stress = FMath::Min(M->Stress + .04f, 1.f); }
 	if (bFirst) { Grow(*M, ECrewSkill::Helm, 60.f); Record(*M, ECrewEventKind::Moment, bClean ? TEXT("Took the Enterprise out of Spacedock for the first time.") : TEXT("Took the Enterprise out of Spacedock for the first time, with a wobble at the doors."), true); }
 	Remember(*M, TEXT("Took the Enterprise out of Spacedock"), bFirst ? .25f : .06f, bFirst, FName(TEXT("TookHerOut"))); UpdateMood(*M); Dirty(); RequestSave();

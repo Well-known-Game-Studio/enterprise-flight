@@ -4146,6 +4146,13 @@ void ASpaceStation::LetOut(const AStarshipPawn& Ship)
 	for (auto& Entry : Traffic) { if (Entry.Pilot.Get()==&Ship) { Entry.WasMoored=Entry.Leaving=true; } }
 }
 
+void ASpaceStation::TurnBack(const AStarshipPawn& Ship)
+{
+	for (auto& Entry : Traffic) { if (Entry.Pilot.Get()==&Ship) { Entry.WasMoored=Entry.Leaving=false; } }
+}
+
+const USceneComponent* ASpaceStation::ServiceVessel(int32 Bay) const { return Visitors.IsValidIndex(3*Bay) ? Visitors[3*Bay].Get() : nullptr; }
+
 bool ASpaceStation::ServiceComesAbout(int32 Bay) const { return Bay>=0 && Bay<Visitors.Num()/3 && Traffic[Bay].Lane.ComesAbout(); }
 
 int32 ASpaceStation::DockingGuidance(const AActor* Ship,int32& Side,FVector& Target,bool& Alongside) const

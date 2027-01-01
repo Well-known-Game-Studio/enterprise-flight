@@ -791,6 +791,8 @@ public:
 	bool IsDebugSteering() const { return DebugSteerTime > 0.f || ComeAboutTime > 0.f || AutopilotState != 0 || bKeepsHeight || DockHasHelm(); }
 	/** She is being taken into a berth or out of one: the stick, the lifters and the thrusters are the helm's. */
 	bool DockHasHelm() const;
+	/** How near to what it makes for the autopilot's leg ends, cm from the middle of it. */
+	double GetAutopilotStandoff() const { return AutopilotStandoffCm; }
 
 	/** All stop, and the helm brings her head round to lie along Dir; the stick is given back when it does, or as soon as it
 	 *  is touched. */

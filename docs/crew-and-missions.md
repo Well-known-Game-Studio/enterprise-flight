@@ -60,12 +60,12 @@ hangs on three things.
 
 - **Will they?** An officer with courage who trusts you does it gladly. One who goes by the book asks whether you mean it. One who
   has no faith in you, or is badly shaken, refuses, and the order is not carried out. More impulse is more to ask.
-  Giving way to them is remembered as well: you listened.
+  Giving way to them is remembered as well: you listened. Calling the order off and giving it again does not change how it goes.
 - **Can they?** The run through the doors is one check of helm skill, harder at full impulse than at a quarter. A good
   helm officer goes out by the middle. A lesser one passes close to the door, or takes some paint off on it.
 - **What does everybody else think?** The department heads and the people on watch make up their own minds. The bold ones and those who
   trust you are proud of a clean run; those who go by the book think less of you even so. A near thing frightens most of them, and
-  a scrape costs you with nearly everybody. Friends of the helm officer take it personally. How the last run went counts
+  a scrape costs you with nearly everybody. Friends of the helm officer think better of a run that touched nothing. How the last run went counts
   the next time you ask. **Crew → Reactions** has each of them in their own words.
 
 Nobody is won over by the same thing twice in a day. A scrape counts every time.

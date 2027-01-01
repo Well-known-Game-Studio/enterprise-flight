@@ -248,12 +248,12 @@ namespace SlonkOrders
 				Add(TEXT("helm.stop"), TEXT("all|full|dead|complete stop; stop [her|ship|here|engines|all_engines|impulse|impulse_engines]; [come|bring|slow] [her|ship] to [full|all|dead|complete] stop; cut|kill|shut_down impulse|throttle|engines|all_engines|impulse_engines"));
 				// A dock, and what the helm has asked about it.
 				Add(TEXT("dock.insist"), TEXT("[you] heard order|orders|me; thats|that_is order; [yes] do it [anyway]"));
-				Add(TEXT("dock.relent"), TEXT("thrusters [only]; on|use thrusters [only]; very well thrusters"));
+				Add(TEXT("dock.relent"), TEXT("thrusters [only]; on|use thrusters [only]; very well thrusters; [slow|dead_slow] ahead [slow|dead_slow] on|with|by thrusters; ahead thrusters; thrusters ahead"));
 				Add(TEXT("dock.clear"), TEXT("clear|release|retract|drop|slip|cast_off|let_go [all] mooring|moorings|mooring_lines|docking_clamps; cast off"));
 				Add(TEXT("dock.junior"), TEXT("let|have junior [helm] officer|helmsman take [her|ship] out [of dock|spacedock|space_dock]; let|have ensign take [her|ship] out [of dock|spacedock|space_dock]; give junior [helm] officer|helmsman helm|conn"));
 				Add(TEXT("helm.impulse"), TEXT("take|bring [her|ship] out [of dock|spacedock|space_dock] on|at|with|under <share> impulse|speed|power [power|speed]; out on|at <share> impulse [power]"));
 				Add(TEXT("helm.impulse"), TEXT("take|bring [her|ship] out [of dock|spacedock|space_dock] on|at|with|under impulse [power|engines|speed]"), 0.25);
-				Add(TEXT("dock.out"), TEXT("take|bring|move [her|ship] out [of|from dock|spacedock|space_dock|station|harbor|harbour|here|berth] [on|with|under|by thrusters]; leave|depart|exit|clear [from] dock|spacedock|space_dock|station|harbor|harbour|berth; depart; undock [ship]; [slow|dead_slow] ahead [slow|dead_slow] on|with|by thrusters; ahead thrusters; thrusters ahead; request departure clearance; request clearance|permission to depart|leave"));
+				Add(TEXT("dock.out"), TEXT("take|bring|move [her|ship] out [of|from dock|spacedock|space_dock|station|harbor|harbour|here|berth] [on|with|under|by thrusters]; leave|depart|exit|clear [from] dock|spacedock|space_dock|station|harbor|harbour|berth; depart; undock [ship]; request departure clearance; request clearance|permission to depart|leave"));
 				Add(TEXT("dock.in"), TEXT("dock [ship] [at|with|in <thing>]; take|bring|put|fly [her|ship] in [on|with|by thrusters] [dock]; take|bring|put|fly [her|ship] into|in_to|inside dock|spacedock|space_dock|harbor|harbour|berth; go|head into|in_to|inside dock|spacedock|space_dock|harbor|harbour; enter dock|spacedock|space_dock|harbor|harbour; take [her|ship] in to|into|in_to <thing> dock; request docking clearance; request permission to dock|enter"));
 				Add(TEXT("helm.warpoff"), TEXT("drop|come|take|bring|get [her|ship] out of warp; drop|slow|go|come|return [her|ship] [down|out|back] to impulse [power|speed|drive|engines]; leave|exit|disengage|cut|kill|stop|end|shut_down warp [drive|engines|engine|speed]"));
 				Add(TEXT("helm.warp"), TEXT("[go|take|come|bring|jump|ahead|proceed|increase|set|reduce|slow|drop|accelerate|make|speed] [her|ship] [speed] [up|down|ahead] [to|at] warp [factor|speed] <n>"));
@@ -852,10 +852,31 @@ namespace SlonkOrders
 				return Id == TEXT("helm.keep") && Next < End && Among(W[k], TEXT("it|that|this")) && Among(W[Next], TEXT("right|left|behind|ahead|in|aft"));
 			}
 
+			/** "Let Ensign Sela take her out", "give Mr. Chekov the helm": by their name, whoever that is. (Of two who have it, the one that the helm
+			 *  would give her to, and then another of the helm's.) */
+			bool Lets(int32 i, int32 End, FOrder& Out)
+			{
+				i = Skip(i, End); if (!Us.DockPilot || !Us.DockPilot->IsInside() || i >= End || !Among(W[i], TEXT("let|have|give"))) { return false; }
+				const bool bGive = W[i] == TEXT("give"); int32 k = i + 1; while (k < End && !Among(W[k], bGive ? TEXT("helm|conn") : TEXT("take"))) { ++k; } if (k >= End || k > i + 7) { return false; }
+				int32 To = Skip(k + 1, End); if (!bGive) { if (To < End && Among(W[To], TEXT("her|ship"))) { To = Skip(To + 1, End); } if (To >= End || W[To] != TEXT("out")) { return false; } To = Skip(To + 1, End); if (To < End && W[To] == TEXT("of")) { To = Skip(To + 1, End); if (To >= End || !Among(W[To], TEXT("dock|spacedock|space_dock|here"))) { return false; } To = Skip(To + 1, End); } }
+				if (To < End) { return false; }
+				TArray<FString> Who; for (int32 a = i + 1; a < k; ++a) { if (!Among(W[a], Filler) && !(Who.Num() == 0 && (Among(W[a], Titles) || Among(W[a], TEXT("jg|cmdr|petty|officer|able|po"))))) { Who.Add(W[a]); } }
+				const UCrewRosterSubsystem* R = Us.Systems ? Us.Systems->GetRoster() : nullptr; if (Who.Num() == 0 || !R) { return false; }
+				const FCrewMember* const Young = Us.DockPilot->Junior(); const FCrewMember* const Now = Us.DockPilot->Helmsman(); const FCrewMember* M = nullptr; int32 Best = -1;
+				for (const FCrewMember& Its : R->GetRoster())
+				{
+					if (!Its.IsAboard() || Who.ContainsByPredicate([&](const FString& X) { return !SlonkPowers::IsSameName(Its.LastName, X) && !SlonkPowers::IsSameName(Its.FirstName, X); })) { continue; }
+					const int32 Is = (&Its == Young ? 4 : 0) + (Its.Department == ECrewDepartment::Helm ? 2 : 0) + (SlonkPowers::IsSameName(Its.LastName, Who.Last()) ? 1 : 0); if (Is > Best) { Best = Is; M = &Its; }
+				}
+				if (!M) { return false; }
+				Out = M == Now ? FOrder(TEXT("dock.out")) : FOrder(TEXT("dock.junior"), nullptr, M->Id + 1.0); return true;
+			}
+
 			bool One(int32 i, int32 End, FOrder& Out)
 			{
 				// (No order goes on past the end of a sentence.)
 				for (int32 k = i; k < End - 1; ++k) { if (Ends[k]) { return false; } }
+				if (Lets(i, End, Out)) { return true; }
 				bool bTold = false; if (Tell(i, End, Out, bTold)) { return true; } if (bTold) { return false; }
 				const bool bAtWarp = Us.WarpDrive && Us.WarpDrive->IsWarpEngaged();
 				TGuardValue<bool> Helms(bHelm, false), Follows(bFollows, false), Quiet(bQuiet, false); const int32 First = Skip(i, End);
@@ -891,8 +912,12 @@ namespace SlonkOrders
 					// (At warp "ahead half" may be this or that. With "impulse" in it it is to leave warp.)
 					// (A ship or a world has no dock to go into: that is a word misheard.)
 					if (Out.Is(TEXT("dock.in")) && Out.Of.IsValid() && !Cast<ASpaceStation>(Out.Of.Get())) { return false; }
+					// (A: a dock was spoken of. "Take us in" may be toward something else.)
+					if (Out.Is(TEXT("dock.in")) && !Out.Of.IsValid()) { const FString Its = Text(i, End); Out.A = Its.Contains(TEXT("dock")) || Its.Contains(TEXT("harbo")) || Its.Contains(TEXT("berth")) ? 1.0 : 0.0; }
 					// ("Do it" is an answer, and where nothing was asked it is talk.)
 					if (Out.Is(TEXT("dock.insist")) && Text(i, End).Contains(TEXT("do it")) && !(Us.DockPilot && Us.DockPilot->IsAsked())) { return false; }
+					// ("Slow ahead" and "ahead" are the careful ones, and in a dock that is on thrusters. For more than that it has to be said.)
+					if (Out.Is(TEXT("helm.impulse")) && Us.DockPilot && Us.DockPilot->IsWithinDoors() && !Text(i, End).Contains(TEXT("impulse")) && Out.A > 0.0 && (Out.A < 0.15 || !F.bA)) { Out = FOrder(TEXT("dock.relent")); return true; }
 					if (Out.Is(TEXT("helm.impulse")) && bAtWarp && !Text(i, End).Contains(TEXT("impulse"))) { return false; }
 					if (Out.Is(TEXT("helm.warp")) && Out.A < 0.0) { Out.A = Us.WarpDrive ? FMath::Min(Us.WarpDrive->TranswarpStart, Us.WarpDrive->MaxWarpFactor) : 9.0; }
 					return true;
@@ -983,8 +1008,8 @@ namespace SlonkOrders
 				auto Cried = [&](const FIntPoint& P) { return (P.X == From || Ends[P.X - 1]) && (P.Y == n || Ends[P.Y - 1]) && Among(Text(P.X, P.Y), Peoples) && !Text(P.X, P.Y).EndsWith(TEXT("captain")) && !Text(P.X, P.Y).EndsWith(TEXT("commander")); };
 				const FIntPoint First = Parts[0], Last = Parts.Last(); int32 i = First.X, End = n; bool bAll = true, bSoft = false; Cries.Reset(); bAlarm = false;
 				if (Parts.Num() > 1) { for (const FIntPoint& P : Parts) { if (Theirs(P)) { const FString Who = Text(P.X, P.Y); if (Cried(P)) { Cries.Add(P); } else if (Among(Who, Hordes) && (P == First || P == Last)) { Cries.Add(P); bAlarm = true; } else if (Soft(Who)) { bSoft = true; } else { bAll = false; } bTheirs = true; } } }
-				// ("You heard the order" is for ours.)
-				if (const int32 At = Skip(First.X, n - 1); !bTheirs && (W[At] != TEXT("you") || (At + 1 < n && W[At + 1] == TEXT("heard")))) { return false; }
+				// ("You heard the order" and no more is for ours.)
+				if (const int32 At = Skip(First.X, n - 1); !bTheirs) { FOrder It; if (W[At] != TEXT("you") || (At + 1 < n && W[At + 1] == TEXT("heard") && One(At, n, It) && It.Is(TEXT("dock.insist")))) { return false; } }
 				// Who is called first, or last. (Whoever is called in the middle of it: who can say what of it is for whom?)
 				if (bTheirs) { C = nullptr; if (Theirs(First)) { i = First.Y; } else if (Theirs(Last)) { End = Last.X; } else { i = n; } } else { C = Line; }
 				if (C && i < End && Told(*C, i, End, Out)) { bTheirs = true; return true; }
@@ -1089,7 +1114,10 @@ namespace SlonkOrders
 			}
 			bool Read(TArray<FOrder>& Out)
 			{
-				const bool bRead = ReadIt(Out); for (FOrder& O : Out) { if (IsTill(O) || O.Is(TEXT("helm.belay"))) { O.A = 0.0; } }
+				const bool bRead = ReadIt(Out);
+				// ("Raise the shields, that's an order": it is, and nothing more, unless there is something that it answers.)
+				if (Out.Num() > 1 && !(Us.DockPilot && Us.DockPilot->IsAsked())) { TArray<FOrder> Rest = Out; Rest.RemoveAll([](const FOrder& O) { return O.Is(TEXT("dock.insist")); }); if (Rest.Num() > 0) { Out = Rest; } }
+				for (FOrder& O : Out) { if (IsTill(O) || O.Is(TEXT("helm.belay"))) { O.A = 0.0; } }
 				// (The beams stay on what is aimed at now, and a torpedo on what was aimed at when it left. At two parts of her, it goes first.)
 				for (int32 i = 1; i < Out.Num(); ++i) { const FOrder &One = Out[i - 1], &Two = Out[i]; if (One.Is(TEXT("weapons.phasers")) && Two.Is(TEXT("weapons.torpedo")) && One.A > 0.0 && Two.A > 0.0 && (One.A != Two.A || One.B != Two.B) && One.Of == Two.Of) { Out.Swap(i - 1, i); } }
 				return bRead;
@@ -1296,6 +1324,7 @@ namespace SlonkOrders
 				const int32 Her = S.State(); S.Pass(Order, Her); Any(Order, Her, TEXT("you|you will|you must|you should")); for (const Heard::FWordsTo& X : Heard::ToStrangers()) { All(X.Ways, Her, Done); }
 				for (const FString& L : Around.Lines) { S.Say(Order, Done, Aloud(L)); }
 			}
+			for (const FString& L : Around.Hands) { S.Say(Order, Done, Aloud(L)); }
 			// Nothing at all; and what is said on any bridge and is no order, so that it is not taken for the nearest thing to it that is one.
 			S.Pass(First, Last);
 			for (const TCHAR* X : { TEXT("good morning"), TEXT("good evening"), TEXT("good night"), TEXT("good afternoon"), TEXT("hello"), TEXT("hi there"), TEXT("how are you"), TEXT("what is it"), TEXT("what is that"), TEXT("what was that"), TEXT("where are we"), TEXT("who is that"), TEXT("i see"), TEXT("i know"), TEXT("i don't know"), TEXT("let me see"), TEXT("wait a moment"), TEXT("one moment"), TEXT("you're welcome"), TEXT("excuse me"), TEXT("i'm sorry") }) { const int32 C = S.State(); S.Say(First, C, X, TEXT("~")); S.Pass(C, Last); Calls(C, Last); }
@@ -1316,6 +1345,8 @@ namespace SlonkOrders
 		Had.Reset();
 		if (Us.Systems) { for (const FOfficer& O : Us.Systems->GetOfficers()) { TArray<FString> Its; O.Name.ParseIntoArrayWS(Its); if (Its.Num() > 0) { Add(A.Crew, Its.Last()); } } }
 		const UGameInstance* GI = Us.GetGameInstance(); if (const UCrewRosterSubsystem* Crew = GI ? GI->GetSubsystem<UCrewRosterSubsystem>() : nullptr) { for (const FCrewMember& M : Crew->GetRoster()) { if (A.Crew.Num() < 60) { Add(A.Crew, M.LastName); } } }
+		// (As it stands in the dock's list, and with a rank or without one.)
+		if (const FCrewMember* M = Us.DockPilot && Us.DockPilot->IsInside() && !Us.DockPilot->IsBusy() ? Us.DockPilot->Junior() : nullptr) { const FString Name = M->LastName.IsEmpty() ? M->FirstName : M->LastName; A.Hands = { FString::Printf(TEXT("Let %s take her out"), *Name), FString::Printf(TEXT("Let %s %s take her out"), M->Rank >= ECrewRank::LieutenantJG ? TEXT("Lieutenant") : TEXT("Ensign"), *Name) }; }
 		if (UShipConductComponent* Line = SlonkCorner::Channel(Us)) { A.bChannel = true; for (int32 h = 0; h < (int32)SlonkMind::EHail::Count; ++h) { A.Lines.Add(SlonkMind::HailText((SlonkMind::EHail)h, Line->GetMind().GetMood())); } }
 		return A;
 	}

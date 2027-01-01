@@ -339,7 +339,6 @@ struct FDoorRun
 	/** The officer at the helm spoke against it, and was told again. */
 	bool bInsisted = false;
 	int32 Helm = -1;
-	FString Place;
 };
 
 /** A line the roster wants read on the bridge log, by the department that says it. */
