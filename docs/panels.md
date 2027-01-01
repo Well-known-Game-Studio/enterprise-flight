@@ -57,6 +57,8 @@ It is drawn like the ship's own screens; the settings have it in words only. Poi
 
 ### The consoles of the bridge
 
+![The bridge from the captain's chair and to starboard, and close up tactical at red alert, science with a ship just scanned, engineering, and the master situation display](media/bridge_consoles.jpg)
+
 The screens of the bridge show the same things as the corner display, and some that it has no room for. They are live: what a console says is what the ship has to say at that moment, and at red alert the stations are headed in red. Get out of the chair to read them close up. Under the picture of a station is who has it, and what they said last.
 
 | To starboard, from the front | Shows |
