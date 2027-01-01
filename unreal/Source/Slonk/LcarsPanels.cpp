@@ -998,6 +998,7 @@ void UTacticalPanel::BuildContent()
 			AStarshipPawn* S = GetShip(); const AActor* T = S && S->Weapons ? S->Weapons->LockedTarget.Get() : nullptr;
 			if (!T) { return FString(TEXT("Press a contact at the right to lock it.")); }
 			const ASpaceVessel* V = Cast<ASpaceVessel>(T); const ABorgCube* Borg = Cast<ABorgCube>(T);
+			if (!UContactWatchComponent::Has(S, T)) { return FString(TEXT("Out of sight.")); }
 			return KmText(UContactWatchComponent::RangeCm(S, T)) + (V && UContactWatchComponent::KnownOf(S, V) >= EContactKnown::Kind ? FString::Printf(TEXT("%s, hull %s%s"), V->MaxShields > 0.f ? *(V->bShieldsUp ? TEXT(", shields ") + Percent(V->Shields / V->MaxShields) : FString(TEXT(", shields down"))) : TEXT(""), *Percent(V->Health / FMath::Max(V->MaxHealth, 1.f)), V->HasYielded() ? TEXT(", surrendered") : TEXT("")) : FString()) + (Borg && Borg->IsHostile() ? TEXT(", an enemy") : TEXT(""));
 		}; D.Last = D.Fn();
 		D.Text = Lcars::MakeText(WidgetTree, D.Last, 15.f, Lcars::Ink, false, false); Put(Left, D.Text, 0.f, 4.f); Live.Add(MoveTemp(D));

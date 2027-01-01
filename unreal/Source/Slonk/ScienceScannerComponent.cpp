@@ -284,6 +284,16 @@ void UScienceScannerComponent::RenameSystem(const FString& Old, const FString& N
 	UE_LOG(LogTemp, Log, TEXT("Science: the scan in progress is now of %s"), *TargetLabel);
 }
 
+AActor* UScienceScannerComponent::JustOn(double Within) const
+{
+	return IsBusy() ? Target.Get() : GetWorld() && GetWorld()->GetTimeSeconds() - WasAt < Within ? Was.Get() : nullptr;
+}
+
+void UScienceScannerComponent::NoteOn(AActor* A)
+{
+	Was = A; WasAt = GetWorld() ? GetWorld()->GetTimeSeconds() : -1.0e9;
+}
+
 void UScienceScannerComponent::Finish(const FString& Why)
 {
 	if (AStarshipPawn* Ship = Cast<AStarshipPawn>(GetOwner()))
@@ -292,6 +302,7 @@ void UScienceScannerComponent::Finish(const FString& Why)
 	}
 	UE_LOG(LogTemp, Log, TEXT("Science: %s"), *Why);
 	State = EScanState::Idle;
+	NoteOn(Target.Get());
 	Target = nullptr;
 	Progress = 0.f;
 	Status.Reset();
@@ -417,6 +428,7 @@ void UScienceScannerComponent::Complete()
 	UE_LOG(LogTemp, Log, TEXT("Science: %s"), *FString::Join(Lines, TEXT(" | ")));
 
 	State = EScanState::Idle;
+	NoteOn(Target.Get());
 	Target = nullptr;
 	Progress = 0.f;
 	Status.Reset();

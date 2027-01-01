@@ -69,7 +69,7 @@ namespace SlonkCorner::PictureDetail
 			const SlonkWatch::FHeld* Held = Watch ? Watch->Find(On) : nullptr; const ASpaceVessel* V = Cast<ASpaceVessel>(On); const FSeen* S = Seen.FindByPredicate([On](const FSeen& Q) { return Q.A == On; }); N->Color = S && S->bFoe ? Alarm : Orange;
 			N->Name = Brief(First(UContactWatchComponent::Label(&Us, On))); const bool bHas = UContactWatchComponent::Has(&Us, On); Out.Put(FCornerCell(N->Name, bHas ? SlonkWatch::SayRange(FarFrom(Us, On)) : FString(), N->Color).Opens(On), X, 118.f, Wide, 17.f, ECornerLook::Bare, Big);
 			static const TCHAR* const Doing[5] = { TEXT(""), TEXT("lying quiet"), TEXT("coming for us"), TEXT("charging weapons"), TEXT("firing on us") }; const SlonkWatch::ELevel Level = Held ? Held->Level() : SlonkWatch::ELevel::None;
-			const bool bMadeOut = N->bMadeOut = UContactWatchComponent::KnownOf(&Us, On) >= EContactKnown::Kind; const FString What = !bMadeOut ? FString(TEXT("not made out yet")) : Held && !Held->Kind.IsEmpty() ? Held->Kind : V ? SlonkWatch::KindOf(*V) : Cast<ASpaceStation>(On) ? FString(TEXT("station")) : FString();
+			const bool bMadeOut = N->bMadeOut = UContactWatchComponent::KnownOf(&Us, On) >= EContactKnown::Kind; const FString What = !bHas ? FString() : !bMadeOut ? FString(TEXT("not made out yet")) : Held && !Held->Kind.IsEmpty() ? Held->Kind : V ? SlonkWatch::KindOf(*V) : Cast<ASpaceStation>(On) ? FString(TEXT("station")) : FString();
 			FString Does = V && V->HasYielded() ? FString(TEXT("has struck")) : FString(Doing[FMath::Clamp((int32)Level, 0, 4)]); if (!bHas) { Does = TEXT("out of sight"); } else if (Does.IsEmpty()) { Does = SlonkWatch::SayBearing(Us.GetActorTransform().InverseTransformPositionNoScale(On->GetActorLocation())); }
 			N->About = First(What + (What.IsEmpty() ? TEXT("") : TEXT(", ")) + Does);
 			// (What she has left is known when it is known what she is, as in the column at the left.)
@@ -312,9 +312,7 @@ namespace SlonkCorner::PictureDetail
 		const TSharedRef<FNow> N = MakeShared<FNow>(); N->Us = &Us; N->Cone = Scan->ConeDeg; const TArray<FThing> Things = ThingsAbout(Us); N->bBusy = Scan->IsBusy(); N->bHeld = Scan->GetState() == EScanState::Held; const bool bDown = Us.Movement && Us.Movement->bLanded;
 		// What the column is about: what is being scanned; what was last, for as long as it takes to read what was found; and then the ground that
 		// we stand on, or the likeliest of what is about.
-		// (The scanners forget what they were on as soon as they are done with it.)
-		TWeakObjectPtr<AActor>& Read = Out.Places ? Out.Places->Read : H_->LastRead; double& ReadAt = Out.Places ? Out.Places->ReadAt : H_->LastReadAt;
-		AActor* Of = N->bBusy ? Scan->GetTarget() : nullptr; const double Time = Us.GetWorld()->GetTimeSeconds(); if (N->bBusy) { Read = Of; ReadAt = Time; } else if (AActor* Last = Read.Get(); Last && Time - ReadAt < 15.0 && StillSeen(Us, *Last)) { Of = Last; }
+		AActor* Of = Scan->JustOn(15.0); if (Of && !N->bBusy && !StillSeen(Us, *Of)) { Of = nullptr; }
 		TArray<FCornerPlaces::FWho> All; for (const FThing& X : Things) { All.Add({ X.A, X.Rank, X.Far }); } const TArray<AActor*> Next = Settle(Us, ECornerTab::Science, All, 1, Out.Places);
 		const bool bJust = Of != nullptr; AActor* const Ground = bDown ? Us.Movement->GroundBody.Get() : nullptr; if (!Of && !N->bBusy) { Of = Ground ? Ground : Next.Num() ? Next[0] : nullptr; }
 		double Near = 1.0e13, Far = 1.0e8; for (const FThing& T : Things) { Near = FMath::Min(Near, T.Far); Far = FMath::Max(Far, T.Far); } N->From = FMath::Max(Near * 0.5, 1.0e5); N->To = FMath::Max(Far * 1.3, N->From * 10.0);

@@ -41,7 +41,8 @@ namespace SlonkConsole::Draws
 	static void LatestFrom(FOkudaInk& Pen, const AStarshipPawn& Us, uint32 Stations, int32 Whose, float X, float Y, float Wide, float High)
 	{
 		Pen.Box(X, Y, Wide, 0.8f, Rule); const UShipSystemsComponent* Sys = Us.Systems; if (!Sys) { return; }
-		if (const FOfficer* Who = Whose < 0 ? nullptr : Sys->GetOfficers().FindByPredicate([Whose](const FOfficer& O) { return (int32)O.Station == Whose; }))
+		const FOfficer* const Who = Whose < 0 ? nullptr : Sys->GetOfficers().FindByPredicate([Whose](const FOfficer& O) { return (int32)O.Station == Whose; }); const FString Mine = Who ? Who->Speaker() : FString();
+		if (Who)
 		{
 			Pen.Say(Who->Speaker(), X, Y + 11.f, Mid, Who->OnDuty() ? Peach : Gold, ESide::Left, Wide - 96.f, true, false); Pen.Say(Who->OnDuty() ? TEXT("has the station") : TEXT("stands in"), X + Wide, Y + 11.f, Small, Dim, ESide::Right, 90.f, false, false); Y += 15.f; High -= 15.f;
 		}
@@ -49,7 +50,7 @@ namespace SlonkConsole::Draws
 		for (int32 i = Log.Num() - 1; i >= 0 && At < Y + High; --i)
 		{
 			const FBridgeLogEntry& E = Log[i]; if (Stations != MAX_uint32 && !(Stations & (1u << (uint32)E.Station))) { continue; }
-			const FString Said = (int32)E.Station != Whose || E.Station == EStation::Count ? E.Speaker + TEXT(": ") + E.Text : E.Text;   // (somebody else's words)
+			const FString Said = E.Speaker == Mine ? E.Text : E.Speaker + TEXT(": ") + E.Text;   // (somebody else's words: another station's, or whoever had this one then)
 			TArray<FString> Lines; Wrap(Pen, Said, Small, Wide - 34.f, FMath::Clamp(FMath::FloorToInt32((Y + High - At) / Step) + 1, 1, 3), Lines); const float Age = FMath::Max(Time - E.Time, 0.f); const float A = Age < 8.f ? 1.f : bAny ? 0.55f : 0.8f; bAny = true;
 			Pen.Say(Age < 10.f ? FString(TEXT("now")) : Age < 60.f ? FString::Printf(TEXT("%d s"), FMath::FloorToInt32(Age / 10.f) * 10) : Age < 3600.f ? FString::Printf(TEXT("%.0f min"), FMath::FloorToFloat(Age / 60.f)) : FString::Printf(TEXT("%.0f h"), FMath::FloorToFloat(Age / 3600.f)), X, At, 7.f, Clear(Dim, A), ESide::Left, 30.f, false, false);
 			for (const FString& L : Lines) { if (At >= Y + High) { break; } Pen.Say(L, X + 34.f, At, Small, Clear(E.Color, A), ESide::Left, Wide - 34.f, false, false); At += Step; } At += 2.f;
@@ -192,11 +193,11 @@ namespace SlonkConsole::Draws
 		Pen.Head(At - V2(0.f, R + 1.f), 180.f, Orange, 6.f); FNavObject To; if (Hud && Hud->GetNavTargetInfo(To) && To.Actor.Get()) { Pen.Head(At + FOkudaInk::Way(BearingOf(Us, *To.Actor.Get())) * (R - 3.f), BearingOf(Us, *To.Actor.Get()), Gold, 6.f); }
 		Pen.Say(FString::Printf(TEXT("%03d mark %d"), FMath::RoundToInt(Way) % 360, (FMath::RoundToInt(Is.Pitch) + 360) % 360), At.X, 153.f, Big, Lcars::Ink, ESide::Middle, 0.f, true, false);
 		if (!Move) { return; } const UWarpDriveComponent* Warp = Us.WarpDrive; const bool bWarp = Warp && Warp->IsWarpEngaged(); const float Push = (float)Move->Throttle;
-		Pen.Blocks(172.f, 10.f, 26.f, 118.f, 16, FMath::Abs(Push), bWarp ? Clear(Peach, 0.4f) : Push < 0.f ? Salmon : Peach, true); Pen.Say(Push < -0.01f ? TEXT("Astern") : TEXT("Impulse"), 185.f, 138.f, 7.f, Dim, ESide::Middle);
+		Pen.Blocks(172.f, 10.f, 26.f, 118.f, 16, FMath::Abs(Push), bWarp ? Clear(Peach, 0.4f) : Push < 0.f ? Salmon : Peach, true); Pen.Say(Push < 0.f ? TEXT("Astern") : TEXT("Impulse"), 185.f, 138.f, 7.f, Dim, ESide::Middle);
 		if (Warp) { Pen.Blocks(216.f, 10.f, 26.f, 118.f, 9, Warp->WarpFactor / 9.f, bWarp ? Sky : Clear(Sky, 0.32f), true); Pen.Say(TEXT("Warp"), 229.f, 138.f, 7.f, Dim, ESide::Middle); }
-		const FString Order = bWarp ? FString::Printf(TEXT("Warp %.1f"), Warp->WarpFactor) : Move->Throttle == 0.0 ? FString(TEXT("All stop")) : FMath::Abs(Push) < 0.01f ? FString(TEXT("Dead slow")) : Push < 0.f ? FString(TEXT("Astern")) : Push >= 0.99f ? FString(TEXT("Full impulse")) : FString::Printf(TEXT("%d%% impulse"), FMath::RoundToInt(Push * 100.f));
+		const FString Order = bWarp ? FString::Printf(TEXT("Warp %.1f"), Warp->WarpFactor) : Move->Throttle == 0.0 ? FString(TEXT("All stop")) : FMath::Abs(Push) < 0.01f ? FString(Push < 0.f ? TEXT("Slow astern") : TEXT("Dead slow")) : Push < 0.f ? FString(TEXT("Astern")) : Push >= 0.99f ? FString(TEXT("Full impulse")) : FString::Printf(TEXT("%d%% impulse"), FMath::RoundToInt(Push * 100.f));
 		Pen.Say(Order, 256.f, 24.f, Big, bWarp ? Sky : Peach, ESide::Left, 84.f); if (Hud) { Pen.Say(Hud->FormatSpeed(Move->GetSpeed()), 256.f, 42.f, Mid, Lcars::Ink, ESide::Left, 84.f, true, false); }
-		const FString Does = Us.AutopilotState ? FString(TEXT("Autopilot")) : Us.IsComingAbout() ? FString(TEXT("Coming about")) : Move->bLanded ? FString(TEXT("Landed")) : Move->bOrbitHold ? FString(Move->bFollowingVessel ? TEXT("In formation") : TEXT("In orbit")) : Us.KeepsHeight() ? FString(TEXT("Keeping height")) : Us.GetPlace().Kind != AStarshipPawn::EHelmPlace::None ? FString(TEXT("Keeping place")) : Move->bTerrainFollow ? FString(TEXT("Over the ground")) : FString(TEXT("By hand")); Pen.Say(Does, 256.f, 66.f, Small, Gold, ESide::Left, 84.f);
+		const FString Does = Us.AutopilotState ? FString(TEXT("Autopilot")) : Us.GetPlace().Kind != AStarshipPawn::EHelmPlace::None ? FString(TEXT("Keeping place")) : Us.GetNoseOn() ? FString(TEXT("Nose on her")) : Us.IsComingAbout() ? FString(TEXT("Coming about")) : Move->bLanded ? FString(TEXT("Landed")) : Move->bOrbitHold ? FString(Move->bFollowingVessel ? TEXT("In formation") : TEXT("In orbit")) : Us.KeepsHeight() ? FString(TEXT("Keeping height")) : Move->bTerrainFollow ? FString(TEXT("Over the ground")) : FString(TEXT("By hand")); Pen.Say(Does, 256.f, 66.f, Small, Gold, ESide::Left, 84.f);
 		if (Hud && Move->GroundBody && !Move->bLanded && Move->AltitudeAGLCm >= 0.0 && Move->AltitudeAGLCm < 1.0e8) { Pen.Say(TEXT("Height"), 256.f, 90.f, 7.f, Dim); Pen.Say(Hud->FormatDistance(Move->AltitudeAGLCm), 256.f, 103.f, Mid, Lcars::Ink, ESide::Left, 84.f, true, false); }
 	}
 

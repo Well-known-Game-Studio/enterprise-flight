@@ -31,6 +31,8 @@ public:
 	/** Where the bridge stood when the eye was last put in its place. The camera comes after the ship in a frame: what it has while the ship
 	 *  ticks is where it was at the end of the frame before, and at a few kilometres a second the bridge is a hundred metres on by then. */
 	FTransform Stood(const FTransform& Now, uint64 Frame);
+	/** Those to be drawn in this frame, for an eye that is where the frame before left it. */
+	void Choose(const FTransform& Bridge, uint64 Frame, const FVector& Eye, const FVector& Look, double Half, TConstArrayView<double> Since, TArray<TPair<int32, double>>& Out) { Due(Stood(Bridge, Frame), Eye, Look, Half, Since, Out); }
 	/** How far a view reaches from its middle into a corner: its angle, as the camera has it, and how broad the window is for its height. */
 	static double HalfOf(double FovDegrees, double Aspect);
 	/** Which of them are due, seen so, and how overdue each is (1: just now); the most overdue first. */

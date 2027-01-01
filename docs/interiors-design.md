@@ -69,9 +69,11 @@ The screens of the bridge's stations are not textures any more but live pictures
 (`OkudaInk`). `ConsolePictures` says what is on each of them, in units; `ConsoleScreens` draws that into a render
 target for each (960 x 960 for a station, 1800 x 960 for the broad ones aft), with mips, and the material of the
 `Screen_` slot shows it. Drawing one takes about half a millisecond, so at most two are drawn in a frame: the most
-overdue first, each as often as its size in the view asks for (5 to 30 times a second), and none that is out of it.
-`slonk.Bridge.LiveConsoles 0` stops them as they are, `ship consoles` says what they cost, and `ship consoles save`
-writes them all to `Saved/Consoles`. The keys below them, the helm's two pads and the screens of the other rooms are
+overdue first, each as often as its size in the view asks for (5 to 30 times a second), and none that is out of it, nor
+any at all unless the player sees the bridge from within. In a frame the ship moves first and the camera last, so the
+eye is set against where the bridge stood in the frame before. `slonk.Bridge.LiveConsoles 0` stops them as they are
+(from the start of the game, the painted ones stay), `ship consoles` says what they cost, and `ship consoles save`
+writes all that have been live to `Saved/Consoles`. The keys below them, the helm's two pads and the screens of the other rooms are
 still the painted textures, and so are all of them where nothing can be drawn.
 
 ## 6. Console

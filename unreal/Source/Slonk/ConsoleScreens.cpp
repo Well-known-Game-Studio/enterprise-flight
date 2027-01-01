@@ -98,17 +98,16 @@ FTransform UConsoleScreens::Stood(const FTransform& Now, uint64 Frame)
 
 double UConsoleScreens::HalfOf(double FovDegrees, double Aspect)
 {
-	// (The angle is across a window of 16 to 9. A broader one shows more at the sides, a narrower one more above and below.)
+	// (The angle is across a window of 16 to 9. A broader one shows more at the sides. A narrower one may show more above and below, as the engine is set.)
 	const double T = FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(FovDegrees, 5.0, 170.0) * 0.5)), Is = FMath::Clamp(Aspect, 0.3, 6.0), V = T / FMath::Min(Is, 16.0 / 9.0), H = FMath::Max(T, V * Is); return FMath::Atan(FMath::Sqrt(H * H + V * V));
 }
 
 void UConsoleScreens::Tick(AStarshipPawn& Us, const FTransform& Bridge, const FVector& Eye, const FVector& Look, double Half)
 {
-	const FTransform Then = Stood(Bridge, GFrameCounter);
 	if (!CVarLiveConsoles.GetValueOnGameThread() || Glass.Num() != Places().Num()) { return; }
 	// (By the time that what they show goes by: a film is made slower than it runs.)
 	const double Now = FApp::GetCurrentTime(); TArray<double, TInlineAllocator<32>> Since; for (const FGlass& G : Glass) { Since.Add(Now - G.At); }
-	TArray<TPair<int32, double>> Late; Due(Then, Eye, Look, Half, Since, Late); int32 Did = 0; for (const TPair<int32, double>& L : Late) { if (Did == AtOnce) { break; } if (Targets[L.Key]) { DrawOne(Us, L.Key); ++Did; } }
+	TArray<TPair<int32, double>> Late; Choose(Bridge, GFrameCounter, Eye, Look, Half, Since, Late); int32 Did = 0; for (const TPair<int32, double>& L : Late) { if (Did == AtOnce) { break; } if (Targets[L.Key]) { DrawOne(Us, L.Key); ++Did; } }
 }
 
 void UConsoleScreens::DrawOne(AStarshipPawn& Us, int32 i)
@@ -132,7 +131,7 @@ int32 UConsoleScreens::Save(AStarshipPawn& Us, const FString& Folder)
 {
 	int32 N = 0; for (int32 i = 0; i < Places().Num(); ++i)
 	{
-		if (!GlassOf(Places()[i].Slot)) { continue; } DrawOne(Us, i); FlushRenderingCommands(); TArray<FColor> Pixels; FTextureRenderTargetResource* R = Targets[i]->GameThread_GetRenderTargetResource(); FReadSurfaceDataFlags How(RCM_UNorm); How.SetLinearToGamma(false); if (!R || !R->ReadPixels(Pixels, How)) { continue; }
+		if (!GlassOf(Places()[i].Slot) && !(Targets.IsValidIndex(i) && Targets[i])) { continue; } DrawOne(Us, i); FlushRenderingCommands(); TArray<FColor> Pixels; FTextureRenderTargetResource* R = Targets[i]->GameThread_GetRenderTargetResource(); FReadSurfaceDataFlags How(RCM_UNorm); How.SetLinearToGamma(false); if (!R || !R->ReadPixels(Pixels, How)) { continue; }
 		for (FColor& C : Pixels) { C.A = 255; } TArray64<uint8> File; const FIntPoint S = Places()[i].Pixels; FImageUtils::PNGCompressImageArray(S.X, S.Y, TArrayView64<const FColor>(Pixels.GetData(), Pixels.Num()), File); N += FFileHelper::SaveArrayToFile(File, *(Folder / FString::Printf(TEXT("%02d_%s.png"), i, Places()[i].Slot))) ? 1 : 0;
 	}
 	return N;

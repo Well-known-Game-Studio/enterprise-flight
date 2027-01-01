@@ -650,7 +650,7 @@ void AStarshipHUD::ReadShip(const AStarshipPawn& Ship, FFlightReadout& Out)
 		{
 			// (A rock or a creature with a name of its own is called by it: an impactor, a leviathan.)
 			const FString Name = UContactWatchComponent::Label(this, Target);
-			FFlightLine& Line = Arms.Add(TEXT("Target"), FString::Printf(TEXT("%s, %s"), *Name.ToUpper(), *FormatDistance(UContactWatchComponent::RangeCm(&Ship, Target))), 0, Orange);
+			FFlightLine& Line = Arms.Add(TEXT("Target"), FString::Printf(TEXT("%s, %s"), *Name.ToUpper(), UContactWatchComponent::Has(&Ship, Target) ? *FormatDistance(UContactWatchComponent::RangeCm(&Ship, Target)) : TEXT("out of sight")), 0, Orange);
 			// (What she has left, if she is a ship that has been made out: her shields and then her hull.)
 			if (const ASpaceVessel* V = Cast<ASpaceVessel>(Target); V && UContactWatchComponent::KnownOf(&Ship, V) >= EContactKnown::Kind)
 			{
