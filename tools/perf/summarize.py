@@ -5,6 +5,7 @@
 
     python summarize.py <bench dir> [--baseline <bench dir>]
 
+A packaged flight directory with its own report.json and Profile CSV is also accepted.
 Each figure is the median over the runs of that run's figure: its median, 95th centile or max over the phase's frames
 or builds. With a baseline, each row shows the baseline's figure, this one's and the change.
 """
@@ -12,10 +13,11 @@ import csv
 import glob
 import json
 import os
+import re
 import statistics
 import sys
 
-PHASES = ["Arrive", "Orbit", "Descent", "LowFlight", "FastFlight", "Ground"]
+PHASES = ["Spawn", "Arrive", "Orbit", "Descent", "LowFlight", "FastFlight", "Beam", "Ground"]
 
 # (label, key, statistic, unit): the rows of each phase's table from the recorder.
 ROWS = [
@@ -24,12 +26,16 @@ ROWS = [
     ("Frame max", "Frame.ms", "max", "ms"),
     ("Game thread", "Frame.Game.ms", "median", "ms"),
     ("Game thread p95", "Frame.Game.ms", "p95", "ms"),
+    ("Game thread max", "Frame.Game.ms", "max", "ms"),
     ("Render thread", "Frame.Render.ms", "median", "ms"),
     ("Render thread p95", "Frame.Render.ms", "p95", "ms"),
+    ("Render thread max", "Frame.Render.ms", "max", "ms"),
     ("RHI thread", "Frame.RHI.ms", "median", "ms"),
     ("GPU", "Frame.GPU.ms", "median", "ms"),
     ("GPU p95", "Frame.GPU.ms", "p95", "ms"),
     ("Process memory max", "Process.UsedMB", "max", "MB"),
+    ("Cloud authored scale", "Cloud.AuthoredScale", "median", ""),
+    ("Cloud view scale", "Cloud.ViewScale", "median", ""),
     ("Terrain update (game thread)", "Terrain.UpdateView.ms", "median", "ms"),
     ("Terrain update p95", "Terrain.UpdateView.ms", "p95", "ms"),
     ("Chunk applied (game thread, each)", "Terrain.Apply.ms", "median", "ms"),
@@ -45,6 +51,13 @@ ROWS = [
     ("  waiting for a worker", "Terrain.WorkerWait.ms", "median", "ms"),
     ("  built, waiting for an upload slot", "Terrain.UploadWait.ms", "median", "ms"),
     ("Uploads a frame (max)", "Terrain.Uploads", "max", ""),
+    ("Upload batch p95", "Terrain.UploadBatch.ms", "p95", "ms"),
+    ("Upload batch max", "Terrain.UploadBatch.ms", "max", "ms"),
+    ("Concurrent build limit", "Terrain.BuildLimit", "median", ""),
+    ("Upload count limit", "Terrain.UploadLimit", "median", ""),
+    ("Parked chunk target", "Terrain.ParkedLimit", "median", ""),
+    ("Resident mesh slots max", "Terrain.ResidentMeshes", "max", ""),
+    ("Idle mesh buffers discarded", "Terrain.Trimmed", "sum", ""),
     ("Chunks shown", "Terrain.Visible", "median", ""),
     ("Chunks shown max", "Terrain.Visible", "max", ""),
     ("Chunks built and kept", "Terrain.Built", "median", ""),
@@ -63,13 +76,87 @@ STAGES = ["Structure", "Slope", "Refine", "Scatter", "Motes", "Cover", "Mesh"]
 CSV_ROWS = [
     ("Frames over 33 ms", "FrameTime", "over33", ""),
     ("Frames over 100 ms", "FrameTime", "over100", ""),
+    ("Frames over 250 ms", "FrameTime", "over250", ""),
+    ("Frames over 1 s", "FrameTime", "over1000", ""),
+    ("Graphics pipeline misses", "PSO/PSOMisses", "sum", ""),
+    ("Compute pipeline misses", "PSO/PSOComputeMisses", "sum", ""),
+    ("Graphics PSO creation hitches", "PSO/GraphicsPSOHitch", "sum", ""),
+    ("Graphics PSO hitch time", "PSO/GraphicsPSOHitchTime", "sum", "ms"),
+    ("Compute PSO creation hitches", "PSO/ComputePSOHitch", "sum", ""),
+    ("Compute PSO hitch time", "PSO/ComputePSOHitchTime", "sum", "ms"),
     ("GPU memory in use max", "GPUMem/LocalUsedMB", "max", "MB"),
 ]
 
 
+def run_dirs(bench):
+    if os.path.isfile(os.path.join(bench, "report.json")):
+        return [bench]
+    return sorted(os.path.dirname(p) for p in glob.glob(os.path.join(bench, "run*", "report.json")))
+
+
+_TILE_WORK = re.compile(
+    r"Land work (\d+)m tiles=(\d+) prefetch=(\d+) shape=([\d.]+)s snow=([\d.]+)s queued=([\d.]+)s waited=([\d.]+)s")
+_TILE_WAIT = re.compile(
+    r"waitterrain: .*?after ([\d.]+) s .*?under the pawn after ([\d.]+) s, on the screen after ([\d.]+) s"
+    r".*?fine tiles: (\d+) made in ([\d.]+) s")
+
+
+def first_refinement(directory):
+    """First camera stop only. Later stops share the same cumulative tile counters."""
+    path = os.path.join(directory, "stdout.log")
+    if not os.path.isfile(path):
+        return None, {}
+    grids = {}
+    with open(path, encoding="utf-8", errors="replace") as log:
+        for line in log:
+            if "waitterrain:" in line:
+                m = _TILE_WAIT.search(line)
+                if not m or "gave up" in line:
+                    return None, {}
+                full, pawn, screen, tiles, work = m.groups()
+                return dict(full=float(full), pawn=float(pawn), screen=float(screen),
+                            tiles=int(tiles), work=float(work)), grids
+            if "Land work " not in line:
+                continue
+            m = _TILE_WORK.search(line)
+            if m:
+                size, tiles, prefetch, shape, snow, queued, waited = m.groups()
+                # Multiple workers can log out of order.
+                if int(tiles) > grids.get(int(size), {}).get("tiles", 0):
+                    grids[int(size)] = dict(tiles=int(tiles), prefetch=int(prefetch), shape=float(shape),
+                                            snow=float(snow), queued=float(queued), waited=float(waited))
+    return None, {}
+
+
+def print_refinement(bench):
+    for rd in run_dirs(bench):
+        stop, grids = first_refinement(rd)
+        if not stop:
+            continue
+        print(f"## First refinement ({os.path.basename(os.path.normpath(rd))})\n")
+        print(f"Pawn {stop['pawn']} s, screen {stop['screen']} s, full view {stop['full']} s. "
+              f"{stop['tiles']} fine tiles completed in {stop['work']} aggregate worker seconds.\n")
+        if grids:
+            print("Latest periodic grid samples before the stop. Worker times overlap. "
+                  "Prefetch counts starts, queue measures prefetch delay and wait measures blocking reads.\n")
+            print("| Grid | Completed | Prefetch | Shape s | Snow s | Queue s | Wait s |\n"
+                  "| --- | ---: | ---: | ---: | ---: | ---: | ---: |")
+            for size, row in sorted(grids.items()):
+                print(f"| {size} m | {row['tiles']} | {row['prefetch']} | {row['shape']} | "
+                      f"{row['snow']} | {row['queued']} | {row['waited']} |")
+            print()
+
+
+def phase_names(runs):
+    # Preserve the usual benchmark order, then include custom routes in flight order.
+    recorded = dict.fromkeys(name for run in runs for name in run)
+    return [ph for ph in PHASES if ph in recorded] + [ph for ph in recorded if ph not in PHASES]
+
+
 def load_runs(bench):
     runs = []
-    for path in sorted(glob.glob(os.path.join(bench, "run*", "report.json"))):
+    for rd in run_dirs(bench):
+        path = os.path.join(rd, "report.json")
         with open(path, encoding="utf-8") as f:
             rep = json.load(f)
         runs.append({p["name"]: p for p in rep["phases"]})
@@ -88,7 +175,8 @@ def figure(runs, phase, key, stat):
             vals.append(p["frames"])
         elif key in p["keys"]:
             vals.append(p["keys"][key][stat])
-        elif stat in ("count", "sum"):
+        # Trimmed is sampled even on frames with no trims. Older builds lack this gauge.
+        elif stat in ("count", "sum") and key != "Terrain.Trimmed":
             vals.append(0.0)
     return statistics.median(vals) if vals else None
 
@@ -158,7 +246,10 @@ def load_csv(path):
         rows = list(csv.reader(f))
     if not rows:
         return {}
-    hdr = rows[0]
+    # Unreal may append stats during capture (e.g. the first cloud pass after
+    # leaving space). The final header names those columns. Early frames
+    # remain shorter and add_frame only reads the fields they contain.
+    hdr = next((r for r in reversed(rows) if r and r[0] == "EVENTS"), rows[0])
     frames = [r for r in rows[1:] if r and not r[0].startswith("[") and r[0] != "EVENTS"]
     out = {}
     current, pending = None, []
@@ -208,14 +299,17 @@ def csv_figure(caps, phase, col, stat):
             vals.append(max(xs))
         elif stat == "over33":
             vals.append(sum(1 for x in xs if x > 33.3))
-        elif stat == "over100":
-            vals.append(sum(1 for x in xs if x > 100.0))
+        elif stat == "sum":
+            vals.append(sum(xs))
+        elif stat.startswith("over"):
+            threshold = float(stat[4:])
+            vals.append(sum(1 for x in xs if x > threshold))
     return statistics.median(vals) if vals else None
 
 
 def load_caps(bench):
     caps = []
-    for rd in sorted(glob.glob(os.path.join(bench, "run*"))):
+    for rd in run_dirs(bench):
         files = sorted(glob.glob(os.path.join(rd, "Profile*.csv")))
         if files:
             caps.append(load_csv(files[-1]))
@@ -227,7 +321,10 @@ def timers(bench, prefix, phase, top):
     a run's export lacks ran no time in it: counted as 0 there, so the median is over every run read."""
     per = {}
     nruns = 0
-    for path in sorted(glob.glob(os.path.join(bench, "run*", f"{prefix}_{phase}.csv"))):
+    for rd in run_dirs(bench):
+        path = os.path.join(rd, f"{prefix}_{phase}.csv")
+        if not os.path.isfile(path):
+            continue
         with open(path, encoding="utf-8-sig", newline="") as f:
             rows = list(csv.DictReader(f))
         if not rows:
@@ -279,9 +376,8 @@ def main():
         print(f"Settings: {open(settings, encoding='utf-8').read().strip()}. {len(runs)} runs; each figure the median of the runs'.\n")
     if base:
         print(f"Against the baseline `{os.path.basename(os.path.normpath(base))}` ({len(bruns)} runs).\n")
-    for ph in PHASES:
-        if not any(ph in r for r in runs):
-            continue
+    print_refinement(bench)
+    for ph in phase_names(runs):
         secs, frames = figure(runs, ph, "@seconds", None), figure(runs, ph, "@frames", None)
         print(f"## {ph}\n")
         print(f"{fmt(secs)} s of wall time, {fmt(frames)} frames.\n")
@@ -293,7 +389,14 @@ def main():
                 label = "Chunk and set flips a second"
                 v = rate_of(runs, ph, key)
                 b = rate_of(bruns, ph, key) if base else None
-            row(label, b, v, unit, base)
+            if v is not None or b is not None:
+                row(label, b, v, unit, base)
+        for label, key, unit in (("Adopt land max", "Terrain.AdoptLand.ms", "ms"),
+                                 ("Provisional chunks retired", "Terrain.HandoffChunks", "")):
+            v = figure(runs, ph, key, "max")
+            b = figure(bruns, ph, key, "max") if base else None
+            if v is not None or b is not None:
+                row(label, b, v, unit, base)
         for label, col, stat, unit in CSV_ROWS:
             row(label, csv_figure(bcaps, ph, col, stat) if base else None, csv_figure(caps, ph, col, stat), unit, base)
         # A build's stages: the mean build's time in each, and the stage's share of all the builds' time.

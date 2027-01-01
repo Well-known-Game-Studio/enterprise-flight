@@ -1,0 +1,43 @@
+wait 4
+exec showhud
+exec DisableAllScreenMessages
+exec csvprofile start
+wait 1
+perf begin Spawn
+wait 0.4
+spawnplanet terrestrial seed 5 day 24
+wait 12
+camera chase
+clock 1
+perf begin Arrive
+wait 0.4
+terrain goto dir:0.878346,-0.472408,0.073071 400000 sun
+wait 10
+perf begin Orbit
+camera orbit 90 -10 7
+wait 9
+perf begin Descent
+camera orbit 0 0 3
+terrain glide dir:0.878346,-0.472408,0.073071 2000 across 26
+waitglide
+perf begin LowFlight
+hover 500
+throttle 0.015
+wait 12
+perf end
+exec csvprofile stop
+perf report OUTPUT/report.json
+throttle 0
+wait 4
+exec shot
+wait 2
+camera orbit 55 -12 2
+wait 4
+exec shot
+wait 2
+camera chase
+terrain goto dir:0.878346,-0.472408,0.073071 1800 across
+wait 14
+exec shot
+wait 2
+quit

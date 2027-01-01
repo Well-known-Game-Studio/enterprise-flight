@@ -6,6 +6,7 @@
 // the surfaces kept: ours.
 
 #include "LandShape.h"
+#include "AlpineTerrain.h"
 #include "Async/ParallelFor.h"
 #include "HAL/IConsoleManager.h"
 #include "LandDetail.h"
@@ -1017,6 +1018,10 @@ TSharedPtr<const FLandGrounds::FGround, ESPMode::ThreadSafe> FLandGrounds::MakeG
 	constexpr double Dry = -1.0e29;
 	TArray<FLinks, TAlignedHeapAllocator<64>> Links;
 	TArray<FHigh> High;
+	TArray<float> Alpine, Strike;
+	Strike.Init(0.f, N);
+	Alpine.SetNumUninitialized(N);
+	const double CellKm2 = FMath::Square(CellCm / 1.e5);
 	TArray<double> Lv, Ks, Tmp, Exit, ExitFar, WantOf, Got, Asked;
 	// (By a lake: the level its water stands at where a cell's way out lies under it, and the least a cell's bed lies at, on it.)
 	TArray<double> ExitStand, Bottom;
@@ -1061,7 +1066,28 @@ TSharedPtr<const FLandGrounds::FGround, ESPMode::ThreadSafe> FLandGrounds::MakeG
 		if (bLake && BedOf[k]) { Bottom[c] = Level[k]; WantOf[c] = Level[k] + Tune.LakeRibs * FMath::Max(WantOf[c] - Stand[k], 0.0); }
 		High[c].H = WantOf[c] + 2000.0 * ((ShapeHash(X, Y, 77 + Salt) & 0xFFFF) / 65535.0);
 		// (How steeply its water falls at a square kilometre, to begin with: by the relief about.)
-		Ks[c] = FMath::Clamp(L.Read(L.Relief, X, Y, Step) / 6.0e5, 1.0e-3, 2.0);
+		const double LocalRelief = L.Read(L.Relief, X, Y, Step);
+		Ks[c] = FMath::Clamp(LocalRelief / 6.0e5, 1.0e-3, 2.0);
+		// Exposed headwaters weather differently above the tree line.
+		// Use the target surface here so the strength does not oscillate
+		// with each drainage pass or depend on the current season.
+		Alpine[c] = World.bRained && !(bLake && BedOf[k])
+			? (float)SlonkAlpine::Exposure(WantOf[c], World.SnowlineCm, LocalRelief, World.Moisture) : 0.f;
+		if (Alpine[c] > 0.f)
+		{
+			const FVector Normal = (FaceC[Face] + FaceU[Face] * Su[I] + FaceV[Face] * Tv[J]).GetSafeNormal();
+			const FVector Km = Normal * (World.RadiusCm * 1.e-5);
+			const double Rock = SlonkAlpine::Resistance(Km, World.Seed, CellCm * 1.e-5);
+			const double Block = SlonkAlpine::Massif(Km, World.Seed);
+			Strike[c] = (float)(Alpine[c] * (Rock + 0.39 * Block - 0.055));
+			// Change the uplift target before routing water. The outlets
+			// remain fixed and each pass can drain around harder strata.
+			// Correct for the narrow crests lost to averaging on the 1.6 km grid.
+			const double Lift = SlonkAlpine::UpliftCm(LocalRelief, Alpine[c], Strike[c]) * (CellCm > 1.e5 ? 1.15 : 1.0);
+			WantOf[c] += Lift;
+			High[c].H += Lift;
+			Ks[c] *= 1.0 + 0.42 * Strike[c];
+		}
 	}
 	// (Smoothed over its own ground alone, and past it from there.)
 	const int32 R = FMath::Max(1, FMath::RoundToInt32(Tune.MatchSigma / CellCm));
@@ -1085,7 +1111,6 @@ TSharedPtr<const FLandGrounds::FGround, ESPMode::ThreadSafe> FLandGrounds::MakeG
 	TArray<int32> Order, Slope, Area, Into;
 	TShapeHeap<FShapeLess> Heap;
 	Way.SetNumUninitialized(N); Area.SetNumUninitialized(N); Into.SetNumUninitialized(N); Order.Reserve(N); Slope.Reserve(N); Heap.Reserve(N);
-	const double S2 = FMath::Square(Tune.SlopeMax);
 	for (int32 Pass = 0; Pass < Tune.Passes; ++Pass)
 	{
 		// (Its ways out: the flood from its floor, a hollow filled to its lip and a hair more each step. In the order of their
@@ -1157,7 +1182,16 @@ TSharedPtr<const FLandGrounds::FGround, ESPMode::ThreadSafe> FLandGrounds::MakeG
 			Lv[c] = bLake ? FMath::Max(ExitStand[c], Exit[c]) : Exit[c];
 			if (n >= 0) { const int32 q = Links[c].Nb[n]; Hr = High[q].H; Lv[c] = Lv[q]; D = Links[c].Far[n]; }
 			double Fall = Ks[c] * (Area[c] < Falls.Num() ? Falls[Area[c]] : FallOf(Area[c]));
-			Fall = Tune.SlopeMax * Fall / FMath::Sqrt(S2 + FMath::Square(Fall));
+			// Apply throughout the erosion solve. The next pass then drains
+			// through the newly cut saddles before the slope is limited.
+			const double Catchment = Area[c] * CellKm2;
+			Fall *= SlonkAlpine::FallFactor(Catchment, Alpine[c]);
+			// Gully incision is strongest where small tributaries meet.
+			// Preserve the larger valley floors and the main river network.
+			const double Branch = Catchment / (0.08 + Catchment) / (1.0 + Catchment);
+			Fall *= 1.0 + 0.36 * Strike[c] / (1.0 + Catchment) - 0.18 * Alpine[c] * Branch;
+			const double Limit = SlonkAlpine::ScarpLimit(Tune.SlopeMax, Alpine[c], Strike[c]);
+			Fall = Limit * Fall / FMath::Sqrt(FMath::Square(Limit) + FMath::Square(Fall));
 			// (By a lake the land's streams come down to its level, and no lower, however deep its bed lies. On its bed the greater
 			// run on at the bed (LakeStreamKm2), valleys drowned, and the ribs between stand over it, as they do on land. Climbing
 			// over the bed as streams do on land, the whole of it rose out of the water, a shelf all round the lake.)
@@ -1182,7 +1216,10 @@ TSharedPtr<const FLandGrounds::FGround, ESPMode::ThreadSafe> FLandGrounds::MakeG
 				const double Hc = High[c].H;
 				double Sum = 0.0;
 				for (int32 n = 0; n < 4; ++n) { if (Li.Nb[n] >= 0) { Sum += High[Li.Nb[n]].H - Hc; } }
-				Tmp[c] = Hc + Tune.Creep * Sum;
+				// Less soil creep on exposed rock. The valley floor still
+				// receives sediment and the fixed outlets never move.
+				const double Divide = (0.72 * Alpine[c] + 0.18 * Strike[c]) / (1.0 + Area[c] * CellKm2);
+				Tmp[c] = Hc + Tune.Creep * (1.0 - Divide) * Sum;
 			}
 			for (int32 c = 0; c < N; ++c) { High[c].H = Tmp[c]; }
 		}
@@ -1237,7 +1274,7 @@ int32 FLandGrounds::Shape(int32 Face, int32 X0, int32 Y0, int32 S, TArray<float>
 	const int32 Rim = FMath::CeilToInt32(4.0e5 / CellCm) + 4, W = S + 2 * Rim, Xa = X0 - Rim, Ya = Y0 - Rim, Num = W * W;
 	const int32 Past = FMath::CeilToInt32(Tune.Past / CellCm) + 2 * Step, Wide = FMath::CeilToInt32((4.0 * Valleys.CellCm() + LatticePastCm) / CellCm);
 	TArray<int32> Owners;
-	TArray<float> Wanted, Climbs;
+	TArray<float> Wanted, Climbs, Rock;
 	// (The lattice out so far that each ground that reaches the square, and all it is worked out from, lies well within it, and
 	// comes out the same from this one as from any other square's: a ground's own reach goes by the model's cells, but what
 	// is read about it by its smoothings' reach, in km, however small the world's cells are.)
@@ -1269,21 +1306,33 @@ int32 FLandGrounds::Shape(int32 Face, int32 X0, int32 Y0, int32 S, TArray<float>
 	const FLattice& L = *Shared;
 	{
 		TSet<int32> Had;
-		for (int32 k = 0; k < L.W * L.H; ++k)
+		// This lattice is shared across up to sixteen tiles. Visit only
+		// the inclusive range that can contribute ground to this tile.
+		const int32 XMin = FMath::Max(0, -ShapeDiv(Past - Xa, Step) - L.X0);
+		const int32 YMin = FMath::Max(0, -ShapeDiv(Past - Ya, Step) - L.Y0);
+		const int32 XMax = FMath::Min(L.W - 1, ShapeDiv(Xa + W + Past, Step) - L.X0);
+		const int32 YMax = FMath::Min(L.H - 1, ShapeDiv(Ya + W + Past, Step) - L.Y0);
+		for (int32 Y = YMin; Y <= YMax; ++Y)
 		{
-			const int32 X = (L.X0 + k % L.W) * Step, Y = (L.Y0 + k / L.W) * Step;
-			if (X < Xa - Past || Y < Ya - Past || X > Xa + W + Past || Y > Ya + W + Past || L.Owner[k] == NoOwner) { continue; }
-			bool bHad = false;
-			Had.Add(L.Owner[k], &bHad);
-			if (!bHad) { Owners.Add(L.Owner[k]); }
+			for (int32 X = XMin; X <= XMax; ++X)
+			{
+				const int32 Owner = L.Owner[Y * L.W + X];
+				if (Owner == NoOwner) { continue; }
+				bool bHad = false;
+				Had.Add(Owner, &bHad);
+				if (!bHad) { Owners.Add(Owner); }
+			}
 		}
 		Wanted.SetNumUninitialized(Num);
 		Climbs.SetNumUninitialized(Num);
+		Rock.SetNumUninitialized(Num);
 		for (int32 k = 0; k < Num; ++k)
 		{
 			Wanted[k] = (float)L.Read(L.Wanted, Xa + k % W, Ya + k / W, Step);
 			// (How steeply a valley's side rises from its floor at the least: by the relief about, hardly at all on a plain.)
-			Climbs[k] = (float)FMath::Clamp(0.25 * L.Read(L.Relief, Xa + k % W, Ya + k / W, Step) / 1.5e5, 0.001, 0.06);
+			const double Relief = L.Read(L.Relief, Xa + k % W, Ya + k / W, Step);
+			Climbs[k] = (float)FMath::Clamp(0.25 * Relief / 1.5e5, 0.001, 0.06);
+			Rock[k] = World.bRained ? (float)SlonkAlpine::Exposure(Wanted[k], World.SnowlineCm, Relief, World.Moisture) : 0.f;
 		}
 	}
 	TArray<TSharedPtr<const FGround, ESPMode::ThreadSafe>> Gs;
@@ -1333,6 +1382,7 @@ int32 FLandGrounds::Shape(int32 Face, int32 X0, int32 Y0, int32 S, TArray<float>
 							Floor[k] = Bed == FLattice::EBed::Shaped ? 0 : Bed == FLattice::EBed::Valley ? 1 : 3;
 						}
 					}
+					if (Floor[k] != 0 || (L.bLakes && Stand[k] > 0.f)) { Rock[k] = 0.f; }
 					if (Floor[k] != 0) { Hh[k] = Level; }
 					else if (Hh[k] >= ShapeFar) { Hh[k] = Else; }
 					// (The sea's level aside: nothing lies lower than it here.)
@@ -1428,14 +1478,23 @@ int32 FLandGrounds::Shape(int32 Face, int32 X0, int32 Y0, int32 S, TArray<float>
 	{
 		const FShapeQ It = Lowest.Pop();
 		if (It.V > Hh[It.K]) { continue; }
+		// The lower end sets the angle. Keep the original apron where
+		// rock meets a river, lake or shore, even below a steep wall.
 		const int32 I = It.K % W, J = It.K / W;
+		double Block = 0.0;
+		if (Rock[It.K] > 0.f)
+		{
+			const FVector D = (FaceC[Face] + FaceU[Face] * Su[I] + FaceV[Face] * Tv[J]).GetSafeNormal();
+			Block = SlonkAlpine::Massif(D * (World.RadiusCm * 1.e-5), World.Seed);
+		}
+		const double SlopeLimit = SlonkAlpine::ScarpLimit(Tune.SlopeMax, Rock[It.K], 1.26 * Block * Rock[It.K]);
 		const float* const FarHere = Far.At(I, J);
 		for (int32 n = 0; n < 8; ++n)
 		{
 			const int32 a = I + ShapeDI[n], b = J + ShapeDJ[n];
 			if (a < 0 || b < 0 || a >= W || b >= W) { continue; }
 			const int32 k = b * W + a;
-			const double Most = It.V + (Floor[It.K] == 3 && !(L.bLakes && Stand[It.K] > 0.f && It.V < Stand[It.K] - 100.0) ? 0.5 : 1.0) * Tune.SlopeMax * (double)FarHere[ShapeWay[n]];
+			const double Most = It.V + (Floor[It.K] == 3 && !(L.bLakes && Stand[It.K] > 0.f && It.V < Stand[It.K] - 100.0) ? 0.5 : 1.0) * SlopeLimit * (double)FarHere[ShapeWay[n]];
 			if (Floor[k] == 0 && Hh[k] > Most) { Hh[k] = Most; Lowest.Push({ Most, k }); }
 		}
 	}
@@ -1447,9 +1506,69 @@ int32 FLandGrounds::Shape(int32 Face, int32 X0, int32 Y0, int32 S, TArray<float>
 			for (int32 i = 1; i < W - 1; ++i)
 			{
 				const int32 k = j * W + i;
-				if (Floor[k] == 0) { Hh[k] = T[k] + Tune.Creep * (T[k - 1] + T[k + 1] + T[k - W] + T[k + W] - 4.0 * T[k]); }
+				if (Floor[k] == 0) { Hh[k] = T[k] + Tune.Creep * (1.0 - 0.65 * Rock[k]) * (T[k - 1] + T[k + 1] + T[k - W] + T[k + W] - 4.0 * T[k]); }
 			}
 		}
+	}
+	// Creep and the meeting of independently solved valleys can close a
+	// channel. Let sediment accumulate up to its lowest local spillway.
+	// A bounded search in the immutable surface keeps overlapping tiles
+	// identical. A point can depend on a pit one reach away and that pit
+	// on its far bank another reach away. Leave the rest of the rim to
+	// slope limiting and smoothing. Never fill mapped water or lake beds.
+	if (World.bRained && CellCm <= 2.e4)
+	{
+		const int32 Reach = FMath::Min(14, (Rim - 8) / 2);
+		TArray<int32> Seen, Basin;
+		Seen.Init(INDEX_NONE, Num);
+		Side = Hh;
+		const auto Fixed = [&](int32 K) { return Floor[K] != 0 || (L.bLakes && Stand[K] > 0.f); };
+		for (int32 J = Reach; J < W - Reach; ++J)
+		{
+			for (int32 I = Reach; I < W - Reach; ++I)
+			{
+				const int32 Start = J * W + I;
+				if (Fixed(Start) || Hh[Start] <= 0.0) { continue; }
+				bool bPit = true;
+				for (int32 n = 0; n < 8; ++n)
+				{
+					const int32 q = Start + ShapeDJ[n] * W + ShapeDI[n];
+					if (Hh[q] < Hh[Start] || (Hh[q] == Hh[Start] && q < Start)) { bPit = false; break; }
+				}
+				if (!bPit) { continue; }
+				Basin.Reset();
+				Lowest.Reset();
+				Lowest.Push({ Hh[Start], Start });
+				Seen[Start] = Start;
+				while (Lowest.Num() > 0)
+				{
+					const FShapeQ Point = Lowest.Pop();
+					const int32 K = Point.K;
+					if (Fixed(K) || Point.V < Hh[Start] || FMath::Abs(I - K % W) == Reach || FMath::Abs(J - K / W) == Reach)
+					{
+						// Walk back from the outlet. A lower basin beyond a
+						// saddle must not be raised to the upstream saddle.
+						double Level = Point.V;
+						for (int32 Idx = Basin.Num() - 1; Idx >= 0; --Idx)
+						{
+							const int32 q = Basin[Idx];
+							Level = FMath::Max(Level, Hh[q]);
+							Side[q] = FMath::Max(Side[q], Level);
+						}
+						break;
+					}
+					Basin.Add(K);
+					for (int32 n = 0; n < 8; ++n)
+					{
+						const int32 q = K + ShapeDJ[n] * W + ShapeDI[n];
+						if (Seen[q] == Start) { continue; }
+						Seen[q] = Start;
+						Lowest.Push({ Hh[q], q });
+					}
+				}
+			}
+		}
+		Swap(Hh, Side);
 	}
 	// (On the coarser grids a valley's floor is a cell, 400 m or 1.6 km, wide, where the valley itself comes to a line: at the
 	// mean of what lies in the cell, a quarter of the way up to the sides next to it. At its floor's level all across, its

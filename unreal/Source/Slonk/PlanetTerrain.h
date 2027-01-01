@@ -18,8 +18,7 @@ enum class EClimateModel : uint8
 	 *  falls with the latitude, moved up or down by the warmth. The field reads its temperature as a locked world's
 	 *  does: the heat dries the ground where the air runs past half the liquid range (a warm desert's equator), and
 	 *  the snow is measured from the sea's surface, so the field's ice runs over the seas wherever even their surface
-	 *  lies below freezing. The material still draws those seas open, as its strangeness-0 twin's polar seas are
-	 *  drawn: only a locked world's seas are painted frozen (the terrain material's SeaIce). */
+	 *  lies below freezing. Water worlds draw broken polar ice with open leads. A locked world can freeze solid. */
 	Spin,
 	/** A world held to its star by the tides: hot under the star, cold on the far side for ever, with a temperate ring
 	 *  between, about ClimateAxis instead of the spin's. */
@@ -267,9 +266,14 @@ struct FPlanetTerrainSample
 	/** How it lies in the land about it, where that is shaped by its water (LandShape.h): -1 high on a rib or a ridge, 1 low in a
 	 *  hollow or a valley, 0 on a plain or an even hillside, and everywhere else. The woods go by it (SlonkScatter::ForestAt). */
 	float Lie = 0.f;
+	/** Normalized thickness of sheltered alpine ice on the resolved mesh. */
+	float Glacier = 0.f;
+	float IceFlow = 0.f; // Concentration of delivered snow under glacial ice.
 	/** The range's slope across the ground there (cm over cm, uphill; planet-local), as its gullies are steered by: worked
 	 *  out with it, where the ranges are worn (FMountainTune); zero elsewhere. */
 	FVector3f MountainSlope = FVector3f::ZeroVector;
+	// Local formation masks after refinement, sampled by ground scatter.
+	float Shelf = 0.f, Scree = 0.f, Runoff = 0.f;
 };
 
 /** How the mountains are worn (SlonkTerrain::SampleStructure; the lab tries others): the ranges' ridges drawn no finer
@@ -371,6 +375,10 @@ namespace SlonkTerrain
 		double Ledge = 0.2;
 		/** How much of a bed's own shape stands out on the mean, over hard ones and soft (Refine): what puts the ground back. */
 		double Stands = 0.57;
+		/** Strength of fractured bedrock at walking distances. */
+		double SurfaceRelief = 1.;
+		/** Strength of regional benches, local shelves and associated erosion. */
+		double Formations = 1.;
 	};
 	SLONK_API extern FLedgeTune GLedgeTune;
 	/** While one stands, the samples on this thread read these ledges in place of GLedgeTune's (as FMountainTuneHere, for the
@@ -451,8 +459,9 @@ namespace SlonkTerrain
 	SLONK_API FPlanetTerrainSample BlendSamples(const FPlanetTerrainSample* const* Samples, const double* Weights, int32 Num);
 
 	/** The refinement stage: adds detail from RefineStartCm down to MinWavelengthCm to a structure sample, given the
-	 *  structure's slope there as rise over run. Does nothing under water or when MinWavelengthCm is coarser. */
-	SLONK_API void Refine(const FPlanetTerrainParams& P, const FVector& Dir, double SlopeRiseOverRun, double MinWavelengthCm, FPlanetTerrainSample& S);
+	 *  structure's slope there as rise over run. Gradient is the uphill tangent in planet coordinates, scaled
+	 *  by that slope, used to orient channels. Does nothing under water or when MinWavelengthCm is coarser. */
+	SLONK_API void Refine(const FPlanetTerrainParams& P, const FVector& Dir, double SlopeRiseOverRun, double MinWavelengthCm, FPlanetTerrainSample& S, const FVector& Gradient = FVector::ZeroVector);
 
 	/** What a height comes to for what stands or flies there, cm: the sea's level where the ground lies under it. A world without
 	 *  air has no sea, and its ground may lie as far under 0 as its craters and canyons go. */
@@ -479,7 +488,7 @@ namespace SlonkTerrain
 	SLONK_API double GeologyReliefCm(const FPlanetTerrainParams& P, float Geo);
 	/** The field's own version: raised with any change to SampleStructure, Refine, TemperatureN or the snowline that moves a
 	 *  world's land, so the worn land models kept on the disk (LandCache.cpp) for the field as it was are made again. */
-	constexpr uint32 FieldVersion = 4;
+	constexpr uint32 FieldVersion = 7;
 	/** How much of a world's maria lies at a direction, 0..P.Maria: the dark lowland plains its structure sinks. */
 	SLONK_API double MariaAt(const FPlanetTerrainParams& P, const FVector& Dir);
 	/** How hard the bed a canyon's wall shows at a stratum is (FPlanetTerrainSample::Stratum), 0.35..1: a hard bed stands

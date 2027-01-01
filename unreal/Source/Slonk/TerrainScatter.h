@@ -40,6 +40,8 @@ struct FScatterSettings
 	bool bEnabled = true;
 	/** Scales every class's density: 0 none, 1 as designed. */
 	float Density = 1.f;
+	/** Add exposed beds and the smaller debris shed from them. */
+	bool bDebris = true;
 	/** Worlds with settlements keep the scatter off their streets and lots. */
 	bool bCities = false;
 	/** Who lives there, for where their towns stand (nobody: the Federation's colonists, if bCities). */
@@ -66,7 +68,7 @@ namespace SlonkScatter
 	 *  then the landmarks' kinds (ELandmark). The Earth's four plants are the first four slots, on every world: a strange
 	 *  world's species of the same roles stand in them, and its others in the slots after. A slot with no species, and a
 	 *  kind a world has none of, carries nothing. */
-	constexpr int32 FirstPlant = SlonkGroundRocks::NumKinds;
+	constexpr int32 FirstPlant = SlonkGroundRocks::NumMeshes;
 	constexpr int32 FirstLandmark = FirstPlant + SlonkFlora::MaxSpecies;
 	constexpr int32 NumMeshes = FirstLandmark + SlonkLandmarks::NumKinds;
 	constexpr int32 PlantMesh(EPlant Kind) { return FirstPlant + (int32)Kind; }

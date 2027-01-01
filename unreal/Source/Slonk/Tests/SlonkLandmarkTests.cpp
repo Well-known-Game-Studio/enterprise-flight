@@ -350,7 +350,7 @@ bool FSlonkLandmarkHullsTest::RunTest(const FString& Parameters)
 	// the engine leaves these parts without their hulls (here a body it believes made already): the same boxes, volumes.
 	TArray<TPair<FString, UStaticMesh*>> Made;
 	for (int32 k = 0; k < SlonkLandmarks::NumKinds; ++k) { Made.Emplace(FString::Printf(TEXT("landmark, %s"), SlonkLandmarks::KindName((ELandmark)k)), SlonkLandmarks::GetMesh((ELandmark)k)); }
-	for (int32 k = 0; k < SlonkGroundRocks::NumKinds; ++k) { Made.Emplace(FString::Printf(TEXT("rock %d"), k), SlonkGroundRocks::GetMesh((EGroundRock)k)); }
+	for (int32 k = 0; k < SlonkGroundRocks::NumMeshes; ++k) { Made.Emplace(FString::Printf(TEXT("rock %d"), k), SlonkGroundRocks::GetMesh(k)); }
 	for (int32 k = 0; k < (int32)EBuildingKind::Count; ++k) { Made.Emplace(FString::Printf(TEXT("building, %s"), SlonkBuildings::KindName((EBuildingKind)k)), SlonkBuildings::GetMesh((EBuildingKind)k)); }
 	int32 Hulls = 0;
 	for (const TPair<FString, UStaticMesh*>& M : Made)
@@ -634,7 +634,7 @@ bool FSlonkMeshSlotsTest::RunTest(const FString& Parameters)
 	// (Asked of the slot itself: on a mesh the editor fills it in, and a packaged game does not.)
 	TestTrue(TEXT("a slot made in code knows its texture scale"), SlonkProcMesh::MakeSlot(TEXT("Surface")).UVChannelData.bInitialized);
 	for (int32 K = 0; K < (int32)EPlant::Count; ++K) { Check(TEXT("a plant"), SlonkPlants::GetMesh((EPlant)K)); }
-	for (int32 K = 0; K < (int32)EGroundRock::Count; ++K) { Check(TEXT("a ground rock"), SlonkGroundRocks::GetMesh((EGroundRock)K)); }
+	for (int32 K = 0; K < SlonkGroundRocks::NumMeshes; ++K) { Check(TEXT("a ground rock"), SlonkGroundRocks::GetMesh(K)); }
 	for (int32 K = 0; K < SlonkRocks::NumVariants; ++K) { Check(TEXT("a rock in space"), SlonkRocks::GetRockMesh(K)); }
 	for (const ELandmark Kind : SlonkLandmarkTestHelpers::MarkKinds) { Check(TEXT("a landmark"), SlonkLandmarks::GetMesh(Kind)); }
 	for (int32 K = 0; K < (int32)EBuildingKind::Count; ++K) { Check(SlonkBuildings::KindName((EBuildingKind)K), SlonkBuildings::GetMesh((EBuildingKind)K)); }

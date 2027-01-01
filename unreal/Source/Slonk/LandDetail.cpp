@@ -14,6 +14,10 @@
 // "Large Scale Terrain Generation from Tectonic Uplift and Fluvial Erosion", 2016, written from its description).
 
 #include "LandDetail.h"
+#include "GlacierTransport.h"
+#include "TerrainBudget.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "WorldGenome.h"
 #include "LandModel.h"
 #include "LandShape.h"
 #include "Async/ParallelFor.h"
@@ -273,6 +277,16 @@ struct FLandDetailTiles::FTile
 	TArray<uint16> L[Levels];
 	/** Shaped: how much of each is ground, not water, 0..255, at each level. */
 	TArray<uint8> G[Levels];
+	TArray<uint8> SnowSupply;
+	double SupplyAt(double X, double Y) const
+	{
+		if (SnowSupply.IsEmpty()) { return 0.; }
+		const double U = FMath::Clamp(X - X0, 0., S - 1.), V = FMath::Clamp(Y - Y0, 0., S - 1.);
+		const int32 I = FMath::Min(FMath::FloorToInt32(U), S - 2), J = FMath::Min(FMath::FloorToInt32(V), S - 2);
+		const uint8* A = SnowSupply.GetData() + J * S + I;
+		return FMath::Lerp(FMath::Lerp((double)A[0], (double)A[1], U - I),
+			FMath::Lerp((double)A[S], (double)A[S + 1], U - I), V - J) / 255.;
+	}
 	int32 SL[Levels] = { 0 };
 
 	static uint16 Quantize(double V) { return (uint16)FMath::Clamp(FMath::RoundToInt32(V / Q), 0, 65535); }
@@ -471,9 +485,33 @@ TSharedPtr<FLandDetailTiles::FTile, ESPMode::ThreadSafe> FLandDetailTiles::MakeS
 	T->Face = Face; T->S = Sc; T->X0 = TX * Core - Band - 2; T->Y0 = TY * Core - Band - 2; T->Salt = (uint32)Face + 1;
 	TArray<float> H;
 	TArray<uint8> Shaped;
-	const int32 Num = Grounds->Shape(Face, T->X0, T->Y0, Sc, H, Shaped);
+	int32 Num;
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(Slonk_TerrainShape);
+		Num = Grounds->Shape(Face, T->X0, T->Y0, Sc, H, Shaped);
+	}
+	const double T1 = FPlatformTime::Seconds();
+	ShapeMicros.fetch_add((int64)((T1 - T0) * 1.e6));
 	float Lo = H[0], Hi = H[0];
 	for (const float V : H) { Lo = FMath::Min(Lo, V); Hi = FMath::Max(Hi, V); }
+	static_assert(SlonkAlpine::FlowSteps + 2 < Band);
+	if (Grid == 0 && Hi > 4.e4f && World.bRained && World.SnowlineCm > 0. && !World.bAirless && !World.bLava &&
+		World.Solvent == static_cast<uint8>(ESolvent::Water) && World.Moisture > 0.12)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(Slonk_TerrainSnow);
+		TArray<float> Snow;
+		Snow.SetNumZeroed(Sc * Sc);
+		bool bSnow = false;
+		for (int32 K = 0; K < H.Num(); ++K)
+		{
+			if (!Shaped[K] || H[K] <= 40000.f) { continue; }
+			const FVector D = SlonkTerrain::CubeDir(Face, (T->X0 + K % Sc + 0.5) * NodeU - 1., (T->Y0 + K / Sc + 0.5) * NodeU - 1.);
+			Snow[K] = (float)FMath::SmoothStep(-6000., 18000., H[K] - SlonkTerrain::SnowlineCm(World, D));
+			bSnow |= Snow[K] > 0.f;
+		}
+		if (bSnow) { SlonkAlpine::RouteSnow(Sc, H, Shaped, MoveTemp(Snow), T->SnowSupply); }
+		SnowMicros.fetch_add((int64)((FPlatformTime::Seconds() - T1) * 1.e6));
+	}
 	T->Low = Lo; T->Unit = FMath::Max(((double)Hi - (double)Lo) / 65535.0, 1.0e-6);
 	T->L[0].SetNumUninitialized(Sc * Sc); T->SL[0] = Sc;
 	for (int32 k = 0; k < Sc * Sc; ++k) { T->L[0][k] = (uint16)FMath::Clamp(FMath::RoundToInt32(((double)H[k] - T->Low) / T->Unit), 0, 65535); }
@@ -484,6 +522,10 @@ TSharedPtr<FLandDetailTiles::FTile, ESPMode::ThreadSafe> FLandDetailTiles::MakeS
 	MadeMicros.fetch_add((int64)((FPlatformTime::Seconds() - T0) * 1.0e6));
 	if (Count % 8 == 1)
 	{
+		// Worker wall times overlap, including any waits on shared work.
+		UE_LOG(LogTemp, Log, TEXT("Land work %.0fm tiles=%d prefetch=%d shape=%.3fs snow=%.3fs queued=%.3fs waited=%.3fs"),
+			Cell / 100., Count, Speculative.load(), ShapeMicros.load() * 1.e-6, SnowMicros.load() * 1.e-6,
+			QueueMicros.load() * 1.e-6, WaitMicros.load() * 1.e-6);
 		UE_LOG(LogTemp, Log, TEXT("Land shaped, cells of %.0f m: tile %d (%d, %d) of %d valleys' grounds in %.2f s; %d tiles so far, in %.1f s all told, of %d grounds, in %.1f s"),
 			Cell / 100.0, Face, TX, TY, Num, FPlatformTime::Seconds() - T0, Count, MadeSeconds(), Grounds->NumMade(), Grounds->MadeSeconds());
 	}
@@ -619,7 +661,7 @@ TSharedPtr<FLandDetailTiles::FTile, ESPMode::ThreadSafe> FLandDetailTiles::Find(
 				{
 					TSharedRef<const FLandDetailTiles, ESPMode::ThreadSafe> Self = AsShared();
 					const TSharedPtr<FSlot, ESPMode::ThreadSafe> Asked = Slot;
-					Slot->Task = UE::Tasks::Launch(TEXT("SlonkLandDetailTile"), [Self, Asked, Face, TX, TY]() { Self->Fill(Asked, Face, TX, TY); });
+					Slot->Task = UE::Tasks::Launch(TEXT("SlonkLandDetailTile"), [Self, Asked, Face, TX, TY]() { Self->Fill(Asked, Face, TX, TY); }, UE::Tasks::ETaskPriority::BackgroundNormal);
 				}
 				Slots.Add(Key, Slot);
 				bMine = true;
@@ -635,10 +677,12 @@ TSharedPtr<FLandDetailTiles::FTile, ESPMode::ThreadSafe> FLandDetailTiles::Find(
 	if (bGame) { return nullptr; }
 	// (Another is making it: wait for it. A pool task asked to make it is waited on as a task, so this thread takes it on
 	// itself if it has not started; a thread making it on its own is already at it.)
+	const double WaitStart = FPlatformTime::Seconds();
 	GThreadsWaiting.fetch_add(1);
 	if (Slot->Task.IsValid()) { Slot->Task.Wait(); }
 	Slot->Done->Wait();
 	GThreadsWaiting.fetch_sub(1);
+	WaitMicros.fetch_add((int64)((FPlatformTime::Seconds() - WaitStart) * 1.e6));
 	return Keep(Slot->Tile);
 }
 
@@ -663,12 +707,13 @@ void FLandDetailTiles::Fill(const TSharedPtr<FSlot, ESPMode::ThreadSafe>& Slot, 
 	}
 }
 
-void FLandDetailTiles::Prefetch(const FVector& Dir, double RadiusCm, int32 MaxInFlight) const
+void FLandDetailTiles::Prefetch(const FVector& Dir, double RadiusCm, int32 MaxInFlight, const FVector& ViewForward) const
 {
 	if (Prefetching.load() >= MaxInFlight || RadiusCm <= 0.0) { return; }
 	// (The tiles a grid half a tile apart over the disc about it falls in, nearest first.)
 	const FVector Up = Dir.GetSafeNormal();
 	const FVector E1 = FVector::CrossProduct(FMath::Abs(Up.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, Up).GetSafeNormal(), E2 = FVector::CrossProduct(Up, E1);
+	const FVector Forward = FVector::VectorPlaneProject(ViewForward, Up);
 	const double Step = 0.5 * Core * Cell, R = FMath::Max(World.RadiusCm, 1.0);
 	const int32 Nr = FMath::CeilToInt32(RadiusCm / Step);
 	struct FWant { uint64 Key; int32 Face, TX, TY; double D; };
@@ -680,9 +725,17 @@ void FLandDetailTiles::Prefetch(const FVector& Dir, double RadiusCm, int32 MaxIn
 			const double D = FMath::Sqrt((double)(i * i + j * j)) * Step;
 			if (D > RadiusCm + Step) { continue; }
 			int32 F = 0, Tx = 0, Ty = 0;
-			TileOf((Up + (E1 * (i * Step) + E2 * (j * Step)) / R).GetSafeNormal(), F, Tx, Ty);
+			const FVector Offset = E1 * (i * Step) + E2 * (j * Step);
+			TileOf((Up + Offset / R).GetSafeNormal(), F, Tx, Ty);
+			const double Score = SlonkTerrainBudget::TileScore(D * D, FVector::DotProduct(Offset, Forward));
 			const uint64 Key = DetailKey(F, Tx, Ty);
-			if (!Want.ContainsByPredicate([Key](const FWant& W) { return W.Key == Key; })) { Want.Add({ Key, F, Tx, Ty, D }); }
+			// A tile can span several probes. The first probe is often
+			// on its far edge, even for the tile under the camera.
+			if (FWant* Existing = Want.FindByPredicate([Key](const FWant& W) { return W.Key == Key; }))
+			{
+				Existing->D = FMath::Min(Existing->D, Score);
+			}
+			else { Want.Add({ Key, F, Tx, Ty, Score }); }
 		}
 	}
 	Want.Sort([](const FWant& A, const FWant& B) { return A.D < B.D; });
@@ -700,13 +753,19 @@ void FLandDetailTiles::Prefetch(const FVector& Dir, double RadiusCm, int32 MaxIn
 			if (Slots.Contains(W.Key)) { continue; }
 			Slot = MakeShared<FSlot, ESPMode::ThreadSafe>();
 			Prefetching.fetch_add(1);
-			Slot->Task = UE::Tasks::Launch(TEXT("SlonkLandDetailPrefetch"), [Self, Slot, W]() { Self->Fill(Slot, W.Face, W.TX, W.TY); Self->Prefetching.fetch_sub(1); }, UE::Tasks::ETaskPriority::BackgroundNormal);
+			Slot->Task = UE::Tasks::Launch(TEXT("SlonkLandDetailPrefetch"), [Self, Slot, W, Start = FPlatformTime::Seconds()]()
+			{
+				Self->QueueMicros.fetch_add((int64)((FPlatformTime::Seconds() - Start) * 1.e6));
+				Self->Speculative.fetch_add(1);
+				Self->Fill(Slot, W.Face, W.TX, W.TY);
+				Self->Prefetching.fetch_sub(1);
+			}, UE::Tasks::ETaskPriority::BackgroundNormal);
 			Slots.Add(W.Key, Slot);
 		}
 	}
 }
 
-double FLandDetailTiles::FaceAt(int32 Face, double U, double V, double Level, bool bMay, double& OutCover, double& OutGround) const
+double FLandDetailTiles::FaceAt(int32 Face, double U, double V, double Level, bool bMay, double& OutCover, double& OutGround, double* OutSupply) const
 {
 	// (On the face's grid of cells; each tile in full over its core, shading into its neighbour's over the band about
 	// their edge.)
@@ -733,6 +792,7 @@ double FLandDetailTiles::FaceAt(int32 Face, double U, double V, double Level, bo
 			const TSharedPtr<FTile, ESPMode::ThreadSafe> T = Find(Face, A.T, B.T, bMay);
 			if (!T.IsValid()) { continue; }
 			Sum += W * T->Sample(X, Y, Level);
+			if (OutSupply) { *OutSupply += W * T->SupplyAt(X, Y); }
 			OutCover += W;
 			if (Kind == EKind::Shaped) { OutGround += W * T->Ground(X, Y, Level); }
 		}
@@ -740,9 +800,10 @@ double FLandDetailTiles::FaceAt(int32 Face, double U, double V, double Level, bo
 	return Sum;
 }
 
-double FLandDetailTiles::At(const FVector& Dir, double MinWavelengthCm, double& OutCover, double& OutGround, double AboutCm) const
+double FLandDetailTiles::At(const FVector& Dir, double MinWavelengthCm, double& OutCover, double& OutGround, double AboutCm, double* OutSupply) const
 {
 	OutCover = OutGround = 0.0;
+	if (OutSupply) { *OutSupply = 0.; }
 	const bool bByLevel = CVarLandTileLevels.GetValueOnAnyThread() != 0;
 	const double Keep = 1.0 - FMath::SmoothStep(bByLevel || Kind == EKind::Shaped ? FullUnder : OldFullUnderCm, bByLevel || Kind == EKind::Shaped ? NoneOver : OldNoneOverCm, MinWavelengthCm);
 	if (Keep <= 0.0) { return 0.0; }
@@ -765,7 +826,8 @@ double FLandDetailTiles::At(const FVector& Dir, double MinWavelengthCm, double& 
 	if (1.0 - FMath::Max(FMath::Abs(U0), FMath::Abs(V0)) >= BandU)
 	{
 		double Cv = 0.0, Gd = 0.0;
-		const double V = FaceAt(F0, U0, V0, Level, bMay, Cv, Gd);
+		const double V = FaceAt(F0, U0, V0, Level, bMay, Cv, Gd, OutSupply);
+		if (OutSupply) { *OutSupply *= Keep; }
 		OutCover = Keep * Cv;
 		OutGround = Keep * Gd;
 		return Keep * V;
@@ -781,7 +843,9 @@ double FLandDetailTiles::At(const FVector& Dir, double MinWavelengthCm, double& 
 		const double W = FMath::SmoothStep(-BandU, BandU, 1.0 - FMath::Max(FMath::Abs(U), FMath::Abs(V)));
 		if (W <= 0.0) { continue; }
 		double C = 0.0, G = 0.0;
-		Sum += W * FaceAt(F, U, V, Level, bMay, C, G);
+		double Supply = 0.;
+		Sum += W * FaceAt(F, U, V, Level, bMay, C, G, OutSupply ? &Supply : nullptr);
+		if (OutSupply) { *OutSupply += W * Supply; }
 		Cv += W * C;
 		Gd += W * G;
 		Wt += W;
@@ -789,12 +853,13 @@ double FLandDetailTiles::At(const FVector& Dir, double MinWavelengthCm, double& 
 	if (Wt <= 0.0) { return 0.0; }
 	OutCover = Keep * Cv / Wt;
 	OutGround = Keep * Gd / Wt;
+	if (OutSupply) { *OutSupply *= Keep / Wt; }
 	return Keep * Sum / Wt;
 }
 
-double FLandDetailTiles::HeightAt(const FVector& Dir, double MinWavelengthCm, double& OutCover, double& OutGround, double AboutCm) const
+double FLandDetailTiles::HeightAt(const FVector& Dir, double MinWavelengthCm, double& OutCover, double& OutGround, double AboutCm, double* OutSupply) const
 {
-	double Sum = At(Dir, MinWavelengthCm, OutCover, OutGround, AboutCm);
+	double Sum = At(Dir, MinWavelengthCm, OutCover, OutGround, AboutCm, OutSupply);
 	// (What this grid does not give, too coarsely asked or not made yet, the next coarser's.)
 	if (OutCover < 0.9999 && Coarser.IsValid())
 	{
@@ -822,12 +887,27 @@ double FLandDetailTiles::MadeShare(const FVector& Dir, double MinWavelengthCm) c
 	return 1.0;
 }
 
-void FLandDetailTiles::PrefetchAbout(const FVector& Dir, double AltitudeCm) const
+void FLandDetailTiles::PrefetchAbout(const FVector& Dir, double AltitudeCm, int32 MaxInFlight, const FVector& ViewForward) const
 {
-	// (The finest grid's out to 60 km from under 100 km up; each other's as many times further as its chunks are drawn.)
-	if (AltitudeCm < 1.0e7 * Out()) { Prefetch(Dir, 6.0e6 * Out(), 4); }
-	if (Grounds.IsValid()) { Grounds->Rest(); }
-	if (Coarser.IsValid()) { Coarser->PrefetchAbout(Dir, AltitudeCm); }
+	// The budget covers the entire stack. Giving it to every grid in
+	// turn could queue twelve concurrent erosion solves on descent.
+	// Count work already running on distant grids even when the camera
+	// moves out of range. Chunks can still request missing tiles directly.
+	int32 Free = MaxInFlight;
+	for (const FLandDetailTiles* T = this; T; T = T->GetCoarser())
+	{
+		Free -= T->Prefetching.load();
+	}
+	for (const FLandDetailTiles* T = this; T; T = T->GetCoarser())
+	{
+		if (Free > 0 && AltitudeCm < 1.0e7 * T->Out())
+		{
+			const int32 Before = T->Prefetching.load();
+			T->Prefetch(Dir, SlonkTerrainBudget::AheadRadiusCm(T->Out(), AltitudeCm, MaxInFlight), Before + Free, ViewForward);
+			Free -= FMath::Max(0, T->Prefetching.load() - Before);
+		}
+		if (T->Grounds.IsValid()) { T->Grounds->Rest(); }
+	}
 }
 
 FLandDetailTiles::FTileView FLandDetailTiles::MakeTileForCheck(int32 Face, int32 TX, int32 TY) const

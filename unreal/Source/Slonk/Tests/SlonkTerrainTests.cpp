@@ -2,8 +2,10 @@
 // builds them, without a world. Under "Slonk.Terrain."; tools/run_tests.sh runs them headless.
 
 #include "Misc/AutomationTest.h"
+#include "HAL/IConsoleManager.h"
 #include "../PlanetTerrain.h"
 #include "../ScatterSpot.h"
+#include "../SurfaceGeology.h"
 #include "../PlanetTerrainComponent.h"
 #include "../PlanetCities.h"
 #include "../TerrainScatter.h"
@@ -558,7 +560,7 @@ namespace
 		return P;
 	}
 
-	/** Every field of a sample, in turn, into a CRC (not the struct's bytes: its padding is not the field's). */
+	/** Historical sample fields, in turn, into a CRC (not the struct's bytes: its padding is not the field's). */
 	uint32 CrcSample(const FPlanetTerrainSample& S, uint32 Crc)
 	{
 		const double D[4] = { S.HeightCm, S.GroundCm, S.WaterCm, S.ShoreCm };
@@ -570,11 +572,16 @@ namespace
 	}
 
 	/** The CRC of every field of the samples over N directions spread over the globe, at one level of detail. */
-	uint32 CrcField(const FPlanetTerrainParams& P, int32 N, double MinWavelengthCm)
+	uint32 CrcField(const FPlanetTerrainParams& P, int32 N, double MinWavelengthCm, const SlonkTerrain::FLedgeTune& Tune)
 	{
 		TArray<FPlanetTerrainSample> Samples;
 		Samples.SetNum(N);
-		ParallelFor(N, [&](int32 i) { Samples[i] = SlonkTerrain::Sample(P, Fibonacci(i, N), MinWavelengthCm); });
+		ParallelFor(N, [&](int32 i)
+		{
+			// Ledge settings are thread-local, including in the worker pool.
+			const SlonkTerrain::FLedgeTuneHere WorkerTune(Tune);
+			Samples[i] = SlonkTerrain::Sample(P, Fibonacci(i, N), MinWavelengthCm);
+		});
 		uint32 Crc = 0;
 		for (const FPlanetTerrainSample& S : Samples) { Crc = CrcSample(S, Crc); }
 		return Crc;
@@ -606,6 +613,268 @@ namespace
 	}
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainRockMixTest, "Slonk.Terrain.RocksMix", SLONK_TEST_FLAGS)
+bool FSlonkTerrainRockMixTest::RunTest(const FString& Parameters)
+{
+	// Count real chunk instances, including each mesh's independently cut variants.
+	for (const ECrust Crust : { ECrust::Lunar, ECrust::Volcanic, ECrust::Icy })
+	{
+		const bool bFlood = Crust == ECrust::Icy;
+		FPlanetTerrainParams P = MoonLike();
+		P.Crust = (uint8)Crust;
+		if (Crust != ECrust::Lunar) { P.Craters = 0.f; }
+		if (Crust == ECrust::Volcanic) { P.Volcanic = 1.f; }
+		if (bFlood)
+		{
+			P.bAirless = false; P.bRained = true; P.Cobbles = 0.9f;
+			P.Solvent = (uint8)ESolvent::Methane;
+		}
+		int32 Counts[SlonkGroundRocks::NumKinds] = {};
+		int32 Total = 0, Variants[SlonkGroundRocks::Variants] = {};
+		const int32 Depth = DepthFor(P, 1200.);
+		for (int32 I = 0; I < 16; ++I)
+		{
+			int32 Face; int64 X, Y;
+			if (!UPlanetTerrainComponent::ChunkAt(Fibonacci(I, 16), Depth, Face, X, Y)) { continue; }
+			const FRocks R = Build(P, FScatterSettings(), Face, Depth, X, Y);
+			for (int32 K = 0; K < SlonkGroundRocks::NumMeshes; ++K)
+			{
+				const int32 N = R.Xf[K].Num();
+				Counts[SlonkGroundRocks::Profile(K)] += N;
+				Variants[K / SlonkGroundRocks::NumKinds] += N;
+				Total += N;
+			}
+		}
+		const int32 Rolled = Counts[(int32)EGroundRock::Rounded] + Counts[(int32)EGroundRock::Shingle];
+		const int32 Lava = Counts[(int32)EGroundRock::Clinker];
+		AddInfo(FString::Printf(TEXT("Crust %s: %d pieces, %d rolled, %d clinker"), SlonkLand::CrustName(Crust), Total, Rolled, Lava));
+		TestTrue(TEXT("Enough deposited fragments"), Total > 30);
+		for (int32 N : Variants) { TestTrue(TEXT("All three fracture variants appear"), N > 0); }
+		TestTrue(TEXT("Clinker restricted to flows"), Crust == ECrust::Volcanic ? Lava > Total / 4 : Lava == 0);
+		TestTrue(TEXT("Only transported pieces are rounded"), bFlood ? Rolled > Total / 8 : Rolled == 0);
+		if (Crust == ECrust::Lunar)
+		{
+			TestTrue(TEXT("Impact ejecta without shelves"), Counts[(int32)EGroundRock::Splinter] > 0 && Counts[(int32)EGroundRock::Shelf] == 0);
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainRocksCliffTest, "Slonk.Terrain.RocksCliff", SLONK_TEST_FLAGS)
+bool FSlonkTerrainRocksCliffTest::RunTest(const FString& Parameters)
+{
+	int32 Errors = 0;
+	for (const double Hard : { 0., 0.35, 0.68, 1. })
+	for (const double Worn : { 0., 0.55, 1. })
+	{
+		double Last = SlonkSurface::BeddedRise(0., Hard, Worn);
+		Errors += Last != 0.;
+		for (int32 I = 1; I <= 512; ++I)
+		{
+			const double H = SlonkSurface::BeddedRise(I / 512., Hard, Worn);
+			Errors += !FMath::IsFinite(H) || H < Last || H - Last > 0.01;
+			Last = H;
+		}
+		Errors += Last != 1.;
+	}
+	TestEqual(TEXT("Bed contacts meet without steps or reversals"), Errors, 0);
+	TestTrue(TEXT("A broken lip grades back towards a ramp"),
+		SlonkSurface::BeddedRise(0.45, 1., 1.) > SlonkSurface::BeddedRise(0.45, 1., 0.));
+	FPlanetTerrainParams P = DesertLike(6371.);
+	FPlanetTerrainSample Ground;
+	Ground.HeightCm = 210000.;
+	Ground.Wall = 1.f;
+	Ground.Table = 1.f;
+	Ground.Wet = 0.75f;
+	auto Read = [&](FVector D, bool bOn)
+	{
+		SlonkTerrain::FLedgeTune Tune;
+		Tune.Formations = bOn ? 1. : 0.;
+		SlonkTerrain::FLedgeTuneHere Here(Tune);
+		FPlanetTerrainSample A = Ground;
+		const FVector E = FVector::CrossProduct(D, FVector::ZAxisVector).GetSafeNormal();
+		SlonkTerrain::Refine(P, D, 3.2, 100., A, E * 3.2);
+		return A;
+	};
+	double Low = 0., High = 0., Wet = 0.;
+	int32 Protected = 0;
+	for (int32 I = 0; I < 256; ++I)
+	{
+		const FVector D = Fibonacci(I, 256);
+		P.bRained = false;
+		const FPlanetTerrainSample A = Read(D, true);
+		const double Delta = A.HeightCm - Read(D, false).HeightCm;
+		Low = FMath::Min(Low, Delta);
+		High = FMath::Max(High, Delta);
+		Protected += A.Runoff != 0.f;
+		P.bRained = true;
+		Wet += Read(D, true).Runoff;
+		Ground.Salt = 1.f;
+		Protected += Read(D, true).HeightCm != Read(D, false).HeightCm;
+		Ground.Salt = 0.f;
+	}
+	TestTrue(TEXT("Scarps include both recesses and projecting blocks"), Low < -100. && High > 100.);
+	TestTrue(TEXT("Liquid cuts even the steep walls"), Wet > 1.);
+	TestEqual(TEXT("No cuts without rain or new breaks through salt"), Protected, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainFormationTest, "Slonk.Terrain.RocksFormations", SLONK_TEST_FLAGS)
+bool FSlonkTerrainFormationTest::RunTest(const FString& Parameters)
+{
+	FPlanetTerrainParams P = EarthLike(6371.);
+	FPlanetTerrainSample Ground;
+	Ground.HeightCm = 200000.; Ground.Table = 1.f; Ground.Rock = 0.75f; Ground.Wet = 0.84f;
+	auto Read = [&](const FVector& D, const FVector& Uphill, double Wave, bool bOn = true)
+	{
+		SlonkTerrain::FLedgeTune Tune;
+		Tune.Formations = bOn ? 1. : 0.;
+		SlonkTerrain::FLedgeTuneHere Here(Tune);
+		FPlanetTerrainSample A = Ground;
+		SlonkTerrain::Refine(P, D, 0.44, Wave, A, Uphill);
+		return A;
+	};
+	int32 Lips = 0, Aprons = 0, Channels = 0, Turned = 0, Errors = 0;
+	double Peak = 0.;
+	for (int32 I = 0; I < 512; ++I)
+	{
+		const FVector D = Fibonacci(I, 512);
+		const FVector E = FVector::CrossProduct(D, FVector::ZAxisVector).GetSafeNormal() * 0.44;
+		const FPlanetTerrainSample A = Read(D, E, 25.);
+		const FPlanetTerrainSample B = Read(D, E, 100.);
+		Peak = FMath::Max(Peak, FMath::Abs(A.HeightCm - Read(D, E, 25., false).HeightCm));
+		Lips += A.Shelf > 0.1f;
+		Aprons += A.Scree > 0.1f;
+		Channels += A.Runoff > 0.12f;
+		Turned += FMath::Abs(A.Runoff - Read(D, FVector::CrossProduct(D, E), 25.).Runoff) > 0.1f;
+		Errors += A.Shelf != B.Shelf || A.Scree != B.Scree || A.Runoff != B.Runoff;
+		P.bRained = false;
+		Errors += Read(D, E, 25.).Runoff != 0.f;
+		P.bRained = true;
+		Ground.Ice = 1.f;
+		Errors += Read(D, E, 25.).HeightCm != Read(D, E, 25., false).HeightCm;
+		Ground.Ice = 0.f;
+		Errors += Read(D, E, 10000.).HeightCm != Read(D, E, 10000., false).HeightCm;
+	}
+	AddInfo(FString::Printf(TEXT("512 rock samples, %d lips, %d aprons, %d channels, maximum relief %.1f cm"), Lips, Aprons, Channels, Peak));
+	TestTrue(TEXT("Shelves expose lips and collect scree below"), Lips > 20 && Aprons > 20 && Peak > 300.);
+	TestTrue(TEXT("Runoff follows the terrain gradient"), Channels > 20 && Turned > 20);
+	TestEqual(TEXT("Stable placement at close levels, no runoff without rain, no uplift on ice or at distance"), Errors, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainRockHistoryTest, "Slonk.Terrain.RocksHistory", SLONK_TEST_FLAGS)
+bool FSlonkTerrainRockHistoryTest::RunTest(const FString& Parameters)
+{
+	using namespace SlonkSurface;
+	FPlanetTerrainParams P = EarthLike(6371.);
+	FPlanetTerrainSample T;
+	T.HeightCm = 20000.; T.Wet = 0.87f; T.Slope = 0.05f;
+	const FVector U = FVector(3., 5., 7.).GetSafeNormal();
+	auto Model = MakeShared<FLandModel, ESPMode::ThreadSafe>();
+	Model->N = 4;
+	Model->Rock.Init((uint8)ERock::Limestone, 96);
+	Model->Delta.Init(0.f, 96);
+	P.Land = Model;
+	const FSite Upland = Site(P, U, T);
+	T.Bank = 0.91f;
+	const FSite Bank = Site(P, U, T);
+	TestTrue(TEXT("A river bank rounds stones beyond the damp upland"), Bank.Abrasion > Upland.Abrasion + 0.65);
+	TestTrue(TEXT("Wet limestone dissolves"), Bank.Dissolved > 0.6);
+	T.Slope = 1.5f;
+	TestTrue(TEXT("Loose cobbles do not collect on a cliff"), Site(P, U, T).Abrasion < 0.01);
+	T.Slope = 0.05f; T.Bank = 0.f;
+	Model->Delta.Init(2000.f, 96);
+	Model->UpdateMips();
+	const FSite Fill = Site(P, U, T);
+	Model->Delta.Init(-2000.f, 96);
+	Model->UpdateMips();
+	const FSite Cut = Site(P, U, T);
+	TestTrue(TEXT("Cut and fill diverge even at the same slope"), Fill.Deposit > 0.9 && Cut.Exposure > 0.9 && Fill.Abrasion > Cut.Abrasion);
+	Model->Rock.Init((uint8)ERock::Granite, 96);
+	TestTrue(TEXT("Resistant granite survives the same rain"), Site(P, U, T).Dissolved < 0.01);
+	P.Land.Reset();
+	P.bRained = false; P.bAirless = true; P.Crust = (uint8)ECrust::Lunar;
+	T.Bank = 1.f;
+	const FSite Moon = Site(P, U, T);
+	TestTrue(TEXT("No rain or beds on impact ground"), Moon.Abrasion == 0. && Moon.Bedding == 0. && Moon.Finish() == EFinish::Impact);
+	P.Crust = (uint8)ECrust::Icy;
+	TestTrue(TEXT("Fractured ice on an icy plain"), Site(P, U, T).Finish() == EFinish::Ice);
+	P.Crust = (uint8)ECrust::Volcanic;
+	TestTrue(TEXT("Fresh flows suppress sedimentary beds"), Site(P, U, T).Finish() == EFinish::Lava);
+	P = MarsLike();
+	P.Crust = (uint8)ECrust::Basaltic;
+	T.Bank = 0.f; T.Table = 1.f;
+	TestTrue(TEXT("Exposed sedimentary plateau on a basaltic planet"), Site(P, U, T).Finish() == EFinish::Bedded);
+	// Compare the same field with and without the new ribs and across the
+	// fine end of the LOD range. Bedrock cannot lift water or salt pans.
+	auto Height = [&](FVector D, double Strength, double Wave, bool bSalt)
+	{
+		SlonkTerrain::FLedgeTune Tune;
+		Tune.SurfaceRelief = Strength;
+		SlonkTerrain::FLedgeTuneHere Here(Tune);
+		FPlanetTerrainSample A = T;
+		A.Salt = bSalt ? 1.f : 0.f;
+		SlonkTerrain::Refine(P, D, 0.5, Wave, A);
+		return A.HeightCm;
+	};
+	double Peak = 0.;
+	for (int32 I = 0; I < 64; ++I)
+	{
+		const FVector D = Fibonacci(I, 64);
+		Peak = FMath::Max(Peak, Height(D, 1., 25., false) - Height(D, 0., 25., false));
+		TestEqual(TEXT("No added relief at coarse LOD"), Height(D, 1., 900., false), Height(D, 0., 900., false));
+		TestEqual(TEXT("Salt crust stays level"), Height(D, 1., 25., true), Height(D, 0., 25., true));
+	}
+	TestTrue(TEXT("Walking-scale relief contributes to terrain"), Peak > 12. && Peak < 180.);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainDebrisTest, "Slonk.Terrain.RocksDebris", SLONK_TEST_FLAGS)
+bool FSlonkTerrainDebrisTest::RunTest(const FString& Parameters)
+{
+	const FPlanetTerrainParams P = MarsLike();
+	FScatterSettings S;
+	int32 Large = 0, Chips = 0, Wedges = 0, Flakes = 0;
+	for (int32 I = 0; I < 12; ++I)
+	{
+		const FVector Dir = Fibonacci(I, 12);
+		for (const double Limit : { 26000., 1150. })
+		{
+			const int32 Depth = DepthFor(P, Limit);
+			int32 Face; int64 X, Y;
+			if (!UPlanetTerrainComponent::ChunkAt(Dir, Depth, Face, X, Y)) { continue; }
+			const FRocks R = Build(P, S, Face, Depth, X, Y);
+			for (int32 K = 0; K < SlonkGroundRocks::NumMeshes; ++K)
+			{
+				const EGroundRock Kind = (EGroundRock)SlonkGroundRocks::Profile(K);
+				if (Kind == EGroundRock::Wedge) { Wedges += R.Xf[K].Num(); }
+				if (Kind == EGroundRock::Flake) { Flakes += R.Xf[K].Num(); }
+				for (const FTransform& T : R.Xf[K])
+				{
+					const double Width = T.GetScale3D().X;
+					if (Width > 4. && (Kind == EGroundRock::Fin || Kind == EGroundRock::Shelf)) { ++Large; }
+					if (Width < 0.06) { ++Chips; }
+					if (T.ContainsNaN() || T.GetScale3D().GetMin() <= 0.) { AddError(TEXT("Invalid debris transform")); return false; }
+				}
+			}
+			if (I == 3)
+			{
+				const uint32 Hash = UPlanetTerrainComponent::ChunkBuildCrcForTest(P, S, Face, Depth, X, Y);
+				TestEqual(TEXT("Debris rebuild has identical transforms and material data"),
+					UPlanetTerrainComponent::ChunkBuildCrcForTest(P, S, Face, Depth, X, Y), Hash);
+				FScatterSettings Plain = S;
+				Plain.bDebris = false;
+				TestTrue(TEXT("Debris affects the generated chunk"), UPlanetTerrainComponent::ChunkBuildCrcForTest(P, Plain, Face, Depth, X, Y) != Hash);
+			}
+		}
+	}
+	AddInfo(FString::Printf(TEXT("Large outcrops %d, chips %d, wedges %d, flakes %d"), Large, Chips, Wedges, Flakes));
+	TestTrue(TEXT("Dry ground includes both outcrops and gravel"), Large > 0 && Chips > 0);
+	TestTrue(TEXT("Distinct fracture shapes"), Wedges > 0 && Flakes > 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainClimateNeutralTest, "Slonk.Terrain.ClimateNeutral", SLONK_TEST_FLAGS)
 bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 {
@@ -632,7 +901,30 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 	// 0xf7310906, 0x932085ff, 0x3c5c07a5, 0x30671102, 0xb687326d and 0x37931af2. The other four worlds' stayed as they were. And those
 	// two again the same day, when each volcano came to have an outline of its own, where all of a size had one: with the one they are
 	// still 0x1af2e5f1, 0x85f970ed, 0x6e304d5e, 0x81f18fbe, 0x7d445800 and 0x09b884c7.
-	struct FWorld { const TCHAR* Name; FPlanetTerrainParams P; uint32 Golden[3]; };
+	// The historical reference covers the pre-outcrop terrain. Apple Silicon
+	// uses its own bit-exact reference, captured from the R166 sampler and
+	// independently verified with the optional detail switched off.
+	IConsoleVariable* Ribs = IConsoleManager::Get().FindConsoleVariable(TEXT("slonk.Terrain.Outcrops"));
+	if (!TestNotNull(TEXT("Outcrop control"), Ribs)) { return false; }
+	// The historical field hashes predate the near-surface ribs.
+	SlonkTerrain::FLedgeTune Historical = SlonkTerrain::GLedgeTune;
+	Historical.SurfaceRelief = 0.;
+	Historical.Formations = 0.;
+	const SlonkTerrain::FLedgeTuneHere ScopedHistorical(Historical);
+	const float OriginalStrength = Ribs->GetFloat();
+	Ribs->SetWithCurrentPriority(0.f);
+	struct FWorld { const TCHAR* Name; FPlanetTerrainParams P; uint32 Golden[3]; uint32 Detailed[2] = {}; };
+#if PLATFORM_MAC && PLATFORM_CPU_ARM_FAMILY
+	const FWorld Worlds[] = {
+		{ TEXT("Earth-like"), EarthLike(6371.0), { 0x49a8df3au, 0x3639fa99u, 0x8f72dfe9u }, { 0x40095007u, 0x07d8b636u } },
+		{ TEXT("desert"), DesertLike(6371.0), { 0xb69543d7u, 0xab6a5e72u, 0xb6a093fcu } },
+		{ TEXT("ocean"), OceanLike(), { 0x0b5bfa3du, 0x71a84944u, 0xcefeb11cu }, { 0xd5f111beu, 0x928b0ee1u } },
+		{ TEXT("ice"), IceLike(), { 0xf4a6ddd8u, 0xdceed622u, 0xae78bb98u }, { 0xddd6874au, 0xc5ead201u } },
+		{ TEXT("lava"), LavaLike(), { 0x826090c4u, 0xb27c9754u, 0x54f01016u } },
+		{ TEXT("Mars"), MarsLike(), { 0xe1fd2586u, 0xe96afce6u, 0x5175e197u } },
+		{ TEXT("moon"), MoonLike(), { 0x15b4b0fbu, 0xad627b91u, 0xe8e69883u } },
+	};
+#else
 	const FWorld Worlds[] = {
 		{ TEXT("Earth-like"), EarthLike(6371.0), { 0x643ba3e7u, 0xeffecf50u, 0xc3d75364u } },
 		{ TEXT("desert"), DesertLike(6371.0), { 0x7f2f330au, 0x54c1b04bu, 0x12d8b5e3u } },
@@ -642,12 +934,13 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 		{ TEXT("Mars"), MarsLike(), { 0x97cde6ffu, 0xda87f78bu, 0xb5b33353u } },
 		{ TEXT("moon"), MoonLike(), { 0x7b81b441u, 0x12531cc1u, 0x2d845d08u } },
 	};
+#endif
 	const double Levels[3] = { 0.0, 2.0e4, 2.0e6 };
 	for (const FWorld& W : Worlds)
 	{
 		for (int32 L = 0; L < 3; ++L)
 		{
-			const uint32 Crc = CrcField(W.P, 4096, Levels[L]);
+			const uint32 Crc = CrcField(W.P, 4096, Levels[L], Historical);
 			AddInfo(FString::Printf(TEXT("%s at %.0f cm: 0x%08xu"), W.Name, Levels[L], Crc));
 			TestEqual(FString::Printf(TEXT("the %s world's field at %.0f cm is as it was"), W.Name, Levels[L]), Crc, W.Golden[L]);
 		}
@@ -665,8 +958,14 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 	// all but 1 when the loose rocks and the grass on slopes took the ground's new colours, 2026-12-23 (SlonkScatter::RockShade,
 	// GrassOnSlope; with those two left out they build as they did: 0x23f50b0c, 0xe4be5dd2, 0x4d5f94e9, 0xf0d6bf79, 0x38620f02,
 	// 0x110f8c25, 0xecd235b3).)
+#if PLATFORM_MAC && PLATFORM_CPU_ARM_FAMILY
+	const uint32 GoldenChunks_[] = { 0x541efc89u, 0x2cac5173u, 0xc561f882u, 0xecf46308u, 0x24d2a291u, 0xe12fc9b9u, 0xb43cce8cu, 0x727fd0dfu };
+#else
 	const uint32 GoldenChunks_[] = { 0x74916790u, 0xadc9d66au, 0xbf3e59fau, 0xe3d47ee5u, 0xc511438du, 0x53728c55u, 0xd09596bdu, 0xa7269e05u };
-	const TArray<FGoldenChunk> Chunks = GoldenChunks();
+#endif
+	// These historical hashes include the original four rock classes.
+	TArray<FGoldenChunk> Chunks = GoldenChunks();
+	for (FGoldenChunk& C : Chunks) { C.S.bDebris = false; }
 	TestEqual(TEXT("the golden chunks"), Chunks.Num(), (int32)UE_ARRAY_COUNT(GoldenChunks_));
 	for (int32 i = 0; i < Chunks.Num() && i < (int32)UE_ARRAY_COUNT(GoldenChunks_); ++i)
 	{
@@ -675,6 +974,29 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 		AddInfo(FString::Printf(TEXT("chunk %d (f%d d%d %lld, %lld): 0x%08xu"), i, C.Face, C.Depth, C.X, C.Y, Crc));
 		TestEqual(FString::Printf(TEXT("chunk %d builds as it did"), i), Crc, GoldenChunks_[i]);
 	}
+#if PLATFORM_MAC && PLATFORM_CPU_ARM_FAMILY
+	// Also pin the new default. Only the two finer bands on wet worlds
+	// and the rocky chunk selected by the search change on this platform.
+	Ribs->SetWithCurrentPriority(1.f);
+	for (const FWorld& W : Worlds)
+	{
+		for (int32 L = 0; L < 3; ++L)
+		{
+			const uint32 Expected = L < 2 && W.Detailed[L] != 0 ? W.Detailed[L] : W.Golden[L];
+			TestEqual(FString::Printf(TEXT("%s with outcrops at %.0f cm"), W.Name, Levels[L]), CrcField(W.P, 4096, Levels[L], Historical), Expected);
+		}
+	}
+	TArray<FGoldenChunk> WithRibs = GoldenChunks();
+	for (FGoldenChunk& C : WithRibs) { C.S.bDebris = false; }
+	TestEqual(TEXT("the detailed chunks"), WithRibs.Num(), (int32)UE_ARRAY_COUNT(GoldenChunks_));
+	for (int32 I = 0; I < WithRibs.Num() && I < (int32)UE_ARRAY_COUNT(GoldenChunks_); ++I)
+	{
+		const FGoldenChunk& C = WithRibs[I];
+		const uint32 Crc = UPlanetTerrainComponent::ChunkBuildCrcForTest(C.P, C.S, C.Face, C.Depth, C.X, C.Y);
+		TestEqual(FString::Printf(TEXT("chunk %d with outcrops"), I), Crc, I == 4 ? 0x2823ae32u : GoldenChunks_[I]);
+	}
+#endif
+	Ribs->SetWithCurrentPriority(OriginalStrength);
 	// The snowline is the old formula's, bit for bit, at any length of direction, and so is the latitude the searches
 	// steer by.
 	FRandomStream R(1234);
@@ -1471,43 +1793,49 @@ bool FSlonkTerrainClimateLandmarksTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainClimateMaterialTest, "Slonk.Terrain.Climate.Material", SLONK_TEST_FLAGS)
 bool FSlonkTerrainClimateMaterialTest::RunTest(const FString& Parameters)
 {
-	// The ground's material is told only what it reads: every parameter the terrain sets on it is one M_PlanetTerrain
-	// has, on a home world, a spinning one and a locked one; and it paints frozen seas (SeaIce) on the locked one alone.
-	UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Slonk/Materials/M_PlanetTerrain.M_PlanetTerrain"));
+	// Check the authored parameter interface on every specialization. SeaIce
+	// distinguishes ice-free water, drifting pack and a locked solid cap.
+	UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, SlonkSurface::Full);
 	if (!TestNotNull(TEXT("the terrain material loads"), Mat)) { return true; }
-	TArray<FMaterialParameterInfo> ScalarInfo, VectorInfo;
-	TArray<FGuid> Ids;
-	Mat->GetAllScalarParameterInfo(ScalarInfo, Ids);
-	Mat->GetAllVectorParameterInfo(VectorInfo, Ids);
-	TSet<FName> Scalars, Vectors;
-	for (const FMaterialParameterInfo& I : ScalarInfo) { Scalars.Add(I.Name); }
-	for (const FMaterialParameterInfo& I : VectorInfo) { Vectors.Add(I.Name); }
-	// The component keeps its material instance to itself; it is read here through its reflected property.
-	const FObjectProperty* MIDProp = FindFProperty<FObjectProperty>(UPlanetTerrainComponent::StaticClass(), TEXT("MID"));
-	if (!TestNotNull(TEXT("the terrain's material instance is a property"), MIDProp)) { return true; }
-	TArray<FString> Unread;
+	FPlanetTerrainParams IceFree = EarthLike(6371.0);
+	IceFree.IceCapStart = 1.2f;
 	struct FWorld { const TCHAR* Name; FPlanetTerrainParams P; float SeaIce; };
-	for (const FWorld& W : { FWorld{ TEXT("home"), EarthLike(6371.0), 0.f }, FWorld{ TEXT("spinning"), SpinningEarth(-0.1f), 0.f }, FWorld{ TEXT("locked"), LockedEarth(), 1.f } })
+	for (const FWorld& W : { FWorld{ TEXT("ice-free"), IceFree, 0.f }, FWorld{ TEXT("home"), EarthLike(6371.0), 0.5f },
+		FWorld{ TEXT("spinning"), SpinningEarth(-0.1f), 0.5f }, FWorld{ TEXT("locked"), LockedEarth(), 1.f } })
 	{
 		UPlanetTerrainComponent* T = NewObject<UPlanetTerrainComponent>();
 		T->Configure(W.P, Mat);
-		const UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(MIDProp->GetObjectPropertyValue_InContainer(T));
-		if (!TestNotNull(FString::Printf(TEXT("the %s world's ground has a material instance"), W.Name), MID)) { continue; }
-		float SeaIce = -1.f;
-		for (const FScalarParameterValue& V : MID->ScalarParameterValues)
+		T->SetVectorParameter(TEXT("OceanColor"), FLinearColor::Blue);
+		T->SetScalarParameter(TEXT("SkyBehind"), 0.23f);
+		for (const TCHAR* Field : { TEXT("MID"), TEXT("DryMID"), TEXT("WaterMID"), TEXT("FarMID") })
 		{
-			if (!Scalars.Contains(V.ParameterInfo.Name)) { Unread.AddUnique(V.ParameterInfo.Name.ToString()); }
-			if (V.ParameterInfo.Name == FName(TEXT("SeaIce"))) { SeaIce = V.ParameterValue; }
+			const FString Label = FString::Printf(TEXT("%s %s"), W.Name, Field);
+			const FObjectProperty* Prop = FindFProperty<FObjectProperty>(UPlanetTerrainComponent::StaticClass(), Field);
+			if (!TestNotNull(Label + TEXT(" property"), Prop)) { continue; }
+			const UMaterialInstanceDynamic* Instance = Cast<UMaterialInstanceDynamic>(Prop->GetObjectPropertyValue_InContainer(T));
+			if (!TestNotNull(Label + TEXT(" instance"), Instance)) { continue; }
+			TArray<FMaterialParameterInfo> Scalars, Vectors;
+			TArray<FGuid> Ids;
+			Instance->Parent->GetAllScalarParameterInfo(Scalars, Ids);
+			Instance->Parent->GetAllVectorParameterInfo(Vectors, Ids);
+			float SeaIce = -1.f, Sky = -1.f;
+			FLinearColor Ocean = FLinearColor::Black;
+			for (const FScalarParameterValue& Value : Instance->ScalarParameterValues)
+			{
+				TestTrue(Label + TEXT(" scalar ") + Value.ParameterInfo.Name.ToString(), Scalars.Contains(Value.ParameterInfo));
+				if (Value.ParameterInfo.Name == TEXT("SeaIce")) { SeaIce = Value.ParameterValue; }
+				if (Value.ParameterInfo.Name == TEXT("SkyBehind")) { Sky = Value.ParameterValue; }
+			}
+			for (const FVectorParameterValue& Value : Instance->VectorParameterValues)
+			{
+				TestTrue(Label + TEXT(" vector ") + Value.ParameterInfo.Name.ToString(), Vectors.Contains(Value.ParameterInfo));
+				if (Value.ParameterInfo.Name == TEXT("OceanColor")) { Ocean = Value.ParameterValue; }
+			}
+			TestEqual(Label + TEXT(" sea ice"), SeaIce, W.SeaIce);
+			TestEqual(Label + TEXT(" sky update"), Sky, 0.23f);
+			TestTrue(Label + TEXT(" ocean update"), Ocean.Equals(FLinearColor::Blue));
 		}
-		for (const FVectorParameterValue& V : MID->VectorParameterValues)
-		{
-			if (!Vectors.Contains(V.ParameterInfo.Name)) { Unread.AddUnique(V.ParameterInfo.Name.ToString()); }
-		}
-		TestEqual(FString::Printf(TEXT("the %s world's seas are painted %s"), W.Name, W.SeaIce > 0.f ? TEXT("frozen") : TEXT("open")), SeaIce, W.SeaIce);
 	}
-	AddInfo(FString::Printf(TEXT("M_PlanetTerrain has %d scalar and %d vector parameters; the terrain sets %d it does not have%s%s"),
-		Scalars.Num(), Vectors.Num(), Unread.Num(), Unread.Num() ? TEXT(": ") : TEXT(""), *FString::Join(Unread, TEXT(", "))));
-	TestEqual(TEXT("every parameter the terrain sets is one its material reads"), Unread.Num(), 0);
 	return true;
 }
 

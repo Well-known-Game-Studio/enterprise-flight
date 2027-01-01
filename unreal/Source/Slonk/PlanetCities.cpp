@@ -15,7 +15,6 @@ namespace
 	constexpr uint32 LevelKeep[3] = { 3u, 3u, 3u };			// of four cells carry a point
 	uint32 LevelSalt(int32 Level) { return 0x9e3779b9u + (uint32)Level * 0x85ebca6bu; }
 	FVector Jitter(uint32 H) { return FVector((H & 0x3ffu) / 1023.0, ((H >> 10) & 0x3ffu) / 1023.0, ((H >> 20) & 0x3ffu) / 1023.0); }
-	float SmoothStep(float A, float B, float X) { return FMath::SmoothStep(A, B, X); }
 
 	// How far from a point of each level the weight it gives begins to fall, and is 0 (WeightOf): cells, squared.
 	constexpr float WeightFrom[3] = { 0.05f, 0.02f, 0.03f }, WeightTo[3] = { 0.7f, 0.5f, 0.3f };
@@ -59,7 +58,7 @@ namespace
 	}
 	/** The settlements' weight at a planet-local point: of the regions, the belts their lights gather along (level 0), and of
 	 *  the clusters in them (level 1), 1 at a point of the level and falling to 0 some three quarters of a cell from it. */
-	float WeightOf(const FVector& LocalCm, int32 Level) { return 1.f - SmoothStep(WeightFrom[Level], WeightTo[Level], (float)NearestSq(LocalCm, Level)); }
+	float WeightOf(const FVector& LocalCm, int32 Level) { return 1.f - FMath::SmoothStep(WeightFrom[Level], WeightTo[Level], (float)NearestSq(LocalCm, Level)); }
 	float RegionAt(const FVector& LocalCm) { return WeightOf(LocalCm, 0); }
 	float ClusterAt(const FVector& LocalCm) { return WeightOf(LocalCm, 1); }
 	float Hash01(uint32 H) { return (H & 0xffffu) / 65535.f; }
@@ -420,11 +419,9 @@ namespace
 				OutLowCm = FMath::Min(OutLowCm, S.HeightCm + Rise);
 			}
 		}
-		// (Ledges begin at 0.24, and on a rib at 0.14, hardly any there. Of 237,000 lots on rock on two worlds without rivers every one
-		// that would not do, 462, was steeper than 0.24 by this; and of 28,000 passed over here on two shaped by theirs, all would do,
-		// their lowest ground 33 cm at the most under where the building's foot is put, before its sink (60 cm for a hut, a metre and more for a house). A
-		// badland's gullies, and a strange world's columns, stand on level ground too.)
-		if (Hill.Slope.Size() + 4.0 * Bend < 0.18 && S.Badland <= 0.f && S.Geo <= 0.f) { return true; }
+		// Check the whole footprint wherever regional shelves can start (0.13).
+		// Badland gullies and alien columns can also stand on level ground.
+		if (Hill.Slope.Size() + 4.0 * Bend < 0.13 && S.Badland <= 0.f && S.Geo <= 0.f) { return true; }
 		for (int32 j = 0; j < Num; ++j)
 		{
 			for (int32 i = 0; i < Num; ++i)
@@ -446,7 +443,8 @@ namespace
 			{
 				if (i == Half && j == Half) { continue; }
 				const int32 k = j * Num + i;
-				SlonkTerrain::Refine(P, At[k], FMath::Sqrt(FMath::Square(SlopeAlong(k, i, 1, StepX)) + FMath::Square(SlopeAlong(k, j, Num, StepY))), 100.0, G[k]);
+				const double Dx = SlopeAlong(k, i, 1, StepX), Dy = SlopeAlong(k, j, Num, StepY);
+				SlonkTerrain::Refine(P, At[k], FMath::Sqrt(Dx * Dx + Dy * Dy), 100.0, G[k], X * Dx + Y * Dy);
 				if (FMath::Abs(G[k].HeightCm - S.HeightCm) > Most) { return false; }
 				OutLowCm = FMath::Min(OutLowCm, G[k].HeightCm);
 			}

@@ -1281,6 +1281,33 @@ bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 		N, N, T1 - T0, T2 - T1, Bytes.Num() / 1048576.0, 100.0 * Bytes.Num() / Held, Held / 1048576.0, T3 - T2, bSame ? TEXT("the same bit for bit") : TEXT("NOT the same")));
 	// (A few MB: under 8 for 512 cells a face, four times as many cells four times as many.)
 	TestTrue(TEXT("a model packed and read back the same, in a few MB"), bSame && Bytes.Num() < 8.0 * 1048576 * FMath::Square(N / 512.0));
+	// Secondary outlets are reconstructed from the persisted delta mask.
+	int32 Derived = 0;
+	for (const int32 Start : R.MouthFields)
+	{
+		if (Start < 0) { continue; }
+		const uint8* Field = R.DeltaFields.GetData() + Start;
+		const uint8* Count = Field + 4 + 2 * Field[2] * Field[3];
+		Derived += *Count;
+		const uint8* Ch = Count + 1;
+		for (int32 I = 0; I < *Count; ++I)
+		{
+			const int32 Np = Ch[0];
+			bool bDownhill = Np >= 3 && Np <= 24 && Ch[1] == 2;
+			int32 Previous = 65535;
+			for (int32 K = 1; K < Np; ++K)
+			{
+				const uint8* Level = Ch + 8 + K * 6 + 4;
+				const int32 Here = Level[0] | (Level[1] << 8);
+				bDownhill &= Here <= Previous;
+				Previous = Here;
+			}
+			TestTrue(TEXT("New distributary descends to sea level"), bDownhill && Previous == 0);
+			Ch += 8 + Np * 6;
+		}
+	}
+	TestTrue(TEXT("The cached test world has secondary outlets"), Derived > 0);
+	AddInfo(FString::Printf(TEXT("Rebuilt %d secondary outlets on the cached world"), Derived));
 	// The fingerprint: of what makes the model.
 	FPlanetTerrainParams Other = P; Other.Seed += FVector(1.0, 0.0, 0.0);
 	FPlanetTerrainParams Meth = P; Meth.Solvent = (uint8)ESolvent::Methane;

@@ -339,7 +339,7 @@ TSharedRef<FLandModel, ESPMode::ThreadSafe> SlonkLand::Build(const FPlanetTerrai
 			L.Ground0[L.Index(F, I, J)] = (float)S.HeightCm;
 			L.Wet[L.Index(F, I, J)] = S.Wet;
 		}
-	}, EParallelForFlags::BackgroundPriority);
+	}, EParallelForFlags::BackgroundPriority | EParallelForFlags::Unbalanced);
 	L.bAnyDelta = false;
 	MakeRain(P, L);
 	return M;

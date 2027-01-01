@@ -1,6 +1,8 @@
 #include "PlanetTerrainComponent.h"
+#include "SurfaceGeology.h"
 #include "LandModel.h"
 #include "LandDetail.h"
+#include "IceMargins.h"
 #include "LandLiquids.h"
 #include "FloraProfile.h"
 #include "FaunaMeshes.h"
@@ -24,7 +26,13 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "SlonkPerf.h"
+#include "HAL/PlatformMemory.h"
 #include "PrimitiveSceneInfoData.h"
+
+static TAutoConsoleVariable<int32> CVarTerrainAdaptive(TEXT("slonk.Terrain.Adaptive"), 1,
+	TEXT("Adapt terrain work to descent, game-thread time and memory pressure. 0 restores fixed limits."));
+static TAutoConsoleVariable<float> CVarTerrainUploadMs(TEXT("slonk.Terrain.UploadMs"), 2.0f,
+	TEXT("Soft game-thread budget for finished terrain uploads in ms. One ready chunk can always progress."));
 
 // The sine of the sun elevation the canyon, rim and river searches prefer, and the half-width of the band that
 // earns full marks: low by default so one wall is lit and the other in shadow; raise it for a sunlit floor.
@@ -149,11 +157,32 @@ namespace
 	TRACE_CPUPROFILER_EVENT_SCOPE(Slonk_Chunk_##Stage); \
 	FSlonkChunkStageTimer ANONYMOUS_VARIABLE(SlonkStage)(Out.StageSec[SlonkChunkStage::Stage])
 
+static TAutoConsoleVariable<int32> CVarSurfaceVariants(TEXT("slonk.Terrain.SurfaceVariants"), 1,
+	TEXT("Use specialized materials on new terrain chunks. Set before configuring the planet."));
+
 UPlanetTerrainComponent::UPlanetTerrainComponent()
 {
+	DryMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(SlonkSurface::Dry));
+	WaterMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(SlonkSurface::Water));
+	FarMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(SlonkSurface::Far));
 	PrimaryComponentTick.bCanEverTick = false;
 	SetMobility(EComponentMobility::Movable);
 	SetUsingAbsoluteScale(true);
+}
+
+void UPlanetTerrainComponent::LogSurfaceCounts() const
+{
+	int32 Detailed = 0, Dry = 0, Water = 0, Far = 0;
+	for (UDynamicMeshComponent* Chunk : Pool)
+	{
+		if (!Chunk || !Chunk->IsVisible()) { continue; }
+		UMaterialInterface* Bound = Chunk->GetMaterial(0);
+		if (Bound && Bound == DryMID) { ++Dry; }
+		else if (Bound && Bound == WaterMID) { ++Water; }
+		else if (Bound && Bound == FarMID) { ++Far; }
+		else { ++Detailed; }
+	}
+	UE_LOG(LogTemp, Log, TEXT("Terrain surfaces: detailed=%d dry=%d water=%d far=%d"), Detailed, Dry, Water, Far);
 }
 
 void UPlanetTerrainComponent::BeginDestroy()
@@ -163,6 +192,8 @@ void UPlanetTerrainComponent::BeginDestroy()
 		if (N && N->Task.IsValid()) { N->Task.Wait(); }
 	}
 	InFlight.Reset();
+	for (auto& Task : RetiringBuilds) { Task.Wait(); }
+	RetiringBuilds.Reset();
 	// Its flora's forms are no longer held; their meshes are let go when a world next sets its own.
 	SlonkPlants::HoldForms(this, {}, false);
 	Super::BeginDestroy();
@@ -172,7 +203,7 @@ UStaticMesh* UPlanetTerrainComponent::MeshOfSet(int32 Mesh) const
 {
 	// A landmark's, on a world that has its kind (no other world makes the mesh).
 	if (SlonkScatter::IsLandmark(Mesh)) { return Scatter.Landmarks.Has(SlonkScatter::LandmarkOf(Mesh)) ? SlonkLandmarks::GetMesh(SlonkScatter::LandmarkOf(Mesh)) : nullptr; }
-	if (!SlonkScatter::IsPlant(Mesh)) { return SlonkGroundRocks::GetMesh((EGroundRock)Mesh); }
+	if (!SlonkScatter::IsPlant(Mesh)) { return SlonkGroundRocks::GetMesh(Mesh); }
 	const FFloraSpecies& Sp = Scatter.Flora.Species[FMath::Clamp(SlonkScatter::SlotOf(Mesh), 0, SlonkFlora::MaxSpecies - 1)];
 	return Sp.bLive ? SlonkPlants::GetMesh(Sp.Form) : nullptr;
 }
@@ -412,7 +443,7 @@ bool UPlanetTerrainComponent::FindPlant(int32 Slot, const FVector& FromDir, doub
 	return bFound;
 }
 
-void UPlanetTerrainComponent::Configure(const FPlanetTerrainParams& InParams, UMaterialInterface* InMaterial)
+void UPlanetTerrainComponent::Configure(const FPlanetTerrainParams& InParams, UMaterialInterface* InMaterial, bool bKeepSurface)
 {
 	// (Every chunk is built again after this: the benchmark flights count it, and the log says why it came.)
 	if (bConfigured)
@@ -422,29 +453,42 @@ void UPlanetTerrainComponent::Configure(const FPlanetTerrainParams& InParams, UM
 		// (The first configuring rebuilds nothing: only these count.)
 		SlonkPerf::Sample(TEXT("Terrain.Resets"), 1.0);
 	}
-	ResetTree();
+	ResetTree(bKeepSurface && bTerrainVisible);
 	Params = InParams;
 	Material = InMaterial;
 	Scatter.MaxFarLevels = FMath::Clamp(CVarScatterFarLevels.GetValueOnGameThread(), 0, 8);
 	MID = nullptr;
+	DryMID = nullptr;
+	WaterMID = nullptr;
+	FarMID = nullptr;
+	if (Material && Material->GetPathName() == SlonkSurface::Full && CVarSurfaceVariants.GetValueOnGameThread())
+	{
+		auto Variant = [this](const TSoftObjectPtr<UMaterialInterface>& Ref) -> UMaterialInstanceDynamic*
+		{
+			UMaterialInterface* Parent = Ref.LoadSynchronous();
+			return Parent ? UMaterialInstanceDynamic::Create(Parent, this) : nullptr;
+		};
+		DryMID = Variant(DryMaterial);
+		WaterMID = Variant(WaterMaterial);
+		FarMID = Variant(FarMaterial);
+	}
 	if (Material)
 	{
 		MID = UMaterialInstanceDynamic::Create(Material, this);
-		MID->SetScalarParameterValue(TEXT("PlanetRadiusCm"), (float)Params.RadiusCm);
-		MID->SetScalarParameterValue(TEXT("ReliefCm"), (float)Params.ReliefCm);
-		MID->SetScalarParameterValue(TEXT("OceanDepthCm"), (float)Params.OceanDepthCm);
-		MID->SetScalarParameterValue(TEXT("NoisePeriodCm"), (float)NoisePeriodCm);
-		MID->SetScalarParameterValue(TEXT("Beds"), (float)SlonkTerrain::BedsOf(Params));
-		// The material reads no temperature: the climate reaches the ground through each vertex's ice, wet and forest
-		// cover, which the field sets from it. The material only paints the ice over a locked world's frozen seas (its
-		// far side's, and the ring's cold edge); a spinning world's seas stay open as its strangeness-0 twin's do, so a
-		// faintly strange world looks as that twin does.
-		MID->SetScalarParameterValue(TEXT("SeaIce"), Params.Climate == EClimateModel::Locked ? 1.f : 0.f);
+		SetScalarParameter(TEXT("PlanetRadiusCm"), (float)Params.RadiusCm);
+		SetScalarParameter(TEXT("ReliefCm"), (float)Params.ReliefCm);
+		SetScalarParameter(TEXT("OceanDepthCm"), (float)Params.OceanDepthCm);
+		SetScalarParameter(TEXT("NoisePeriodCm"), (float)NoisePeriodCm);
+		SetVectorParameter(TEXT("GroundRegime"), SlonkSurface::Regime(Params));
+		SetScalarParameter(TEXT("Beds"), (float)SlonkTerrain::BedsOf(Params));
+		// Locked seas freeze solid. Rotating water worlds retain open
+		// channels between floes, with reduced swell in the pack.
+		SetScalarParameter(TEXT("SeaIce"), Params.Climate == EClimateModel::Locked ? 1.f : SlonkIce::OpenPack(Params) ? 0.5f : 0.f);
 		ApplyScatterToMaterial();
 	}
 	for (UDynamicMeshComponent* C : Pool)
 	{
-		if (C && MID) { C->SetMaterial(0, MID); }
+		if (C && MID && !C->IsVisible()) { C->SetMaterial(0, MID); }
 	}
 	if (!RockMID)
 	{
@@ -504,9 +548,9 @@ void UPlanetTerrainComponent::ApplyScatterToMaterial()
 	if (!MID) { return; }
 	// The ground's forest colour follows the trees with no chunk built again: the vertices carry the forest's density
 	// alone (SlonkScatter::TreeCover), the material scales it by the world's life and the density setting.
-	MID->SetScalarParameterValue(TEXT("TreeLife"), Scatter.bEnabled ? Scatter.Life * Scatter.Density : 0.f);
+	SetScalarParameter(TEXT("TreeLife"), Scatter.bEnabled ? Scatter.Life * Scatter.Density : 0.f);
 	// Its clearings round the settlements where the scatter thins its trees for them, and nowhere else.
-	MID->SetScalarParameterValue(TEXT("Clearings"), Scatter.bCities ? 1.f : 0.f);
+	SetScalarParameter(TEXT("Clearings"), Scatter.bCities ? 1.f : 0.f);
 }
 
 FScatterSettings UPlanetTerrainComponent::BuildScatterSettings() const
@@ -675,12 +719,18 @@ void UPlanetTerrainComponent::PinSolidRocks(const FVector& WorldPos, double Seco
 
 void UPlanetTerrainComponent::SetScalarParameter(FName Name, float Value)
 {
-	if (MID) { MID->SetScalarParameterValue(Name, Value); }
+	for (UMaterialInstanceDynamic* Instance : { MID.Get(), DryMID.Get(), WaterMID.Get(), FarMID.Get() })
+	{
+		if (Instance) { Instance->SetScalarParameterValue(Name, Value); }
+	}
 }
 
 void UPlanetTerrainComponent::SetVectorParameter(FName Name, const FLinearColor& Value)
 {
-	if (MID) { MID->SetVectorParameterValue(Name, Value); }
+	for (UMaterialInstanceDynamic* Instance : { MID.Get(), DryMID.Get(), WaterMID.Get(), FarMID.Get() })
+	{
+		if (Instance) { Instance->SetVectorParameterValue(Name, Value); }
+	}
 	// The rocks and plants are tinted from the same palette when their chunk is built, and wear the same snow.
 	if (Name == TEXT("MountainColor")) { Scatter.Palette.Mountain = Value; }
 	else if (Name == TEXT("LandColor")) { Scatter.Palette.Land = Value; }
@@ -709,38 +759,63 @@ void UPlanetTerrainComponent::SetLiquids(const TSharedPtr<const FLandLiquids, ES
 	// (None: the material's own stand-in, so the last world's texture is not held on to.)
 	UTexture* Shown = Map;
 	if (!Liquids.IsValid() && (!MID->Parent || !MID->Parent->GetTextureParameterValue(FHashedMaterialParameterInfo(TEXT("LiquidMap")), Shown))) { Shown = nullptr; }
-	if (Shown) { MID->SetTextureParameterValue(TEXT("LiquidMap"), Shown); }
-	MID->SetScalarParameterValue(TEXT("LiquidN"), Liquids.IsValid() ? (float)Liquids->N : 0.f);
+	for (UMaterialInstanceDynamic* Instance : { MID.Get(), DryMID.Get(), WaterMID.Get(), FarMID.Get() })
+	{
+		if (Instance && Shown) { Instance->SetTextureParameterValue(TEXT("LiquidMap"), Shown); }
+	}
+	SetScalarParameter(TEXT("LiquidN"), Liquids.IsValid() ? (float)Liquids->N : 0.f);
 }
 
 void UPlanetTerrainComponent::SetTowns(UTexture2D* Map, float NearCm)
 {
 	if (!MID) { return; }
-	if (Map) { MID->SetTextureParameterValue(TEXT("TownMap"), Map); }
-	MID->SetScalarParameterValue(TEXT("TownsNear"), Map ? NearCm : 0.f);
+	for (UMaterialInstanceDynamic* Instance : { MID.Get(), DryMID.Get(), WaterMID.Get(), FarMID.Get() })
+	{
+		if (Instance && Map) { Instance->SetTextureParameterValue(TEXT("TownMap"), Map); }
+	}
+	SetScalarParameter(TEXT("TownsNear"), Map ? NearCm : 0.f);
 }
 
-void UPlanetTerrainComponent::ResetTree()
+void UPlanetTerrainComponent::ReleasePreviousSurface()
 {
+	for (const FRetainedChunk& Chunk : PreviousSurface)
+	{
+		Chunk.Mesh->SetVisibility(false);
+		FreeMeshes.Add(Chunk.Mesh);
+	}
+	PreviousSurface.Reset();
+}
+
+void UPlanetTerrainComponent::ResetTree(bool bKeepSurface)
+{
+	// A pending replacement has no visible chunks of its own to retain on a second reset.
+	if (!bKeepSurface) { ReleasePreviousSurface(); }
+	// Workers own their inputs and outputs. Count unfinished work against this world's
+	// budget without keeping old nodes alive or waiting for a swap on the game thread.
 	for (FNode* N : InFlight)
 	{
-		if (N && N->Task.IsValid()) { N->Task.Wait(); }
+		if (N->Task.IsValid() && !N->Task.IsCompleted()) { RetiringBuilds.Add(MoveTemp(N->Task)); }
 	}
 	InFlight.Reset();
 	Requests.Reset();
 	for (int32 F = 0; F < 6; ++F)
 	{
-		if (Roots[F]) { ReleaseSubtree(*Roots[F]); Roots[F].Reset(); }
+		if (Roots[F]) { ReleaseSubtree(*Roots[F], bKeepSurface); Roots[F].Reset(); }
 	}
 	ClearSolidRocks();
 	VisibleChunks = BuiltChunks = PendingBuilds = DeepestVisible = ParkedChunks = VisibleRocks = VisiblePlants = 0;
 }
 
-void UPlanetTerrainComponent::ReleaseSubtree(FNode& N)
+void UPlanetTerrainComponent::ReleaseSubtree(FNode& N, bool bKeepSurface)
 {
 	for (int32 i = 0; i < 4; ++i)
 	{
-		if (N.Children[i]) { ReleaseSubtree(*N.Children[i]); N.Children[i].Reset(); }
+		if (N.Children[i]) { ReleaseSubtree(*N.Children[i], bKeepSurface); N.Children[i].Reset(); }
+	}
+	if (bKeepSurface && N.Mesh && N.Mesh->IsVisible())
+	{
+		PreviousSurface.Add(FRetainedChunk{N.Mesh, N.Face, N.Depth, N.HeightSteps, N.X, N.Y, MoveTemp(N.Heights)});
+		N.Mesh = nullptr;
 	}
 	ReleaseMesh(N);
 	N.bBuilding = false;
@@ -789,11 +864,14 @@ void UPlanetTerrainComponent::EvictParked()
 	};
 	for (int32 F = 0; F < 6; ++F) { if (Roots[F]) { Gather(*Roots[F]); } }
 	ParkedChunks = Parked.Num();
-	if (Parked.Num() > ParkedBudget)
+	if (Parked.Num() > Budget.Parked)
 	{
 		Parked.Sort([](const FParked& A, const FParked& B) { return A.Wanted < B.Wanted; });
-		for (int32 i = 0; i < Parked.Num() - ParkedBudget; ++i) { ReleaseMesh(*Parked[i].Node); }
-		ParkedChunks = ParkedBudget;
+		// A falling budget must not retire hundreds of meshes on the same frame.
+		const int32 Excess = Parked.Num() - Budget.Parked;
+		const int32 Retire = Budget.bTrim ? FMath::Min(Excess, 24) : Excess;
+		for (int32 i = 0; i < Retire; ++i) { ReleaseMesh(*Parked[i].Node); }
+		ParkedChunks -= Retire;
 	}
 	// Prune the nodes that hold nothing any more (no mesh, no build, nothing wanted below) so the tree does not
 	// keep every chunk ever visited. Roots and anything touched this update stay.
@@ -881,6 +959,7 @@ UDynamicMeshComponent* UPlanetTerrainComponent::AcquireMesh()
 	{
 		return FreeMeshes.Pop(EAllowShrinking::No);
 	}
+	if (!EmptyMeshes.IsEmpty()) { return EmptyMeshes.Pop(EAllowShrinking::No); }
 	UDynamicMeshComponent* C = NewObject<UDynamicMeshComponent>(GetOwner() ? (UObject*)GetOwner() : (UObject*)this, NAME_None, RF_Transient);
 	C->SetupAttachment(this);
 	C->SetMobility(EComponentMobility::Movable);
@@ -906,7 +985,8 @@ void UPlanetTerrainComponent::ShowNode(FNode& N, bool bShow)
 	if (N.Mesh)
 	{
 		const bool bWant = bShow && bTerrainVisible;
-		SetChunkVisible(N, bWant);
+		if (bWant && !PreviousSurface.IsEmpty()) { PendingShow.Add(&N); }
+		else { SetChunkVisible(N, bWant); }
 		if (bWant)
 		{
 			++VisibleChunks; VisibleRocks += N.RockCount; VisiblePlants += N.PlantCount; VisibleMotes += N.MoteCount; DeepestVisible = FMath::Max(DeepestVisible, N.Depth);
@@ -1020,6 +1100,7 @@ void UPlanetTerrainComponent::SetTerrainVisible(bool bShow)
 	bTerrainVisible = bShow;
 	if (!bShow)
 	{
+		ReleasePreviousSurface();
 		for (UDynamicMeshComponent* C : Pool) { if (C) { C->SetVisibility(false); } }
 		for (UStaticMeshComponent* R : SetPool) { if (R) { R->SetVisibility(false); } }
 		for (UStaticMeshComponent* R : MoteSetPool) { if (R) { R->SetVisibility(false); } }
@@ -1338,27 +1419,7 @@ void UPlanetTerrainComponent::UpdateSolidRocks()
 	SolidSignature = Sig;
 	SolidCentre = Centre;
 	const double SolidStart = FPlatformTime::Seconds();
-	if (SolidSets.Num() == 0)
-	{
-		for (int32 K = 0; K < SlonkScatter::NumMeshes; ++K)
-		{
-			UScatterInstancesComponent* C = NewObject<UScatterInstancesComponent>(GetOwner() ? (UObject*)GetOwner() : (UObject*)this, NAME_None, RF_Transient);
-			C->SetupAttachment(this);
-			C->SetMobility(EComponentMobility::Movable);
-			C->SetStaticMesh(MeshOfSet(K));
-			// Solid to the crew's boots (their floor and wall traces) and nothing else.
-			C->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-			C->SetCollisionResponseToAllChannels(ECR_Ignore);
-			C->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Block);
-			C->SetGenerateOverlapEvents(false);
-			C->SetCanEverAffectNavigation(false);
-			C->SetVisibility(false);		// collision only: the visual copy is on the chunk
-			C->SetHiddenInGame(true);
-			C->CastShadow = false;
-			C->RegisterComponent();
-			SolidSets.Add(C);
-		}
-	}
+	SolidSets.SetNum(SlonkScatter::NumMeshes);
 	SolidRocks = 0;
 	for (int32 K = 0; K < SlonkScatter::NumMeshes; ++K)
 	{
@@ -1375,6 +1436,27 @@ void UPlanetTerrainComponent::UpdateSolidRocks()
 				W.AddToTranslation(O);
 				Planet.Add(W);
 			}
+		}
+		// Building the static mesh can be expensive. Only do it for occupied sets.
+		// Existing sets still need the empty update to remove bodies that fell out of range.
+		if (!SolidSets[K])
+		{
+			if (Planet.IsEmpty()) { continue; }
+			UScatterInstancesComponent* C = NewObject<UScatterInstancesComponent>(GetOwner() ? (UObject*)GetOwner() : (UObject*)this, NAME_None, RF_Transient);
+			C->SetupAttachment(this);
+			C->SetMobility(EComponentMobility::Movable);
+			C->SetStaticMesh(MeshOfSet(K));
+			// Solid to the crew's boots (their floor and wall traces) and nothing else.
+			C->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+			C->SetCollisionResponseToAllChannels(ECR_Ignore);
+			C->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Block);
+			C->SetGenerateOverlapEvents(false);
+			C->SetCanEverAffectNavigation(false);
+			C->SetVisibility(false);		// collision only: the visual copy is on the chunk
+			C->SetHiddenInGame(true);
+			C->CastShadow = false;
+			C->RegisterComponent();
+			SolidSets[K] = C;
 		}
 		if (CVarTerrainSolidDiff.GetValueOnGameThread() != 0)
 		{
@@ -1626,17 +1708,18 @@ void UPlanetTerrainComponent::LaunchBuilds()
 		Seen.Reserve(Requests.Num());
 		Requests.RemoveAll([&Seen](const FRequest& R) { bool bAlready = false; Seen.Add(R.Node, &bAlready); return bAlready; });
 	}
-	const int32 Slots = BuildSlots();
+	RetiringBuilds.RemoveAllSwap([](const UE::Tasks::TTask<void>& Task) { return Task.IsCompleted(); });
+	const int32 Slots = Budget.Builds;
 	static int32 SlotsLogged = -1;
-	if (Slots != SlotsLogged) { SlotsLogged = Slots; UE_LOG(LogTemp, Log, TEXT("PlanetTerrain: %d chunk builds at a time (%d task workers)"), Slots, FTaskGraphInterface::Get().GetNumWorkerThreads()); }
+	if (Slots != SlotsLogged) { SlotsLogged = Slots; UE_LOG(LogTemp, Verbose, TEXT("PlanetTerrain: %d chunk builds at a time (%d task workers)"), Slots, FTaskGraphInterface::Get().GetNumWorkerThreads()); }
 	// (Behind the frame's own tasks on the workers, so a 300 ms build never holds up the frame's visibility or animation.)
 	const UE::Tasks::ETaskPriority TaskPriority = CVarTerrainBuildPriority.GetValueOnGameThread() != 0 ? UE::Tasks::ETaskPriority::BackgroundNormal : UE::Tasks::ETaskPriority::Normal;
 	// (And one more for each that only stands waiting for a tile of the land that another makes, while there are workers for them: on a
 	// small world, whose far chunks read the coarsest tiles, half its builds stood so, and held up the rest.)
-	const int32 Idle = FMath::Clamp(SlonkLand::NumWaitingForDetailTiles(), 0, FMath::Clamp(FTaskGraphInterface::Get().GetNumWorkerThreads() - Slots - 4, 0, FMath::Max(CVarTerrainWaitSlots.GetValueOnGameThread(), 0)));
+	const int32 Idle = Budget.bTrim ? 0 : FMath::Clamp(SlonkLand::NumWaitingForDetailTiles(), 0, FMath::Clamp(FTaskGraphInterface::Get().GetNumWorkerThreads() - Slots - 4, 0, FMath::Max(CVarTerrainWaitSlots.GetValueOnGameThread(), 0)));
 	for (const FRequest& R : Requests)
 	{
-		if (InFlight.Num() >= Slots + Idle) { break; }
+		if (InFlight.Num() + RetiringBuilds.Num() >= Slots + Idle) { break; }
 		FNode& N = *R.Node;
 		if (N.bReady || N.bBuilding) { continue; }
 		N.bBuilding = true;
@@ -1657,7 +1740,7 @@ void UPlanetTerrainComponent::LaunchBuilds()
 		}, TaskPriority);
 		InFlight.Add(&N);
 	}
-	if (Requests.Num() > 0 && InFlight.Num() == 0)
+	if (Requests.Num() > 0 && InFlight.Num() == 0 && RetiringBuilds.IsEmpty())
 	{
 		UE_LOG(LogTemp, Warning, TEXT("PlanetTerrain: %d requests but nothing in flight (max %d)"), Requests.Num(), Slots);
 	}
@@ -1670,16 +1753,22 @@ void UPlanetTerrainComponent::LaunchBuilds()
 int32 UPlanetTerrainComponent::CollectFinished()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Slonk_TerrainCollect);
+	const double Start = FPlatformTime::Seconds();
 	int32 Uploaded = 0;
-	for (int32 i = InFlight.Num() - 1; i >= 0; --i)
+	// Service the oldest ready builds first. A steady stream of new requests must
+	// not strand one sibling when only one upload fits in the time budget.
+	for (int32 i = 0; i < InFlight.Num() && Uploaded < Budget.Uploads;)
 	{
 		FNode* N = InFlight[i];
-		if (!N->Task.IsCompleted()) { continue; }
-		if (Uploaded >= MaxUploadsPerUpdate) { break; }
+		if (!N->Task.IsCompleted()) { ++i; continue; }
 		ApplyResult(*N);
 		++Uploaded;
-		InFlight.RemoveAtSwap(i);
+		InFlight.RemoveAt(i, 1, EAllowShrinking::No);
+		if (Budget.UploadMs > 0 && (FPlatformTime::Seconds() - Start) * 1000.0 >= Budget.UploadMs) { break; }
 	}
+	const double Ms = (FPlatformTime::Seconds() - Start) * 1000.0;
+	BudgetState.ObserveUploads(Ms, Uploaded);
+	if (SlonkPerf::IsRecording()) { SlonkPerf::Sample(TEXT("Terrain.UploadBatch.ms"), Ms); }
 	return Uploaded;
 }
 
@@ -1775,7 +1864,19 @@ void UPlanetTerrainComponent::ApplyResult(FNode& N)
 	C->SetCustomPrimitiveDataFloat(4, (float)OR.X);
 	C->SetCustomPrimitiveDataFloat(5, (float)OR.Y);
 	C->SetCustomPrimitiveDataFloat(6, (float)OR.Z);
-	if (MID && C->GetMaterial(0) != MID) { C->SetMaterial(0, MID); }
+	UMaterialInstanceDynamic* SurfaceMID = nullptr;
+	if (!Params.bBareSphere)
+	{
+		switch (N.Result->Surface.Layer(N.Result->EdgeCm))
+		{
+		case SlonkSurface::ELayer::Dry: SurfaceMID = DryMID; break;
+		case SlonkSurface::ELayer::Water: SurfaceMID = WaterMID; break;
+		case SlonkSurface::ELayer::Far: SurfaceMID = FarMID; break;
+		default: break;
+		}
+	}
+	if (!SurfaceMID) { SurfaceMID = MID; }
+	if (SurfaceMID && C->GetMaterial(0) != SurfaceMID) { C->SetMaterial(0, SurfaceMID); }
 	N.Heights = MoveTemp(N.Result->Heights);
 	N.HeightSteps = N.Result->Steps;
 	N.BuiltEdgeCm = N.Result->EdgeCm;
@@ -1863,11 +1964,26 @@ void UPlanetTerrainComponent::UpdateView(const FVector& ViewLocationWorld, const
 	// Horizon from the camera, lowered by the relief so peaks past the geometric horizon still draw.
 	const double Rh = Params.RadiusCm - SlonkTerrain::LowestCm(Params);
 	const double HorizonCos = CamDist > Rh ? Rh / CamDist : 1.0;
+	const bool bAdaptive = CVarTerrainAdaptive.GetValueOnGameThread() != 0;
+	bool bPressure = false;
+	if (bAdaptive && UpdateStart - BudgetState.LastMemoryCheck >= 0.5)
+	{
+		BudgetState.LastMemoryCheck = UpdateStart;
+		const FPlatformMemoryStats Memory = FPlatformMemory::GetStats();
+		using EPressure = FGenericPlatformMemoryStats::EMemoryPressureStatus;
+		const EPressure Pressure = Memory.GetMemoryPressureStatus();
+		bPressure = Pressure == EPressure::Warning || Pressure == EPressure::Critical
+			|| (Memory.TotalPhysical > 0 && (Memory.UsedPhysical > Memory.TotalPhysical / 2 ||
+				(Memory.AvailablePhysical > 0 && Memory.AvailablePhysical < Memory.TotalPhysical / 16)));
+	}
+	BudgetState.Observe(UpdateStart, CamDist, bPressure, LastTerrainWorkMs);
+	Budget = SlonkTerrainBudget::Limits(BudgetState, BuildSlots(), MaxUploadsPerUpdate, FMath::Max(0, ParkedBudget),
+		FMath::Clamp(CVarTerrainUploadMs.GetValueOnGameThread(), 0.1f, 50.f), bAdaptive);
 	const int32 Uploaded = CollectFinished();
 	// The land's fine tiles about the ground under the view, asked for ahead of the chunks that will need them, nearest
 	// first and a few at a time, while the view is within 100 km of the ground: those within 60 km, as far as the chunks
 	// fine enough to carry them reach.
-	if (Params.Detail.IsValid()) { Params.Detail->PrefetchAbout(CamDir, CamDist - Params.RadiusCm); }
+	if (Params.Detail.IsValid()) { Params.Detail->PrefetchAbout(CamDir, CamDist - Params.RadiusCm, Budget.TilePrefetch, ViewFwdLocal); }
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Slonk_TerrainSelect);
 		for (int32 F = 0; F < 6; ++F)
@@ -1875,6 +1991,14 @@ void UPlanetTerrainComponent::UpdateView(const FVector& ViewLocationWorld, const
 			if (Roots[F]) { Select(*Roots[F], CamLocal, CamDist, CamDir, HorizonCos); }
 		}
 	}
+	// Publish the whole replacement in one frame. Never draw overlapping terrain generations.
+	if (!PreviousSurface.IsEmpty() && Uncovered == 0 && !PendingShow.IsEmpty())
+	{
+		SlonkPerf::Sample(TEXT("Terrain.HandoffChunks"), PreviousSurface.Num());
+		ReleasePreviousSurface();
+		for (FNode* Node : PendingShow) { SetChunkVisible(*Node, true); }
+	}
+	PendingShow.Reset();
 	// Every level of the ground about the view and the pawn asked for at once, while any of it is drawn coarser than wanted: by Select
 	// alone a level is asked for only once the one over it has landed, and the ground underfoot, ten levels and more down, came
 	// among the last.
@@ -1896,7 +2020,21 @@ void UPlanetTerrainComponent::UpdateView(const FVector& ViewLocationWorld, const
 	}
 	LaunchBuilds();
 	if ((Stamp % 8) == 0) { EvictParked(); }
+	// Hiding a component alone retains the whole CPU mesh. Leave a small hot
+	// pool for reuse and trim only detached, unused buffers, including after
+	// the descent has ended. Never touch the retained handoff surface.
+	int32 Trimmed = 0;
+	const int32 Reserve = Budget.bTrim ? 8 : 32;
+	while (bAdaptive && FreeMeshes.Num() > Reserve && Trimmed < 2)
+	{
+		UDynamicMeshComponent* Chunk = FreeMeshes.Pop(EAllowShrinking::No);
+		Chunk->GetDynamicMesh()->SetMesh(UE::Geometry::FDynamicMesh3());
+		MeshUploads.Remove(Chunk);
+		EmptyMeshes.Add(Chunk);
+		++Trimmed;
+	}
 	UpdateSolidRocks();
+	LastTerrainWorkMs = (FPlatformTime::Seconds() - UpdateStart) * 1000.0;
 	// The update's counts, for a trace's counter tracks and the benchmark flights' phases.
 	TRACE_INT_VALUE(TEXT("Slonk/Terrain/Pending"), PendingBuilds);
 	TRACE_INT_VALUE(TEXT("Slonk/Terrain/InFlight"), InFlight.Num());
@@ -1907,7 +2045,12 @@ void UPlanetTerrainComponent::UpdateView(const FVector& ViewLocationWorld, const
 	TRACE_INT_VALUE(TEXT("Slonk/Terrain/DetailDebt"), DetailDebt);
 	if (SlonkPerf::IsRecording())
 	{
-		SlonkPerf::Sample(TEXT("Terrain.UpdateView.ms"), (FPlatformTime::Seconds() - UpdateStart) * 1000.0);
+		SlonkPerf::Sample(TEXT("Terrain.UpdateView.ms"), LastTerrainWorkMs);
+		SlonkPerf::Sample(TEXT("Terrain.BuildLimit"), Budget.Builds);
+		SlonkPerf::Sample(TEXT("Terrain.UploadLimit"), Budget.Uploads);
+		SlonkPerf::Sample(TEXT("Terrain.ParkedLimit"), Budget.Parked);
+		SlonkPerf::Sample(TEXT("Terrain.Trimmed"), Trimmed);
+		SlonkPerf::Sample(TEXT("Terrain.ResidentMeshes"), Pool.Num() - EmptyMeshes.Num());
 		SlonkPerf::Sample(TEXT("Terrain.Pending"), PendingBuilds);
 		SlonkPerf::Sample(TEXT("Terrain.InFlight"), InFlight.Num());
 		SlonkPerf::Sample(TEXT("Terrain.Visible"), VisibleChunks);
@@ -1948,6 +2091,16 @@ bool UPlanetTerrainComponent::DrawnHeightAtLocalDir(const FVector& DirLocal, dou
 {
 	int32 Face; double U, V;
 	if (!bConfigured || !bTerrainVisible || !FaceUV(DirLocal, Face, U, V) || !Roots[Face]) { return false; }
+	// Keep ground queries on the same surface as the renderer until the atomic handoff.
+	for (const FRetainedChunk& Chunk : PreviousSurface)
+	{
+		if (Chunk.Face != Face || Chunk.Steps <= 0 || Chunk.Heights.Num() != (Chunk.Steps + 1) * (Chunk.Steps + 1)) { continue; }
+		const int64 Cells = (int64)1 << Chunk.Depth;
+		auto Index = [Cells](double T) { return FMath::Clamp((int64)FMath::FloorToDouble((T + 1.) * .5 * Cells), (int64)0, Cells - 1); };
+		if (Index(U) != Chunk.X || Index(V) != Chunk.Y) { continue; }
+		OutHeightCm = GridHeightAt(Chunk.Heights, Chunk.Steps, Chunk.Depth, Chunk.X, Chunk.Y, U, V);
+		return true;
+	}
 	// Down the quadtree under (U, V) to the deepest chunk on screen there.
 	const FNode* Best = nullptr;
 	for (const FNode* N = Roots[Face].Get(); N;)
@@ -2958,6 +3111,11 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 			const double SunUp = FVector::DotProduct(D, SunDirLocal.GetSafeNormal());
 			Temperate += 3.0 * (1.0 - FMath::Clamp(FMath::Abs(SunUp - CVarTerrainSunUp.GetValueOnGameThread()) / CVarTerrainSunUpWidth.GetValueOnGameThread() - 1.0, 0.0, 1.0));
 		}
+		if (K == TEXT("packice"))
+		{
+			if (!SlonkIce::OpenPack(Params) || !SlonkIce::Offshore(S)) { return -1e9; }
+			return 2.0 * Near - 5.0 * FMath::Abs(S.Ice - 0.76f) - FMath::Abs(S.HeightCm + 55000.0) / 1.e5;
+		}
 		// The deepest cut wins, not merely the widest floor.
 		if (K == TEXT("canyon")) { return S.bWater ? -1e9 : S.Canyon * 4.0 + S.CutCm / FMath::Max(Params.CanyonDepthCm, 1.0) * 10.0 + Temperate + Near * 0.5; }
 		// The rim: top of a canyon's wall, just outside the cut, high up (a wall with no cut is a scarp's, not a rim).
@@ -3386,6 +3544,14 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 			for (int32 i = -1; i <= Steps + 1; ++i)
 			{
 				const int32 k = (j + Margin) * W + (i + Margin);
+				// On a cube edge the neighbouring face uses a different slope stencil.
+				// Use the common tangent plane there so both sides expose the same bed.
+				if ((i == 0 && U0 == -1.) || (i == Steps && U1 == 1.)
+					|| (j == 0 && V0 == -1.) || (j == Steps && V1 == 1.))
+				{
+					Smp[k] = SlonkTerrain::Sample(P, Dirs[k], MinWavelength);
+					continue;
+				}
 				if (Smp[k].bWater) { continue; }
 				const int32 a0 = FMath::FloorToInt32((double)i / Lm), b0 = FMath::FloorToInt32((double)j / Lm);
 				const double Fa = (double)(i - a0 * Lm) / Lm, Fb = (double)(j - b0 * Lm) / Lm;
@@ -3394,7 +3560,12 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 				LatticeSlope(a0, b0 + 1, G01x, G01y); LatticeSlope(a0 + 1, b0 + 1, G11x, G11y);
 				const double Gx = FMath::Lerp(FMath::Lerp(G00x, G10x, Fa), FMath::Lerp(G01x, G11x, Fa), Fb);
 				const double Gy = FMath::Lerp(FMath::Lerp(G00y, G10y, Fa), FMath::Lerp(G01y, G11y, Fa), Fb);
-				SlonkTerrain::Refine(P, Dirs[k], FMath::Sqrt(Gx * Gx + Gy * Gy), MinWavelength, Smp[k]);
+				// FFaceStep resolves the slope along U and perpendicular to U.
+				// Convert back to a planet tangent before orienting the gullies.
+				const FVector AlongU = FVector::VectorPlaneProject(Dirs[k+1] - Dirs[k-1], Dirs[k]).GetSafeNormal(1.e-28);
+				FVector AlongV = FVector::CrossProduct(Dirs[k], AlongU);
+				if (FVector::DotProduct(AlongV, Dirs[k+W] - Dirs[k-W]) < 0.) { AlongV = -AlongV; }
+				SlonkTerrain::Refine(P, Dirs[k], FMath::Sqrt(Gx * Gx + Gy * Gy), MinWavelength, Smp[k], AlongU * Gx + AlongV * Gy);
 			}
 		}
 	}
@@ -3575,14 +3746,17 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 			// rivers were rows of blue dots from orbit. It is drawn from how far across it the points lie, where that is had.)
 			// (But where its bed is cut under the sea's level, and its water is the sea's: by that at any size of cell.)
 			const bool bInRiver = S.bModelRiver || (FMath::Abs(S.RiverS) < 1.f && (LevelCellCm < 2.5e4 || S.HeightCm < 0.0));
-			Vid[j * GW + i] = AddVert(Pos[k], Nf, FVector2f(HeightN, Slope), FVector2f(S.Wet, S.Rock), FVector2f(S.Ice, S.Canyon), FVector2f(bLies ? -0.5f * (3.f + FMath::Clamp(S.Lie, -1.f, 1.f)) : P.Geology != EGeology::None ? S.Geo : S.Linea,
+			Out.Surface.Include(IsStill(k), bInRiver || S.RiverStem != 0, S.WaterCm - S.HeightCm);
+			Vid[j * GW + i] = AddVert(Pos[k], Nf, FVector2f(HeightN, Slope), FVector2f(S.Wet, S.Rock), FVector2f(S.Ice, S.Glacier > 0.f && S.Canyon <= 0.f ? -S.Glacier : S.Canyon), FVector2f(bLies ? -0.5f * (3.f + FMath::Clamp(S.Lie, -1.f, 1.f)) : P.Geology != EGeology::None ? S.Geo : S.Linea,
 				// (Where that place says how the ground lies, a dune's sand goes under nought in the forest's: no wood stands on it.)
 				bLies && S.Linea > 0.f ? -S.Linea : Cover.IsValidIndex(j * GW + i) ? Cover[j * GW + i] : 0.f),
 				FVector2f(S.RiverS, OneRiver[j * GW + i] ? 1.f : 0.f), FVector2f(S.Salt, bInRiver ? 1.f : 0.f),
 				FVector2f(S.Sheltered, SaltOf(k)),
 				// (The reeds in a layer of their own (UV7), not netted against the salt crust in UV5: where the two meet, a crust's
 				// edge giving way to a bed, both are kept, and the crust is drawn where the reeds are not, whatever grows.)
-				FVector2f(Reeds.IsValidIndex(j * GW + i) ? Reeds[j * GW + i] : 0.f, EdgeDepthKm(k)),
+				// The negative half of the reed channel carries concentrated
+				// downhill supply under glacial ice.
+				FVector2f(S.Glacier > 0.f && S.Canyon <= 0.f ? -S.IceFlow : Reeds.IsValidIndex(j * GW + i) ? Reeds[j * GW + i] : 0.f, EdgeDepthKm(k)),
 				// (The colour's green: the sea's water. A lake's has none, though it is still water too (UV7's depth): so the material
 				// tells the two apart, whose beds may lie as low.)
 				FVector4f(S.Crater, IsStill(k) && !S.bLakeWater ? 1.f : 0.f, S.Wall, S.Stratum));
@@ -3670,6 +3844,28 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 		{
 			M->ReverseOrientation(false);
 		}
+	}
+	// Cosmetic ice rides the sea, separate from the terrain height field.
+	// Ice facets use Unreal winding independently of the cube face.
+	if (bStillWater && FMath::Abs(CentreDir.Z) + N_EdgeCm * 2.0 / R > P.IceCapStart - 0.06)
+	{
+		SlonkLand::FNoDetailTiles NoTiles;
+		SlonkIce::VisitCells(P, Face, Depth, X, Y, [&](const FVector& Up, FRandomStream& Stream, double SpanCm)
+		{
+			// Use the same wavelength at every LOD. Open water only, clear
+			// of beds, shallow shelves, river mouths and closed basins.
+			if (!SlonkIce::Offshore(SlonkTerrain::Sample(P, Up, 1.e4))) { return; }
+			Out.Surface.Include(false, false, 0.); // Solid iceberg facets share the water mesh.
+			const FVector Centre = Up * R - Origin;
+			SlonkIce::Berg(Up, Stream, SpanCm, [&](const FVector& Offset, const FVector& Normal, double Height)
+			{
+				const FVector2f Zero(0.f, 0.f);
+				Bounds += Centre + Offset;
+				const float Elevation = static_cast<float>(FVector::DotProduct(Offset, Up) / Height);
+				return AddVert(Centre + Offset, FVector3f(Normal), FVector2f(0.f, 1.f - static_cast<float>(FVector::DotProduct(Normal, Up))),
+					Zero, FVector2f(2.f, Elevation), Zero, Zero, Zero, Zero, Zero, FVector4f(0.f, 0.f, 0.f, 0.f));
+			}, AddTri);
+		});
 	}
 	Out.Mesh = MoveTemp(M);
 	Out.Origin = Origin;

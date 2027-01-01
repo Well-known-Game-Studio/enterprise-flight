@@ -9,8 +9,10 @@
 #include "CoreMinimal.h"
 #include "Components/SceneComponent.h"
 #include "PlanetTerrain.h"
+#include "TerrainBudget.h"
 #include "TerrainScatter.h"
 #include "Tasks/Task.h"
+#include "TerrainSurfaces.h"
 #include "PlanetTerrainComponent.generated.h"
 
 class UDynamicMeshComponent;
@@ -43,7 +45,7 @@ public:
 
 	/** Finest cell the quadtree will go to, cm. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Terrain")
-	float MinCellCm = 25.f;
+	float MinCellCm = 12.5f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Terrain", meta = (ClampMin = "1", ClampMax = "24"))
 	int32 MaxDepth = 22;
@@ -79,7 +81,7 @@ public:
 	float PlantWindDistanceCm = 30000.f;
 
 	/** Set the field, material and radius; clears any built chunks. */
-	void Configure(const FPlanetTerrainParams& InParams, UMaterialInterface* InMaterial);
+	void Configure(const FPlanetTerrainParams& InParams, UMaterialInterface* InMaterial, bool bKeepSurface = false);
 
 	/** The rocks and plants on the ground (TerrainScatter.h): on or off, how many, whether there are towns to keep
 	 *  clear, and how much grows. A change rebuilds the chunks fine enough to carry any, in place. */
@@ -252,6 +254,7 @@ public:
 	int32 GetParkedChunkCount() const { return ParkedChunks; }
 	/** The last update's chunks drawn coarser than wanted (their children still building), and its places with nothing
 	 *  built to show yet: both 0 once the ground under the view is all drawn as it should be. */
+	void LogSurfaceCounts() const;
 	int32 GetDetailDebt() const { return DetailDebt; }
 	/** How much of that is the ground right under the pawn: 0 where it is drawn as finely as wanted. */
 	int32 GetUnderfootDebt() const { return UnderfootDebt; }
@@ -281,6 +284,7 @@ public:
 private:
 	struct FBuildResult
 	{
+		SlonkSurface::FCoverage Surface;
 		TUniquePtr<UE::Geometry::FDynamicMesh3> Mesh;
 		FVector Origin = FVector::ZeroVector;   // planet-local cm
 		FBox LocalBounds = FBox(ForceInit);
@@ -356,9 +360,10 @@ private:
 		uint32 HiddenStamp = 0;
 	};
 
-	void ResetTree();
+	void ResetTree(bool bKeepSurface);
+	void ReleasePreviousSurface();
 	void FreeSubtree(FNode& N);
-	void ReleaseSubtree(FNode& N);
+	void ReleaseSubtree(FNode& N, bool bKeepSurface);
 	void EvictParked();
 	void ReleaseMesh(FNode& N);
 	bool AllChildrenReady(const FNode& N) const;
@@ -425,9 +430,31 @@ private:
 	FScatterSettings Scatter;
 	UPROPERTY() TObjectPtr<UMaterialInterface> Material;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> MID;
+	// Soft references keep all three specializations in the cook.
+	UPROPERTY() TSoftObjectPtr<UMaterialInterface> DryMaterial;
+	UPROPERTY() TSoftObjectPtr<UMaterialInterface> WaterMaterial;
+	UPROPERTY() TSoftObjectPtr<UMaterialInterface> FarMaterial;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> DryMID;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> WaterMID;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> FarMID;
 	TSharedPtr<const struct FLandLiquids, ESPMode::ThreadSafe> Liquids;
 	UPROPERTY() TArray<TObjectPtr<UDynamicMeshComponent>> Pool;
 	TArray<UDynamicMeshComponent*> FreeMeshes;
+	// Pool owns these too. Their previous vertex and attribute storage has been released.
+	TArray<UDynamicMeshComponent*> EmptyMeshes;
+	SlonkTerrainBudget::FState BudgetState;
+	SlonkTerrainBudget::FLimits Budget{};
+	double LastTerrainWorkMs = 0;
+	// Still owned by Pool, excluded from reuse until the incoming land has coverage.
+	struct FRetainedChunk
+	{
+		UDynamicMeshComponent* Mesh;
+		int32 Face, Depth, Steps;
+		int64 X, Y;
+		TArray<float> Heights;
+	};
+	TArray<FRetainedChunk> PreviousSurface;
+	TArray<FNode*> PendingShow; // valid only during Select in the current update
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> RockMID;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> FoliageMID;
 	/** Each flora slot's own material, where its species is not drawn as the Earth's are (none: the shared one), and
@@ -479,6 +506,7 @@ private:
 	struct FRequest { FNode* Node; double Priority; };
 	TArray<FRequest> Requests;
 	TArray<FNode*> InFlight;
+	TArray<UE::Tasks::TTask<void>> RetiringBuilds;
 	uint32 Stamp = 0;
 	bool bTerrainVisible = true;
 	bool bConfigured = false;
