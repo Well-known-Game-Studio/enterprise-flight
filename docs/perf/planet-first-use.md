@@ -39,11 +39,11 @@ Stage a Mac Development game using the same cook for both binaries when content 
 
 ```sh
 python3 tools/perf/mac_planet_flight.py /tmp/first/run1
-python3 tools/perf/mac_planet_flight.py /tmp/revisit/run1 --land /path/to/dcfd49d5b8fefc64.land
+python3 tools/perf/mac_planet_flight.py /tmp/revisit/run1 --land /tmp/first/run1/user/Saved/LandCache
 python3 tools/perf/summarize.py /tmp/revisit --baseline /tmp/first
 ```
 
-The runner puts its flight script and isolated profile inside the app sandbox, then saves the log, profile, CSV, phase report and screenshots in the output directory. It never clears driver caches. The seed 5 route goes from 400 km to a 2 km target, then requests a 500 m hover. The last capture returns to a fixed mountain direction 1.8 km above the local ground. Compare the last capture for shape and snow. The earlier views move with the ship and vary with frame rate. The cache file must match the seed and terrain version. Check the log for a hit and adoption before labeling a flight a revisit.
+The runner puts its flight script and isolated profile inside the app sandbox, then saves the log, profile, CSV, phase report and screenshots in the output directory. It never clears driver caches. The seed 5 route goes from 400 km to a 2 km target, then requests a 500 m hover. The last capture returns to a fixed mountain direction 1.8 km above the local ground. Compare the last capture for shape and snow. The earlier views move with the ship and vary with frame rate. The timeout accounts for the waits and glides in each script. Use `--timeout 1800` to set a fixed 30-minute limit for a custom route. Pass a directory containing exactly one completed `.land` file or give the file path directly. The cache file must match the seed and terrain version. Check the log for a hit and adoption before labeling a flight a revisit.
 
 * `slonk.Terrain.Precache` requests material pipelines on supported game RHIs. Set it before world startup. The same asynchronous load includes nearby precipitation, lightning, spring and wildlife effect assets so their first use can reuse resident packages. Check the **Planet PSO** log for engine support, individual requests and pending work. Completion covers submitted requests only. The CSV counts misses across the whole frame, including unrelated passes.
 * `slonk.Terrain.Adaptive` defaults to 1. A fast descent reduces speculative tile reads and parked meshes. Recent expensive terrain updates or memory pressure restrict concurrent builds. The pressure hold is four seconds and descent holds for two. Excess idle meshes shed their CPU buffers gradually. Active meshes and the handoff surface stay intact. Set 0 to compare with fixed caps.
@@ -70,7 +70,7 @@ Run the extended route with a fresh profile to check the first visit, then repea
 
 ```sh
 python3 tools/perf/mac_planet_flight.py /tmp/cloud-first/run1 --script tools/perf/planet_clouds.txt
-python3 tools/perf/mac_planet_flight.py /tmp/cloud-return/run1 --script tools/perf/planet_clouds.txt --land /tmp/cloud-first/run1/user/Saved/LandCache/dcfd49d5b8fefc64.land
+python3 tools/perf/mac_planet_flight.py /tmp/cloud-return/run1 --script tools/perf/planet_clouds.txt --land /tmp/cloud-first/run1/user/Saved/LandCache
 ```
 
 The route holds the ship over the pass during three nine-second windows. **Stationary** uses adaptive samples, **Fixed** sets `slonk.Clouds.TargetGpuMs` to 0 for the authored sample counts, and **Restored** returns to the default 33.3 ms target. The target is a GPU feedback threshold. The actual frame rate also depends on other rendering costs. Check `Cloud.AuthoredScale` and `Cloud.ViewScale` alongside `GPU/VolumetricCloud` in the CSV. The scales in the phase report describe the requested view quality before the component’s 0.02 update tolerance. Compare screenshots four and five for edge noise. Clouds can drift during the measurement. Inspect fast motion separately for temporal breakup.
@@ -82,7 +82,7 @@ Only low-altitude world clouds adapt. Higher rays, giant decks, reflections and 
 Use the same land file for each build. [The ridge route](../../tools/perf/planet_ridges.txt) holds four cameras over the same pass at 540, 310, 64 and 19 metres above their local ground. The cameras face a fixed geographic point. Terrain changes can move both ends of the sight line. Check slopes, snow margins and distant cloud edges in the captures. Use the separate flight route for timing.
 
 ```sh
-python3 tools/perf/mac_planet_flight.py /tmp/ridges/run1 --script tools/perf/planet_ridges.txt --land /tmp/cloud-first/run1/user/Saved/LandCache/dcfd49d5b8fefc64.land
+python3 tools/perf/mac_planet_flight.py /tmp/ridges/run1 --script tools/perf/planet_ridges.txt --land /tmp/cloud-first/run1/user/Saved/LandCache
 ```
 
 The [terrain material source](../../tools/planet_materials/terrain_material.py) uses the mesh's hollow and ridge channel for sheltered snow and exposed stone. Its tilted beds and joints use periodic coordinates for continuity across chunks. Pixel derivatives soften snow margins and filter thin fractures. As one pixel approaches the width of a five-metre texture tile, or snow covers the surface, the material fades out the fine triplanar projections. Regenerate `M_PlanetTerrain` after editing the material source and recook before packaging. The whole-planet erosion cache remains compatible.
@@ -94,7 +94,7 @@ Use [the range route](../../tools/perf/planet_ranges.txt) for a wide view of the
 The same route logs three 16 km elevation profiles in the directions across the sunlight, toward the sun and away from it. Each `Terrain ahead` trace includes 401 points at 40 m spacing. The samples wait for terrain and run outside the timed phases. They read the height field directly, independent of the surface material. Keep the planet seed, time of day and direction the same when comparing runs.
 
 ```sh
-python3 tools/perf/mac_planet_flight.py /tmp/ranges/run1 --script tools/perf/planet_ranges.txt --land /tmp/cloud-first/run1/user/Saved/LandCache/dcfd49d5b8fefc64.land
+python3 tools/perf/mac_planet_flight.py /tmp/ranges/run1 --script tools/perf/planet_ranges.txt --land /tmp/cloud-first/run1/user/Saved/LandCache
 ```
 
 The erosion solve varies uplift, the slope limit and soil creep according to altitude, local relief, rainfall and rock resistance. A broad variation in rock strength along each fold changes both uplift and the final slope limit, alternating steep blocks with saddles. Small drainage basins hold steep spurs and larger streams grade the channels between them. The final slope limiter uses the lower cell to keep an apron beside water. On the finest grid, smoothing can leave hollows between watersheds. A bounded search from each low point raises the basin to its local spillway, using the unmodified tile and its margin. Mapped water, valley floors and lake beds are fixed. These changes affect local tiles. The planet-wide erosion file stays reusable.
@@ -106,7 +106,7 @@ The camera's speculative terrain budget is shared across the 100 m, 400 m and 1.
 [The water route](../../tools/perf/planet_waters.txt) samples polar pack ice, a delta, an estuary, a large river and the high pass. Use the same seed 5 land cache as the ridge route. The fixed cameras target the coordinates returned by `terrain goto delta`, `terrain goto estuary` and `terrain goto stream` on that planet. Regenerate the coordinates for another seed.
 
 ```sh
-python3 tools/perf/mac_planet_flight.py /tmp/water/run1 --script tools/perf/planet_waters.txt --land /tmp/cloud-first/run1/user/Saved/LandCache/dcfd49d5b8fefc64.land
+python3 tools/perf/mac_planet_flight.py /tmp/water/run1 --script tools/perf/planet_waters.txt --land /tmp/cloud-first/run1/user/Saved/LandCache
 ```
 
 * `terrain goto packice 680 across` searches for a sunlit cold sea on a rotating water world. The material uses the climate's ice channel and a warped cell pattern to break the surface into floes with open leads. Tidally locked seas keep their continuous freeze.
