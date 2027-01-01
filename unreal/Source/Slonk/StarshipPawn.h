@@ -810,6 +810,10 @@ public:
 	FVector HeadingFor() const { return IsComingAbout() ? ComeAboutTo : GetActorForwardVector(); }
 	/** So far up and to starboard (degrees) of a heading, by the ship's own axes. */
 	FVector HeadingOff(const FVector& From, const FVector2D& UpAndOver) const;
+	/** What was ordered last of what goes on for a while, for a captain who says "belay that": a scan, by whatever it was begun; an orbit, if
+	 *  nothing at all has been ordered since; or anything else of the helm's. */
+	enum class ELasting : uint8 { Helm, Scan, Orbit };
+	ELasting LastOrder = ELasting::Helm;
 	/** What her head is kept on, if anything. */
 	AActor* GetNoseOn() const { return bNoseKept && IsComingAbout() ? NoseOn.Get() : nullptr; }
 	/** A place by another ship that the helm keeps, wherever she goes, till another order or a hand on the stick (HelmPlaces.cpp). Behind

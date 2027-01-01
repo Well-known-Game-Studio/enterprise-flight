@@ -747,13 +747,13 @@ bool FSlonkConductVisitors::RunTest(const FString&)
 	TestTrue(TEXT("Between them, anybody"), Between.FindRef(EPower::Klingon) > 60 && Between.FindRef(EPower::Romulan) > 60 && Between.FindRef(EPower::Orion) > 150 && Between.FindRef(EPower::Starfleet) > 60);
 
 	// Every one of them has something to say of everything that can have passed between us.
-	const EShipDeed Deeds[] = { EShipDeed::FiredOn, EShipDeed::DroveThem, EShipDeed::Spared, EShipDeed::Talked, EShipDeed::Withdrew, EShipDeed::BeatUs, EShipDeed::Helped };
+	const EShipDeed Deeds[] = { EShipDeed::FiredOn, EShipDeed::DroveThem, EShipDeed::Spared, EShipDeed::Talked, EShipDeed::Withdrew, EShipDeed::BeatUs, EShipDeed::Helped, EShipDeed::Scanned };
 	for (int32 v = 0; v < (int32)EVoice::Count; ++v)
 	{
 		for (const EShipDeed D : Deeds)
 		{
 			const FString W = SlonkVisits::Recollection((EVoice)v, D, TEXT("at Sirius"));
-			const bool bDumb = (EVoice)v == EVoice::Starfleet || (EVoice)v == EVoice::Stranger || ((EVoice)v == EVoice::Trader && D == EShipDeed::BeatUs);
+			const bool bDumb = (EVoice)v == EVoice::Starfleet || ((EVoice)v == EVoice::Stranger && D != EShipDeed::Scanned) || ((EVoice)v == EVoice::Trader && (D == EShipDeed::BeatUs || D == EShipDeed::Scanned));
 			TestTrue(*FString::Printf(TEXT("Voice %d of deed %d: %s"), v, (int32)D, *W), bDumb == W.IsEmpty() && !W.Contains(TEXT("{")));
 		}
 	}

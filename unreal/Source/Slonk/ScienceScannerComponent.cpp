@@ -22,6 +22,8 @@
 #include "BeltField.h"
 #include "Nebula.h"
 #include "SpaceVessel.h"
+#include "Missions.h"
+#include "ShipConduct.h"
 #include "BorgCube.h"
 #include "StarshipPawn.h"
 #include "WarpDriveComponent.h"
@@ -110,7 +112,7 @@ float UScienceScannerComponent::Duration() const
 {
 	const int32 I = (int32)Kind;
 	const float S = SecondsByKind.IsValidIndex(I) ? SecondsByKind[I] : 10.f;
-	return FMath::Max(S / FMath::Max(SpeedFactor, 0.05f), 0.5f);
+	return FMath::Max(S / FMath::Max(SpeedFactor, 0.05f), 0.5f) * (bQuiet ? QuietTimes : 1.f);
 }
 
 float UScienceScannerComponent::Roll(const FString& Key, int32 Salt)
@@ -226,7 +228,49 @@ bool UScienceScannerComponent::Faces(const AActor* Actor) const
 	return FVector::DotProduct((Actor->GetActorLocation() - Ship->GetActorLocation()).GetSafeNormal(), Ship->GetActorForwardVector()) >= FMath::Cos(FMath::DegreesToRadians(ConeDeg));
 }
 
-bool UScienceScannerComponent::BeginScan(AActor* NewTarget, const FString& Label, FString& OutReason)
+bool UScienceScannerComponent::IsJammed() const
+{
+	const AProceduralStarship* S = IsBusy() && !bQuiet ? Cast<AProceduralStarship>(Target.Get()) : nullptr;
+	return S && S->Conduct && S->Conduct->IsJamming();
+}
+
+bool UScienceScannerComponent::IsOpenlyOn(const AActor& Ship)
+{
+	for (TActorIterator<AStarshipPawn> It(Ship.GetWorld()); It; ++It)
+	{
+		const UScienceScannerComponent* S = It->Scanner;
+		if (S && S->State == EScanState::Scanning && !S->bQuiet && S->Target.Get() == &Ship) { return true; }
+	}
+	return false;
+}
+
+float UScienceScannerComponent::EdgeOn(const AActor& Ship)
+{
+	if (!IsMatchedTo(&Ship)) { return 1.f; }
+	bEdgeUsed = true;
+	const AStarshipPawn* Us = Cast<AStarshipPawn>(GetOwner());
+	if (!bToldEdge && Us && Us->Systems) { bToldEdge = true; Us->Systems->Report(EStation::Science, TEXT("Our phasers are matched to her shields, Captain. She won't be long in finding out.")); }
+	return Edge;
+}
+
+void UScienceScannerComponent::Match(ASpaceVessel& Ship)
+{
+	Matched = &Ship; MatchedFor = EdgeSeconds; bEdgeUsed = bToldEdge = false;
+}
+
+void UScienceScannerComponent::TickMatched(float DeltaTime)
+{
+	// (She has no reason to change them till she feels it.)
+	if (MatchedFor <= 0.f || !bEdgeUsed) { return; }
+	MatchedFor = FMath::Max(0.f, MatchedFor - DeltaTime);
+	const ASpaceVessel* Her = Cast<ASpaceVessel>(Matched.Get());
+	if (MatchedFor > 0.f) { return; }
+	const AStarshipPawn* Ship = Cast<AStarshipPawn>(GetOwner());
+	// (Of one who is past shielding herself there is nothing to be said.)
+	if (Her && !Her->IsDying() && Her->bShieldsUp && Her->Shields > 0.f && Ship && Ship->Systems) { Ship->Systems->Report(EStation::Science, TEXT("She's changed the frequency of her shields, Captain. We'd have to scan her again.")); }
+}
+
+bool UScienceScannerComponent::BeginScan(AActor* NewTarget, const FString& Label, FString& OutReason, bool bInQuiet)
 {
 	EScanKind K;
 	// (What is to be learned of a leviathan alongside is learned by the work on the mission board.)
@@ -245,25 +289,31 @@ bool UScienceScannerComponent::BeginScan(AActor* NewTarget, const FString& Label
 	{
 		if (Ship->WarpDrive && Ship->WarpDrive->IsWarpEngaged()) { OutReason = TEXT("sensors are blind at warp"); return false; }
 	}
+	const bool bShip = NewTarget->IsA<AProceduralStarship>();
+	if (bInQuiet && bShip && Dist < QuietCm) { OutReason = FString::Printf(TEXT("from so near she would notice: it wants %s between us"), *Km(QuietCm)); return false; }
+	// (Nobody else is there to notice anything.)
+	bQuiet = bInQuiet && bShip; bToldJammed = bForShields = false;
 	Target = NewTarget;
 	Kind = K;
 	TargetLabel = Label;
 	Progress = 0.f;
 	State = EScanState::Scanning;
+	if (AStarshipPawn* By = Cast<AStarshipPawn>(GetOwner())) { By->LastOrder = AStarshipPawn::ELasting::Scan; }
 	Status = TEXT("scanning");
-	UE_LOG(LogTemp, Log, TEXT("Science: scanning %s (%s) at %s, %.0f s"), *Label, UScienceLogSubsystem::KindName(K), *Km(Dist), Duration());
+	UE_LOG(LogTemp, Log, TEXT("Science: scanning %s%s (%s) at %s, %.0f s"), *Label, bQuiet ? TEXT(" quietly") : TEXT(""), UScienceLogSubsystem::KindName(K), *Km(Dist), Duration());
 	return true;
 }
 
 bool UScienceScannerComponent::BeginSurfaceSurvey(APlanetBody* Body, FString& OutReason)
 {
 	if (!Body || !GetOwner()) { OutReason = TEXT("no ground under the craft"); return false; }
-	Target = Body;
+	Target = Body; bQuiet = false;
 	Kind = EScanKind::Surface;
 	TargetLabel = Body->GetDisplayName() + TEXT(" surface");
 	SurfacePoint = GetOwner()->GetActorLocation();
 	Progress = 0.f;
 	State = EScanState::Scanning;
+	if (AStarshipPawn* By = Cast<AStarshipPawn>(GetOwner())) { By->LastOrder = AStarshipPawn::ELasting::Scan; }
 	Status = TEXT("sampling");
 	UE_LOG(LogTemp, Log, TEXT("Science: surface survey on %s, %.0f s"), *Body->GetDisplayName(), Duration());
 	return true;
@@ -313,6 +363,7 @@ void UScienceScannerComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	if (SweepCooldown>0.f || SweepAge>=0.f) { TickSweep(DeltaTime); }
+	TickMatched(DeltaTime);
 	if (State == EScanState::Idle) { return; }
 	AActor* T = Target.Get();
 	const AStarshipPawn* Ship = Cast<AStarshipPawn>(GetOwner());
@@ -338,11 +389,15 @@ void UScienceScannerComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 			Status = TEXT("bring the target ahead");
 			return;
 		}
+		if (bQuiet && Dist < QuietCm * 0.8) { Finish(TEXT("we're too near her to be quiet about it: the scan is stopped")); return; }
 		State = EScanState::Scanning;
 		Status = TEXT("scanning");
 	}
 
-	Progress += DeltaTime / Duration();
+	const bool bJammed = IsJammed();
+	if (bJammed) { Status = TEXT("she is jamming us"); }
+	if (bJammed && !bToldJammed && Ship->Systems) { bToldJammed = true; Ship->Systems->Report(EStation::Science, TEXT("She's trying to keep our sensors out, Captain. It'll take longer.")); }
+	Progress += DeltaTime / Duration() * (bJammed ? Jammed : 1.f);
 	if (Progress >= 1.f)
 	{
 		Progress = 1.f;
@@ -360,15 +415,24 @@ bool UScienceScannerComponent::HasSectorScan(const AActor* Ship) const
 void UScienceScannerComponent::Complete()
 {
 	AStarshipPawn* Ship = Cast<AStarshipPawn>(GetOwner());
-	UScienceLogSubsystem* Log = GetWorld() && GetWorld()->GetGameInstance() ? GetWorld()->GetGameInstance()->GetSubsystem<UScienceLogSubsystem>() : nullptr;
+	UScienceLogSubsystem* Log = GetWorld() && GetWorld()->GetGameInstance() ? GetWorld()->GetGameInstance()->GetSubsystem<UScienceLogSubsystem>() : UScienceLogSubsystem::StandIn.Get();
 	AActor* T = Target.Get();
 	// (From a shuttle as well: it is the Enterprise's board that says who is who.)
 	if (UContactWatchComponent* Watch = T ? UContactWatchComponent::Of(this) : nullptr) { Watch->NoteScan(T); }
 	if (!Ship || !T) { Finish(TEXT("scan failed")); return; }
 	// Tactical data is local to the observing ship. It does not rely on
 	// a matching display name in the persistent science catalog.
-	const auto* Vessel = Cast<ASpaceVessel>(T);
-	if (Vessel && !Vessel->Sectors.Sites.IsEmpty())
+	auto* Vessel = Cast<ASpaceVessel>(T);
+	// (What can be had quietly is what she is and how she is: nothing of what is under her plates.)
+	const bool bOpen = !bQuiet;
+	if (AProceduralStarship* Craft = bOpen ? Cast<AProceduralStarship>(T) : nullptr)
+	{
+		const bool bPower = Craft->MaxShields > 0.f && Craft->Aboard != 0; if (bPower) { Match(*Craft); }
+		const bool bAtUs = UShipConductComponent::IsAtUs(*Craft);
+		if (Ship->Systems && bPower && (bForShields || (bAtUs && Craft->bShieldsUp))) { bToldEdge = true; Ship->Systems->Report(EStation::Science, TEXT("I have the frequency of her shields, Captain. Our phasers are matched to it.")); }
+		if (Craft->Conduct) { Craft->Conduct->Looked(); }
+	}
+	if (Vessel && bOpen && !Vessel->Sectors.Sites.IsEmpty())
 	{
 		for (auto It = SectorScans.CreateIterator(); It; ++It) { if (!It.Key().IsValid()) { It.RemoveCurrent(); } }
 		SectorScans.Add(T,Vessel->Sectors.Revision);
@@ -382,7 +446,8 @@ void UScienceScannerComponent::Complete()
 	R.Key = UScienceLogSubsystem::MakeKey(R.System, TargetLabel);
 	const bool bRepeat = Log->IsScanned(R.Key);
 	BuildRecord(R);
-	if (Vessel)
+	// (Without power there is nothing to be read of what it should go to.)
+	const AProceduralStarship* Hulk = Cast<AProceduralStarship>(T); if (Vessel && bOpen && !(Hulk && Hulk->Aboard == 0))
 	{
 		const auto& Sites=Vessel->Sectors.Sites;
 		for (int32 I=0; I<Sites.Num(); I+=2)
@@ -392,8 +457,18 @@ void UScienceScannerComponent::Complete()
 			R.Facts.Add(Line);
 		}
 	}
+	// (What was learned of her with all our sensors, and cannot be had quietly, is not lost for a glance at her since: who is aboard, and how
+	// she is put together, though not what each part of her was good for then. How she is, is how she is now; and what her shields were is
+	// nothing to go by.)
+	if (const FScanRecord* Old = bQuiet && bRepeat ? Log->Find(R.Key) : nullptr)
+	{
+		auto IsPart = [](const FString& F) { int32 k = 0; while (k < F.Len() && FChar::IsDigit(F[k])) { ++k; } return k > 0 && F.Mid(k, 2) == TEXT("  "); };
+		for (const FString& F : Old->Facts) { if (F.EndsWith(TEXT(" aboard"))) { R.Facts.Add(F); } }
+		if (Vessel && Old->Facts.ContainsByPredicate(IsPart)) { const auto& Sites = Vessel->Sectors.Sites; for (int32 I = 0; I < Sites.Num(); I += 2) { R.Facts.Add(FString::Printf(TEXT("%d  %s"), I + 1, *Sites[I].Id.ToString()) + (Sites.IsValidIndex(I + 1) ? FString::Printf(TEXT("     %d  %s"), I + 2, *Sites[I + 1].Id.ToString()) : FString())); } }
+	}
 	const int32 Earned = Log->Add(R);
 	UGameInstance* GI = GetWorld() ? GetWorld()->GetGameInstance() : nullptr;
+	if (UMissionSubsystem* Missions = !Vessel ? nullptr : GI ? GI->GetSubsystem<UMissionSubsystem>() : UMissionSubsystem::StandIn.Get()) { Missions->NoteScan(Vessel->GetDisplayName()); }
 	if (UCrewRosterSubsystem* Crew = GI ? GI->GetSubsystem<UCrewRosterSubsystem>() : nullptr)
 	{
 		// The science watch grows with every scan; a sight some of them wanted is theirs now.
@@ -900,7 +975,18 @@ void UScienceScannerComponent::FactsForVessel(const AActor* A, FScanRecord& R) c
 			Type == EStarshipClass::Freighter ? TEXT("Civilian cargo vessel") :
 			FString::Printf(TEXT("%s-class starship"), SlonkDesign::ClassName(Type));
 		R.Facts.Add(FString::Printf(TEXT("%s, %.0f m"), *Description, Sh->SizeCm / 100.f));
-		R.Facts.Add(FString::Printf(TEXT("Hull %d%%, %s"), FMath::RoundToInt(100.f * Sh->Health / FMath::Max(Sh->MaxHealth, 1.f)), Sh->IsInWarp() ? TEXT("at warp") : Sh->Velocity.Size() > 100.0 ? TEXT("under impulse") : TEXT("station keeping")));
+		R.Facts.Add(FString::Printf(TEXT("Hull %d%%, %s"), FMath::RoundToInt(100.f * Sh->Health / FMath::Max(Sh->MaxHealth, 1.f)), Sh->Aboard == 0 ? TEXT("no power") : Sh->IsInWarp() ? TEXT("at warp") : Sh->Velocity.Size() > 100.0 ? TEXT("under impulse") : TEXT("station keeping")));
+		// What she has to fight with, and who is aboard.
+		const SlonkMind::FNature Is = SlonkMind::NatureOf(Type, Sh->Seed);
+		R.Facts.Add(!Is.IsArmed() ? FString(TEXT("Unarmed")) : FString::Printf(TEXT("Armed: beams to %s%s%s"), *Km(Is.BeamCm), Is.TorpedoDamage > 0.f ? TEXT(", torpedoes") : TEXT(""), Is.bCloaks ? TEXT(", a cloak") : TEXT("")));
+		if (!bQuiet && Sh->Aboard == 0) { R.Facts.Add(TEXT("Nobody aboard")); }
+		else if (!bQuiet)
+		{
+			const bool bHauls = !Is.IsArmed() || Is.Temper == SlonkMind::ETemper::Meek;
+			const int32 Aboard = Sh->Aboard > 0 ? Sh->Aboard : FMath::Max(3, FMath::RoundToInt(FMath::Square(Sh->SizeCm / 2.16e4) * (SlonkDesign::IsFleetClass(Type) ? 215.0 : bHauls ? 24.0 : 430.0) * (0.85 + 0.3 * Roll(R.Key, 16))));
+			R.Facts.Add(FString::Printf(TEXT("%s%d aboard"), Sh->Aboard > 0 ? TEXT("") : TEXT("About "), Aboard));
+			if (Sh->MaxShields > 0.f) { R.Facts.Add(FString::Printf(TEXT("Shields %s, at %.1f megahertz"), Sh->bShieldsUp ? *FString::Printf(TEXT("%d%%"), FMath::RoundToInt(100.f * Sh->Shields / Sh->MaxShields)) : TEXT("down"), 180.0 + 190.0 * FMath::Frac(Roll(R.Key, 17) + (GetWorld() ? GetWorld()->GetTimeSeconds() * 0.0137 : 0.0)))); }
+		}
 		if (Type != EStarshipClass::Visitor && !SlonkDesign::IsKlingon(Type) && !SlonkDesign::IsRomulan(Type) && Roll(R.Key, 10) < 0.35f) { R.Discovery = TEXT("Registry and crew roster cross-referenced"); R.Bonus += 40; R.BonusNotes.Add(TEXT("discovery +40")); }
 		return;
 	}

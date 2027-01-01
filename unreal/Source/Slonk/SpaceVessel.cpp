@@ -11,6 +11,7 @@
 #include "ShuttlecraftPawn.h"
 #include "BorgCube.h"
 #include "ContactWatch.h"
+#include "ScienceScannerComponent.h"
 #include "ShipConduct.h"
 #include "Standing.h"
 #include "StarSystem.h"
@@ -538,7 +539,9 @@ void ASpaceVessel::TakeHit(float Applied, const FDamageEvent& DamageEvent, AActo
 		const FVector Contact = SlonkImpact::ShellPoint(Shield->GetComponentTransform(), Point, Incoming);
 		Shield->RegisterImpact(Contact, FMath::Clamp(Stopped / 20.f, .3f, 2.5f));
 	}
-	Shields -= Stopped;
+	// (A beam that is matched to them takes more from her shields, and no more from what is behind them.)
+	const auto* Gunner = Stopped > 0.f ? Cast<AStarshipPawn>(DamageCauser) : nullptr;
+	Shields = FMath::Max(0.f, Shields - Stopped * (Gunner && Gunner->Scanner ? Gunner->Scanner->EdgeOn(*this) : 1.f));
 	Health -= Applied - Stopped;
 	if (Applied > Stopped && (bPoint || bBlast))
 	{

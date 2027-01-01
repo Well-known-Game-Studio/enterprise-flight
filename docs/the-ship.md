@@ -34,6 +34,16 @@ What the watch raised it lowers again after forty quiet seconds. It leaves the c
 
 ![Two strangers told of at condition green, one of them made out; the same two on the tactical board; the shields under a Borg cube's beam; and the board in the middle of it](media/contacts_watch.jpg)
 
+### Scanning another ship
+
+To scan a ship is to look through her walls, and she knows when it is done. Starfleet's do not mind. An ally or a merchant may have a word to say about it, and leaves it at that. A Klingon, a Romulan or an Orion tells us to stop, puts up her shields and jams us, so that the scan goes at less than half its speed: some ten seconds in which the captain can still call it off. Called off, she is content, if our weapons are not on her. Carried through, we know all there is to know of her, and she remembers it: some fight for it if they get no answer, some leave. Hail her and say that we mean no harm, and she may let us look.
+
+"Scan her quietly" goes by what comes from her of itself. It takes four times as long and has to be done from beyond 30 km, and she never knows. It tells what she is, who she is, how she is and what she has to fight with, but not who is aboard nor how she is put together: to aim at a part of her takes an open scan.
+
+An open scan gives the frequency of her shields too, and our phasers are matched to it. They take 40% more from her shields, and no more from her hull, until forty seconds after the first hit. Then she has found out and changed it, Science says so, and another scan finds it again. The tactical tab has a button for that, and "match phasers to her shields" does the same.
+
+![A Klingon read quietly; the same ship objecting to an open scan; a mission's better odds once the ship in it is scanned; phasers matched to her shields](media/scanning.jpg)
+
 ### Other captains
 
 Every other ship has a captain with a temper, a voice and a memory. A Klingon answers a blow with a blow, a Romulan strikes from hiding, an Orion counts what there is in it, a Vulcan stands on the law, a freighter runs and calls for help. They warn before they fight: a ship that wants us further off, or has our weapons locked on her, puts up her shields, says so and waits for an answer, and the flight display shows how long she will wait. What happens next depends on what we do and on how the two ships measure up, friends on both sides counted.
