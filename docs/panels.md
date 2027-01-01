@@ -98,7 +98,7 @@ Click beside a display, press the right button, or take the stick, to sit back. 
 | "Take the map off the main viewer", "clear the main viewer" | that one down, or nothing but the view ahead |
 | "Let me see my display", "show me the main viewer", "sit back" | lean over one, or back |
 
-With no side named, an order puts a panel in the place of the last one that was put up.
+With no side named, an order puts a panel in the place of the last one that was put up. Name a side to choose: "tactical on the port half", "take the map off the starboard side of the main viewer".
 
 From the chair a click on the empty view is a heading only where you see out, through the main viewer.
 

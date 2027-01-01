@@ -583,6 +583,8 @@ void AStarshipPlayerController::TickPointer()
 	AStarshipHUD* H = Cast<AStarshipHUD>(GetHUD());
 	const bool bMenu = UIRoot->IsMenuOpen(), bWas = UIRoot->IsPointing(), bAway = bMenu || (H && H->IsLoading());
 	UIRoot->SetPointing(WantsPointer()); if (bWas && !UIRoot->IsPointing()) { PointerLetGo(); }
+	// (A button of the mouse that was down when it became a pointer comes up over the pointer's pane, where nobody hears of it: whoever fired with it would fire on. The keys stay as they are.)
+	if (!bWas && UIRoot->IsPointing()) { for (const FKey& Key : { EKeys::LeftMouseButton, EKeys::RightMouseButton, EKeys::MiddleMouseButton }) { if (IsInputKeyDown(Key)) { InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Released, 0.f)); } } }
 	if (bAway) { PointerLetGo(); Pointed = nullptr; if (UOrderList* L = UIRoot->GetOrders()) { L->Shut(); } }
 	// (With the mouse free nothing gives the keys back to the view when a panel closes.)
 	if (UIRoot->IsPointing() && !bMenu && (bMenuWas || !bWas) && FSlateApplication::IsInitialized()) { FSlateApplication::Get().SetAllUserFocusToGameViewport(); }
@@ -702,7 +704,12 @@ void AStarshipPlayerController::PickAt(const FVector2D& At)
 	FVector2f On; const int32 Glass = H->GlassAt(At, On); AActor* Thing = Glass == INDEX_NONE && !Ship->ReadsDisplay() ? H->ThingAt(At) : nullptr;   // (the world that is under the bridge's floor is not what is beside a display)
 
 	// (With a list open a click elsewhere closes it, and no more; on another thing it opens that one's.)
-	if (L && L->IsUp()) { const bool bSame = L->About() == Thing; L->Shut(); if (!Thing || bSame) { return; } }
+	if (L && L->IsUp())
+	{
+		// (Things stand on a display as well.)
+		const AActor* There = Thing; if (Glass != INDEX_NONE && Ship->HasDisplays() && Ship->Leans() == UConsoleScreens::LeanOf(Glass)) { if (const TOptional<FCornerCell> Its = Ship->BridgeInterior->GetDisplays()->TouchAt(*Ship, Glass, On)) { There = Its->Thing.Get(); } }
+		const bool bSame = L->About() == There; L->Shut(); if (!There || bSame) { return; }
+	}
 	if (Glass != INDEX_NONE) { PickGlass(Glass, On, At); return; }
 	if (Thing) { OpenListOf(Thing, &At); return; }
 	if (H->IsOnDisplay(At)) { return; }

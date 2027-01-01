@@ -137,7 +137,8 @@ public:
 
 	void Touch(int32 Which, float X, float Y, float W, float H) { FSpot& S = Spots.AddDefaulted_GetRef(); S.Which = Which; S.Box = FSlateRect(X, Y, X + W, Y + H); }
 	void Touch(int32 Which, const FVector2f& At, float From, float To, float A = 0.f, float B = 360.f) { FSpot& S = Spots.AddDefaulted_GetRef(); S.Which = Which; S.bRing = true; S.At = At; S.From = From; S.To = To; S.A = A; S.B = B; }
-	const FSpot* SpotAt(const FVector2f& P) const { for (int32 i = Spots.Num() - 1; i >= 0; --i) { if (Spots[i].Has(P)) { return &Spots[i]; } } return nullptr; }
+	/** What is there: what was drawn last is over the rest. But of round ones that reach into each other it is the nearest, and of two in one place the first. */
+	const FSpot* SpotAt(const FVector2f& P) const;
 
 	/** All of it into a window's list of things to draw. */
 	int32 Lay(const FGeometry& G, FSlateWindowElementList& Out, int32 Layer, const FLinearColor& Tint = FLinearColor::White) const;

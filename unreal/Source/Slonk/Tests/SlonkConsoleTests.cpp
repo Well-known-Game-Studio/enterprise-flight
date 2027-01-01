@@ -331,6 +331,14 @@ bool FSlonkConsolesChosenTest::RunTest(const FString& Parameters)
 		}
 	}
 	Window = FVector2D(1920.0, 1080.0); Us.Displays.ClearViewer(); Us.LeanTo(EBridgeLean::Back); Turn(1.f);
+	// One taken down: on the side that was named, or wherever it is. And "that" is what is there by then.
+	{
+		auto Hear = [&](const TCHAR* What) { TArray<FOrder> All; SlonkOrders::ReadAll(Us, What, All); for (const FOrder& O : All) { Give(O); } return All.Num(); }; using EP = EBridgePanel;
+		Us.Displays.PutOnViewer(EP::Map, 0); Us.Displays.PutOnViewer(EP::Map, 1); Hear(TEXT("Take the map off the port side of the main viewer")); TestTrue(TEXT("The one to port"), !Us.Displays.Viewer[0] && Us.Displays.Viewer[1] == EP::Map); Hear(TEXT("Take the map off the port side of the main viewer")); TestTrue(TEXT("It is not there, and the other stays"), Us.Displays.Viewer[1] == EP::Map && Said(TEXT("isn't on the port side")));
+		Us.Displays.PutOnViewer(EP::Map, 0); Hear(TEXT("Take the map off the main viewer")); TestFalse(TEXT("Both of them"), Us.Displays.IsViewerUp()); Us.Displays.Mine = EP::Power; TestEqual(TEXT("Two orders in a breath"), Hear(TEXT("Tactical on my display and put that on the main viewer")), 2); TestTrue(TEXT("What was asked for just before"), Us.Displays.Mine == EP::Tactical && Us.Displays.Viewer[1] == EP::Tactical); Us.Displays.ClearViewer();
+	}
+	// Of two places that reach into each other it is the nearer; of two in one place the first, and not the one that hides it.
+	{ FOkudaInk Pen; Pen.Touch(0, FVector2f(10.f, 10.f), 0.f, 8.f); Pen.Touch(1, FVector2f(10.4f, 10.f), 0.f, 8.f); Pen.Touch(2, FVector2f(16.f, 10.f), 0.f, 8.f); auto At = [&Pen](float X) { const FOkudaInk::FSpot* S = Pen.SpotAt(FVector2f(X, 10.f)); return S ? S->Which : INDEX_NONE; }; TestTrue(TEXT("The nearest"), At(10.f) == 0 && At(10.5f) == 0 && At(12.5f) == 0 && At(13.9f) == 2 && At(16.f) == 2 && At(30.f) == INDEX_NONE); Pen.Touch(3, 8.f, 8.f, 4.f, 4.f); TestTrue(TEXT("A key over them is over them"), At(10.f) == 3 && At(13.9f) == 2); }
 	// With the panels' motion off there is no leaning on the way.
 	Us.LeanTo(EBridgeLean::Back); Turn(2.f); Lcars::SetMotion(ELcarsMotion::Off); Us.LeanTo(EBridgeLean::Mine); Turn(0.03f); Settled(TEXT("With the motion off, at once"), { EConsole::Plot }, 0.45);
 	// The other bridges have no such displays.

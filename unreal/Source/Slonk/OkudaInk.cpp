@@ -102,6 +102,17 @@ bool FOkudaInk::FSpot::Has(const FVector2f& P) const
 	return B - A >= 360.f || FMath::Fmod(FMath::RadiansToDegrees(FMath::Atan2(D.X, -D.Y)) - A + 720.f, 360.f) <= B - A;
 }
 
+const FOkudaInk::FSpot* FOkudaInk::SpotAt(const FVector2f& P) const
+{
+	auto Round = [](const FSpot& S) { return S.bRing && S.From <= 0.f && S.B - S.A >= 360.f; }; const FSpot* Best = nullptr;
+	for (int32 i = Spots.Num() - 1; i >= 0; --i)
+	{
+		const FSpot& S = Spots[i]; if (!S.Has(P)) { continue; } if (!Best) { Best = &S; if (!Round(S)) { break; } continue; }
+		if (Round(S) && ((S.At - P).Size() < (Best->At - P).Size() || (S.At - Best->At).Size() < 1.5f)) { Best = &S; }
+	}
+	return Best;
+}
+
 FVector2f FOkudaInk::FSpot::Middle() const { return !bRing ? FVector2f(Box.GetCenter()) : B - A >= 360.f && From <= 0.f ? At : At + Way((A + B) * 0.5f) * (From + To) * 0.5f; }
 
 void FOkudaInk::Fill(TConstArrayView<FVector2f> P, const FLinearColor& C)

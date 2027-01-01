@@ -156,7 +156,7 @@ void AStarshipHUD::DrawHUD()
 	{
 		// The weapons' lock: the corners of a box. (Not round one that nobody can see any more: it would say where she is.)
 		const FVector Screen = Project(Ship->Weapons->GetAimPoint());
-		if (Screen.Z > 0.f && !IsBehindViewer(FVector2D(Screen.X, Screen.Y)))
+		if (Screen.Z > 0.f && !IsBehindGlass(FVector2D(Screen.X, Screen.Y)))
 		{
 			const float S = 18.f * UIScale;
 			const FLinearColor BoxColor(Warning.R, Warning.G, Warning.B, 0.9f);
@@ -313,7 +313,7 @@ void AStarshipHUD::DrawHelm(const AStarshipPawn& Ship, float UIScale)
 	// Where her head is being brought to: an open cross, there till it is there.
 	if (!Ship.IsComingAbout() || Ship.GetNoseOn()) { return; }
 	const FVector Screen = Project(ViewNow().Eye + Ship.HeadingFor() * 1.0e7);
-	if (Screen.Z <= 0.f || IsBehindViewer(FVector2D(Screen.X, Screen.Y))) { return; }
+	if (Screen.Z <= 0.f || IsBehindGlass(FVector2D(Screen.X, Screen.Y))) { return; }
 	const float In = 6.f * UIScale, Out = 17.f * UIScale; const FLinearColor C(Accent.R, Accent.G, Accent.B, 0.95f);
 	for (const FVector2D& D : { FVector2D(1.0, 0.0), FVector2D(-1.0, 0.0), FVector2D(0.0, 1.0), FVector2D(0.0, -1.0) }) { DrawLine(Screen.X + D.X * In, Screen.Y + D.Y * In, Screen.X + D.X * Out, Screen.Y + D.Y * Out, C, 2.f); }
 }

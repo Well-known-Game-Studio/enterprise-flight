@@ -223,6 +223,8 @@ private:
 	void TakeGlass(const AStarshipPawn* Ship);
 	/** Those of them that what is on the main viewer covers. */
 	TArray<FBox2D> Viewers;
+	/** Behind any of them, the captain's own as well. */
+	bool IsBehindGlass(const FVector2D& Px) const { for (int32 k = Parts.Num(); k < Reserved && k < Taken.Num(); ++k) { if (Taken[k].IsInside(Px)) { return true; } } return false; }
 	bool IsBehindViewer(const FVector2D& Px) const { return Viewers.ContainsByPredicate([&Px](const FBox2D& B) { return B.IsInside(Px); }); }
 	int32 Reserved = 0;
 	void DrawMinimap(const AActor* Ship, float UIScale);
