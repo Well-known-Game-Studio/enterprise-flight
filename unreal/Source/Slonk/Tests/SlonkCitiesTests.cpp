@@ -467,10 +467,12 @@ bool FSlonkCitiesStreetsTest::RunTest(const FString& Parameters)
 			Age == ETechAge::Industrial ? TEXT("industrial") : (Age == ETechAge::Modern ? TEXT("modern") : TEXT("starfaring")), Who.Body, All, Towns, In, -Worst / 100.0, 100.0 * Near / FMath::Max(All, 1), 100.0 * Fullest, Print));
 		TestTrue(TEXT("towns to look at"), All > (Who.Body > 1.f ? 150 : 500));
 #if PLATFORM_WINDOWS
-		// Our own cities stand where they stood, building for building. (Of a change meant to move them, these are the new prints.)
+		// Our own cities stand where they stood, building for building. (Of a change meant to move them, these are the new prints: last
+		// when the ranges came to stand in crags and the slopes in shelves, 2027-01-01, which moved the ground under them and left as
+		// many buildings in each.)
 		if (Who.Body <= 1.f)
 		{
-			const uint32 Stood = Age == ETechAge::Industrial ? 0x90f92193u : (Age == ETechAge::Modern ? 0x2d87b3bau : 0x3dd2722du);
+			const uint32 Stood = Age == ETechAge::Industrial ? 0xde231326u : (Age == ETechAge::Modern ? 0xb565d021u : 0x13db9154u);
 			TestTrue(FString::Printf(TEXT("no building moved (print %08x, it was %08x)"), Print, Stood), Print == Stood);
 		}
 #endif
@@ -1112,7 +1114,8 @@ bool FSlonkCitiesOnLedgesTest::RunTest(const FString& Parameters)
 	// Where a town runs up onto a range's steep rock, which stands in ledges and crags (SlonkTerrain::FLedgeTune): no building
 	// there with a corner in the air over the foot of a ledge, nor one across a cliff. (Placed by the slope at its middle alone, 217
 	// of the first 40,000 on such ground here hung by a metre and more, and 56 stood across a cliff; with the corners' height by the
-	// slope the lot's other points give, 2 of 181,000 and 5.)
+	// slope the lot's other points give, 2 of 181,000 and 5; and read on rock alone, 22 of 195,000 and 22, on the shelves that
+	// cross slopes with less rock in them.)
 	const FPlanetTerrainParams P = Earthish();
 	const TPair<const TCHAR*, FCivilization> Peoples[] = {
 		{ TEXT("iron"), SlonkCivs::Make(ETechAge::Iron, 0.f, 0.f, false) }, { TEXT("modern"), SlonkCivs::Make(ETechAge::Modern, 0.f, 0.f, false) }, { TEXT("grown"), SlonkCivs::Make(ETechAge::Starfaring, 1.f, 0.f, false) } };

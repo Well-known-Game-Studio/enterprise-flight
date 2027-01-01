@@ -97,6 +97,8 @@ namespace
 		for (FString& L : Lines)
 		{
 			L.TrimStartAndEndInline();
+			// (Without the compiler's hint, which changes nothing of what the block draws.)
+			L.RemoveFromStart(TEXT("[branch] "));
 			if (Block.IsEmpty() && !L.StartsWith(TEXT("if (ShoalDensity > 0.0"))) { continue; }
 			Block += L + TEXT("\n");
 			if (L.StartsWith(TEXT("if (se < 1.3)"))) { return Block; }
@@ -2181,11 +2183,17 @@ bool FSlonkCitiesFarRoadsTest::RunTest(const FString& Parameters)
 	Wild.Life = 1.f;
 	// Where the material plainly draws a road: ground rising a fifth at most and wetter than the people settle by
 	// enough that the road is all but whole (its fade's own margin is 0.1 of wet, and of slope 1 - N.up an eighth), out of any
-	// canyon.
+	// canyon. (As steep as the ground is drawn, by its heights a cell of a plants' chunk to either side: the sample's own slope is
+	// the hillside's, and up the riser of a shelf on it, which is two and three times as steep, no road is drawn.)
+	const double CellCm = P.RadiusCm * UE_DOUBLE_HALF_PI / ((double)(1LL << DPlants) * 64.0);
 	auto Shows = [&](const FVector& Dir)
 	{
 		const FPlanetTerrainSample S = SlonkTerrain::Sample(P, Dir, 1000.0);
-		return !S.bWater && S.Slope < 0.2f && S.Wet > Civ.WetMin + 0.04f && S.Geo < 0.01f && S.Canyon < 0.2f;
+		if (S.bWater || S.Slope >= 0.2f || S.Wet <= Civ.WetMin + 0.04f || S.Geo >= 0.01f || S.Canyon >= 0.2f) { return false; }
+		const FVector E = FVector::CrossProduct(FMath::Abs(Dir.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector, Dir).GetSafeNormal(), N = FVector::CrossProduct(Dir, E);
+		const auto H = [&](const FVector& Way) { return SlonkTerrain::Sample(P, (Dir + Way * (CellCm / P.RadiusCm)).GetSafeNormal(), 1000.0).HeightCm; };
+		const double Steep = FMath::Sqrt(FMath::Square(H(E) - H(-E)) + FMath::Square(H(N) - H(-N))) / (2.0 * CellCm);
+		return Steep < 0.2;
 	};
 	// Stretches of road: a walk 6 km from each of a spread of wet land places 11 km or more from any town, a step every
 	// 3 m (a road is a few metres wide), to its first place on a road that shows.
@@ -8544,13 +8552,15 @@ bool FSlonkFaunaEarthGoldenTest::RunTest(const FString& Parameters)
 	// (The jellies are a strange world's, at 0.6: their share of the cells is one of the kinds' draws, which come from a
 	// stream of their own since they stopped following the genome's. This test, run on that code, gave 1546 of them and
 	// the CRC below; everything of the Earth's is as it was.)
-	TestTrue(TEXT("groups of every kind to hold"), Flocks.Num() == 441 && Herds.Num() == 396 && Leapers.Num() == 30 && Jellies.Num() == 1546);
+	TestTrue(TEXT("groups of every kind to hold"), Flocks.Num() == 431 && Herds.Num() == 394 && Leapers.Num() == 30 && Jellies.Num() == 1546);
 	// (The flocks', the herds' and a herd's steps taken again when the woods came to follow the valleys and the rain,
 	// 2026-12-22, which moved the open ground, with a herd to every four or five cells of it, and a herd setting off again to
 	// begin its turn where its last one ended: they were 430 and 438 of them, 0xe2078fd4, 0x671c5f80 and 0x248ea47a. The
 	// flocks', herds' and jellies' again when steep rock came to stand in crags and ledges, with more cliffs to nest on, a flock
 	// asking more of one than a single steep place, and the ground they are placed by read as fine as it is drawn,
-	// 2026-12-24: they were 433 flocks and as many herds, 0xcba52ccc, 0x2393ba63 and 0x7b9dba6a.)
+	// 2026-12-24: they were 433 flocks and as many herds, 0xcba52ccc, 0x2393ba63 and 0x7b9dba6a. All of them but the leapers' when
+	// hard rock in the ranges came to stand in crags and slopes in shelves, 2027-01-01: they were 441 flocks and 396 herds,
+	// 0xe2ee7df0, 0x4c7c8d9f, 0xabd0cae9 and a herd's steps 0xe68e3cb1.)
 	// As they were before the species and the alien plans came (this test, run on that code, gave these; the flocks', herds',
 	// jellies' and a herd's steps taken again when the ranges were worn into gullies, 2026-12-03, which moved the ground
 	// they are placed on and stand on; a herd's steps again the same day when the way it steers for on the move came to be
@@ -8566,12 +8576,12 @@ bool FSlonkFaunaEarthGoldenTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("the Earth fish's mesh as it was"), MeshCrc[2], 0xc1e84ec9u);
 	TestEqual(TEXT("a jelly's mesh as it was"), MeshCrc[3], 0x0c84f68du);
 	TestEqual(TEXT("every world's profile at strangeness 0 as it was"), ProfileCrc, 0xae201e53u);
-	TestEqual(TEXT("the Earth-like world's flocks as they were"), FlockCrc, 0xe2ee7df0u);
-	TestEqual(TEXT("its herds as they were"), HerdCrc, 0x4c7c8d9fu);
+	TestEqual(TEXT("the Earth-like world's flocks as they were"), FlockCrc, 0xaa81bdb0u);
+	TestEqual(TEXT("its herds as they were"), HerdCrc, 0x754b05c9u);
 	TestEqual(TEXT("its leapers as they were"), LeaperCrc, 0x996a6329u);
-	TestEqual(TEXT("a strange world's jellies as they were"), JellyCrc, 0xabd0cae9u);
+	TestEqual(TEXT("a strange world's jellies as they were"), JellyCrc, 0x40819906u);
 	TestEqual(TEXT("no member with the scatter's slot set"), MembersWithScatterEdge, 0);
-	TestEqual(TEXT("a herd stepped as it was"), StepCrc, 0xe68e3cb1u);
+	TestEqual(TEXT("a herd stepped as it was"), StepCrc, 0xd60d9bcfu);
 	TestEqual(TEXT("the walker branch's copy as it was, for the Earth grazer's rig"), MotionCrc, 0xab0df2c6u);
 	// The alien wings and fish came into the fliers' part and the leaper branch: their copies for a bird and an Earth fish
 	// (WingForm and FishForm 0) as they were before (this test, run on that code, gave these), so the CRC lines of those
