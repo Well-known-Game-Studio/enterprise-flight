@@ -1913,7 +1913,7 @@ void UPlanetTerrainComponent::UpdateView(const FVector& ViewLocationWorld, const
 	// The land's fine tiles about the ground under the view, asked for ahead of the chunks that will need them, nearest
 	// first and a few at a time, while the view is within 100 km of the ground: those within 60 km, as far as the chunks
 	// fine enough to carry them reach.
-	if (Params.Detail.IsValid()) { Params.Detail->PrefetchAbout(CamDir, CamDist - Params.RadiusCm, Budget.TilePrefetch); }
+	if (Params.Detail.IsValid()) { Params.Detail->PrefetchAbout(CamDir, CamDist - Params.RadiusCm, Budget.TilePrefetch, ViewFwdLocal); }
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Slonk_TerrainSelect);
 		for (int32 F = 0; F < 6; ++F)
@@ -3660,7 +3660,9 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 				FVector2f(S.Sheltered, SaltOf(k)),
 				// (The reeds in a layer of their own (UV7), not netted against the salt crust in UV5: where the two meet, a crust's
 				// edge giving way to a bed, both are kept, and the crust is drawn where the reeds are not, whatever grows.)
-				FVector2f(Reeds.IsValidIndex(j * GW + i) ? Reeds[j * GW + i] : 0.f, EdgeDepthKm(k)),
+				// The negative half of the reed channel carries concentrated
+				// downhill supply under glacial ice.
+				FVector2f(S.Glacier > 0.f && S.Canyon <= 0.f ? -S.IceFlow : Reeds.IsValidIndex(j * GW + i) ? Reeds[j * GW + i] : 0.f, EdgeDepthKm(k)),
 				// (The colour's green: the sea's water. A lake's has none, though it is still water too (UV7's depth): so the material
 				// tells the two apart, whose beds may lie as low.)
 				FVector4f(S.Crater, IsStill(k) && !S.bLakeWater ? 1.f : 0.f, S.Wall, S.Stratum));

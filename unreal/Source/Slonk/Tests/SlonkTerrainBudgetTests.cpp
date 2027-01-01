@@ -11,6 +11,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainBudgetTest, "Slonk.Terrain.Streami
 bool FSlonkTerrainBudgetTest::RunTest(const FString& Parameters)
 {
 	using namespace SlonkTerrainBudget;
+	TestEqual(TEXT("Camera tile comes first"), TileScore(0., 0.), 0.);
+	TestTrue(TEXT("Prefer forward tiles"), TileScore(100., 10.) < TileScore(100., -10.));
+	TestTrue(TEXT("Keep close rear tiles"), TileScore(100., -10.) < TileScore(400., 20.));
+	TestTrue(TEXT("Limit speculation under pressure"), AheadRadiusCm(1., 0., 1) < AheadRadiusCm(1., 0., 4));
+	TestTrue(TEXT("Prefetch farther during approach"), AheadRadiusCm(1., 5.e6, 4) > AheadRadiusCm(1., 0., 4));
 	FState State;
 	State.Observe(1.0, 7.e8, false, 0);
 	auto Normal = Limits(State, 8, 6, 320, 2, true);

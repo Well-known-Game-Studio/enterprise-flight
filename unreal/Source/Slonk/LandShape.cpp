@@ -1306,13 +1306,22 @@ int32 FLandGrounds::Shape(int32 Face, int32 X0, int32 Y0, int32 S, TArray<float>
 	const FLattice& L = *Shared;
 	{
 		TSet<int32> Had;
-		for (int32 k = 0; k < L.W * L.H; ++k)
+		// This lattice is shared across up to sixteen tiles. Visit only
+		// the inclusive range that can contribute ground to this tile.
+		const int32 XMin = FMath::Max(0, -ShapeDiv(Past - Xa, Step) - L.X0);
+		const int32 YMin = FMath::Max(0, -ShapeDiv(Past - Ya, Step) - L.Y0);
+		const int32 XMax = FMath::Min(L.W - 1, ShapeDiv(Xa + W + Past, Step) - L.X0);
+		const int32 YMax = FMath::Min(L.H - 1, ShapeDiv(Ya + W + Past, Step) - L.Y0);
+		for (int32 Y = YMin; Y <= YMax; ++Y)
 		{
-			const int32 X = (L.X0 + k % L.W) * Step, Y = (L.Y0 + k / L.W) * Step;
-			if (X < Xa - Past || Y < Ya - Past || X > Xa + W + Past || Y > Ya + W + Past || L.Owner[k] == NoOwner) { continue; }
-			bool bHad = false;
-			Had.Add(L.Owner[k], &bHad);
-			if (!bHad) { Owners.Add(L.Owner[k]); }
+			for (int32 X = XMin; X <= XMax; ++X)
+			{
+				const int32 Owner = L.Owner[Y * L.W + X];
+				if (Owner == NoOwner) { continue; }
+				bool bHad = false;
+				Had.Add(Owner, &bHad);
+				if (!bHad) { Owners.Add(Owner); }
+			}
 		}
 		Wanted.SetNumUninitialized(Num);
 		Climbs.SetNumUninitialized(Num);

@@ -13,6 +13,7 @@ import csv
 import glob
 import json
 import os
+import re
 import statistics
 import sys
 
@@ -91,6 +92,59 @@ def run_dirs(bench):
     if os.path.isfile(os.path.join(bench, "report.json")):
         return [bench]
     return sorted(os.path.dirname(p) for p in glob.glob(os.path.join(bench, "run*", "report.json")))
+
+
+_TILE_WORK = re.compile(
+    r"Land work (\d+)m tiles=(\d+) prefetch=(\d+) shape=([\d.]+)s snow=([\d.]+)s queued=([\d.]+)s waited=([\d.]+)s")
+_TILE_WAIT = re.compile(
+    r"waitterrain: .*?after ([\d.]+) s .*?under the pawn after ([\d.]+) s, on the screen after ([\d.]+) s"
+    r".*?fine tiles: (\d+) made in ([\d.]+) s")
+
+
+def first_refinement(directory):
+    """First camera stop only. Later stops share the same cumulative tile counters."""
+    path = os.path.join(directory, "stdout.log")
+    if not os.path.isfile(path):
+        return None, {}
+    grids = {}
+    with open(path, encoding="utf-8", errors="replace") as log:
+        for line in log:
+            if "waitterrain:" in line:
+                m = _TILE_WAIT.search(line)
+                if not m or "gave up" in line:
+                    return None, {}
+                full, pawn, screen, tiles, work = m.groups()
+                return dict(full=float(full), pawn=float(pawn), screen=float(screen),
+                            tiles=int(tiles), work=float(work)), grids
+            if "Land work " not in line:
+                continue
+            m = _TILE_WORK.search(line)
+            if m:
+                size, tiles, prefetch, shape, snow, queued, waited = m.groups()
+                # Multiple workers can log out of order.
+                if int(tiles) > grids.get(int(size), {}).get("tiles", 0):
+                    grids[int(size)] = dict(tiles=int(tiles), prefetch=int(prefetch), shape=float(shape),
+                                            snow=float(snow), queued=float(queued), waited=float(waited))
+    return None, {}
+
+
+def print_refinement(bench):
+    for rd in run_dirs(bench):
+        stop, grids = first_refinement(rd)
+        if not stop:
+            continue
+        print(f"## First refinement ({os.path.basename(os.path.normpath(rd))})\n")
+        print(f"Pawn {stop['pawn']} s, screen {stop['screen']} s, full view {stop['full']} s. "
+              f"{stop['tiles']} fine tiles completed in {stop['work']} aggregate worker seconds.\n")
+        if grids:
+            print("Latest periodic grid samples before the stop. Worker times overlap. "
+                  "Prefetch counts starts, queue measures prefetch delay and wait measures blocking reads.\n")
+            print("| Grid | Completed | Prefetch | Shape s | Snow s | Queue s | Wait s |\n"
+                  "| --- | ---: | ---: | ---: | ---: | ---: | ---: |")
+            for size, row in sorted(grids.items()):
+                print(f"| {size} m | {row['tiles']} | {row['prefetch']} | {row['shape']} | "
+                      f"{row['snow']} | {row['queued']} | {row['waited']} |")
+            print()
 
 
 def phase_names(runs):
@@ -322,6 +376,7 @@ def main():
         print(f"Settings: {open(settings, encoding='utf-8').read().strip()}. {len(runs)} runs; each figure the median of the runs'.\n")
     if base:
         print(f"Against the baseline `{os.path.basename(os.path.normpath(base))}` ({len(bruns)} runs).\n")
+    print_refinement(bench)
     for ph in phase_names(runs):
         secs, frames = figure(runs, ph, "@seconds", None), figure(runs, ph, "@frames", None)
         print(f"## {ph}\n")

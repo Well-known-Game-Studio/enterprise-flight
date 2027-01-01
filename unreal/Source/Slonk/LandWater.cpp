@@ -233,9 +233,9 @@ namespace
 					const int32 At = Cell(Prev);
 					if (At < G || At >= G * (G - 1) || At % G == 0 || At % G == G - 1) { break; }
 					const FVector2D Coast(Sd[At - 1] - Sd[At + 1], Sd[At - G] - Sd[At + G]);
-					const double Bend = 0.63 * FMath::Sin(0.86 * I + Phase) + 0.27 * FMath::Sin(1.46 * I - Phase);
+					const double Bend = 0.96 * FMath::Sin(0.73 * I + Phase) + 0.33 * FMath::Sin(1.43 * I - Phase);
 					const double Exit = 1. - FMath::SmoothStep(0., 2.5, (double)Sd[At]);
-					const FVector2D Target = Axis + Out * (Turn + (1. - Exit) * Bend) + Coast * (0.17 + 0.35 * Exit);
+					const FVector2D Target = Axis + Out * (Turn + (1. - 0.80 * Exit) * Bend) + Coast * (0.17 + 0.35 * Exit);
 					Heading = (0.43 * Heading + 0.57 * Target.GetSafeNormal()).GetSafeNormal();
 					if (FVector2D::DotProduct(Heading, Axis) < 0.05) { break; }
 					Path[I] = Prev + Heading * 0.94;
@@ -293,11 +293,11 @@ namespace
 
 	// Build mouth bars once on the same grid used to blend the delta
 	// front into the sea. Keep the source mask unchanged for routing.
-	void LandMouthBars(const uint8* S, const uint8* Extra, double CellWidth,
-		TArray<float>& Sd, TArray<float>& Db)
+	bool LandMouthBars(const uint8* S, const uint8* Extra, double CellWidth,
+		const TArray<float>& Sd, const TArray<float>& Db, TArray<uint8>& IsLand, TArray<uint8>& Built)
 	{
 		const int32 G = S[0];
-		if (!LandGet16(S + 2) || !S[1] || CellWidth <= 0.) { return; }
+		if (!LandGet16(S + 2) || !S[1] || CellWidth <= 0.) { return false; }
 		const uint8* Q = S + LandShapeHead + 2 * LandMaskBytes(G);
 		TArray<float> Bars;
 		Bars.SetNumZeroed(G * G);
@@ -341,12 +341,17 @@ namespace
 				break;
 			}
 		}
+		// A local offset to the distance field would steepen the seabed
+		// at the seaward edge of each lobe. Extend the masks and let the
+		// same distance transform grade the new shoreline into the shelf.
+		bool bChanged = false;
 		for (int32 I = 0; I < Bars.Num(); ++I)
 		{
-			if (Bars[I] <= 0.f) { continue; }
-			Sd[I] += Bars[I];
-			Db[I] = FMath::Max(0.f, Db[I] - Bars[I]);
+			if (Bars[I] <= 0.f || Sd[I] + Bars[I] < 0.15f || Db[I] > Bars[I] + 0.5f) { continue; }
+			IsLand[I] = Built[I] = 1;
+			bChanged = true;
 		}
+		return bChanged;
 	}
 
 	/** Each cell's distance in to the sea (the land, built or there before; out at sea, from the land, negative), in cells,
@@ -1469,7 +1474,10 @@ void FLandModel::MarkMouths()
 			const double CellWidth = ((MouthRecords[i] >> 16) & 0x3FFF) * 1.e4 / Gs;
 			Branches.Reset();
 			LandDistributaries(S, CellWidth, Built, Sd, MouthCells[i], Branches);
-			LandMouthBars(S, Branches.GetData(), CellWidth, Sd, Db);
+			if (LandMouthBars(S, Branches.GetData(), CellWidth, Sd, Db, IsLand, Built))
+			{
+				LandShapeFields(Gs, IsLand, Built, Sd, Bs, &Db);
+			}
 			int32 Ci0 = Gs, Cj0 = Gs, Ci1 = -1, Cj1 = -1;
 			for (int32 k = 0; k < Gs * Gs; ++k) { if (Db[k] < 9.0f) { Ci0 = FMath::Min(Ci0, k % Gs); Ci1 = FMath::Max(Ci1, k % Gs); Cj0 = FMath::Min(Cj0, k / Gs); Cj1 = FMath::Max(Cj1, k / Gs); } }
 			int32 Cw = 0, Chh = 0;
@@ -2718,6 +2726,15 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 				// (Which side of it, as for a river's course; its stem its own.)
 				Reaches[NumReaches - 1].Signed = BestSeg.X * -BestQ.Y - BestSeg.Y * -BestQ.X >= 0.0 ? Dist : -Dist;
 				Reaches[NumReaches - 1].Stem = (uint16)FMath::Max<uint32>((((uint32)Fn.C * 31u + (uint32)c + 7u) * 2654435761u) >> 16, 1u);
+				FReach& Course = Reaches[NumReaches - 1];
+				if (Fn.bBuilt && Beyond <= 0. && Dist < 5. * We)
+				{
+					const double Shift = SlonkMargins::MigrationCm(BestS, Acc, We, Course.Stem, bOutletArm)
+						* (1. - FMath::SmoothStep(2. * We, 5. * We, Dist));
+					Course.Signed -= Shift;
+					Course.Across = FMath::Abs(Course.Signed);
+					Course.Bend = Shift / FMath::Max(0.28 * We, 1.);
+				}
 				// Cut a second thread around a bar only on a long, built fan.
 				// Share the parent water level and keep the cached outlet intact.
 				if (Fn.NumCh + Extra[0] == 1 && Fn.bBuilt && Acc > 22. * We && Beyond < 1. && NumReaches < MaxReaches && Dist < 5. * We)
@@ -2754,6 +2771,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 		{
 			const FReach& Rc = Reaches[r];
 			SlonkMargins::FBank Profile;
+			double BarCrest = 0.77, BarHeight = 1.;
 			// Keep the original hydraulic width for gorge walls, falls and
 			// overbank grades. Bank texture varies at 110 m scale, so it
 			// cannot control the whole cross section of a very wide river.
@@ -2779,7 +2797,9 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 				{
 					const double Drift = SlonkTerrain::Noise3(Dir * (RadiusCm / 4.1e4) + FVector(3.5, 2.7, 7.2));
 					const double Gravel = SlonkTerrain::Noise3(Dir * (RadiusCm / 1.1e4) + FVector(7.4, 2.6, 3.1));
-					Profile = SlonkMargins::Bank(Rc.Signed, BaseWidth, Rc.Bend + 1.6 * Drift, 1.5 * Drift + Gravel, Weight);
+					Profile = SlonkMargins::Bank(Rc.Signed, BaseWidth, Rc.Bend + 2.2 * Drift, 1.9 * Drift + Gravel, Weight);
+					BarCrest += 0.18 * FMath::Clamp(Gravel + Drift, -1., 1.);
+					BarHeight = FMath::SmoothStep(-0.46, 0.31, Gravel + 0.37 * Drift);
 				}
 			}
 			const double ChannelWidth = BaseWidth * Profile.Width;
@@ -2810,8 +2830,8 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 			// A shallow inside shelf grades into a raised point bar. Leave
 			// the thalweg and the outer bank at their hydraulic levels.
 			const double BarRun = Rc.Across / FMath::Max(ChannelWidth, 1.);
-			const double DepositCm = Profile.Bar * FMath::Min(0.44 * Bank, 115.)
-				* FMath::SmoothStep(0.5, 0.77, BarRun) * (1. - FMath::SmoothStep(0.77, 1.62, BarRun));
+			const double DepositCm = Profile.Bar * BarHeight * FMath::Min(0.65 * Bank, 148.)
+				* FMath::SmoothStep(0.5, BarCrest, BarRun) * (1. - FMath::SmoothStep(BarCrest, BarCrest + 0.86, BarRun));
 			const double Floor0 = Rc.Level + Bank * FMath::Lerp(BankRise, BankRise * BankRise, Profile.Bar) + DepositCm;
 			double Floor = Floor0;
 			for (int32 k = 0; k < NumFans; ++k)

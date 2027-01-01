@@ -71,3 +71,35 @@ GPU and base pass are medians of the initial six-second CSV regions. Frame p95 c
 The base pass still dominates the delta. It includes other visible geometry, so these measurements cannot isolate the water shader. At the glacier the cloud pass alone measured 33 ms at 100% and 32 ms at 70%. The game retains its normal settings. The short, single-run samples suggest where to profile next. They cannot establish a sustained speedup.
 
 In the matched delta view, the lower crossing is gone and two projections flank the tip. The first fork is still too straight. One small outlet fades between the two camera heights. The estuary retains a color boundary and the glacier still has stepped margins on some slopes.
+
+## R175 · River bends, ice streaks and terrain cost
+
+### Surface changes
+
+* Additional distributaries steer through broader bends on their way to the coast. Long channels on built fans also wander sideways with distance along the curve. Both endpoints stay fixed, and the center of a parent moves less than a quarter of its width. This preserves room for tributary junctions. The cached drainage graph stays the same. The change represents the shape after migration, with no time evolution during a session.
+* The height and position of an inside bar now vary with the local gravel and drift fields. The crest is capped at 1.48 m above the prior bank profile. The shader varies the extent of exposed gravel, darkens tidal flats and carries the silt tint across the channel and sea salinity encodings.
+* Negative UV7.x carries the downhill snow supply on glacier vertices. Reeds retain the positive range. Concentration and thickness control streaks and dark deposits where tributaries converge. Steep runs add cross fractures and thin melting margins expose more debris. These are visual approximations of moraines and icefalls. Actual debris trajectories are not tracked.
+* The terrain shader fades three fine octaves between 650 m and 1.85 km, also fading them under open water. It skips fully filtered detail. The near texture layers fade by 1.15 km and earlier on oblique surfaces where a pixel covers a wide patch of ground. The distant swell normal stops evaluating once its contribution reaches zero. None of these settings changes output resolution or cloud quality.
+
+### Measuring the first camera stop
+
+The land solver now limits each tile's search for contributing valleys to its rectangle on the shared lattice. The search preserves row order, including at negative grid coordinates. Speculative work favors tiles in front of the camera. At low altitude its nominal search radius on the fine grid is 26 km, falling to 15 km with one prefetch slot. Each probe covers some surrounding ground. The coarser grids use scaled radii. Direct requests for the visible mesh still work outside that radius.
+
+The [benchmark summarizer](../../tools/perf/summarize.py) reads the first terrain wait from stdout.log when available. Use the same single-stop flights as in R174. Compare the pawn, in-view and full refinement milestones separately. Terrain is progressively drawn while waiting. These measurements do not give the duration of a frozen frame.
+
+The periodic `Land work` counters are cumulative for each grid. The summary uses the latest sample before the first wait ends. Counts may trail the wait's final tile count by several tiles. The queue time covers speculative tasks until execution. Wait time covers readers that find an unfinished tile, including any work they execute to complete it. Shape covers the tile solver and its dependencies. Snow covers snow seeding and transport. These worker times overlap and should not be added together. For a CPU trace, inspect `Slonk_TerrainShape` and `Slonk_TerrainSnow`.
+
+### Packaged test results
+
+R174 and R175 used the same cached seed 5 world, camera scripts, Mac Development configuration, M1 Pro, offscreen 1280 × 720 output and Metal SM5 runtime. Both Metal targets cooked. The temporary Mac unity workaround in CornerPictures.cpp was reverted after compiling. The first estuary launch crashed before writing a game log. Its macOS report showed the Unreal memory tracker in an AppKit startup call path also seen on earlier builds. The next launch completed. The table uses completed flights.
+
+| Site | R174 on screen | R175 on screen | R174 full wait | R175 full wait | R174 GPU | R175 GPU | R175 base pass |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Delta | 82.0 s | 64.6 s | 128.9 s | 114.5 s | 135.0 ms | 131.5 ms | 88.2 ms |
+| Glacier | 108.0 s | 47.6 s | 162.9 s | 80.5 s | 135.5 ms | 132.5 ms | 57.1 ms |
+| Estuary | 45.9 s | 25.1 s | 65.7 s | 48.3 s | 97.7 ms | 94.7 ms | 58.2 ms |
+| River | 137.8 s | 79.3 s | 205.6 s | 123.8 s | 141.5 ms | 139.3 ms | 97.3 ms |
+
+GPU values are medians of the initial six-second stationary phases. A second independent glacier run reached the screen target at 44.0 s and full detail at 74.6 s, with a median GPU time of 131.7 ms. On the first glacier flight the last 100 m sample before the stop logged 65.442 worker seconds of shaping and 0.725 of snow processing. Scheduling, cache warmth and work on other grids also affect the total wait. These short runs do not establish how much each change saved. The delta base pass and the roughly 33 ms mountain cloud pass remain expensive.
+
+The full Slonk.Land.Water check caught excessive drops at delta fronts. The final version rebuilds the offshore distance fields from the extended masks instead of offsetting individual distances. In the repeat test the worst excess drop over 50 m fell from 74.4 m to 52.9 m. 414 of 140,379 samples exceeded 25 m. Three of 557 channel ends still had intervening dry land. The test thresholds were unchanged. A thin channel also disappears at the high delta camera, and some ice edges still show steps.

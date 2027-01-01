@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from summarize import csv_figure, figure, load_csv, load_caps, load_runs, phase_names
+from summarize import csv_figure, figure, first_refinement, load_csv, load_caps, load_runs, phase_names
 
 
 class CsvCaptureTest(unittest.TestCase):
@@ -25,6 +25,21 @@ class CsvCaptureTest(unittest.TestCase):
             for source in (folder, run):
                 self.assertEqual(phase_names(load_runs(source)), names)
                 self.assertEqual(csv_figure(load_caps(source), "Ice", "GPU/Basepass", "median"), 32)
+
+    def test_first_refinement(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / "stdout.log"
+            self.assertEqual(first_refinement(folder), (None, {}))
+            sample = "LogTemp: Land work 100m tiles=9 prefetch=4 shape=12.001s snow=0.031s queued=0.050s waited=1.100s\n"
+            wait = ("LogTemp: waitterrain: drawn as wanted after 21.3 s (212 frames); right under the pawn after 8.1 s, "
+                    "on the screen after 10.0 s; the land's fine tiles: 10 made in 15.0 s of work all told\n")
+            log.write_text(sample + sample.replace("tiles=9", "tiles=1") + wait + sample.replace("tiles=9", "tiles=17"))
+            stop, grids = first_refinement(folder)
+            self.assertEqual(stop, dict(full=21.3, pawn=8.1, screen=10., tiles=10, work=15.))
+            self.assertEqual(grids[100]["tiles"], 9)
+            self.assertEqual(grids[100]["snow"], 0.031)
+            log.write_text(sample + "waitterrain: gave up after 10.0 s\n" + wait)
+            self.assertEqual(first_refinement(folder), (None, {}))
 
     def test_late_cloud_stat(self):
         result = self.parse("EVENTS,FrameTime,GPU/VolumetricCloud\n[HasHeaderRowAtEnd],1\n")

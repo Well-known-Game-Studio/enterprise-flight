@@ -5,7 +5,7 @@ slope, UV1 = moisture and rock, UV2 = ice and canyon (negative canyon encodes gl
 land is shaped by its water: -(3 + lie) / 2, -1 a rib to 1 a hollow) and forest cover, UV4 and UV5 = the land model's
 nearest river (how far across it, signed, in its half-widths; whether it has that river all about it; whether it is
 in its water) and, in UV5.x, a salt crust, UV6 = how sheltered from the sea's waves the shore is
-and how salt the water beside it (the land model's coasts; one more than that in a wide channel's own water), UV7.x = a bed of reeds (how likely a clump stands there), UV7.y = the sea's and a lake's depth under their water in km,
+and how salt the water beside it (the land model's coasts; one more than that in a wide channel's own water), UV7.x = negative glacial supply on ice, otherwise a bed of reeds (how likely a clump stands there), UV7.y = the sea's and a lake's depth under their water in km,
 signed (their edge to the pixel; 0 on a chunk with none of it), colour = crater, the sea's water (0 in a lake's;
 a river's is drawn from UV4 and UV5), canyon wall, alpha
 the stratum). On a strange world with a geology of its own (GeoKind over 0: EGeology, PlanetTerrain.h) the
@@ -370,12 +370,18 @@ float3 T2 = cross(Nn, T1);
 float fb0 = 0, norm = 0, amp = 1.0;
 float3 gfb = 0;
 float val[5]; float wgt[5];
+// Fine terrain relief is hidden under open water. Keep it for river
+// eddies, tidal shallows and floating ice. Fade before skipping octaves.
+float coveredBed = smoothstep(0.002, 0.019, wD) * saturate(Col.g)
+    * (1.0 - saturate(ice * 3.0 + UV4.y + UV5.y + UV6.x));
+float detailReach = 1.0 - smoothstep(65000.0, 185000.0, dist);
 [unroll] for (int k = 0; k < 5; k++)
 {
     int wrap = 655 << k;
     float cs = NoisePeriodCm / (float)wrap;
     float w = saturate(cs / (dist * 0.0045) - 0.35);
-    [branch] if (k >= 3 && w <= 0.0 && dist > 3.e5)
+    if (k >= 2) { w *= (1.0 - coveredBed) * detailReach; }
+    [branch] if (w <= 0.0)
     {
         val[k] = 0.5; wgt[k] = 0.0;
         norm += amp; amp *= 0.6;
@@ -420,6 +426,8 @@ float dotsA = 0, dotsB = 0;
 {
     int nc = kd == 0 ? 2330 : 5825;
     float cellCm = NoisePeriodCm / (float)nc;
+    float wd = saturate(cellCm / (dist * 0.0045) - 0.35);
+    [branch] if (wd <= 0.0 || coveredBed >= 1.0) { continue; }
     float3 q = p / cellCm; float3 fl = floor(q); float3 fr = q - fl;
     int3 c = ((int3)fl % nc + nc) % nc;
     uint hh = ((uint)c.x * 73856093u) ^ ((uint)c.y * 19349663u) ^ ((uint)c.z * 83492791u) ^ ((uint)(kd + 31) * 2654435761u);
@@ -430,7 +438,6 @@ float dotsA = 0, dotsB = 0;
     // Distance in the tangent plane only: the third lattice axis is the radial one and would clip discs.
     float3 d = fr - ctr; d -= Nn * dot(d, Nn);
     float cov = 1.0 - smoothstep(rad * 0.6, rad, length(d));
-    float wd = saturate(cellCm / (dist * 0.0045) - 0.35);
     if (kd == 0) dotsA = (gate < 0.35 ? cov : 0.0) * wd; else dotsB = (gate < 0.3 ? cov : 0.0) * wd;
 }
 
@@ -596,7 +603,7 @@ land = lerp(land, scrubC, scrubzone * saturate(dotsA + 0.1 * (1.0 - saturate(450
 float stony = saturate(rocky * 1.2 + (1.0 - scrubzone) * 0.3) * (1.0 - sediment);
 land = lerp(land, land * float3(1.25, 1.2, 1.12), stony * dotsB * 0.35);
 // Canyon floor: pale sediment with darker braided channels, from a three-octave sum so the lattice stays hidden.
-float chanf = (val[0] - 0.5) + 0.5 * (val[1] - 0.5) + 0.25 * (val[2] - 0.5);
+float chanf = (val[0] - 0.5) + 0.5 * (val[1] - 0.5) + 0.25 * (val[2] - 0.5) * wgt[2];
 float chan = smoothstep(0.82, 0.97, 1.0 - abs(chanf) * 2.4) * wgt[1];
 float3 floorc = land * float3(1.08, 1.0, 0.9) * (1.0 - 0.28 * chan);
 land = lerp(land, floorc, sediment * 0.7);
@@ -841,6 +848,25 @@ lateralTill *= (1.0 - smoothstep(0.12, 0.45, fwidth(flankDepth))) * (1.0 - 0.65 
 compactIce = lerp(compactIce, float3(0.29,0.58,0.67) * IceColor,
                   0.36 * smoothstep(0.5,0.95,iceDepth) * (1.0 - 0.8 * powder));
 compactIce = lerp(compactIce, debris, saturate(0.42 * iceBody * till + lateralTill * (0.36 + 0.31 * weathered)));
+// Concentration peaks follow the downhill paths on the bed. Narrow
+// seams at high supply suggest medial debris below tributary junctions.
+// Break the lateral streaks where the tongue steepens into icefalls.
+float supply = saturate(-UV7.x);
+float trunk = smoothstep(0.29, 0.78, supply) * iceBody;
+float seamField = supply + 0.052 * weathered + 0.016 * fb0;
+float seamAA = min(0.25, fwidth(seamField));
+float flowLine = abs(frac(5.5 * seamField + 0.20 * cn) - 0.5);
+float striae = (1.0 - smoothstep(0.018, 0.14, flowLine)) * (1.0 - smoothstep(0.012, 0.060, seamAA));
+float medial = smoothstep(0.76, 0.92, seamField) * (1.0 - smoothstep(0.07, 0.23, slope));
+float cascade = smoothstep(0.045, 0.22, slope) * smoothstep(0.08, 0.60, supply);
+float fractureRun = iceBand * 1.84 + 1.91 * seamField + 0.45 * dipWave;
+float breakLine = (1.0 - smoothstep(0.022, 0.151, abs(frac(fractureRun) - 0.5)))
+    * (1.0 - smoothstep(0.10, 0.43, fwidth(fractureRun)));
+float detritus = (0.58 * medial + 0.30 * striae) * trunk * (1.0 - 0.68 * powder);
+float toe = (1.0 - smoothstep(0.13, 0.36, iceDepth)) * smoothstep(0.015, 0.1, iceDepth)
+    * smoothstep(0.09, 0.52, supply) * (1.0 - powder);
+compactIce *= 1.0 - 0.40 * cascade * breakLine - 0.12 * trunk * striae;
+compactIce = lerp(compactIce, debris * 0.74, saturate(detritus + 0.54 * toe));
 land = lerp(land, compactIce, glacial);
 float3 dpx = ddx(p), dpy = ddy(p);
 // A salt crust (UV5.x: a closed basin's salt pan, flat at its level, or the dry rim just over a salt lake's water):
@@ -932,23 +958,29 @@ float channel = saturate(UV4.y * 12.0) * inChan * (1.0 - smoothstep(0.6, 2.0, rP
 float shelf = saturate(0.52 + (pointBar - 0.5) * sign(rS));
 // Exposed gravel tapers off towards the vegetated floodplain. Use
 // the same signed channel distance as the water and preserve dry bars.
-float bankWidth = max(0.07, 0.21 + 0.83 * shoalSide + 0.24 * fb0);
+float barIslands = smoothstep(-0.18, 0.19, weathered + 0.59 * fb0 + 0.15 * dipWave);
+float bankWidth = max(0.07, 0.13 + (0.51 + 0.96 * barIslands) * shoalSide + 0.36 * fb0);
 float margin = bankDetail * (1.0 - smoothstep(0.94, 1.0 + bankWidth, abs(rS))) * (1.0 - snowy) * (1.0 - salt);
 float barPatch = smoothstep(0.13, 0.81, shelf + 0.25 * fb0 + 0.14 * dipWave);
 float3 gravel = sand * lerp(float3(0.29, 0.25, 0.21), float3(1.24, 1.16, 0.97), barPatch);
 float strand = abs(rS) + bankInset - 1.0;
 float wetLip = 1.0 - smoothstep(0.0, 0.092 + 0.07 * shoalSide, abs(strand + 0.024 * fb0));
-float scrollPhase = 6.0 * strand + 1.6 * weathered + 0.22 * fb0;
+float scrollPhase = 4.3 * strand + 2.7 * weathered + 0.18 * fb0 + 0.49 * dipWave;
 float scrollMark = (0.5 + 0.5 * cos(6.283185 * scrollPhase)) * (1.0 - smoothstep(0.06, 0.5, fwidth(scrollPhase)));
-gravel *= (1.0 - 0.42 * wetLip - 0.15 * scrollMark * shoalSide) * (1.01 + 0.56 * fb0);
+gravel *= (1.0 - 0.42 * wetLip - 0.28 * scrollMark * shoalSide * barIslands) * (1.01 + 0.56 * fb0);
 // Salt marsh, exposed tidal mud and low levees interleave on the delta plain.
 float marshPatch = smoothstep(-0.20, 0.18, 1.26 * weathered + 0.82 * (cn - 0.5) + 0.38 * fb0);
-float3 tidalFlat = lerp(sand * float3(0.57, 0.45, 0.30), land * float3(0.17, 0.36, 0.20), marshPatch);
+float3 tidalFlat = lerp(sand * float3(0.60, 0.47, 0.32), land * float3(0.18, 0.45, 0.21), marshPatch);
+float intertidal = smoothstep(0.12, 0.93, UV6.x) * (1.0 - smoothstep(32.0, 320.0, abs(hCm)));
+tidalFlat *= lerp(1.0, 0.59 + 0.39 * barIslands, intertidal);
 float barApron = (1.0 - smoothstep(0.0, 1.15, abs(strand))) * bankDetail * shoalSide;
 tidalFlat = lerp(tidalFlat, gravel, 0.56 * barApron);
-land = lerp(land, tidalFlat, saturate(0.86 * floodMud * (1.0 - reedD)));
+land = lerp(land, tidalFlat, saturate(floodMud * (0.81 + 0.18 * intertidal) * (1.0 - reedD)));
 land = lerp(land, gravel, margin * saturate(0.51 + 0.52 * barPatch + 0.45 * wetLip));
+// Brackish water uses the ordinary salinity range offshore and an
+// offset range over the channel. Carry the silt through their join.
 float brineMix = saturate(UV6.y - 1.0);
+float tidalWater = smoothstep(0.23, 0.84, UV6.x) * smoothstep(0.12, 0.71, UV6.y);
 float mixing = saturate(4.0 * brineMix * (1.0 - brineMix) + plume * (1.0 - plume) * 2.0);
 float silt = saturate(mixing * (0.57 + 0.31 * weathered + 0.18 * fb0) + 0.38 * shelterMask * murk * (0.68 + 0.31 * pointBar));
 // Suspended sediment persists beyond the mapped shoreline. Keep the
@@ -958,7 +990,7 @@ float bankHaze = saturate(0.51 + 0.76 * weathered + 0.17 * fb0);
 float3 deepRun = lerp(OceanColor, ShallowColor, 0.19 + 0.24 * bankHaze);
 float3 streamTint = lerp(deepRun, siltColor, saturate(0.08 + 0.57 * murk + 0.38 * silt));
 float3 barBed = lerp(ShallowColor * float3(0.52, 0.89, 0.75), sand * float3(0.91, 0.82, 0.57), 0.23 + 0.47 * barPatch);
-float shoalCover = smoothstep(0.85 - 0.55 * shoalSide, 1.02, abs(rS) + 0.11 * fb0);
+float shoalCover = smoothstep(0.88 - (0.31 + 0.41 * barIslands) * shoalSide, 1.02, abs(rS) + 0.16 * fb0);
 streamTint = lerp(streamTint, barBed, shoalCover * (0.24 + 0.67 * shoalSide));
 sea = lerp(sea, streamTint, 0.83 * channel * (1.0 - brineMix));
 sea = lerp(sea, siltColor, saturate(0.62 * silt + 0.23 * mixing * bankHaze));
@@ -978,7 +1010,7 @@ float3 streamAxis = dpx * ddy(rS) - dpy * ddx(rS);
 streamAxis *= sign(dot(cross(dpx,dpy), U)) * rsqrt(max(dot(streamAxis, streamAxis), 1.e-12));
 float flowMask = bankDetail * channel * (1.0 - brineMix) * (1.0 - smoothstep(1.5e5, 6.e5, dist));
 float3 waterN = 0; float foam = 0; float plankton = 0.0; float rBars = 0.0;
-if (water > 0.001)
+[branch] if (water > 0.001)
 {
     float3 aU = abs(U);
     float2 pu, dux, duy; float3 Tw, Bw;
@@ -1017,8 +1049,12 @@ if (water > 0.001)
     float3 gd, gn;
     // (A lake's a fifth of the sea's, as its vertices have it.)
     float swellHere = SwellCm * SlonkSwellShare(Col.g);
-    SlonkGerstner(pu, Time, NoisePeriodCm, swellHere, gd, gn);
     float swellFade = 1.0 - smoothstep(80000.0, 250000.0, dist);
+    gd = 0; gn = 0;
+    [branch] if (swellFade > 0.0 && swellHere > 0.0)
+    {
+        SlonkGerstner(pu, Time, NoisePeriodCm, swellHere, gd, gn);
+    }
     waterN += (Tw * gn.x + Bw * gn.y) * swellFade;
     // Rain on it (RainRate): rings where the drops land, within some 30 m (past that a ring is a pixel or less).
     if (RainRate > 0.0 && dist < 3000.0)
@@ -1065,6 +1101,9 @@ if (water > 0.001)
     float suspended = saturate(0.76 * brineMix + 0.40 * plume + 0.21 * mixing);
     turbidity *= saturate(0.85 + 0.24 * weathered + 0.15 * fb0);
     sea = lerp(sea, lerp(ShallowColor, siltColor, 0.22 + 0.57 * suspended + 0.14 * pointBar), 0.68 * turbidity);
+    float wash = tidalWater * (1.0 - smoothstep(480.0, 2450.0, depthCm));
+    float3 turbid = lerp(ShallowColor, siltColor, saturate(0.61 + 0.44 * weathered + 0.18 * fb0));
+    sea = lerp(sea, turbid, 0.72 * wash);
     // Sand under shallow water on the lobes at a river mouth. Keep
     // deeper channels dark enough to see where they cross the shelf.
     // At the fresh-to-marine mesh boundary the sea flag changes over
@@ -1097,7 +1136,7 @@ if (water > 0.001)
     // and its CRC of the block (from the "if (ShoalDensity" line to the "if (se < 1.3)" line) is set anew.
     // Nothing of them shows in the dark of the night side, where they are left out.
     float shoalFade = (1.0 - smoothstep(150000.0, 300000.0, dist)) * (1.0 - river) * (1.0 - SeaIce * smoothstep(0.4, 0.7, ice));
-    if (ShoalDensity > 0.0 && shoalFade > 0.0 && night < 1.0)
+    [branch] if (ShoalDensity > 0.0 && shoalFade > 0.0 && night < 1.0)
     {
         float scs = NoisePeriodCm / 52.0;
         float2 sq = pu / scs; float2 sfl = floor(sq); float2 sfr = sq - sfl;
@@ -1152,7 +1191,7 @@ if (water > 0.001)
     // coast seen from high up glows steadily instead of in a crawling speckle.
     float bloomFade = saturate((NoisePeriodCm / 26.0) / (dist * 0.0045) - 0.35);
     float bloomV = 0.0;
-    if (bGlowNight && bloomFade > 0.0 && (stir > 0.0 || dist < 6000000.0))
+    [branch] if (bGlowNight && bloomFade > 0.0 && (stir > 0.0 || dist < 6000000.0))
     {
         float3 pq = (p + Time * float3(23.0, -17.0, 11.0)) / (NoisePeriodCm / 26.0);
         pq += 0.55 * sin(1.2083049 * pq.yzx + float3(0.0, 2.1, 4.2)) + 0.3 * sin(2.6582707 * pq.zxy + float3(1.3, 3.4, 5.5));
@@ -1196,7 +1235,10 @@ float nearFade = (1.0 - 0.5 * smoothstep(10000.0, 60000.0, dist)) * (1.0 - smoot
 // powder buries the rock, fade to the filtered procedural material.
 // Avoid running the triplanar texture projections past that point.
 float footprintSq = max(dot(dpx, dpx), dot(dpy, dpy));
-nearFade *= (1.0 - smoothstep(62500.0, 250000.0, footprintSq))
+// Once the five-metre texture repeats span only a few pixels,
+// continue with the coarser procedural color and slope normal.
+nearFade *= (1.0 - smoothstep(22500.0, 122500.0, footprintSq))
+            * (1.0 - smoothstep(40000.0, 115000.0, dist))
             * (1.0 - smoothstep(0.82, 0.995, snowy * alpineMask));
 float3 texMod = 1.0, texN = 0.0, texOrm = float3(1.0, 0.85, 0.5);
 [branch] if (nearFade > 0.001 && water < 0.5)
@@ -1207,7 +1249,7 @@ float3 texMod = 1.0, texN = 0.0, texOrm = float3(1.0, 0.85, 0.5);
     float wS = (1.0 - cliff) * (1.0 - rockyT) * saturate(scrubzone * 1.5);
     float wG = max(1.0 - wC - wT - wS, 0.0);
     float3 mAcc = 0, nAcc = 0, oAcc = 0; float wAcc = 0;
-#define SLONK_LAYER(W, SET, MEAN, SALT) if (W > 0.1) { float3 m_, n_, o_; SlonkLayer(SET##BC, SET##BCSampler, SET##NR, SET##NRSampler, MEAN, p, dpx, dpy, U, Nn, NoisePeriodCm, nearFade, SALT, m_, n_, o_); float w_ = W * pow(0.25 + o_.b, 4.0); mAcc += w_ * m_; nAcc += w_ * n_; oAcc += w_ * o_; wAcc += w_; }
+#define SLONK_LAYER(W, SET, MEAN, SALT) [branch] if (W > 0.1) { float3 m_, n_, o_; SlonkLayer(SET##BC, SET##BCSampler, SET##NR, SET##NRSampler, MEAN, p, dpx, dpy, U, Nn, NoisePeriodCm, nearFade, SALT, m_, n_, o_); float w_ = W * pow(0.25 + o_.b, 4.0); mAcc += w_ * m_; nAcc += w_ * n_; oAcc += w_ * o_; wAcc += w_; }
     SLONK_LAYER(wC, Cliff, float3(0.571, 0.528, 0.485), 1u)
     SLONK_LAYER(wT, Talus, float3(0.462, 0.409, 0.363), 2u)
     SLONK_LAYER(wG, Soil, float3(0.666, 0.564, 0.429), 3u)
@@ -1404,7 +1446,7 @@ float3 bareGround = base, bareNrm = Nrm; float bareRough = Rough;
 // night; a village's dirt lanes, a hamlet's trodden paths. Not at a point the people would sooner have built into a
 // cliff (CliffAffinity: whether they found one is not known here), where the grid-builders' streets are all the same,
 // as they try the open land first.
-if (water < 0.5 && lit > 0.0)
+[branch] if (water < 0.5 && lit > 0.0)
 {
     // Which settlement's ground this is, as SlonkCities chooses (its PaintAt mirrors this): the weights at the points
     // themselves, as EnumerateTowns measures them, not at the pixel (the cluster point's region, a city's weight; the
@@ -1552,12 +1594,12 @@ if (water < 0.5 && lit > 0.0)
 // this is the rest. None under an unbroken deck, where the sky light is set brighter, ASlonkGameMode's SkyLightIntensityOvercast:
 // a hazy moon's air dims the sky as it is seen from the ground, the capture has none of that, and its own share is right alone).
 float3 wetSky = float3(0.0, 0.0, 0.0);
-if (Wetness > 0.0)
+[branch] if (Wetness > 0.0 && water < 1.0 && dist < 1.3 * WetReach)
 {
     float rainWet = Wetness * (1.0 - smoothstep(WetReach * 0.7, WetReach * 1.3, dist)) * (1.0 - water) * (1.0 - snowy) * (1.0 - geoGloss);
     base *= lerp(1.0, lerp(lerp(0.45, 0.78, saturate(wet * 1.5) * (1.0 - beach)), 0.7, max(rocky, paved)), rainWet);
     Rough = lerp(Rough, lerp(0.35, 0.25, rocky), rainWet);
-    float puddle = smoothstep(0.6, 0.67, 0.6 * val[2] + 0.4 * val[3]) * smoothstep(0.42, 0.62, val[0]) * saturate(wgt[2] * 1.5) * (1.0 - smoothstep(0.015, 0.05, slope)) * rainWet * smoothstep(0.6, 1.0, Wetness);
+    float puddle = smoothstep(0.6, 0.67, 0.6 * val[2] + 0.4 * lerp(0.5, val[3], wgt[3])) * smoothstep(0.42, 0.62, val[0]) * saturate(wgt[2] * 1.5) * (1.0 - smoothstep(0.015, 0.05, slope)) * rainWet * smoothstep(0.6, 1.0, Wetness);
     base = lerp(base, base * 0.5, puddle);
     Rough = lerp(Rough, 0.03 + 0.17 * saturate(RainRate / 6.0), puddle);
     Nrm = normalize(lerp(Nrm, Nn, puddle));
@@ -1587,7 +1629,7 @@ Emis = NightLightColor * (NightLightIntensity * city * night * (1.0 - streetNear
 // The plankton's glow, stirred in the sea above, by night.
 if (plankton > 0.0) { Emis += PlanktonColor.rgb * (plankton * night); }
 Emis += wetSky;
-if (berg > 0.5)
+[branch] if (berg > 0.5)
 {
     float topIce = smoothstep(0.43, 0.88, UV2.y + fb0 * 0.11) * (1.0 - smoothstep(0.13, 0.57, slope));
     // Pale band where surf cuts the foot, with compressed blue laminae above it.

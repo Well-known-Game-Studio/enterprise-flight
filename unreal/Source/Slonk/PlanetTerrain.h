@@ -268,6 +268,7 @@ struct FPlanetTerrainSample
 	float Lie = 0.f;
 	/** Normalized thickness of sheltered alpine ice on the resolved mesh. */
 	float Glacier = 0.f;
+	float IceFlow = 0.f; // Concentration of delivered snow under glacial ice.
 	/** The range's slope across the ground there (cm over cm, uphill; planet-local), as its gullies are steered by: worked
 	 *  out with it, where the ranges are worn (FMountainTune); zero elsewhere. */
 	FVector3f MountainSlope = FVector3f::ZeroVector;

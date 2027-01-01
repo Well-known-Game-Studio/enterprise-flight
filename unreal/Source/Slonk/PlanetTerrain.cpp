@@ -1043,9 +1043,9 @@ namespace SlonkTerrain
 		for (int32 n = 1; n < Num; ++n) { if (Weights[n] > Weights[Heaviest]) { Heaviest = n; } }
 		Out = *Samples[Heaviest];
 		double H = 0.0, G = 0.0, Wc = 0.0, Sh = 0.0, Rs = 0.0;
-		double F[26] = {};
-		float Lo[26], Hi[26];
-		for (int32 f = 0; f < 26; ++f) { Lo[f] = TNumericLimits<float>::Max(); Hi[f] = TNumericLimits<float>::Lowest(); }
+		double F[27] = {};
+		float Lo[27], Hi[27];
+		for (int32 f = 0; f < 27; ++f) { Lo[f] = TNumericLimits<float>::Max(); Hi[f] = TNumericLimits<float>::Lowest(); }
 		float RsLo = TNumericLimits<float>::Max(), RsHi = TNumericLimits<float>::Lowest();
 		FVector Ms = FVector::ZeroVector;
 		for (int32 n = 0; n < Num; ++n)
@@ -1053,9 +1053,9 @@ namespace SlonkTerrain
 			const FPlanetTerrainSample& S = *Samples[n];
 			const double Wt = Weights[n];
 			H += Wt * S.HeightCm; G += Wt * S.GroundCm; Wc += Wt * S.WaterCm; Sh += Wt * S.ShoreCm;
-			const float V[26] = { S.River, S.Rock, S.Wet, S.Canyon, S.Wall, S.Laid, S.CutCm, S.Table, S.Ice, S.Crater, S.Linea, S.Slope, S.Stratum, S.Badland,
-				S.Geo, S.Held, S.Salt, S.Bank, S.Marsh, S.Sheltered, S.Brackish, S.Mountain, S.Lie, S.ShoreW, S.LowerCm, S.Glacier };
-			for (int32 f = 0; f < 26; ++f) { F[f] += Wt * V[f]; Lo[f] = FMath::Min(Lo[f], V[f]); Hi[f] = FMath::Max(Hi[f], V[f]); }
+			const float V[27] = { S.River, S.Rock, S.Wet, S.Canyon, S.Wall, S.Laid, S.CutCm, S.Table, S.Ice, S.Crater, S.Linea, S.Slope, S.Stratum, S.Badland,
+				S.Geo, S.Held, S.Salt, S.Bank, S.Marsh, S.Sheltered, S.Brackish, S.Mountain, S.Lie, S.ShoreW, S.LowerCm, S.Glacier, S.IceFlow };
+			for (int32 f = 0; f < 27; ++f) { F[f] += Wt * V[f]; Lo[f] = FMath::Min(Lo[f], V[f]); Hi[f] = FMath::Max(Hi[f], V[f]); }
 			Rs += Wt * S.RiverS; RsLo = FMath::Min(RsLo, S.RiverS); RsHi = FMath::Max(RsHi, S.RiverS);
 			Ms += Wt * FVector(S.MountainSlope);
 		}
@@ -1063,9 +1063,9 @@ namespace SlonkTerrain
 		// (The fields, unlike the heights, kept within what the points about them have: the curve's outer weights are below
 		// nought, and a mask laid between one point that has it and three that have none would fall under 0, or past 1 the
 		// other way.)
-		float* const Dst[26] = { &Out.River, &Out.Rock, &Out.Wet, &Out.Canyon, &Out.Wall, &Out.Laid, &Out.CutCm, &Out.Table, &Out.Ice, &Out.Crater, &Out.Linea,
-			&Out.Slope, &Out.Stratum, &Out.Badland, &Out.Geo, &Out.Held, &Out.Salt, &Out.Bank, &Out.Marsh, &Out.Sheltered, &Out.Brackish, &Out.Mountain, &Out.Lie, &Out.ShoreW, &Out.LowerCm, &Out.Glacier };
-		for (int32 f = 0; f < 26; ++f) { *Dst[f] = FMath::Clamp((float)F[f], Lo[f], Hi[f]); }
+		float* const Dst[27] = { &Out.River, &Out.Rock, &Out.Wet, &Out.Canyon, &Out.Wall, &Out.Laid, &Out.CutCm, &Out.Table, &Out.Ice, &Out.Crater, &Out.Linea,
+			&Out.Slope, &Out.Stratum, &Out.Badland, &Out.Geo, &Out.Held, &Out.Salt, &Out.Bank, &Out.Marsh, &Out.Sheltered, &Out.Brackish, &Out.Mountain, &Out.Lie, &Out.ShoreW, &Out.LowerCm, &Out.Glacier, &Out.IceFlow };
+		for (int32 f = 0; f < 27; ++f) { *Dst[f] = FMath::Clamp((float)F[f], Lo[f], Hi[f]); }
 		// (How far across the nearest river laid between too, which the material reads between the vertices: where every point
 		// has one near (the same one: the caller lays only points whose stems agree), all on the same side of it, and kept
 		// within theirs. Else the heaviest point's: laid across its channel, the river would be drawn where none is.)
@@ -1710,6 +1710,7 @@ namespace SlonkTerrain
 				const double IceCm = Free * SlonkAlpine::MovingIceCm(Trough, HeightCm, SnowlineCm(P, Dir), P.Moisture, SnowDelivery);
 				HeightCm += IceCm;
 				Out.Glacier = (float)SmoothStep(120., 5300., IceCm);
+				Out.IceFlow = (float)SnowDelivery;
 			}
 			if (!bHeightOnly)
 			{

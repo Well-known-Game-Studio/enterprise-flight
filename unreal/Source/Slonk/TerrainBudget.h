@@ -4,6 +4,22 @@
 
 namespace SlonkTerrainBudget
 {
+	// Focus speculative tiles on the near field. The visible chunk jobs
+	// still request every tile needed by their own level of detail.
+	inline double AheadRadiusCm(double Scale, double AltitudeCm, int32 Slots)
+	{
+		const double High = FMath::SmoothStep(1.e6, 7.e6, AltitudeCm / Scale);
+		return Scale * FMath::Lerp(Slots <= 1 ? 1.5e6 : 2.6e6, 5.e6, High);
+	}
+
+	// Squared distance with a mild rear penalty. Keep the camera tile
+	// first and keep nearby off-axis tiles ahead of distant ones.
+	inline double TileScore(double DistanceSq, double AlongCm)
+	{
+		const double Behind = FMath::Min(0., AlongCm);
+		return DistanceSq + 1.25 * Behind * Behind;
+	}
+
 	// Runtime limits affect scheduling only. Never change the grid, quadtree split
 	// criterion, surface samples or terrain cache identity under load.
 	struct FState

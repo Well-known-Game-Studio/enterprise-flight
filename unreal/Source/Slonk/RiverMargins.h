@@ -29,6 +29,20 @@ namespace SlonkMargins
 		return 1. - FMath::SmoothStep(0.58, 1.45, WavelengthCm / FMath::Max(1., WidthCm));
 	}
 
+	// Sideways migration on a floodplain. Anchor both ends and keep the
+	// original centre of each parent wet where other channels join it.
+	inline double MigrationCm(double Along, double Length, double Width, uint16 Stem, bool bSecondary)
+	{
+		if (Width <= 0. || Length <= 8. * Width || Along <= 0. || Along >= Length) { return 0.; }
+		const double Phase = (Stem & 255) * (2. * UE_DOUBLE_PI / 256.);
+		const double Run = Along / FMath::Max(Width * 16., 32000.);
+		const double Bend = FMath::Sin(5.1 * Run + Phase + 0.86 * FMath::Sin(2.3 * Run - Phase));
+		const double Gate = FMath::SmoothStep(0., 4. * Width, FMath::Min(Along, Length - Along))
+			* FMath::SmoothStep(8., 20., Length / Width);
+		return Gate * Width * (bSecondary ? 0.77 : 0.23)
+			* (0.76 * Bend + 0.24 * FMath::Sin(8.3 * Run - Phase));
+	}
+
 	// Interior crossings make two outlets into a grid. A shared endpoint
 	// at the fork itself is fine.
 	inline bool Crosses(FVector2D A, FVector2D B, FVector2D C, FVector2D D)

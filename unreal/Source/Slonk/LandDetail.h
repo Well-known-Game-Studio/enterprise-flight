@@ -158,9 +158,9 @@ public:
 	static constexpr int32 Grids = 3;
 	/** The next coarser grid's tiles (none: this is the last, or these are the small valleys'). */
 	const FLandDetailTiles* GetCoarser() const { return Coarser.Get(); }
-	/** Asks for the tiles about the view (at a unit direction, AltitudeCm over the sea's level), each grid's as far out as the
-	 *  chunks that read it are drawn, for a view near enough to have them. */
-	void PrefetchAbout(const FVector& Dir, double AltitudeCm, int32 MaxInFlight = 4) const;
+	/** Asks for the tiles about the view (at a unit direction, AltitudeCm over the sea's level), nearest first, with a bias
+	 *  toward the visible side of the planet. */
+	void PrefetchAbout(const FVector& Dir, double AltitudeCm, int32 MaxInFlight, const FVector& ViewForward) const;
 	~FLandDetailTiles();
 
 	/** Whether it was made for the world these params draw. */
@@ -185,7 +185,7 @@ public:
 
 	/** Asks for the tiles within RadiusCm of a unit direction (planet-local) to be made, the nearest first, on pool threads,
 	 *  no more than MaxInFlight at once (it returns at once): the ground about the view, ahead of the chunks that need it. */
-	void Prefetch(const FVector& Dir, double RadiusCm, int32 MaxInFlight) const;
+	void Prefetch(const FVector& Dir, double RadiusCm, int32 MaxInFlight, const FVector& ViewForward) const;
 
 	/** How many tiles it holds now, and how many it has made, and in how long (s), all told. */
 	int32 NumTiles() const;
@@ -235,6 +235,8 @@ private:
 	mutable TMap<uint64, TSharedPtr<FSlot, ESPMode::ThreadSafe>> Slots;
 	mutable std::atomic<int32> Made{ 0 };
 	mutable std::atomic<int64> MadeMicros{ 0 };
+	mutable std::atomic<int64> ShapeMicros{ 0 }, SnowMicros{ 0 }, QueueMicros{ 0 }, WaitMicros{ 0 };
+	mutable std::atomic<int32> Speculative{ 0 };
 	mutable std::atomic<int32> Prefetching{ 0 };
 };
 

@@ -9,6 +9,16 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkRiverMarginsTest, "Slonk.Terrain.Streamin
 bool FSlonkRiverMarginsTest::RunTest(const FString& Parameters)
 {
 	using namespace SlonkMargins;
+	TestEqual(TEXT("No migration at fork"), MigrationCm(0., 1.e5, 2000., 13, true), 0.);
+	TestEqual(TEXT("Anchor the mouth"), MigrationCm(1.e5, 1.e5, 2000., 13, true), 0.);
+	TestEqual(TEXT("No bend on a short arm"), MigrationCm(5000., 10000., 2000., 13, true), 0.);
+	double Left = 0., Right = 0.;
+	for (int32 Step = 1; Step < 100; ++Step)
+	{
+		const double Shift = MigrationCm(1000. * Step, 1.e5, 2000., 13, false);
+		Left = FMath::Min(Left, Shift); Right = FMath::Max(Right, Shift);
+	}
+	TestTrue(TEXT("Alternating bends keep the trunk wet"), Left < -100. && Right > 100. && Left >= -460. && Right <= 460.);
 	const FVector2D A(0., 0.), B(2., 0.), C(1., -1.), D(1., 1.);
 	TestTrue(TEXT("Reject crossing routes"), Crosses(A, B, C, D));
 	TestFalse(TEXT("Allow a fork at a knot"), Crosses(A, B, B, D));
