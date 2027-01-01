@@ -378,7 +378,8 @@ namespace
 	/**
 	 * Whether the ground under the whole of a building will take it, W along Facing and D across, and the lowest of that ground
 	 * (OutLowCm). Read only where the ground may stand in ledges and crags (SlonkTerrain::FLedgeTune): on rock, and on any slope the
-	 * regional shelves cross (LedgeReliefCm), with little rock in it or none. There the slope at its middle
+	 * regional shelves cross (LedgeReliefCm), with little rock in it or none, and where badlands' gullies or a strange world's columns
+	 * are cut into it, level or not (one building in five on a desert's badlands had a corner over a gully). There the slope at its middle
 	 * says nothing of its corners, which hung up to 7 m over the foot of a ledge, by a lot whose middle lay level as by any other.
 	 * Its corners and the middles of its sides are read, and points between them under a lot of 15 m and more, and it does not
 	 * stand where any lies further under its middle, or over it, than on the steepest hillside it is built on: across a cliff, or
@@ -391,7 +392,7 @@ namespace
 	bool StandsOn(const FPlanetTerrainParams& P, const FVector& Dir, const FVector& Facing, const FPlanetTerrainSample& S, const SlonkTerrain::FHillside& Hill, double W, double D, double& OutLowCm)
 	{
 		OutLowCm = S.HeightCm;
-		if (S.Rock < 0.25f && SlonkTerrain::LedgeReliefCm(P, S) <= 0.0) { return true; }
+		if (S.Rock < 0.25f && S.Badland <= 0.f && S.Geo <= 0.f && SlonkTerrain::LedgeReliefCm(P, S) <= 0.0) { return true; }
 		const FVector X = (Facing - Dir * FVector::DotProduct(Facing, Dir)).GetSafeNormal(), Y = FVector::CrossProduct(Dir, X);
 		const double Diag = HalfDiag(W, D), Most = 0.6 * Diag;
 		const int32 Half = FMath::Max(W, D) < 1500.0 ? 1 : 2, Num = 2 * Half + 1;

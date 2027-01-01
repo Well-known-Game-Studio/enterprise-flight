@@ -310,7 +310,7 @@ bool FSlonkLandFieldTest::RunTest(const FString& Parameters)
 	IConsoleVariable* const Ribs = IConsoleManager::Get().FindConsoleVariable(TEXT("slonk.Terrain.Outcrops"));
 	if (!TestNotNull(TEXT("the ribs' setting"), Ribs)) { return false; }
 	const float RibsWere = Ribs->GetFloat();
-	Ribs->Set(1.f, ECVF_SetByCode);
+	Ribs->SetWithCurrentPriority(1.f);
 	int32 RibsOff = 0, RibsElsewhere = 0;
 	double RibsMost = 0.0;
 	for (int32 i = 0; i < 3000; ++i)
@@ -324,8 +324,8 @@ bool FSlonkLandFieldTest::RunTest(const FString& Parameters)
 	}
 	AddInfo(FString::Printf(TEXT("with the ranges' ribs %d of 3000 places are not raised just 5 m by a change of 5 m, %.0f cm off at the most; %d of them not in a range"), RibsOff, RibsMost, RibsElsewhere));
 	TestTrue(TEXT("the ribs stand out a little more where the land is raised 5 m, by under half a metre and in the ranges alone"), RibsOff > 0 && RibsMost < 50.0 && RibsElsewhere == 0);
-	Ribs->Set(0.f, ECVF_SetByCode);
-	ON_SCOPE_EXIT { Ribs->Set(RibsWere, ECVF_SetByCode); };
+	Ribs->SetWithCurrentPriority(0.f);
+	ON_SCOPE_EXIT { Ribs->SetWithCurrentPriority(RibsWere); };
 	int32 Differ = 0, Off = 0, Lifted = 0, Shallow = 0;
 	for (int32 i = 0; i < 3000; ++i)
 	{
@@ -750,8 +750,8 @@ bool FSlonkLandBasinsTest::RunTest(const FString& Parameters)
 					const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(Wet, CellD(X), 0.0);
 					if (S.Salt < 0.99f) { continue; }
 					++PanSeen;
-					// (Its crust is whole up to a metre over its level, and gives out from there to 4 m (FLandModel::WaterAt): 0.99 of it
-					// is still there 18 cm over the metre.)
+					// (Its crust stays whole where what is laid over it raises it by up to a metre, and gives out from there to 4 m
+					// (FLandModel::WaterAt): 0.99 of it is still there 18 cm over the metre.)
 					constexpr double PanCm = 118.0;
 					if ((S.bWater || FMath::Abs(S.HeightCm - M->Surface[X]) > PanCm) && PanOff < 8) { UE_LOG(LogTemp, Display, TEXT("PAN-OFF cell %d: water %d (model river %d, river %.2f, level %.1f m), height %.1f m against its level %.1f m (lake %.1f m), salt %.2f, held %.2f"), X, S.bWater ? 1 : 0, S.bModelRiver ? 1 : 0, S.River, S.WaterCm / 100.0, S.HeightCm / 100.0, M->Surface[X] / 100.f, M->Lake[X] / 100.f, S.Salt, S.Held); }
 					PanOff += S.bWater || FMath::Abs(S.HeightCm - M->Surface[X]) > PanCm ? 1 : 0;
