@@ -426,10 +426,12 @@ float dotsA = 0, dotsB = 0;
 
 // Coarse value noise for the soil's patchiness by day: 3, 6 and 12 cells to the noise period (3.5 km, 1.7 km and
 // 0.9 km), the index wrapped by that count, so the patches tile with the period and carry on across a wrap.
-float cn = 0, cnorm = 0, camp = 1.0;
-[unroll] for (int kc = 0; kc < 3; kc++)
+// One separate 164 m octave breaks up cliff exposures and drift margins.
+// Keep the original three-octave field for vegetation and ground cover.
+float cn = 0, cnorm = 0, camp = 1.0, weathered = 0.0;
+[unroll] for (int kc = 0; kc < 4; kc++)
 {
-    int wrapc = 3 << kc;
+    int wrapc = kc == 3 ? 64 : (3 << kc);
     float ccs = NoisePeriodCm / (float)wrapc;
     float3 q = p / ccs; float3 fl = floor(q); float3 fr = q - fl; fr = fr * fr * (3.0 - 2.0 * fr);
     int3 c0 = (int3)fl;
@@ -442,7 +444,8 @@ float cn = 0, cnorm = 0, camp = 1.0;
         h[i] = (float)(hh & 0xffffu) / 65535.0;
     }
     float v = lerp(lerp(lerp(h[0], h[1], fr.x), lerp(h[2], h[3], fr.x), fr.y), lerp(lerp(h[4], h[5], fr.x), lerp(h[6], h[7], fr.x), fr.y), fr.z);
-    cn += (v - 0.5) * camp; cnorm += camp; camp *= 0.5;
+    if (kc == 3) { weathered = (v - 0.5) * (1.0 - smoothstep(8.0e5, 2.5e6, dist)); }
+    else { cn += (v - 0.5) * camp; cnorm += camp; camp *= 0.5; }
 }
 // The patches repeat with the noise period (about 10.5 km); from far enough off that a period is a few tens of pixels the
 // repeat reads as a woven grid laid over the whole world (an icy moon from orbit showed it, its ice letting a share of
@@ -509,6 +512,28 @@ float3 debris = lerp(MountainColor, LandColor2, 0.45);
 debris *= min(min(0.33, 0.85 * rockLum) / max(dot(debris, float3(0.3, 0.59, 0.11)), 0.02), 1.0) * (0.9 + 0.24 * (fb0 + 0.5) + 0.33 * (cn - 0.5));
 facec = lerp(facec, MountainColor * 0.9, iceRock);
 debris = lerp(debris, MountainColor * 0.85, iceRock);
+// Tilted layers and cross joints in exposed highland rock. Integer
+// frequencies in the wrapped planet coordinates meet across chunk seams.
+// Filter the narrow fractures before they become subpixel contour lines.
+float alpineMask = lieOn * smoothstep(45000.0, 190000.0, hN * ReliefCm)
+    * (1.0 - iceRock) * (1.0 - sediment) * (1.0 - water);
+float3 foldUV = p / NoisePeriodCm;
+float dipPhase = dot(foldUV, float3(7.0, -4.0, 5.0)) + 1.7 * cn;
+float dipWave = sin(6.2831853 * dipPhase);
+float jointPhase = dot(foldUV, float3(41.0, 63.0, -29.0)) + 0.57 * dipWave + 0.52 * fb0 + 1.8 * weathered;
+float faultLine = abs(frac(jointPhase) - 0.5);
+float faultWidth = clamp(fwidth(jointPhase), 0.008, 0.40);
+float fissure = (1.0 - smoothstep(0.012, 0.035 + faultWidth, faultLine))
+    * (1.0 - smoothstep(0.04, 0.24, faultWidth));
+fissure *= smoothstep(0.015, 0.23, weathered + fb0) * (1.0 - smoothstep(6.0e4, 3.5e5, dist));
+float lamina = bedAt * 3.2 + 0.32 * dipWave + 0.8 * fb0 + 1.65 * weathered;
+float bedding = (1.0 - smoothstep(0.03, 0.17, abs(frac(lamina) - 0.5)))
+    * (1.0 - smoothstep(0.045, 0.27, fwidth(lamina)));
+bedding *= smoothstep(0.0, 0.26, -weathered - 0.4 * fb0);
+float outcropMask = alpineMask * saturate(rocky * 1.4) * face;
+float3 stoneTint = lerp(float3(0.64, 0.72, 0.82), float3(0.96, 0.88, 0.80), bedTone);
+facec *= lerp(1.0, stoneTint * (1.0 - 0.20 * fissure - 0.15 * bedding * Beds + 0.24 * weathered), outcropMask);
+debris *= lerp(1.0, float3(0.87, 0.91, 0.96), alpineMask * rocky);
 float3 rockc = lerp(debris, facec, face);
 rockc = lerp(rockc, rockc * float3(1.25, 0.9, 0.72), saturate(canyon * 1.5) * 0.7);
 // Canyon walls: each stratum of the mesh's staircase gets its own bed colour (limestone creams, red shales and
@@ -752,16 +777,22 @@ float reedD = min(saturate(UV7.x) * TreeLife, 0.9) * (1.0 - water);
 }
 land *= 0.8 * (0.94 + 0.12 * (fb0 + 0.5));
 land *= 1.0 - saturate(rocky - sediment) * 0.45 * smoothstep(0.72, 1.0, crack);
-float snowy = ice * (1.0 - saturate(slope * 3.0));
-// (Thin snow lies in patches, not as an even film, which left a high range the colour of sand: patches of a kilometre and
-// more by the land's slowest noise, their edges broken by the finer; laid by the 16 m noise they were camouflage. As much of
-// the ground on the mean, and the film again from 10 km off to 35, before the noise's own repeat could show in them.)
-{
-    float snowAt = cn + 0.22 * fb0 + 0.1 * (val[0] - 0.5) * wgt[0];
-    float patchy = smoothstep(-0.06, 0.06, snowy * 1.12 - 0.06 - smoothstep(0.244, 0.756, snowAt));
-    snowy = lerp(snowy, patchy, (1.0 - smoothstep(1.0e6, 3.5e6, dist)) * smoothstep(0.0, 0.08, snowy) * (1.0 - smoothstep(0.9, 1.0, snowy)));
-}
-land = lerp(land, IceColor, snowy);
+// Gentle snow fans against lee slopes and scoured, sharper edges on
+// exposed ribs. Most variation belongs to the 100 m to kilometre bands.
+// Thin the fine noise with distance and filter the margin on screen.
+float snowLoad = ice * (1.0 - saturate(slope * 3.0));
+float driftBias = 0.14 * lie - 0.22 * smoothstep(0.09, 0.28, slope) + 0.05 * dipWave;
+float snowAt = cn + 0.22 * fb0 + 0.1 * (val[0] - 0.5) * wgt[0];
+float fineSnow = 1.0 - smoothstep(35000.0, 240000.0, dist);
+float driftNoise = cn + 0.20 * weathered + 0.035 * dipWave + (0.07 + 0.14 * fineSnow) * fb0;
+float snowField = snowLoad * 1.12 - 0.06 - smoothstep(0.244, 0.756, lerp(snowAt, driftNoise, alpineMask));
+snowField += alpineMask * driftBias;
+float snowEdge = lerp(0.06, clamp(0.072 + 0.47 * fwidth(snowField), 0.072, 0.22), alpineMask);
+float patchy = smoothstep(-snowEdge, snowEdge, snowField);
+float snowy = lerp(snowLoad, patchy, (1.0 - smoothstep(1.0e6, 3.5e6, dist)) * smoothstep(0.0, 0.08, snowLoad) * (1.0 - smoothstep(0.9, 1.0, snowLoad)));
+float powder = saturate(0.46 + 0.42 * lie + 0.09 * dipWave + 0.55 * weathered + fb0);
+float3 snowTint = lerp(float3(0.72, 0.81, 0.92), float3(1.0, 0.99, 0.98), powder);
+land = lerp(land, IceColor * lerp(1.0, snowTint, alpineMask), snowy);
 float3 dpx = ddx(p), dpy = ddy(p);
 // A salt crust (UV5.x: a closed basin's salt pan, flat at its level, or the dry rim just over a salt lake's water):
 // near-white, mottled by the land's slow noise, cracked into polygons some five metres across where they are near
@@ -1022,8 +1053,14 @@ if (water > 0.001)
 // soil elsewhere; the two or so layers present are blended by their heights. Each set modulates the colour
 // decided above (its albedo over its mean), perturbs the normal, and brings roughness and occlusion up close.
 float nearFade = (1.0 - 0.5 * smoothstep(10000.0, 60000.0, dist)) * (1.0 - smoothstep(100000.0, 250000.0, dist));
+// The sets repeat in 5 m. As a pixel covers most of a tile, or
+// powder buries the rock, fade to the filtered procedural material.
+// Avoid running the triplanar texture projections past that point.
+float footprintSq = max(dot(dpx, dpx), dot(dpy, dpy));
+nearFade *= (1.0 - smoothstep(62500.0, 250000.0, footprintSq))
+            * (1.0 - smoothstep(0.82, 0.995, snowy * alpineMask));
 float3 texMod = 1.0, texN = 0.0, texOrm = float3(1.0, 0.85, 0.5);
-if (nearFade > 0.001 && water < 0.5)
+[branch] if (nearFade > 0.001 && water < 0.5)
 {
     float rockyT = saturate(rocky * 1.3);
     float wC = cliff;
@@ -1147,6 +1184,7 @@ base = lerp(base, IceColor * lerp(0.82, 1.0, smoothstep(0.7, 1.0, ice)), seaIce)
 
 // Detail bump from the analytic gradient, scaled by a height that grows with rockiness, plus the texture normals.
 float bumpCm = (25.0 + 320.0 * rocky) * (1.0 - water) * (1.0 - snowy * 0.6) * (1.0 - geoGloss);
+bumpCm *= 1.0 + 0.46 * outcropMask * (1.0 - snowy) - 0.47 * alpineMask * snowy;
 float dh1 = dot(gfb, T1) * bumpCm;
 float dh2 = dot(gfb, T2) * bumpCm;
 // A geology's glassy faces (crystal, a pool, a plate of glass) carry none of the soil's or the rock's texture.
@@ -1158,7 +1196,9 @@ seaRough = lerp(lerp(seaRough, 0.09, 0.5 * (1.0 - smoothstep(300000.0, 2000000.0
 // is drawn about the camera).
 float rainDimple = saturate(RainRate / 6.0) * (1.0 - smoothstep(WetReach * 0.7, WetReach * 1.3, dist));
 seaRough = max(seaRough, 0.22 * rainDimple);
-Rough = lerp(lerp(LandRoughness * (0.8 + 0.2 * rocky), 0.35, snowy), seaRough, water);
+float snowRough = lerp(0.35, 0.58 + 0.26 * powder, alpineMask);
+float stoneRough = LandRoughness * (0.8 + 0.2 * rocky) - 0.12 * outcropMask * (1.0 - fissure);
+Rough = lerp(lerp(saturate(stoneRough), snowRough, snowy), seaRough, water);
 Rough = lerp(Rough, texOrm.g, 0.6 * nearFade * (1.0 - water) * (1.0 - snowy));
 Rough = lerp(Rough, 0.8, linea * 0.5);
 Rough = lerp(Rough, 0.07, geoGloss);

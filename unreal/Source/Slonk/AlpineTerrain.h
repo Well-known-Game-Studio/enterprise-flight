@@ -17,4 +17,19 @@ namespace SlonkAlpine
 	{
 		return 1.0 + Mountain * (0.25 / (1.0 + AreaKm2 * 2.5) - 0.08);
 	}
+
+	// Long, dipping belts of resistant rock broken up by a cross fold.
+	// Planet coordinates keep strike continuous across tiles and cube faces.
+	// Filter out the narrow limbs before the coarsest grid undersamples them.
+	inline double Resistance(const FVector& PositionKm, const FVector& Seed, double CellKm)
+	{
+		const FVector Q = PositionKm + Seed * 13.7;
+		const double Along = FVector::DotProduct(Q, FVector(0.83, -0.41, 0.38));
+		const double Across = FVector::DotProduct(Q, FVector(0.32, 0.91, 0.26));
+		const double Fold = 0.48 * Along + 1.34 * FMath::Sin(0.21 * Across) + 0.48 * FMath::Sin(0.39 * Q.Z);
+		const double Limb = 1.0 - FMath::Abs(FMath::Sin(Fold));
+		const double Joint = 1.0 - FMath::Abs(FMath::Sin(1.37 * Across - 0.42 * Fold));
+		const double Detail = 1.0 - FMath::SmoothStep(0.35, 1.4, CellKm);
+		return Limb * Limb * (0.82 + 0.18 * Detail * Joint) + 0.12 * Detail * Joint - 0.25;
+	}
 }

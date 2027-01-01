@@ -1720,7 +1720,7 @@ namespace SlonkTerrain
 		// small channels and cut abrupt steps where floodplains begin.
 		// Derive the exposed rock and wind scour from the solved relief.
 		const double Alpine = Settled * SmoothStep(0.08, 0.33, MtnMask * Mtn)
-			* SmoothStep(0.08, 0.42, P.Moisture) * SmoothStep(0.35, 0.80, HeightCm / FMath::Max(P.SnowlineCm, 2.e5));
+			* SmoothStep(0.08, 0.42, static_cast<double>(P.Moisture)) * SmoothStep(0.35, 0.80, HeightCm / FMath::Max(P.SnowlineCm, 2.e5));
 		const double Crest = Alpine * SmoothStep(0.15, 1.0, -Hollow);
 		double Exposure = Crest;
 		if (Shaped < 1.0 && P.bSmallValleys && P.bRained && bGullies && !P.bAirless && !P.bLava &&
@@ -1731,7 +1731,7 @@ namespace SlonkTerrain
 				* (1.0 - SmoothStep(0.0, 0.15, (double)River)) * (1.0 - SmoothStep(0.0, 0.2, Tableland));
 			// Dry crater rims already carry relief. Fade in where enough
 			// moisture is available for alpine weathering.
-			const double Amount = (1.0 - Shaped) * Strength * Free * SmoothStep(0.06, 0.3, P.Moisture) * SmoothStep(0.09, 0.40, MtnMask * Mtn)
+			const double Amount = (1.0 - Shaped) * Strength * Free * SmoothStep(0.06, 0.3, static_cast<double>(P.Moisture)) * SmoothStep(0.09, 0.40, MtnMask * Mtn)
 				* SmoothStep(6.0e4, 1.5e5, HeightCm) * SmoothStep(0.0, 3.0e5, P.ReliefCm);
 			if (Amount > 0)
 			{

@@ -1018,7 +1018,8 @@ TSharedPtr<const FLandGrounds::FGround, ESPMode::ThreadSafe> FLandGrounds::MakeG
 	constexpr double Dry = -1.0e29;
 	TArray<FLinks, TAlignedHeapAllocator<64>> Links;
 	TArray<FHigh> High;
-	TArray<float> Alpine;
+	TArray<float> Alpine, Strike;
+	Strike.Init(0.f, N);
 	Alpine.SetNumUninitialized(N);
 	const double CellKm2 = FMath::Square(CellCm / 1.e5);
 	TArray<double> Lv, Ks, Tmp, Exit, ExitFar, WantOf, Got, Asked;
@@ -1073,6 +1074,16 @@ TSharedPtr<const FLandGrounds::FGround, ESPMode::ThreadSafe> FLandGrounds::MakeG
 		const double HeightBand = FMath::SmoothStep(0.45, 0.9, WantOf[c] / FMath::Max(World.SnowlineCm, 2.e5));
 		Alpine[c] = World.bRained && !(bLake && BedOf[k])
 			? (float)(HeightBand * SlonkAlpine::Strength(LocalRelief, World.Moisture)) : 0.f;
+		if (Alpine[c] > 0.f)
+		{
+			const FVector Normal = (FaceC[Face] + FaceU[Face] * Su[I] + FaceV[Face] * Tv[J]).GetSafeNormal();
+			const double Rock = SlonkAlpine::Resistance(Normal * (World.RadiusCm * 1.e-5), World.Seed, CellCm * 1.e-5);
+			Strike[c] = (float)(Alpine[c] * Rock);
+			// Change the uplift target before routing water. The outlets
+			// remain fixed and each pass can drain around harder strata.
+			WantOf[c] += Strike[c] * FMath::Min(0.36 * LocalRelief, 6.e4);
+			Ks[c] *= 1.0 + 0.42 * Strike[c];
+		}
 	}
 	// (Smoothed over its own ground alone, and past it from there.)
 	const int32 R = FMath::Max(1, FMath::RoundToInt32(Tune.MatchSigma / CellCm));
@@ -1170,7 +1181,12 @@ TSharedPtr<const FLandGrounds::FGround, ESPMode::ThreadSafe> FLandGrounds::MakeG
 			double Fall = Ks[c] * (Area[c] < Falls.Num() ? Falls[Area[c]] : FallOf(Area[c]));
 			// Apply throughout the erosion solve. The next pass then drains
 			// through the newly cut saddles, with the existing slope bound.
-			Fall *= SlonkAlpine::FallFactor(Area[c] * CellKm2, Alpine[c]);
+			const double Catchment = Area[c] * CellKm2;
+			Fall *= SlonkAlpine::FallFactor(Catchment, Alpine[c]);
+			// Gully incision is strongest where small tributaries meet.
+			// Preserve the larger valley floors and the main river network.
+			const double Branch = Catchment / (0.08 + Catchment) / (1.0 + Catchment);
+			Fall *= 1.0 + 0.36 * Strike[c] / (1.0 + Catchment) - 0.18 * Alpine[c] * Branch;
 			Fall = Tune.SlopeMax * Fall / FMath::Sqrt(S2 + FMath::Square(Fall));
 			// (By a lake the land's streams come down to its level, and no lower, however deep its bed lies. On its bed the greater
 			// run on at the bed (LakeStreamKm2), valleys drowned, and the ribs between stand over it, as they do on land. Climbing
@@ -1198,8 +1214,8 @@ TSharedPtr<const FLandGrounds::FGround, ESPMode::ThreadSafe> FLandGrounds::MakeG
 				for (int32 n = 0; n < 4; ++n) { if (Li.Nb[n] >= 0) { Sum += High[Li.Nb[n]].H - Hc; } }
 				// Less soil creep on exposed rock. The valley floor still
 				// receives sediment and the fixed outlets never move.
-				const double Divide = Alpine[c] / (1.0 + Area[c] * CellKm2);
-				Tmp[c] = Hc + Tune.Creep * (1.0 - 0.25 * Divide) * Sum;
+				const double Divide = (0.52 * Alpine[c] + 0.34 * Strike[c]) / (1.0 + Area[c] * CellKm2);
+				Tmp[c] = Hc + Tune.Creep * (1.0 - Divide) * Sum;
 			}
 			for (int32 c = 0; c < N; ++c) { High[c].H = Tmp[c]; }
 		}
