@@ -21,6 +21,7 @@ public:
 	ASlonkGameMode();
 
 	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
+	virtual void StartPlay() override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaTime) override;
@@ -196,6 +197,12 @@ public:
 	/** Spawn a ring of target asteroids around the origin at BeginPlay. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slonk|Testing")
 	bool bSpawnTestTargets = true;
+
+	/** The captain's ship begins moored in the nearest Spacedock, and not where the level has its start. (-SlonkStart=open and
+	 *  -SlonkStart=dock say which on the command line; a script of commands, which has its own places to go to, begins in the open.) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slonk|Start")
+	bool bStartInDock = true;
+	static void BeginInDock(class AStarshipPawn& Ship);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slonk|Testing", meta = (EditCondition = "bSpawnTestTargets"))
 	int32 NumTestTargets = 32;

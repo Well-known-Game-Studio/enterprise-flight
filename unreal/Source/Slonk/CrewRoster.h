@@ -229,6 +229,10 @@ struct FCrewReaction
 	UPROPERTY() bool bEngineering = false;
 	UPROPERTY() double LastCredit = -1.0;
 	UPROPERTY() double LastBypass = -1.0;
+	/** When they last thought something of a run through a dock's doors that did no harm. */
+	UPROPERTY() double LastDoors = -1.0;
+	/** ...and thought the better of the captain for it. */
+	UPROPERTY() double LastDoorsCredit = -1.0;
 	// What the bursts that went as they should have cost since LastEasy, up to now.
 	UPROPERTY() double LastEasy = -1.0;
 	UPROPERTY() float EasyTrust = 0.f;
@@ -321,6 +325,21 @@ struct FCrewCheck
 	UPROPERTY(BlueprintReadOnly) int32 BestId = -1;
 	UPROPERTY(BlueprintReadOnly) int32 WorstId = -1;
 	UPROPERTY(BlueprintReadOnly) FString Summary;
+};
+
+/** How a run through a Spacedock's doors on impulse came off: down the middle, with the door near enough to touch, or touching it. */
+UENUM()
+enum class EDoorRun : uint8 { Clean, Close, Scraped };
+
+/** One of them, for the crew to have an opinion of. */
+struct FDoorRun
+{
+	float Share = 0.25f;
+	EDoorRun Result = EDoorRun::Clean;
+	/** The officer at the helm spoke against it, and was told again. */
+	bool bInsisted = false;
+	int32 Helm = -1;
+	FString Place;
 };
 
 /** A line the roster wants read on the bridge log, by the department that says it. */
@@ -432,6 +451,12 @@ public:
 	void NoteAdviceAction(ECrewAdvice Action, EShipSystem System = EShipSystem::Count);
 	void RecordMissionTrust(const FString& Title, const FString& Outcome);
 	void NoteDecision(const FCommandDecision& Decision);
+	/** The captain had her taken out of a Spacedock on impulse: what each of those on watch, and the heads of the departments, makes of it. */
+	void NoteDoorRun(const FDoorRun& Run);
+	/** The helm spoke up about it, and was heeded. */
+	void NoteHeeded(int32 Id);
+	/** A junior was given her to take out of a dock, and did (cleanly, or with a wobble). */
+	void NoteTookHerOut(int32 Id, bool bClean);
 	int32 LatestDecision() const;
 	const FCrewMember* DebriefOfficer() const;
 	/** With the repair that they ask for in hand already (a team is on it, or it is mended), it is no request that is left open. */

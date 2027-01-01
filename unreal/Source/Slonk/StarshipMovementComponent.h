@@ -97,6 +97,11 @@ public:
 	 *  a touch of either is kilometres a second in the open. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Thrusters")
 	double HarbourMaxSpeed = 2.5e4;
+	/** More than that, for as long as she is under an order for it (UDockPilotComponent): 0 for none. */
+	double HarbourLeave = 0.0;
+	double HarbourLimit() const { return FMath::Max(HarbourMaxSpeed, HarbourLeave); }
+	/** Fast in a berth: nothing that is done at the helm moves her till she is cast off. And somebody is trying to. */
+	bool bMoored = false, bPulled = false;
 	/** The station whose harbour she is in (AStarshipPawn::TickHarbour); none in the open. */
 	TWeakObjectPtr<class ASpaceStation> Harbour;
 

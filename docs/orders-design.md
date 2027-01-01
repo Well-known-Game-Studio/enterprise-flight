@@ -132,6 +132,24 @@ She comes no nearer to anybody than two and a half times their size and her own 
 station between them she waits, and the helm says what is in the way, though not more than once in twenty seconds. While a place is kept the clock is held to what the
 helm can fly at that distance (`PlaceClock`).
 
+### In and out of a dock
+
+`UDockPilotComponent` (`DockPilot.h`) is the helm in a Spacedock: it flies the ship through the same movement as a hand does, in
+the station's own frame, by the measures of the doors and the cradles in `Spacedock.h`. A run is *In*, *Out* or *Out on impulse*.
+
+- **In**: to a place before the entrance, in by the middle of the lane, across the apron, into the cradle, and the moorings are made
+  fast. She keeps out of the lane while the bay's own ship is in it or comes about before it.
+- **Out**: the same the other way. She waits on the apron, nose to the doors, until they are open.
+- **Out on impulse**: as the doors open she goes for them from the apron. How near she passes to the door is settled as
+  she begins, by one check of the helm officer's skill: nearly the middle, close, or a scrape, which costs some hull.
+
+The officer may ask before an order to use impulse in there. The question stands beside the ship as a list of two, and is answered
+by a click, by "you heard the order" or "do it", by "thrusters, then", or by giving the order again. Left alone for twenty
+seconds it is dropped, and she stays where she is. "Do it" means something only while a question stands.
+
+Moored, she does not move, and the throttle, warp, a course and the autopilot say why. A course given there is kept, and taken up
+when she is clear of the doors.
+
 Still to come: manoeuvres in a fight ("evasive", "put that moon between us").
 
 ## 5. Trying it

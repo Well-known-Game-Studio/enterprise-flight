@@ -323,7 +323,7 @@ void UCrewRosterSubsystem::Validate()
 		for (float* Points : { &View.TrustChange, &View.StressChange, &View.EasyTrust, &View.EasyStress }) { if (!FMath::IsFinite(*Points)) { *Points = 0.f; } }
 		View.EasyTrust = FMath::Max(View.EasyTrust, 0.f); View.EasyStress = FMath::Max(View.EasyStress, 0.f);
 		// A time that has not come yet would hold back credit, or a conversation, till it does.
-		for (double* At : { &Bond.LastCredit, &Bond.LastBlame, &Bond.LastListen, &View.LastCredit, &View.LastBypass, &View.LastEasy }) { if (!FMath::IsFinite(*At) || *At > GetCaptainHours()) { *At = -1.0; } }
+		for (double* At : { &Bond.LastCredit, &Bond.LastBlame, &Bond.LastListen, &View.LastCredit, &View.LastBypass, &View.LastEasy, &View.LastDoors, &View.LastDoorsCredit }) { if (!FMath::IsFinite(*At) || *At > GetCaptainHours()) { *At = -1.0; } }
 		if (M.Pronoun.IsEmpty()) { M.Pronoun = TEXT("they"); }
 		// Ship names are "USS X" everywhere now (the fleet keys its records by them); older saves wrote "U.S.S. X".
 		for (FCrewTie& T : M.Ties) { if (T.Kind == ECrewTiePlace::Ship && T.Place.StartsWith(TEXT("U.S.S. "))) { T.Place = TEXT("USS ") + T.Place.Mid(7); } }

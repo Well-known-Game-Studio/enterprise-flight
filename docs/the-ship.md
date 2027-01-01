@@ -109,7 +109,7 @@ The shields are four facings, fore, aft, port and starboard, each with its own s
 
 A starbase orbits each planet, the deep-space stations (K-7, Regula, Epsilon IX, Vanguard) sit out on their own beyond seven AU, beside the nebulae where there are any, and every one of them has traffic: Constitution, Miranda and Excelsior class ships patrol between stations and warp when they leave. Hulls carry running lights, floodlights and rows of lit windows that show through on the dark side; stations have hub and ring windows, a strobe chase and beacons.
 
-A Spacedock can be flown into. Come slowly at one of its three entrances and the doors open, the guide lights run ahead to a free berth, and the ships already moored lie alongside. Near the station the drive is held to 250 m/s, and the clock to x1 while she moves, so she can be brought in by hand: the helm names the bay and which way to go, the arrow keys move her sideways and back, and any service ship in the channel turns back to let her by.
+A Spacedock can be flown into. Come slowly at one of its three entrances and the doors open, the guide lights run ahead to a free berth, and the ships already moored lie alongside. Near the station the drive is held to 250 m/s, and the clock to x1 while she moves, so she can be brought in by hand: the flight display names the bay and which way to go, the arrow keys move her sideways and back, and any service ship in the channel turns back to let her by. Or [tell the helm](flying.md#out-of-spacedock) to take her in or out. While she is moored the camera looks for the side of her from which most of her can be seen, and stays within the walls.
 
 ![The Enterprise inside a Spacedock, beside a berth and the lit galleries of its core](media/still_spacedock.jpg)
 

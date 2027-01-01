@@ -4,6 +4,7 @@
 #include "StarshipPawn.h"
 #include "CloakContact.h"
 #include "ContactWatch.h"
+#include "DockPilot.h"
 #include "GameClock.h"
 #include "PlanetBody.h"
 #include "PlanetTerrainComponent.h"
@@ -128,6 +129,7 @@ void AStarshipPawn::ForgetPlace()
 
 void AStarshipPawn::TakeThrottle()
 {
+	if (DockPilot) { DockPilot->Belay(); }
 	if (HelmPlace.Kind == EHelmPlace::Behind) { ForgetPlace(); } else if (HelmPlace.Kind == EHelmPlace::With || HelmPlace.bRuns) { BelayComeAbout(); }
 }
 
@@ -412,6 +414,7 @@ void AStarshipPawn::TickHeight(float DeltaTime)
 void AStarshipPawn::HandOnHelm(const FVector& Stick, float Lift, bool bThrusters)
 {
 	HelmHand = Stick;
+	if (DockPilot && DockPilot->HasHelm() && (bThrusters || FMath::Abs(Lift) > 0.3f || Stick.GetAbsMax() > 0.3)) { DockPilot->HandTakes(); }
 	// (Half way down, a hand on the lifters is the captain's own height. There, it moves the height that she keeps.)
 	if (FMath::Abs(Lift) > 0.15f) { if (bKeepsHeight && !bHeightThere) { LeaveHeight(); } bHelmLifts = false; bPlaceMoved = HelmPlace.Kind != EHelmPlace::None; }
 	if (bThrusters && HelmPlace.Kind != EHelmPlace::None) { bHelmThrusts = false; bPlaceMoved = true; }

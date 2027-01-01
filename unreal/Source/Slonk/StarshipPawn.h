@@ -122,7 +122,7 @@ public:
 	/** So fast a warp leg is to go from here on, however long it takes: the rest of it is planned anew. */
 	void SetAutopilotCruise(float Factor) { AutopilotCruiseFactor = Factor; AutopilotScale0 = 0.f; }
 	/** A frame of the clock's holds and of the autopilot, for tests that fly her themselves. */
-	void HelmForTest(float DeltaTime) { TickClock(DeltaTime); TickAutopilot(DeltaTime); TickComeAbout(DeltaTime); TickHeight(DeltaTime); }
+	void HelmForTest(float DeltaTime);
 	void CamerasForTest(float DeltaTime) { UpdateCameras(DeltaTime); }
 	/** The player's HUD: through our controller, or the player's while they are on foot or in the shuttle from here. */
 	class AStarshipHUD* PlayerHUD() const;
@@ -335,6 +335,10 @@ public:
 	/** The ships of the fleet that are with us. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UFleetCompanyComponent> Company;
+
+	/** The helm in a station's harbour: into a berth and out of it by order (DockPilot.h). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<class UDockPilotComponent> DockPilot;
 
 	/** Whoever lies in wait for her, or calls for her; and the probe that is sent to look (SnareComponent.h). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
@@ -784,7 +788,9 @@ public:
 	/** True while a debug "steer" command is driving the ship (the controller leaves steering alone). */
 	UFUNCTION(BlueprintPure, Category = "Starship")
 	/** The controller leaves the steering alone while a debug steer, an order to come about, a height that is kept or the autopilot owns it. */
-	bool IsDebugSteering() const { return DebugSteerTime > 0.f || ComeAboutTime > 0.f || AutopilotState != 0 || bKeepsHeight; }
+	bool IsDebugSteering() const { return DebugSteerTime > 0.f || ComeAboutTime > 0.f || AutopilotState != 0 || bKeepsHeight || DockHasHelm(); }
+	/** She is being taken into a berth or out of one: the stick, the lifters and the thrusters are the helm's. */
+	bool DockHasHelm() const;
 
 	/** All stop, and the helm brings her head round to lie along Dir; the stick is given back when it does, or as soon as it
 	 *  is touched. */
@@ -875,13 +881,15 @@ public:
 	FVector2D LastTurn = FVector2D::ZeroVector;
 
 	UFUNCTION(BlueprintPure, Category = "Starship")
-	bool IsDebugVertical() const { return DebugVerticalTime > 0.f || bHelmLifts; }
+	bool IsDebugVertical() const { return DebugVerticalTime > 0.f || bHelmLifts || DockHasHelm(); }
 
 	UFUNCTION(BlueprintPure, Category = "Starship")
-	bool IsDebugThrusting() const { return DebugThrustTime > 0.f || bHelmThrusts; }
+	bool IsDebugThrusting() const { return DebugThrustTime > 0.f || bHelmThrusts || DockHasHelm(); }
 
 	UFUNCTION()
 	void HandleCollision(const FHitResult& Hit);
+	/** Her side along something: so many points of the plating, and engineering says so. */
+	void Graze(float Points);
 
 protected:
 	double LastScrape = -10.0;
@@ -1019,6 +1027,10 @@ private:
 	FVector2D FreeLookAngles = FVector2D::ZeroVector; // (Yaw, Pitch)
 	/** Frames left with the chase arm's rotation lag let go (SnapCameraThisFrame). */
 	int32 CameraSnapFrames = 0;
+	/** The lens within a station: swung so far round her to where there is room for it, and its arm so much shorter than it would be. */
+	void TickDockCamera(float DeltaTime);
+	double DockArmFree(const FVector& Way, double Full) const;
+	float DockYaw = 0.f, DockYawTo = 0.f, DockArm = 1.f, DockLook = 0.f;
 	float ShakeAmplitude = 0.f;
 	float ShakeTime = 0.f;
 	/** What the captain leans to; and how far they are from looking straight ahead (degrees up and to starboard), and how much of it all they see. */
@@ -1059,7 +1071,9 @@ private:
 	bool TickPlace(float DeltaTime);
 	void ForgetPlace();
 	float PlaceClock() const;
+public:
 	void HelmSays(const FString& Text) const;
+private:
 	/** The height that she keeps over the ground, or is on her way to. */
 	bool bKeepsHeight = false, bHeightThere = false, bHeightCanyon = false;
 	/** The lowest that she has been on her way down, and for how long she has come no lower: on a slope her hull is down before her middle is. */

@@ -1,4 +1,5 @@
 #include "StarshipPlayerController.h"
+#include "DockPilot.h"
 
 #include "BridgeInteriorComponent.h"
 #include "CaptainsVoice.h"
@@ -717,6 +718,8 @@ void AStarshipPlayerController::PickAt(const FVector2D& At)
 	if (Ship->Leans() != EBridgeLean::Back) { Ship->LeanTo(EBridgeLean::Back); return; }
 	// (On the bridge only what is seen through the main viewer is a way to go: the ceiling is none.)
 	if (!H->IsOutside(At)) { return; }
+	// (In a dock there is nowhere to turn to by a click: what can be ordered there is asked about.)
+	if (L && Ship->DockPilot && Ship->DockPilot->GetDock() && Ship->Movement->Harbour == Ship->DockPilot->GetDock() && (Ship->DockPilot->IsMoored() || Ship->DockPilot->IsBusy())) { OpenListOf(Ship->DockPilot->GetDock(), &At); return; }
 	SlonkOrders::FOrder Turn(TEXT("helm.dir")); Turn.Dir = H->WayAt(At);
 	if (!SlonkOrders::Why(*Ship, Turn).IsEmpty()) { return; }   // (on the ground the view is there to be looked at)
 	// Free, she turns there. Holding an orbit, or on a leg, she is asked about first: a click is too little to end either by.
@@ -750,6 +753,14 @@ void AStarshipPlayerController::OpenListOf(AActor* Thing, const FVector2D* At)
 	if (Can.Num() == 0) { L->Shut(); return; }
 	const FVector2D Window = H->WindowUnits(), Corner(Window.X - UFlightDisplay::MapEdge - UFlightDisplay::MapIn(true) - UFlightDisplay::MapW, Window.Y - UFlightDisplay::MapEdge - UFlightDisplay::MapH - UFlightDisplay::MapHead);
 	L->Open(Thing, Name, Can, At ? *At / FMath::Max(H->UnitScale(), 0.01) : Corner, !At);
+}
+
+void AStarshipPlayerController::OfferOrders(const FString& Title, const TArray<SlonkOrders::FOrder>& Orders)
+{
+	const AStarshipHUD* H = Cast<AStarshipHUD>(GetHUD()); UOrderList* L = UIRoot ? UIRoot->GetOrders() : nullptr; if (!H || !L) { return; }
+	const FVector2D Window = H->WindowUnits();
+	// (Beside her, and not over her.)
+	L->Open(nullptr, Title, Orders, FVector2D(Window.X * 0.6, Window.Y * 0.42)); L->bQuestion = true;
 }
 
 void AStarshipPlayerController::OnSteerStick(const FInputActionValue& Value)

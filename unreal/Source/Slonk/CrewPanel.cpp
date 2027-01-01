@@ -296,7 +296,7 @@ void UCrewPanel::FillReading()
 		PutPara(View.Reason,Lcars::Ink);
 		PutPoint(FString::Printf(TEXT("At the time   /   Trust %+.1f   /   Stress %+.1f"),
 			100.f*View.TrustChange,100.f*View.StressChange),Lcars::Peach);
-		if (View.bCreditHeld) { PutPara(TEXT("Trust for a burst like this was already counted in the last 15 minutes."), Lcars::Dim); }
+		if (View.bCreditHeld) { PutPara(View.bEngineering ? TEXT("Trust for a burst like this was already counted in the last 15 minutes.") : TEXT("Trust for a run like this was already counted in the last day."), Lcars::Dim); }
 		if (!View.FollowUp.IsEmpty()) { PutPoint(View.FollowUp, Lcars::Green); }
 		if (!View.Exchange.IsEmpty())
 		{

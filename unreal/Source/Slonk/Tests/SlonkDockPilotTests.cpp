@@ -1,0 +1,327 @@
+// Slonk - tests of the helm in a station's harbour: in to a berth and out of it at every entrance, flown against the station's own walls;
+// the moorings; impulse through the doors, by how well it goes; and what the officers and the crew make of that.
+#include "Misc/AutomationTest.h"
+#if WITH_DEV_AUTOMATION_TESTS
+#include "SlonkHelmStage.h"
+#include "../CrewRoster.h"
+#include "../DockPilot.h"
+#include "../Orders.h"
+#include "../Spacedock.h"
+#include "../WarpDriveComponent.h"
+#include "Engine/GameInstance.h"
+#include "Components/DynamicMeshComponent.h"
+#include "GameFramework/SpringArmComponent.h"
+#include "Camera/CameraComponent.h"
+
+namespace SlonkDockStage
+{
+	using namespace SlonkTest;
+	using ERun = UDockPilotComponent::ERun;
+
+	/** A Spacedock that lies as it likes, and the Enterprise somewhere about it. */
+	struct FDockStage : FHelmStage
+	{
+		ASpaceStation* Station = nullptr;
+		UDockPilotComponent* Pilot = nullptr;
+		/** What her side has come nearest to the jambs of the doors by, in metres; the fastest that she was between them, m/s; how often she struck something. */
+		double Room = 1.0e9, DoorSpeed = 0.0, MostTurn = 0.0; int32 Struck = 0;
+		FDockStage(const TCHAR* Name, double SizeCm = 450000.0, const FRotator& Lies = FRotator(0.0, 25.0, 0.0), int32 Seed = 42, float Asked = 1.f) : FHelmStage(Name, Asked)
+		{
+			Station = World->SpawnActor<ASpaceStation>(FVector(3.0e6, -2.0e6, 1.0e6), Lies); Station->Seed = Seed; Station->SizeCm = (float)SizeCm; Station->Style = EStationStyle::Spacedock; Station->Rebuild();
+			// (Her plating is made solid in the background, which in a world like this is never: without this there is nothing to run into.)
+			TInlineComponentArray<UDynamicMeshComponent*> All(Station); for (UDynamicMeshComponent* C : All) { if (C->IsQueryCollisionEnabled() && C->bUseAsyncCooking) { C->bUseAsyncCooking = false; C->UpdateCollision(false); } }
+			Pilot = Us->DockPilot; Put(0, FVector(3.0, 0.0, SlonkDock::Mid));
+		}
+		FVector At(int32 Port, const FVector& Q) const { return Station->GetActorTransform().TransformPosition(SlonkDock::LocalPoint(Port, Station->SizeCm, Q)); }
+		FVector Q(int32 Port) const { return SlonkDock::Bearing(Port).UnrotateVector(Station->GetActorTransform().InverseTransformPosition(Us->GetActorLocation()) / Station->SizeCm); }
+		void Put(int32 Port, const FVector& Where, bool bIn = true)
+		{
+			const FVector Out = Station->GetActorQuat().RotateVector(SlonkDock::Bearing(Port).Vector());
+			Us->SetActorLocationAndRotation(At(Port, Where), FRotationMatrix::MakeFromXZ(bIn ? -Out : Out, Station->GetActorUpVector()).ToQuat()); Us->Movement->Velocity = FVector::ZeroVector;
+		}
+		/** The lens, when it is looked after: how often the station stood between it and her, how near it came, and how often it was nearer than half its arm. */
+		bool bLens = false; int32 Lens = 0, Cut = 0, Short = 0; double Nearest = 1.0e9;
+		void Look(float Dt)
+		{
+			Us->CamerasForTest(Dt); Us->ChaseArm->TickComponent(Dt, LEVELTICK_All, nullptr); if (!Us->Movement->Harbour.IsValid()) { return; }
+			const FVector Eye = Us->ChaseCamera->GetComponentLocation(), Her = Us->GetActorLocation(); FHitResult H; FCollisionQueryParams P(NAME_None, false, Us); ++Lens;
+			Cut += World->LineTraceSingleByChannel(H, Her, Eye, ECC_Pawn, P) && H.GetActor() == Station ? 1 : 0; const double Far = FVector::Dist(Eye, Her) * 0.01; Nearest = FMath::Min(Nearest, Far); Short += Far < Us->ShipLengthMeters ? 1 : 0;
+		}
+		void Step(float Dt = 1.f / 24.f)
+		{
+			Station->Tick(Dt); const FRotator Nose = Us->GetActorRotation(); Us->Movement->ImpactSpeed = 0.0; Frame(Dt); if (Us->Movement->ImpactSpeed > 0.0) { ++Struck; }
+			if (bLens) { Look(Dt); }
+			MostTurn = FMath::Max(MostTurn, FMath::RadiansToDegrees(Us->GetActorQuat().AngularDistance(Nose.Quaternion())) / Dt);
+			for (int32 i = 0; i < SlonkDock::Ports; ++i)
+			{
+				const FVector P = Q(i); if (P.X < SlonkDock::MouthX || P.X > 0.43 || FMath::Abs(P.Y) > 0.1) { continue; }
+				const FVector Across = Station->GetActorQuat().RotateVector(SlonkDock::Bearing(i).RotateVector(FVector::YAxisVector)); const double Yawed = FMath::Abs(FVector::DotProduct(Us->GetActorForwardVector(), Across));
+				Room = FMath::Min(Room, (SlonkDock::MouthHalf - FMath::Abs(P.Y)) * Station->SizeCm * 0.01 - Us->ShipLengthMeters * 0.5 * Yawed - Us->ShipWidthMeters * 0.5 * FMath::Sqrt(1.0 - Yawed * Yawed));
+				DoorSpeed = FMath::Max(DoorSpeed, Us->Movement->GetSpeed() * 0.01);
+			}
+		}
+		/** So long as the helm is about it: the seconds that it took, or -1 when it took more than that. */
+		float Go(float Most = 500.f) { float T = 0.f; while (Pilot->IsBusy() && T < Most) { Step(); T += 1.f / 24.f; } return Pilot->IsBusy() ? -1.f : T; }
+		void Wait(float T) { for (float t = 0.f; t < T; t += 1.f / 24.f) { Step(); } }
+		FString Where() const { int32 B = 0; for (int32 i = 1; i < SlonkDock::Ports; ++i) { if (Q(i).X > Q(B).X) { B = i; } } const FVector P = Q(B); return FString::Printf(TEXT("bay %d, %.4f %.4f %.4f"), B + 1, P.X, P.Y, P.Z - SlonkDock::Mid); }
+		FString Last() const { const TArray<FBridgeLogEntry>& L = Us->Systems->GetLog(); return L.Num() ? L.Last().Speaker + TEXT(": ") + L.Last().Text : FString(); }
+		bool Heard(const TCHAR* Text) const { return Us->Systems->GetLog().ContainsByPredicate([&](const FBridgeLogEntry& L) { return L.Text.Contains(Text); }); }
+	};
+
+	/** ...and a crew for her. */
+	struct FCrewed
+	{
+		UGameInstance* Outer = nullptr; UCrewRosterSubsystem* R = nullptr;
+		FCrewed(AStarshipPawn* Us, int32 Seed = 7)
+		{
+			Outer = NewObject<UGameInstance>(GetTransientPackage()); Outer->AddToRoot(); R = NewObject<UCrewRosterSubsystem>(Outer); R->AddToRoot(); R->InitForTest(Seed); if (Us) { Us->Systems->UseRosterForTest(R); }
+		}
+		~FCrewed() { R->RemoveFromRoot(); Outer->RemoveFromRoot(); }
+		/** An officer of one kind: everything in the middle but what is said. */
+		static void Make(FCrewMember& M, float Discipline, float Courage, float Trust, float Stress, float Skill)
+		{
+			M.Condition = ECrewCondition::Fit; M.Activity = ECrewActivity::OnWatch; M.Facets.Init(50.f, (int32)ECrewFacet::Count); M.Facets[(int32)ECrewFacet::Discipline] = Discipline; M.Facets[(int32)ECrewFacet::Courage] = Courage; M.Traits.Reset(); M.Memories.Reset();
+			M.Trust = Trust; M.Stress = Stress; M.Skills[(int32)ECrewSkill::Helm] = Skill;
+		}
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkDockPilotRoundTest, "Slonk.Vessel.DockPilot.InAndOut", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FSlonkDockPilotRoundTest::RunTest(const FString&)
+{
+	using namespace SlonkDockStage;
+	struct FLies { double Size; FRotator As; int32 Seed; };
+	for (const FLies& L : { FLies{ 450000.0, FRotator(0.0, 25.0, 0.0), 42 }, FLies{ 650000.0, FRotator(14.0, -110.0, 9.0), 7 } })
+	{
+		FDockStage K(TEXT("SlonkDockPilotRound"), L.Size, L.As, L.Seed);
+		// There are walls: put to one and sent at it, she strikes it.
+		for (const FVector& From : { FVector(SlonkDock::BerthX, SlonkDock::BerthY, SlonkDock::Mid), FVector(SlonkDock::TransferX, 0.0, SlonkDock::Mid), FVector(0.9, 0.2, SlonkDock::Mid) })
+		{
+			K.Struck = 0; K.Put(0, From); if (From.Y == 0.0) { K.Us->AddActorWorldRotation(FRotator(0.0, 90.0, 0.0)); } K.Us->Movement->SetThrottle(0.2); K.Wait(15.f); TestTrue(FString::Printf(TEXT("There is a wall ahead of %.2f, %.2f (she came to %s)"), From.X, From.Y, *K.Where()), K.Struck > 0); K.Us->Movement->SetThrottle(0.0);
+		}
+		for (int32 Port = 0; Port < SlonkDock::Ports; ++Port)
+		{
+			const FString Of = FString::Printf(TEXT("%.0f m, bay %d: "), L.Size * 0.01, Port + 1);
+			K.Us->HullIntegrity = 100.f; K.Struck = 0; K.Room = 1.0e9; K.MostTurn = 0.0; K.Put(Port, FVector(2.4, 0.4, SlonkDock::Mid + 0.3), Port != 1); K.Wait(20.f * Port + 1.f);
+			FString Reply; TestEqual(Of + TEXT("nothing against it"), K.Pilot->WhyNotIn(K.Station), FString()); TestTrue(Of + TEXT("in, aye"), K.Pilot->TakeIn(*K.Station, Reply));
+			const float In = K.Go(); const FString There = K.Where();
+			TestTrue(Of + TEXT("moored"), In > 0.f && K.Pilot->IsMoored()); TestTrue(Of + TEXT("in a berth"), (K.Q(Port) - SlonkDock::Berth(K.Pilot->GetSide())).Size() < 0.006); TestEqual(Of + TEXT("struck nothing on the way in"), K.Struck, 0);
+			K.Wait(20.f); TestEqual(Of + TEXT("the doors are shut behind her"), K.Station->DoorsOf(Port), 0.0); TestEqual(Of + TEXT("and she lies still"), K.Where(), There);
+			K.Station->SpinDegPerSec = 0.4f; TestTrue(Of + TEXT("out, aye"), K.Pilot->TakeOut(Reply)); const float Out = K.Go();
+			TestTrue(Of + TEXT("clear of it"), Out > 0.f && K.Q(Port).X > 1.25); TestEqual(Of + TEXT("struck nothing on the way out"), K.Struck, 0);
+			AddInfo(FString::Printf(TEXT("%sin %.0f s (%s), out %.0f s, nearest the doors %.0f m, turning at most %.0f deg/s"), *Of, In, *There, Out, K.Room, K.MostTurn));
+			TestTrue(Of + TEXT("in the middle of the doors"), K.Room > 70.0); TestTrue(Of + TEXT("without being thrown about"), K.MostTurn < 24.0); TestTrue(Of + TEXT("in a time that one can watch"), Out < 130.f && In < 300.f);
+			K.Wait(10.f); TestTrue(Of + TEXT("and at rest there"), K.Us->Movement->GetSpeed() < 100.0);
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkDockPilotGaugeTest, "Slonk.Vessel.DockPilot.Gauge", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FSlonkDockPilotGaugeTest::RunTest(const FString&)
+{
+	using namespace SlonkDockStage;
+	for (const double Size : { 450000.0, 650000.0 })
+	{
+		// What the helm takes for granted of the place is what there is.
+		FDockStage K(TEXT("SlonkDockPilotGauge"), Size); K.Put(1, FVector(0.8, 0.0, SlonkDock::Mid)); K.Wait(15.f); K.Us->SetActorLocation(FVector(9.0e8, 0.0, 0.0)); TestEqual(TEXT("The doors are open"), K.Station->DoorsOf(1), 1.0);
+		auto Free = [&](const FVector& From, const FVector& Dir, double Most) { double Least = Most; for (double Z = -0.012; Z < 0.0121; Z += 0.003) { FHitResult H; if (K.World->LineTraceSingleByChannel(H, K.At(1, From + FVector(0.0, 0.0, Z)), K.At(1, From + FVector(0.0, 0.0, Z) + Dir * Most), ECC_Pawn)) { Least = FMath::Min(Least, H.Distance / Size); } } return Least; };
+		double Narrow = 1.0; for (double X = SlonkDock::MouthX + 0.001; X < 0.6; X += 0.002) { for (const double Way : { -1.0, 1.0 }) { Narrow = FMath::Min(Narrow, Free(FVector(X, 0.0, SlonkDock::Mid), FVector(0.0, Way, 0.0), 0.2)); } }
+		double In = 0.0, Out = 1.0; for (double Y = -0.084; Y < 0.0841; Y += 0.004) { In = FMath::Max(In, SlonkDock::ApronX - Free(FVector(SlonkDock::ApronX, Y, SlonkDock::Mid), FVector(-1.0, 0.0, 0.0), 0.2)); Out = FMath::Min(Out, SlonkDock::ApronX + Free(FVector(SlonkDock::ApronX, Y, SlonkDock::Mid), FVector(1.0, 0.0, 0.0), 0.2)); }
+		AddInfo(FString::Printf(TEXT("%.0f m: the mouth is %.4f to a side, the apron free from %.4f to %.4f"), Size * 0.01, Narrow, In, Out));
+		TestEqual(TEXT("The mouth is as narrow as that"), Narrow, SlonkDock::MouthHalf, 0.0004); TestEqual(TEXT("The cradles end there"), In, SlonkDock::CradleEnd, 0.001); TestEqual(TEXT("and the wall begins there"), Out, SlonkDock::MouthX, 0.001); TestEqual(TEXT("She crosses in the middle of it"), SlonkDock::ApronX, (In + Out) * 0.5, 0.002);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkDockPilotRoundItTest, "Slonk.Vessel.DockPilot.FromAnywhere", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FSlonkDockPilotRoundItTest::RunTest(const FString&)
+{
+	using namespace SlonkDockStage;
+	// From wherever she lies about it, over it and under it and close in between two entrances, round to one and in: and never through it.
+	FDockStage K(TEXT("SlonkDockPilotAbout"), 450000.0, FRotator(-11.0, 70.0, 6.0)); FRandomStream Rng(11);
+	for (int32 n = 0; n < 12; ++n)
+	{
+		const double Az = Rng.FRandRange(0.f, 360.f), R = n < 4 ? 0.85 : Rng.FRandRange(1.f, 6.f), Z = n < 4 ? SlonkDock::Mid : n == 4 ? 1.6 : n == 5 ? -1.6 : Rng.FRandRange(-1.5f, 2.f); const FVector Flat = FRotator(0.0, n < 4 ? 60.0 + 30.0 * n : Az, 0.0).RotateVector(FVector(n == 4 || n == 5 ? 0.05 : R, 0.0, 0.0));
+		K.Us->HullIntegrity = 100.f; K.Struck = 0; K.Us->Movement->Velocity = FVector::ZeroVector; K.Us->SetActorLocationAndRotation(K.Station->GetActorTransform().TransformPosition(FVector(Flat.X, Flat.Y, Z) * K.Station->SizeCm), FRotator(Rng.FRandRange(-60.f, 60.f), Rng.FRandRange(0.f, 360.f), 0.0));
+		K.Wait(1.f); FString Reply;
+		// (Half of them with way on her, whichever way: toward it as well.)
+		const double Fast = n < 6 || n % 2 == 0 ? 0.0 : FMath::Min(3.0e5, 0.5 * (R - 0.8) * K.Station->SizeCm); if (Fast > 0.0) { const FVector To = (K.Station->GetActorLocation() - K.Us->GetActorLocation()).GetSafeNormal(); K.Us->Movement->Velocity = (n == 9 ? To : (To + Rng.VRand()).GetSafeNormal()) * Fast; }
+		const FString From = FString::Printf(TEXT("From %.2f %.2f %.2f at %.1f km/s: "), Flat.X, Flat.Y, Z, Fast * 1.0e-5); K.Pilot->TakeIn(*K.Station, Reply); const float T = K.Go(700.f);
+		TestTrue(From + TEXT("moored"), T > 0.f && K.Pilot->IsMoored()); TestEqual(From + TEXT("struck nothing"), K.Struck, 0); AddInfo(FString::Printf(TEXT("%s%.0f s, %s"), *From, T, *K.Where()));
+		if (!K.Pilot->IsMoored()) { K.Pilot->Belay(); }
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkDockPilotLensTest, "Slonk.Vessel.DockPilot.Lens", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FSlonkDockPilotLensTest::RunTest(const FString&)
+{
+	using namespace SlonkDockStage;
+	// From the chase camera she is seen all the way: no wall of the station comes between it and her, in neither size of station, at no berth.
+	for (const double Size : { 450000.0, 650000.0 })
+	{
+		FDockStage K(TEXT("SlonkDockPilotLens"), Size); K.bLens = true; FString Reply;
+		for (int32 n = 0; n < 4; ++n)
+		{
+			K.Lens = K.Cut = K.Short = 0; K.Nearest = 1.0e9; K.Put(n % 3, FVector(1.0, 0.0, SlonkDock::Mid)); K.Wait(1.f); if (n == 2) { K.Wait(40.f); } K.Pilot->TakeIn(*K.Station, Reply); K.Go(300.f); K.Wait(8.f); TestTrue(TEXT("Moored"), K.Pilot->IsMoored()); K.Pilot->TakeOut(Reply); K.Go(300.f);
+			AddInfo(FString::Printf(TEXT("LENS %.0f m, %s side %d: of %d frames %d cut off, %d nearer than her length; nearest %.0f m"), Size * 0.01, *K.Where(), K.Pilot->GetSide(), K.Lens, K.Cut, K.Short, K.Nearest));
+			TestTrue(TEXT("Hardly ever is anything between"), K.Cut <= K.Lens / 100); TestTrue(TEXT("nor is it pressed close to her"), K.Short <= K.Lens / 20);
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkDockPilotTrafficTest, "Slonk.Vessel.DockPilot.Traffic", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FSlonkDockPilotTrafficTest::RunTest(const FString&)
+{
+	using namespace SlonkDockStage;
+	// The bay's own vessel goes out, comes about and goes in again, a hundred seconds to the round: at whatever point of it we come or go, we and she never touch.
+	for (const double Share : { 0.0, 1.0 })
+	{
+		FDockStage K(TEXT("SlonkDockPilotTraffic")); FString Reply; double MostIn = 0.0, MostOut = 0.0;
+		for (int32 n = 0; n < 18; ++n)
+		{
+			const FString Of = FString::Printf(TEXT("%s, %d: "), Share > 0.0 ? TEXT("on impulse") : TEXT("on thrusters"), n); K.Struck = 0; K.Us->HullIntegrity = 100.f; K.Us->Movement->SetThrottle(0.0);
+			K.Put(n % 3, FVector(1.32, n % 2 ? 0.3 : -0.3, SlonkDock::Mid)); K.Wait(1.f + 6.f * n); K.Pilot->TakeIn(*K.Station, Reply); const float In = K.Go(300.f); TestTrue(Of + TEXT("in"), In > 0.f && K.Pilot->IsMoored()); TestEqual(Of + TEXT("nothing struck on the way in"), K.Struck, 0);
+			K.Wait(6.f * n); TestEqual(Of + TEXT("nor in the berth"), K.Struck, 0); K.Pilot->MarginForTest = 40.f; if (Share > 0.0) { K.Pilot->AskImpulse(Share, Reply); } else { K.Pilot->TakeOut(Reply); }
+			const float Out = K.Go(300.f); TestTrue(Of + TEXT("out"), Out > 0.f); TestEqual(Of + TEXT("nothing struck on the way out"), K.Struck, 0); MostIn = FMath::Max(MostIn, (double)In); MostOut = FMath::Max(MostOut, (double)Out);
+		}
+		AddInfo(FString::Printf(TEXT("TRAFFIC %.1f: in at most %.0f s, out at most %.0f s"), Share, MostIn, MostOut));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkDockPilotMooredTest, "Slonk.Vessel.DockPilot.Moorings", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FSlonkDockPilotMooredTest::RunTest(const FString&)
+{
+	using namespace SlonkDockStage; using SlonkOrders::FOrder;
+	FDockStage K(TEXT("SlonkDockPilotMoored")); AStarshipPawn& Us = *K.Us; UStarshipMovementComponent& M = *Us.Movement; FString Reply; K.Wait(1.f);
+	TestTrue(TEXT("Given a berth"), K.Pilot->BeginIn(*K.Station)); K.Wait(12.f); const int32 Bay = K.Pilot->GetPort(); const FVector At = K.Q(Bay);
+	TestTrue(TEXT("In it, moored"), K.Pilot->IsMoored() && (At - SlonkDock::Berth(K.Pilot->GetSide())).Size() < 0.001); TestTrue(TEXT("In harbour"), M.Harbour == K.Station);
+	K.Wait(10.f); TestEqual(TEXT("Behind shut doors"), K.Station->DoorsOf(Bay), 0.0);
+	// A day in the life of a berth: the bay's own vessel comes and goes at its side, and keeps to that.
+	K.Wait(150.f); TestTrue(TEXT("Nobody else has the berth"), K.Pilot->IsMoored() && K.Struck == 0 && K.Q(Bay).Equals(At, 1.0e-6));
+	// Nothing that is done at the helm moves her, and the helm says why.
+	M.SetThrottle(1.0); M.SetSteeringInput(1.f, 1.f, 1.f); M.SetThrusterInput(FVector(1.0, 1.0, 0.0)); M.SetVerticalInput(1.f); K.Wait(3.f); TestTrue(TEXT("She does not move"), K.Q(Bay).Equals(At, 1.0e-6)); TestTrue(TEXT("and the helm says that she is moored"), K.Heard(TEXT("still moored"))); TestEqual(TEXT("The throttle is shut"), M.Throttle, 0.0);
+	for (const TCHAR* Id : { TEXT("helm.about"), TEXT("helm.steady"), TEXT("helm.reverse"), TEXT("helm.faster"), TEXT("helm.warpon"), TEXT("orbit.hold") }) { TestFalse(*FString::Printf(TEXT("%s: not in a berth"), Id), SlonkOrders::Why(Us, FOrder(Id)).IsEmpty()); }
+	TestTrue(TEXT("No warp from in here by any way"), [&] { Us.WarpDrive->EngageWarp(); return !Us.WarpDrive->IsWarpEngaged(); }());
+	// Its list says how to leave, first.
+	const TArray<FOrder> List = SlonkOrders::About(Us, K.Station); TestTrue(TEXT("The dock's list"), List.Num() > 3 && List[0].Is(TEXT("dock.out")) && List.ContainsByPredicate([](const FOrder& O) { return O.Is(TEXT("helm.impulse")); }) && !List.ContainsByPredicate([](const FOrder& O) { return O.Is(TEXT("dock.in")) || O.Is(TEXT("course.go")) || O.Is(TEXT("dock.junior")); }));
+	// The moorings alone: then she is the captain's, and is not made fast again under their hands.
+	TestTrue(TEXT("Cast off"), SlonkOrders::Give(Us, FOrder(TEXT("dock.clear")))); K.Wait(10.f); TestFalse(TEXT("Free, and left so"), K.Pilot->IsMoored()); for (int32 i = 0; i < 24 * 12; ++i) { M.SetThrusterInput(FVector(-0.15, 0.0, 0.0)); K.Step(); } TestTrue(TEXT("By hand out of the cradle"), K.Q(Bay).X > At.X + 0.03);
+	// Brought back by hand and let lie, she is made fast.
+	K.Put(Bay, FVector(At.X, At.Y, At.Z)); K.Wait(6.f); TestTrue(TEXT("Made fast again"), K.Pilot->IsMoored() && K.Heard(TEXT("Alongside")));
+	// A hand on the stick takes her; what was begun is not gone on with.
+	K.Pilot->TakeOut(Reply); K.Wait(12.f); TestTrue(TEXT("Under way"), K.Pilot->HasHelm() && M.GetSpeed() > 500.0); Us.HandOnHelm(FVector(0.0, 0.9, 0.0), 0.f, false); K.Step(); TestFalse(TEXT("Given up to the captain's hand"), K.Pilot->IsBusy()); TestTrue(TEXT("and that is said"), K.Heard(TEXT("She's yours")));
+	K.Put(Bay, At); K.Pilot->TakeOut(Reply); K.Wait(5.f); M.SetThrottle(0.3); K.Step(); TestFalse(TEXT("And to the throttle"), K.Pilot->IsBusy()); TestEqual(TEXT("which stays where it was put"), M.Throttle, 0.3, 1.0e-6); M.SetThrottle(0.0);
+	K.Put(Bay, At); K.Pilot->TakeOut(Reply); K.Wait(2.f); TestTrue(TEXT("Belay that"), SlonkOrders::Give(Us, FOrder(TEXT("helm.belay"))) && !K.Pilot->IsBusy()); K.Pilot->TakeOut(Reply); K.Wait(2.f); SlonkOrders::Give(Us, FOrder(TEXT("helm.stop"))); K.Wait(4.f); TestTrue(TEXT("All stop"), !K.Pilot->IsBusy() && M.GetSpeed() < 50.0);
+	// Taken elsewhere by no hand of ours, she is not moored there.
+	K.Put(Bay, At); K.Wait(6.f); TestTrue(TEXT("Moored once more"), K.Pilot->IsMoored()); Us.SetActorLocation(FVector(9.0e8, 0.0, 0.0)); K.Wait(1.f); TestFalse(TEXT("and not out there"), K.Pilot->IsMoored()); K.Wait(1.f); TestFalse(TEXT("No way out of nowhere"), K.Pilot->WhyNotOut().IsEmpty());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkDockPilotCourseTest, "Slonk.Vessel.DockPilot.Course", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FSlonkDockPilotCourseTest::RunTest(const FString&)
+{
+	using namespace SlonkDockStage; using SlonkOrders::FOrder;
+	FDockStage K(TEXT("SlonkDockPilotCourse")); AStarshipPawn& Us = *K.Us; AProceduralStarship* Haul = K.Add(EStarshipClass::Freighter, TEXT("Long Haul"), FVector(900.0, 300.0, 0.0)); K.Wait(1.f); K.Pilot->BeginIn(*K.Station); K.Wait(2.f);
+	// A course from a berth: out first, and then for it.
+	TestTrue(TEXT("Nothing against a course"), SlonkOrders::Why(Us, FOrder(TEXT("course.go"), Haul)).IsEmpty()); TestTrue(TEXT("Take us there"), SlonkOrders::Give(Us, FOrder(TEXT("course.go"), Haul)));
+	TestTrue(TEXT("She is got out of the dock first"), Us.AutopilotState == 0 && K.Pilot->HasCourse() && K.Pilot->GetRun() == ERun::Out); TestTrue(TEXT("and that is said"), K.Last().Contains(TEXT("Out on thrusters")));
+	const float T = K.Go(); TestTrue(TEXT("Out, and on her way"), T > 0.f && Us.AutopilotState != 0 && K.Struck == 0); K.Wait(10.f); TestTrue(TEXT("Further from it by and by"), K.Station->GetDistanceTo(&Us) > 2.0 * K.Station->SizeCm);
+	// To dock from far off is a course first.
+	Us.SetAutopilot(0, 0.0, 0.f); Us.Movement->SetThrottle(0.0); Us.SetActorLocation(K.Station->GetActorLocation() + FVector(1.2e8, 3.0e7, 0.0)); K.Wait(1.f); TestTrue(TEXT("Dock"), SlonkOrders::Give(Us, FOrder(TEXT("dock.in"), K.Station)));
+	TestTrue(TEXT("By the autopilot, to begin with"), Us.AutopilotState != 0 && K.Pilot->IsBusy() && !K.Pilot->HasHelm()); const float In = K.Go(900.f); TestTrue(TEXT("and then in to a berth"), In > 0.f && K.Pilot->IsMoored() && K.Struck == 0); AddInfo(FString::Printf(TEXT("Out %.0f s; from 1200 km in %.0f s, %s"), T, In, *K.Where()));
+	// Called off on the way there, it is called off.
+	K.Put(0, FVector(3.0, 0.0, 0.5)); K.Wait(1.f); Us.SetActorLocation(K.Station->GetActorLocation() + FVector(1.2e8, 3.0e7, 0.0)); K.Wait(1.f); SlonkOrders::Give(Us, FOrder(TEXT("dock.in"), K.Station)); K.Wait(1.f); SlonkOrders::Give(Us, FOrder(TEXT("helm.stop"))); K.Wait(1.f); TestFalse(TEXT("All stop ends it"), K.Pilot->IsBusy());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkDockPilotImpulseTest, "Slonk.Vessel.DockPilot.Impulse", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FSlonkDockPilotImpulseTest::RunTest(const FString&)
+{
+	using namespace SlonkDockStage; using namespace SlonkDock;
+	// However it goes she gets out, at the speed that was asked for, with the room that it leaves her, and strikes nothing that stops her.
+	for (const double Size : { 450000.0, 650000.0 }) { for (const double Share : { 0.25, 1.0 }) { for (const float Margin : { 40.f, 0.f, -11.f, -40.f })
+	{
+		FDockStage K(TEXT("SlonkDockPilotImpulse"), Size, FRotator(8.0, 200.0, -5.0)); const FString Of = FString::Printf(TEXT("%.0f m, %.2f impulse, margin %.0f: "), Size * 0.01, Share, Margin); K.Wait(1.f); K.Pilot->BeginIn(*K.Station); K.Wait(1.f); K.Pilot->MarginForTest = Margin;
+		FString Reply; TestTrue(Of + TEXT("aye"), K.Pilot->AskImpulse(Share, Reply)); TestTrue(Of + TEXT("by the officer there is"), K.Pilot->IsDashing());
+		const int32 Bay = K.Pilot->GetPort(); float T = 0.f; double OutAt = -1.0; while (K.Pilot->IsBusy() && T < 300.f) { K.Step(1.f / 30.f); T += 1.f / 30.f; if (OutAt < 0.0 && K.Q(Bay).X > 1.26) { OutAt = T; } }
+		AddInfo(FString::Printf(TEXT("%s%.0f s, %.0f m from the door at %.0f m/s, hull %.1f, turning at most %.0f deg/s; %s"), *Of, OutAt, K.Room, K.DoorSpeed, K.Us->HullIntegrity, K.MostTurn, *K.Where()));
+		TestTrue(Of + TEXT("out"), OutAt > 0.0); TestTrue(Of + TEXT("far faster than on thrusters"), K.DoorSpeed > 400.0); TestTrue(Of + TEXT("not through the door"), K.Room > 0.5); TestTrue(Of + TEXT("on impulse out there"), K.Us->Movement->Throttle > Share * 0.95 && K.Us->Movement->GetSpeed() > 1.0e5);
+		const EDoorRun Is = RunOf(Margin); if (Is == EDoorRun::Clean) { TestTrue(Of + TEXT("down the middle"), K.Room > 70.0); } else if (Is == EDoorRun::Close) { TestEqual(Of + TEXT("as near as that"), K.Room, RoomOf(Margin), 8.0); } else { TestTrue(Of + TEXT("touching it"), K.Room < 9.0); }
+		TestEqual(Of + TEXT("the plating has it only when she touched"), K.Us->HullIntegrity < 99.9f, Is == EDoorRun::Scraped); TestTrue(Of + TEXT("and not for much"), K.Us->HullIntegrity > 94.f); TestEqual(Of + TEXT("and nothing stops her"), K.Struck, 0);
+	} } }
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkDockPilotOfficerTest, "Slonk.Vessel.DockPilot.Officers", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FSlonkDockPilotOfficerTest::RunTest(const FString&)
+{
+	using namespace SlonkDockStage; using namespace SlonkDock; using SlonkOrders::FOrder;
+	FDockStage K(TEXT("SlonkDockPilotOfficers")); AStarshipPawn& Us = *K.Us; FCrewed C(&Us); UCrewRosterSubsystem& R = *C.R; Us.Systems->TickComponent(0.05f, LEVELTICK_All, nullptr); K.Wait(1.f); K.Pilot->BeginIn(*K.Station); K.Wait(1.f);
+	const FOfficer* O = Us.Systems->OfficerAt(EStation::Helm); FCrewMember* M = O ? R.FindMutable(O->RosterId) : nullptr; if (!TestNotNull(TEXT("Somebody at the helm"), M)) { return false; }
+	const FOrder Impulse(TEXT("helm.impulse"), nullptr, 0.25); K.Pilot->MarginForTest = 30.f;
+	// One who would follow the captain anywhere does it; one who goes by the book asks; one who believes in neither does not.
+	FCrewed::Make(*M, 40.f, 80.f, 0.7f, 0.1f, 85.f); TestTrue(TEXT("Gladly"), TakesIt(*M, 0.25) == ETakes::Gladly); TestTrue(TEXT("Aye"), SlonkOrders::Give(Us, Impulse) && K.Pilot->IsDashing() && !K.Pilot->IsAsked()); AddInfo(K.Last()); SlonkOrders::Give(Us, FOrder(TEXT("helm.belay"))); TestFalse(TEXT("Belayed"), K.Pilot->IsBusy());
+	FCrewed::Make(*M, 80.f, 45.f, 0.2f, 0.2f, 60.f); TestTrue(TEXT("Asks"), TakesIt(*M, 0.25) == ETakes::Asks); TestTrue(TEXT("Asked about"), SlonkOrders::Give(Us, Impulse) && K.Pilot->IsAsked() && !K.Pilot->IsDashing()); AddInfo(K.Last()); TestTrue(TEXT("By the book"), K.Last().Contains(TEXT("regulations")));
+	// Heeded: on thrusters, and it is remembered.
+	const float Was = M->Trust; TestTrue(TEXT("Thrusters, then"), SlonkOrders::Give(Us, FOrder(TEXT("dock.relent"))) && K.Pilot->GetRun() == ERun::Out && !K.Pilot->IsDashing()); TestTrue(TEXT("and the officer thinks the better of the captain"), M->Trust > Was); SlonkOrders::Give(Us, FOrder(TEXT("helm.belay")));
+	// Not answered, nothing comes of it.
+	SlonkOrders::Give(Us, Impulse); K.Wait(22.f); TestTrue(TEXT("Not answered: as we were"), !K.Pilot->IsAsked() && !K.Pilot->IsBusy()); TestFalse(TEXT("Which order?"), SlonkOrders::Why(Us, FOrder(TEXT("dock.insist"))).IsEmpty());
+	TestFalse(TEXT("Nothing was asked: that is talk"), SlonkOrders::Hear(Us, TEXT("Do it"))); SlonkOrders::Give(Us, Impulse); TestTrue(TEXT("Asked, it is an answer"), K.Pilot->IsAsked() && SlonkOrders::Hear(Us, TEXT("Do it")) && K.Pilot->IsDashing()); SlonkOrders::Give(Us, FOrder(TEXT("helm.belay"))); K.Put(K.Pilot->GetPort(), SlonkDock::Berth(K.Pilot->GetSide())); K.Wait(5.f);
+	// Ordered again in any way, it is done.
+	SlonkOrders::Give(Us, Impulse); TestTrue(TEXT("You heard the order"), SlonkOrders::Give(Us, FOrder(TEXT("dock.insist"))) && K.Pilot->IsDashing()); SlonkOrders::Give(Us, FOrder(TEXT("helm.belay"))); SlonkOrders::Give(Us, Impulse); TestTrue(TEXT("Or given once more"), SlonkOrders::Give(Us, Impulse) && K.Pilot->IsDashing()); SlonkOrders::Give(Us, FOrder(TEXT("helm.belay")));
+	FCrewed::Make(*M, 90.f, 20.f, -0.5f, 0.6f, 60.f); TestTrue(TEXT("Refuses"), TakesIt(*M, 1.0) == ETakes::Refuses); TestFalse(TEXT("No"), SlonkOrders::Give(Us, FOrder(TEXT("helm.impulse"), nullptr, 1.0))); TestTrue(TEXT("and goes nowhere"), !K.Pilot->IsBusy() && !K.Pilot->IsAsked()); AddInfo(K.Last());
+	// More is asked of them by more impulse, and by a run that went badly; less after one that went well.
+	FCrewed::Make(*M, 60.f, 50.f, 0.2f, 0.2f, 60.f); const float D0 = DoubtOf(*M, 0.25); TestTrue(TEXT("More at full"), DoubtOf(*M, 1.0) > D0 + 0.1f); FCrewMemory Mem; Mem.Command = TEXT("DoorRun"); Mem.Weight = -0.18f; M->Memories.Add(Mem); TestTrue(TEXT("Once bitten"), DoubtOf(*M, 0.25) > D0 + 0.1f); M->Memories.Last().Weight = 0.15f; TestTrue(TEXT("Done it before"), DoubtOf(*M, 0.25) < D0 - 0.1f);
+	// The junior: somebody else, who is given her, and takes her out.
+	const FCrewMember* J = K.Pilot->Junior(); if (!TestTrue(TEXT("A junior officer"), J && J->Id != M->Id && !J->bHead && J->Department == ECrewDepartment::Helm)) { return false; } const int32 Id = J->Id; const float Trust = J->Trust, Skill = J->Skill(ECrewSkill::Helm);
+	TestTrue(TEXT("Named in the list"), SlonkOrders::Short(Us, FOrder(TEXT("dock.junior"))).Contains(J->Styled())); K.Pilot->MarginForTest.Reset(); TestTrue(TEXT("You have the helm"), SlonkOrders::Give(Us, FOrder(TEXT("dock.junior")))); AddInfo(K.Last()); const float T = K.Go();
+	TestTrue(TEXT("Out"), T > 0.f && K.Struck == 0 && K.Room > 30.0); J = R.Find(Id); AddInfo(FString::Printf(TEXT("%s, %.0f s, %.0f m from the door: trust %.3f to %.3f, skill %.1f to %.1f"), *J->Styled(), T, K.Room, Trust, J->Trust, Skill, J->Skill(ECrewSkill::Helm)));
+	TestTrue(TEXT("and it is not forgotten"), J->Trust > Trust + 0.05f && J->Skill(ECrewSkill::Helm) > Skill && J->Memories.ContainsByPredicate([](const FCrewMemory& Its) { return Its.Command == TEXT("TookHerOut"); }));
+	TestTrue(TEXT("The next time it is somebody else's turn, or there is nobody else"), !K.Pilot->Junior() || K.Pilot->Junior()->Id != Id);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkDockPilotCrewTest, "Slonk.Crew.DoorRuns", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FSlonkDockPilotCrewTest::RunTest(const FString&)
+{
+	using namespace SlonkDockStage; using namespace SlonkDock;
+	// Of one run three officers make three things.
+	auto After = [](float Discipline, float Courage, float Trust, EDoorRun Result, bool bFlew, bool bInsisted, float Share, FString* Why = nullptr)
+	{
+		FCrewed C(nullptr); const FCrewMember* Sci = C.R->Head(ECrewDepartment::Science); const FCrewMember* Hlm = C.R->Head(ECrewDepartment::Helm); FCrewMember& M = *C.R->FindMutable(bFlew ? Hlm->Id : Sci->Id); FCrewed::Make(M, Discipline, Courage, Trust, 0.2f, 60.f); M.Relationships.Reset();
+		FDoorRun D; D.Share = Share; D.Result = Result; D.bInsisted = bInsisted; D.Helm = Hlm->Id; D.Place = TEXT("Starbase 11"); C.R->NoteDoorRun(D); if (Why) { *Why = M.Reaction.Reason + TEXT(" / ") + M.Reaction.WatchLine; } return FVector2D(M.Trust - Trust, M.Stress - 0.2);
+	};
+	FString Why; const FVector2D Bold = After(30.f, 90.f, 0.5f, EDoorRun::Clean, false, false, 0.25f, &Why); AddInfo(FString::Printf(TEXT("Bold, clean: %.3f %.3f  %s"), Bold.X, Bold.Y, *Why)); TestTrue(TEXT("The bold are won by it"), Bold.X > 0.015 && Bold.Y <= 0.0);
+	const FVector2D Book = After(95.f, 25.f, 0.0f, EDoorRun::Clean, false, false, 0.25f, &Why); AddInfo(FString::Printf(TEXT("By the book, clean: %.3f %.3f  %s"), Book.X, Book.Y, *Why)); TestTrue(TEXT("Who goes by the book is not"), Book.X < -0.01 && Book.Y > 0.0);
+	const FVector2D Close = After(60.f, 50.f, 0.2f, EDoorRun::Close, false, false, 0.25f, &Why); AddInfo(FString::Printf(TEXT("Middling, close: %.3f %.3f  %s"), Close.X, Close.Y, *Why)); const FVector2D Even = After(60.f, 50.f, 0.2f, EDoorRun::Clean, false, false, 0.25f, &Why); AddInfo(FString::Printf(TEXT("Middling, clean: %.3f %.3f  %s"), Even.X, Even.Y, *Why));
+	const FVector2D Hit = After(60.f, 50.f, 0.2f, EDoorRun::Scraped, false, false, 0.25f, &Why); AddInfo(FString::Printf(TEXT("Middling, scraped: %.3f %.3f  %s"), Hit.X, Hit.Y, *Why)); TestTrue(TEXT("The worse it goes the worse it is taken"), Even.X > Close.X && Close.X > Hit.X && Even.Y < Close.Y && Close.Y < Hit.Y && Hit.X < -0.03);
+	TestTrue(TEXT("and the more so at full impulse"), After(60.f, 50.f, 0.2f, EDoorRun::Scraped, false, false, 1.f).X < Hit.X); TestTrue(TEXT("Who trusts the captain forgives more"), After(60.f, 50.f, 0.9f, EDoorRun::Scraped, false, false, 0.25f).X > Hit.X);
+	const FVector2D Mine = After(60.f, 50.f, 0.2f, EDoorRun::Clean, true, false, 0.25f, &Why); AddInfo(FString::Printf(TEXT("At the helm, clean: %.3f %.3f  %s"), Mine.X, Mine.Y, *Why)); TestTrue(TEXT("Who flew it is proud of it"), Mine.X > Even.X + 0.01);
+	TestTrue(TEXT("and who said so before, and was told to, holds it against the captain"), After(60.f, 50.f, 0.2f, EDoorRun::Scraped, true, true, 0.25f).X < After(60.f, 50.f, 0.2f, EDoorRun::Scraped, true, false, 0.25f).X);
+	// It is a thing to talk about once in an hour, and no way to win a crew by going in and out; and a scrape is one every time.
+	FCrewed C(nullptr); FCrewMember& M = *C.R->FindMutable(C.R->Head(ECrewDepartment::Science)->Id); FCrewed::Make(M, 30.f, 90.f, 0.3f, 0.2f, 60.f); FDoorRun D; D.Helm = C.R->Head(ECrewDepartment::Helm)->Id; C.R->NoteDoorRun(D); const float Once = M.Trust; for (int32 i = 0; i < 20; ++i) { C.R->NoteDoorRun(D); } TestEqual(TEXT("Once"), M.Trust, Once);
+	D.Result = EDoorRun::Scraped; C.R->NoteDoorRun(D); const float Twice = M.Trust; C.R->NoteDoorRun(D); TestTrue(TEXT("but every scrape"), Twice < Once && M.Trust < Twice); TestTrue(TEXT("The crew page has it as the last order"), C.R->LatestDecision() > 0 && M.Reaction.Order.Contains(TEXT("Spacedock")) && M.Reaction.Subject == EShipSystem::Count);
+	AddInfo(C.R->DecisionReport()); const FCrewMember* Debrief = C.R->DebriefOfficer(); TestTrue(TEXT("It is no matter for engineering's debrief"), !Debrief || Debrief->Reaction.bEngineering);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkDockPilotOddsTest, "Slonk.Vessel.DockPilot.Odds", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FSlonkDockPilotOddsTest::RunTest(const FString&)
+{
+	using namespace SlonkDockStage; using namespace SlonkDock;
+	// How it comes off for the crews that a new game gives: a quarter of impulse is for a good helmsman, and full is for the best there are.
+	int32 Takes[3] = {}, Quarter[3] = {}, Full[3] = {}, N = 0; float Head = 0.f;
+	for (int32 Seed = 1; Seed <= 60; ++Seed)
+	{
+		FCrewed C(nullptr, Seed); const FCrewMember* M = C.R->Head(ECrewDepartment::Helm); if (!M) { continue; } ++N; Head += M->Skill(ECrewSkill::Helm); ++Takes[(int32)TakesIt(*M, 0.25)];
+		for (int32 i = 0; i < 4; ++i) { ++Quarter[(int32)RunOf(C.R->Check(ECrewSkill::Helm, DoorDifficulty(0.25), { M->Id }, (C.R->Cohesion() - 0.5f) * 12.f).Margin)]; ++Full[(int32)RunOf(C.R->Check(ECrewSkill::Helm, DoorDifficulty(1.0), { M->Id }, (C.R->Cohesion() - 0.5f) * 12.f).Margin)]; }
+	}
+	const float P = 100.f / (4 * N); AddInfo(FString::Printf(TEXT("%d new crews, the helm's skill %.0f: gladly %d, asks %d, refuses %d. A quarter: clean %.0f%%, close %.0f%%, scraped %.0f%%. Full: %.0f%%, %.0f%%, %.0f%%"), N, Head / N, Takes[0], Takes[1], Takes[2], Quarter[0] * P, Quarter[1] * P, Quarter[2] * P, Full[0] * P, Full[1] * P, Full[2] * P));
+	TestTrue(TEXT("A quarter comes off more often than not"), Quarter[0] + Quarter[1] > 4 * N * 0.75); TestTrue(TEXT("and can go wrong"), Quarter[0] < 4 * N * 0.95); TestTrue(TEXT("Full is another matter"), Full[2] > Quarter[2] && Full[0] < Quarter[0]); TestTrue(TEXT("Most ask about it first"), Takes[1] > N / 2);
+	return true;
+}
+#endif

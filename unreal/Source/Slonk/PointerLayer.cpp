@@ -181,7 +181,7 @@ void UOrderList::Open(AActor* InThing, const FString& InTitle, const TArray<Slon
 {
 	using namespace Lcars;
 	AStarshipPawn* Us = Ship(); if (!Us || InOrders.Num() == 0) { Shut(); return; }
-	Thing = InThing; bOfThing = InThing != nullptr; Orders = InOrders; bUp = true; Look = 0.f; Age = 0.f;
+	Thing = InThing; bOfThing = InThing != nullptr; bQuestion = false; Orders = InOrders; bUp = true; Look = 0.f; Age = 0.f;
 	Title->SetText(FText::FromString(InTitle.ToUpper()));
 	Rows->ClearChildren(); RowButtons.Reset(); DropButtons();
 	for (int32 i = 0; i < Orders.Num(); ++i)
@@ -227,7 +227,7 @@ FString UOrderList::NameOf(AStarshipPawn& Us, AActor* Of) { FString N = SlonkOrd
 void UOrderList::Refresh()
 {
 	AStarshipPawn* Us = Ship();
-	if (!Us || (bOfThing && !Thing.IsValid())) { Shut(); return; }
+	if (!Us || (bOfThing && !Thing.IsValid()) || (bQuestion && !SlonkOrders::Why(*Us, Orders[0]).IsEmpty())) { Shut(); return; }
 	// (A ship that the bridge has lost sight of is not to be followed by what stands at the head of a list.)
 	if (const ASpaceVessel* V = Cast<ASpaceVessel>(Thing.Get()); V && (!SlonkCloak::CanTrack(V) || !UContactWatchComponent::Has(Us, V))) { Shut(); return; }
 	// The rows stay where they are: what can no longer be done goes dull, and nothing takes its place under the hand.
