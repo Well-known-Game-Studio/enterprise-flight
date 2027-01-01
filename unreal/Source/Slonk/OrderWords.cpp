@@ -84,7 +84,18 @@ namespace SlonkOrders
 		using SlonkMind::EHail;
 		using SlonkAid::EOrder;
 
-		static bool Among(const FString& X, const TCHAR* Of) { const FString In = FString(TEXT("|")) + Of + TEXT("|"); return In.Contains(TEXT("|") + X + TEXT("|"), ESearchCase::CaseSensitive); }
+		static bool Among(const FString& X, const TCHAR* Of)
+		{
+			// (Asked some hundred thousand times of a long sentence: nothing is copied for it.)
+			const int32 Len = X.Len();
+			for (const TCHAR* At = Of; ; ++At)
+			{
+				const TCHAR* To = At; while (*To && *To != TEXT('|')) { ++To; }
+				if (To - At == Len && FMemory::Memcmp(At, *X, Len * sizeof(TCHAR)) == 0) { return true; }
+				if (!*To) { return false; }
+				At = To;
+			}
+		}
 
 		// -----------------------------------------------------------------------------------------------------------------
 		// Phrases. A word, or one of several (raise|hoist); "_" stands between the words of one ("shut_down"); what is in
