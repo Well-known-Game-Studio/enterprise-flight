@@ -19,6 +19,12 @@ public class Slonk : ModuleRules
 		// The planets' GPU-only instances (PlanetInstancesComponent): the GPU scene writer and its shader.
 		PrivateDependencyModuleNames.AddRange(new string[] { "RenderCore", "Renderer", "SlonkShaders" });
 
+		// Only editor test captures drive the non-realtime mixer from elapsed game time.
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.AddRange(new string[] { "AudioMixer", "AudioMixerCore", "SignalProcessing", "NonRealtimeAudioRenderer" });
+		}
+
 		// Orders by voice (VoiceNet, CaptainsVoice): what runs the net, and the microphone.
 		PrivateDependencyModuleNames.AddRange(new string[] { "NNE", "AudioCaptureCore" });
 	}

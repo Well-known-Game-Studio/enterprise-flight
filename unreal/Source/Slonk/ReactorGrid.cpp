@@ -69,7 +69,7 @@ void UShipSystemsComponent::SupplyGrid()
 	const bool bShedding=Demand[0]+Demand[1]>Output()+.001f;
 	if (bShedding && !bLimited)
 	{
-		Report(EStation::Engineering,TEXT("Grid at its limit. Reducing loads, life support first in priority."));
+		Report(EStation::Engineering,TEXT("Grid at its limit. Reducing loads, life support first in priority."),FLinearColor(.75f,.9f,1.f),EReportGrade::Warning);
 	}
 	bLimited=bShedding;
 }
@@ -129,7 +129,7 @@ void UShipSystemsComponent::DrawExtra()
 	{
 		AddedPower=0.f;
 		FinishBurst(EShipOrderResult::SupplyLost);
-		Report(EStation::Engineering,TEXT("Feed compromised. Overdrive cut out."));
+		Report(EStation::Engineering,TEXT("Feed compromised. Overdrive cut out."),FLinearColor(.75f,.9f,1.f),EReportGrade::Urgent);
 		return;
 	}
 	Load.Power+=AddedPower;
@@ -204,7 +204,7 @@ void UShipSystemsComponent::TickGrid(float DeltaTime,float Sim)
 		AssignTeams();
 		Report(EStation::Engineering,FString::Printf(TEXT("%s overload! %s line isolated. %s Reactor and trunk damaged."),
 			*SystemName(Failed),Side==0 ? TEXT("Port") : TEXT("Starboard"),
-			Pair.Active==Side ? TEXT("No backup.") : TEXT("Backup selected.")),FLinearColor(1.f,.26f,.15f));
+			Pair.Active==Side ? TEXT("No backup.") : TEXT("Backup selected.")),FLinearColor(1.f,.26f,.15f),EReportGrade::Urgent);
 	}
 	else if (Grid.Heat>=1.f-1.e-5f)
 	{
@@ -215,7 +215,7 @@ void UShipSystemsComponent::TickGrid(float DeltaTime,float Sim)
 	else if (!bWarnedHot && Grid.Heat>=.6f)
 	{
 		bWarnedHot=true;
-		Report(EStation::Engineering,EngineeringAdvice(),FLinearColor(1.f,.6f,.22f));
+		Report(EStation::Engineering,EngineeringAdvice(),FLinearColor(1.f,.6f,.22f),EReportGrade::Warning);
 	}
 }
 

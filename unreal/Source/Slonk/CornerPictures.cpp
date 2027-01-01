@@ -23,7 +23,9 @@
 #include "WarpDriveComponent.h"
 #include "Engine/GameInstance.h"
 
-namespace SlonkCorner
+// Unity builds can include CornerRows.cpp in the same translation unit.
+// Keep the drawing helpers and their short layout names private to this implementation.
+namespace SlonkCorner::PictureDetail
 {
 	using SlonkOrders::FOrder;
 	using ESide = FOkudaInk::ESide;
@@ -482,9 +484,13 @@ namespace SlonkCorner
 			}
 		}
 	}
+}
 
+namespace SlonkCorner
+{
 	void DrawMap(AStarshipHUD& Hud, AStarshipPawn* Us, FCornerReadout& Out)
 	{
+		using namespace PictureDetail;
 		struct FNow { TWeakObjectPtr<AStarshipHUD> Hud; FString System, Count, To, Name; bool bShip = false; }; const TSharedRef<FNow> N = MakeShared<FNow>(); N->Hud = &Hud; N->bShip = Us != nullptr; N->Name = Us ? CraftOf(*Us) : FString(TEXT("You")); Out.bDrawn = true;
 		if (Us) { FString System; int32 Done = 0, All = 0; if (Survey(*Us, System, Done, All)) { N->System = System; N->Count = FString::Printf(TEXT("%d of %d in the log"), Done, All); } }
 		FNavObject To; if (Us && Hud.GetNavTargetInfo(To)) { const double Far = Hud.RangeOfTarget(Us); const FString Time = WarpTime(*Us, Far); N->To = To.Label + TEXT(", ") + Hud.FormatDistance(Far) + (Time.IsEmpty() ? TEXT("") : TEXT(", ")) + Time; }
@@ -526,15 +532,18 @@ namespace SlonkCorner
 		Out.bDrawn = true;
 		switch (Tab)
 		{
-		case ECornerTab::Tactical: Tactical(Us, Out); break;
-		case ECornerTab::Systems: Systems(Us, Out); break;
-		case ECornerTab::Comms: Comms(Us, Out); break;
-		case ECornerTab::Science: Science(Us, Out); break;
-		case ECornerTab::Mission: Mission(Us, Out); break;
+		case ECornerTab::Tactical: PictureDetail::Tactical(Us, Out); break;
+		case ECornerTab::Systems: PictureDetail::Systems(Us, Out); break;
+		case ECornerTab::Comms: PictureDetail::Comms(Us, Out); break;
+		case ECornerTab::Science: PictureDetail::Science(Us, Out); break;
+		case ECornerTab::Mission: PictureDetail::Mission(Us, Out); break;
 		default: break;
 		}
 	}
+}
 
+namespace SlonkCorner::PictureDetail
+{
 	/** How good a chance is, in blocks: as the mission board's words for one go. */
 	static int32 OddsOf(const FString& Word, FLinearColor& Color)
 	{
@@ -560,9 +569,13 @@ namespace SlonkCorner
 		if (!C.Value.IsEmpty()) { Its += Pen.Say(C.Value, Edge, Y, C.Type, Of, ESide::Right, 0.f, !bPlain, false) + 6.f; }
 		const float Room = Wide - 2.f * Pad - Its + (bBare || bMiddle ? 0.f : 2.f); Pen.Say(C.Text, bMiddle ? (R.Left + R.Right) * 0.5f : R.Left + Pad, Y, C.Type, Text, bMiddle ? ESide::Middle : ESide::Left, FMath::Max(Room, 6.f)); if (bButton) { Pen.Touch(i, R.Left, R.Top, Wide, High); }
 	}
+}
 
+namespace SlonkCorner
+{
 	void Paint(FOkudaInk& Pen, const FCornerReadout& Now, AStarshipPawn* Us)
 	{
+		using namespace PictureDetail;
 		// (The ground of it, as the rows have theirs.)
 		if (Now.Tab != ECornerTab::Map) { Pen.Box(0.f, 0.f, W, H, Clear(Panel, 0.8f)); }
 		if (Now.Picture) { Now.Picture(Pen, Now.Things); }

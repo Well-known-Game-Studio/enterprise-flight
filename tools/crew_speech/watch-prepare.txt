@@ -1,0 +1,6 @@
+clock 1
+mission dev quiet
+bridge mesh
+camera bridge
+wait 60
+quit

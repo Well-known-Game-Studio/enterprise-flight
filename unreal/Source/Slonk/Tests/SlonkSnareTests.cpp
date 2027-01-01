@@ -334,6 +334,7 @@ bool FSlonkSnareHelp::RunTest(const FString&)
 		TestFalse(TEXT("They are not to be seen till then"), bSeen); if (TestTrue(TEXT("They come up"), M.Snares()->Get().GetStage() == EStage::Struck))
 		{
 			M.Go(2.f); TestTrue(TEXT("and are seen now"), M.Sees(Them[0]) && M.Mood(Them[0]) == EMood::Fighting);
+			TestTrue(TEXT("and it is told at once"), M.Us->Systems->GetLog().ContainsByPredicate([](const FBridgeLogEntry& L) { return L.Text.Contains(TEXT("coming up out of nothing")) && L.Grade == EReportGrade::Urgent; }));
 			for (AProceduralStarship* S : Them) { M.Go(1.f); S->Conduct->Hail(SlonkMind::EHail::Peace, 0.f, 1.f); }
 			M.Go(30.f);
 		}

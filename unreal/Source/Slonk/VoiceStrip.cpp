@@ -42,8 +42,9 @@ FString UVoiceStrip::Written(const FVoiceReadout& R) const
 	case EIs::Speaks: return TEXT("Listening");
 	case EIs::Thinks: return TEXT("...");
 	case EIs::Heard: return bLittle ? R.Words : FString::Printf(TEXT("\u201c%s\u201d"), *R.Words);
-	case EIs::Asks: return FString::Printf(TEXT("Did you say \u201c%s\u201d?"), *R.Words);
+	case EIs::Asks: return FString::Printf(TEXT("Did you say \u201c%s\u201d?%s"), *R.Words, R.bHushed ? TEXT("\nNot listening while the crew speak") : TEXT(""));
 	case EIs::Muted: return TEXT("Not listening");
+	case EIs::Hushed: return bLittle ? TEXT("Not listening") : TEXT("Not listening while the crew speak");
 	case EIs::Again: return bLittle ? TEXT("Say again?") : R.Words;
 	default: return R.Words;
 	}
@@ -122,7 +123,7 @@ void UVoiceStrip::Show(const FVoiceReadout& Now)
 	if (Root->GetVisibility() != Vis) { Root->SetVisibility(Vis); }
 	if (Now.Is == EIs::Away) { return; }
 	const FText Line = FText::FromString(Written(Now)); UTextBlock* To = Now.Is == EIs::Asks ? Question : Words; if (!To->GetText().EqualTo(Line)) { To->SetText(Line); }
-	const bool bAsks = Now.Is == EIs::Asks, bOn = Now.Is == EIs::Listens || Now.Is == EIs::Speaks, bDull = Now.Is == EIs::Deaf || Now.Is == EIs::Early || Now.Is == EIs::Muted;
+	const bool bAsks = Now.Is == EIs::Asks, bOn = Now.Is == EIs::Listens || Now.Is == EIs::Speaks, bDull = Now.Is == EIs::Deaf || Now.Is == EIs::Early || Now.Is == EIs::Muted || Now.bHushed;
 	Words->SetColorAndOpacity(FSlateColor(Now.Is == EIs::Heard ? Sky : Now.Is == EIs::Again ? Gold : Now.Is == EIs::Deaf ? Alarm : bOn ? Ink : Dim));
 	Speak->SetBase(Now.Is == EIs::Speaks ? Orange : bDull ? Darker(Lilac, 0.4f) : bOn ? Gold : Peach);
 	auto There = [](UWidget* W, bool bIs) { const ESlateVisibility As = bIs ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed; if (W->GetVisibility() != As) { W->SetVisibility(As); } };

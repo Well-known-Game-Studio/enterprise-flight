@@ -1,0 +1,28 @@
+clock 1
+mission dev quiet
+wait 8
+bridgecue 1
+wait 3.68
+bridgecue 2
+wait 2.78
+say red alert
+wait 4.8
+bridgecue 4
+wait 3.97
+bridgecue 5
+wait 4.02
+bridgecue 6
+wait 6.40
+bridgecue 7
+wait 2.6
+bridgecue 8
+wait 4.94
+bridgecue 10
+wait 3.55
+bridgecue 11
+wait 3.58
+bridgecue 12
+wait 5.4
+say stand down
+wait 14
+quit

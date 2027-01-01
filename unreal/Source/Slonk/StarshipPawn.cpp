@@ -1406,7 +1406,7 @@ void AStarshipPawn::HandleCollision(const FHitResult& Hit)
 		const float Loss = Movement ? FMath::Min((float)(Movement->ImpactSpeed / 1.0e5), 4.f) : 0.f; const double Now = GetWorld()->GetTimeSeconds();
 		if (Loss < 0.05f || Now - LastScrape < 2.0) { return; }
 		LastScrape = Now; HullIntegrity = FMath::Max(HullIntegrity - Loss, 1.f);
-		if (Systems) { Systems->Report(EStation::Engineering, FString::Printf(TEXT("We've hit something, with nothing between it and the plating. Hull at %d percent."), FMath::RoundToInt(HullIntegrity)), FLinearColor(1.f, 0.7f, 0.5f)); }
+		if (Systems) { Systems->Report(EStation::Engineering, FString::Printf(TEXT("We've hit something, with nothing between it and the plating. Hull at %d percent."), FMath::RoundToInt(HullIntegrity)), FLinearColor(1.f, 0.7f, 0.5f), EReportGrade::Urgent); }
 		return;
 	}
 	if (Shield)
@@ -5202,6 +5202,27 @@ void AStarshipPawn::ProcessDebugCommand()
 		AStarshipPlayerController* PC = GetWorld() ? Cast<AStarshipPlayerController>(GetWorld()->GetFirstPlayerController()) : nullptr;
 		if (const FString No = PC ? PC->PointerCommand(Args) : FString(TEXT("pointer: there is nobody to hold it")); !No.IsEmpty()) { ScreenMessage(No, FColor::Orange); }
 	}
+#if WITH_DEV_AUTOMATION_TESTS
+	else if (Op == TEXT("crewprefs") && Args.Num() == 3)
+	{
+		if (auto* Prefs = GetGameInstance()->GetSubsystem<USlonkSettingsSubsystem>())
+		{
+			const int32 Mode = FCString::Atoi(*Args[1]);
+			const int32 Percent = FCString::Atoi(*Args[2]);
+			if (Args[1].IsNumeric() && Mode >= 0 && Mode <= 3 && Percent >= 85 && Percent <= 130)
+			{
+				Prefs->SetReports(ECrewReports(Mode));
+				Prefs->SetSpeechPercent(Percent);
+				UE_LOG(LogTemp, Log, TEXT("CrewPrefs reports=%d pace=%d"), Mode, Percent);
+			}
+		}
+	}
+	else if (Op == TEXT("bridgecue") && Systems && Args.Num() == 2)
+	{
+		extern void RunBridgeCue(UShipSystemsComponent*, int32);
+		RunBridgeCue(Systems, FCString::Atoi(*Args[1]));
+	}
+#endif
 	else if (Op == TEXT("say"))
 	{
 		// say hail the Long Haul | say twenty degrees to port | say ahead one quarter: an order in the captain's own words.

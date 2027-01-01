@@ -8,6 +8,7 @@
 #include "CloakContact.h"
 #include "ContactWatch.h"
 #include "CrewPanel.h"
+#include "CrewSpeech.h"
 #include "MissionPanel.h"
 #include "SlonkUIRoot.h"
 #include "StarChartPanel.h"
@@ -360,12 +361,13 @@ void USettingsPanel::Light(const FChoiceRow& Row)
 	for (int32 i = 0; i < Row.Buttons.Num(); ++i) { Row.Buttons[i]->SetBase(i == Row.Current ? Lcars::Orange : Lcars::Darker(Lcars::Lilac, 0.35f)); }
 }
 
-void USettingsPanel::AddChoiceRow(UVerticalBox* Into, const FString& Label, const FString& Note, const TArray<FString>& Choices, int32 Current, TFunction<int32(int32)> OnPick)
+URichTextBlock* USettingsPanel::AddChoiceRow(UVerticalBox* Into, const FString& Label, const FString& Note, const TArray<FString>& Choices, int32 Current, TFunction<int32(int32)> OnPick)
 {
 	UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
 	UVerticalBox* What = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
 	What->AddChildToVerticalBox(Lcars::MakeText(WidgetTree, Label, 18.f, Lcars::Peach, false, true));
-	if (!Note.IsEmpty()) { What->AddChildToVerticalBox(Lcars::Prose(WidgetTree, SlonkProse::Marked(Note), Lcars::NoteType, Lcars::Dim)); }
+	URichTextBlock* Written = nullptr;
+	if (!Note.IsEmpty()) { UWidget* W = Lcars::Prose(WidgetTree, SlonkProse::Marked(Note), Lcars::NoteType, Lcars::Dim); What->AddChildToVerticalBox(W); Written = Cast<URichTextBlock>(W); }
 	if (UHorizontalBoxSlot* S = Row->AddChildToHorizontalBox(Sized(What, 470.f))) { S->SetPadding(FMargin(0.f, 0.f, 30.f, 0.f)); }
 	// (As many choices to a line as there is room for.)
 	UWrapBox* Wrap = WidgetTree->ConstructWidget<UWrapBox>(UWrapBox::StaticClass());
@@ -388,6 +390,20 @@ void USettingsPanel::AddChoiceRow(UVerticalBox* Into, const FString& Label, cons
 	Light(Rows[RowIndex]);
 	if (UHorizontalBoxSlot* S = Row->AddChildToHorizontalBox(Wrap)) { S->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); S->SetVerticalAlignment(VAlign_Center); }
 	Put(Into, Row, 4.f, 14.f);
+	return Written;
+}
+
+FString USettingsPanel::AboutReports() const
+{
+	const UCrewSpeech* Speech = System<UCrewSpeech>();
+	return TEXT("Direct includes station reports and replies, without background remarks. Emergencies keeps urgent calls only. The bridge log stays on. ") + (Speech ? Speech->Status() : FString());
+}
+
+void USettingsPanel::NativeOnActivated()
+{
+	Super::NativeOnActivated();
+	// (The page is made once and kept, and the voices may have come or gone since.)
+	if (OfReports) { OfReports->SetText(FText::FromString(SlonkProse::Marked(AboutReports()))); }
 }
 
 void USettingsPanel::BuildContent()
@@ -396,7 +412,30 @@ void USettingsPanel::BuildContent()
 	UVerticalBox* All = AddColumn(AddColumns(Content), 0.f);
 
 	USlonkSettingsSubsystem* Settings = System<USlonkSettingsSubsystem>();
-	AddHeading(All, TEXT("The panels"), 0.f);
+	AddHeading(All, TEXT("Bridge audio"), 0.f);
+	OfReports = AddChoiceRow(All, TEXT("Spoken reports"), AboutReports(),
+		{ TEXT("Off"), TEXT("Emergencies"), TEXT("Direct"), TEXT("All") },
+		Settings ? int32(Settings->GetReports()) : 3, [Settings](int32 Pick)
+		{
+			if (Settings) { Settings->SetReports(ECrewReports(Pick)); }
+			return Pick;
+		});
+	static constexpr int32 Speeds[] = { 85, 100, 110, 120, 130 };
+	const int32 Pace = Settings ? Settings->GetSpeechPercent() : USlonkSettingsSubsystem::DefaultSpeechPercent;
+	int32 Selected = 0;
+	for (int32 Index = 1; Index < int32(UE_ARRAY_COUNT(Speeds)); ++Index)
+	{
+		if (FMath::Abs(Speeds[Index] - Pace) < FMath::Abs(Speeds[Selected] - Pace)) { Selected = Index; }
+	}
+	AddChoiceRow(All, TEXT("Crew pace"), TEXT("Changes speaking speed from the next line. 100% is the original recording. 110% is the default."),
+		{ TEXT("85%"), TEXT("100%"), TEXT("110%"), TEXT("120%"), TEXT("130%") },
+		Selected, [Settings](int32 Pick)
+		{
+			if (Settings) { Settings->SetSpeechPercent(Speeds[Pick]); }
+			return Pick;
+		});
+	AddChoiceRow(All, TEXT("Orders by voice"), TEXT("Said as on any bridge: *hail the Long Haul*, *twenty degrees to port*, *ahead one quarter*. The microphone listens while Left Ctrl or the button at the foot of the view is held, or all the time. It is made out on this computer; nothing of it is kept or sent anywhere."), { TEXT("Off"), TEXT("While held"), TEXT("All the time") }, Settings ? (int32)Settings->GetVoice() : 0, [Settings](int32 Pick) { if (Settings) { Settings->SetVoice((EVoiceOrders)Pick); } return Pick; });
+	AddHeading(All, TEXT("The panels"));
 	AddChoiceRow(All, TEXT("Typeface"), TEXT("*LCARS* sets headings and figures in Antonio, the narrow face of the real displays, and what is to be read in Roboto. The others are the one or the other throughout."), { TEXT("LCARS"), TEXT("Condensed"), TEXT("Standard") }, Settings ? (int32)Settings->GetTypeface() : 0, [this, Settings](int32 Pick)
 	{
 		if (Settings) { Settings->SetTypeface((ELcarsTypeface)Pick); }
@@ -415,7 +454,6 @@ void USettingsPanel::BuildContent()
 	AddChoiceRow(All, TEXT("The mouse"), TEXT("*A pointer*: click a ship, a world or a station for what can be ordered of it, and the empty view to turn there; hold the right button to steer, the middle one to look round. *Flies*: every movement of it steers."), { TEXT("A pointer"), TEXT("Flies") }, !Settings || Settings->IsPointer() ? 0 : 1, [Settings](int32 Pick) { if (Settings) { Settings->SetPointer(Pick == 0); } return Pick; });
 	AddChoiceRow(All, TEXT("Corner display's tabs"), TEXT("Whether it turns by itself to the station that has something that will not wait, a fight or a hail, and back after."), { TEXT("Turns by itself"), TEXT("Stays") }, !Settings || Settings->DoesCornerTurn() ? 0 : 1, [Settings](int32 Pick) { if (Settings) { Settings->SetCornerTurns(Pick == 0); } return Pick; });
 	AddChoiceRow(All, TEXT("Corner display drawn"), TEXT("*Drawn*: the ship, her shields and whoever is about her, as the bridge's own displays have them; what is on the drawing can be clicked. *Text only*: the same in rows of words."), { TEXT("Drawn"), TEXT("Text only") }, !Settings || Settings->IsCornerDrawn() ? 0 : 1, [Settings](int32 Pick) { if (Settings) { Settings->SetCornerDrawn(Pick == 0); } return Pick; });
-	AddChoiceRow(All, TEXT("Orders by voice"), TEXT("Said as on any bridge: *hail the Long Haul*, *twenty degrees to port*, *ahead one quarter*. The microphone listens while Left Ctrl or the button at the foot of the view is held, or all the time. It is made out on this computer; nothing of it is kept or sent anywhere."), { TEXT("Off"), TEXT("While held"), TEXT("All the time") }, Settings ? (int32)Settings->GetVoice() : 0, [Settings](int32 Pick) { if (Settings) { Settings->SetVoice((EVoiceOrders)Pick); } return Pick; });
 	AStarshipHUD* H = GetHUD();
 	AddChoiceRow(All, TEXT("Nav markers"), TEXT("For this flight. N changes it too."), { TEXT("Nav markers on"), TEXT("Off") }, H && H->bShowNavMarkers ? 0 : 1, [this](int32 Pick) { if (AStarshipHUD* Hud = GetHUD()) { Hud->bShowNavMarkers = Pick == 0; } return Pick; });
 	AddChoiceRow(All, TEXT("Corner display shown"), TEXT("For this flight."), { TEXT("Shown"), TEXT("Off") }, H && H->bShowMinimap ? 0 : 1, [this](int32 Pick) { if (AStarshipHUD* Hud = GetHUD()) { Hud->bShowMinimap = Pick == 0; } return Pick; });

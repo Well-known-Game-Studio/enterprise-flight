@@ -422,6 +422,12 @@ bool FSlonkWatchAboard::RunTest(const FString&)
 	TestTrue(*FString::Printf(TEXT("The hull took it: %.1f, then %.1f"), Whole, Ship->HullIntegrity), Ship->HullIntegrity < Whole - 4.f);
 	TestTrue(TEXT("Yellow alert, by the watch"), Ship->Systems->GetAlert() == EAlertState::Yellow && Ship->GetShieldsUp() >= 1.f);
 	TestEqual(TEXT("Who it was"), Said(TEXT("We're hit forward, with the shields down. IKS Secret is firing on us.")), 1);
+	// How grave each is goes with it, whatever its colour: with only emergencies spoken, an attack is one of them.
+	auto Grade = [&](const TCHAR* Words) { for (const FBridgeLogEntry& L : Ship->Systems->GetLog()) { if (L.Text.Contains(Words)) { return (int32)L.Grade; } } return -1; };
+	TestEqual(TEXT("Told at once"), Grade(TEXT("We're hit forward")), (int32)EReportGrade::Urgent);
+	Ship->Systems->Report(EStation::Medical, TEXT("Red as blood"), FLinearColor(1.f, 0.1f, 0.1f)); TestEqual(TEXT("The colour makes nothing urgent"), Grade(TEXT("Red as blood")), (int32)EReportGrade::Routine);
+	Ship->Systems->SetAlert(EAlertState::Red); TestEqual(TEXT("Red alert"), Grade(TEXT("Red alert. Shields to full")), (int32)EReportGrade::Urgent);
+	Ship->Systems->SetAlert(EAlertState::Yellow, true);
 	// (A torpedo is not its own master: whoever sent it has hit us.)
 	AProceduralStarship* Sender = World->SpawnActor<AProceduralStarship>(FVector(0.0, 0.0, 9.0e9), FRotator::ZeroRotator);
 	AActor* Torpedo = World->SpawnActor<AActor>(); Torpedo->SetOwner(Sender);

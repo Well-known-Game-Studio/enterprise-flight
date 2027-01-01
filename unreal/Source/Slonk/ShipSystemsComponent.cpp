@@ -5,6 +5,7 @@
 #include "CloakContact.h"
 #include "SlonkUIRoot.h"
 #include "ContactWatch.h"
+#include "CrewSpeech.h"
 #include "CrewRoster.h"
 #include "GameClock.h"
 #include "PlanetBody.h"
@@ -103,16 +104,71 @@ const FOfficer* UShipSystemsComponent::OfficerAt(EStation Station) const
 	return nullptr;
 }
 
-void UShipSystemsComponent::Report(EStation From, const FString& Text, const FLinearColor& Color)
+void UShipSystemsComponent::Report(EStation From, const FString& ReportText, const FLinearColor& Color, EReportGrade Grade)
 {
+	ReportLine(From, ReportText, Color, Grade, 0);
+}
+
+namespace
+{
+	constexpr const TCHAR* YellowCall = TEXT("Yellow alert. Shields up.");
+	constexpr const TCHAR* ShieldFeed = TEXT("Shield power confirmed.");
+	constexpr const TCHAR* StandDown = TEXT("Standing down. Condition green, shields lowered.");
+	struct FPowerReply { EShipSystem Load; EStation Post; const TCHAR* Reply; };
+	constexpr FPowerReply PowerReplies[] = {
+		{ EShipSystem::Shields, EStation::Tactical, ShieldFeed },
+		{ EShipSystem::Sensors, EStation::Science, TEXT("I've got the extra power to sensors.") },
+		{ EShipSystem::Impulse, EStation::Helm, TEXT("Impulse power is up.") },
+		{ EShipSystem::Phasers, EStation::Tactical, TEXT("I've got the extra power to phasers.") },
+		{ EShipSystem::Warp, EStation::Helm, TEXT("I've got more power for warp.") },
+		{ EShipSystem::Torpedoes, EStation::Tactical, TEXT("Power's up at the launchers.") },
+		{ EShipSystem::LifeSupport, EStation::Operations, TEXT("Life support has the extra power.") }
+	};
+
+	FString DivertCall(EShipSystem Load)
+	{
+		return FString::Printf(TEXT("Diverting power to %s."), *UShipSystemsComponent::SystemName(Load).ToLower());
+	}
+	constexpr const TCHAR* BalancedCall = TEXT("Power balanced across all systems.");
+
+	// Resolve the same officer for a prediction and the eventual report.
+	// A change of watch or mood naturally gives the actual line a new key.
+	uint64 StationSpeech(UShipSystemsComponent& Systems, EStation From, const FString& Words,
+		EReportGrade Grade, bool bPredict, FString* Caption, ECrewSpeechAct Act, uint64 ReplyTo = 0)
+	{
+		const FOfficer* O = Systems.OfficerAt(From);
+		auto* R = Systems.GetRoster();
+		if (!O || !R) { return 0; }
+		auto* Voice = UGameInstance::GetSubsystem<UCrewSpeech>(R->GetTypedOuter<UGameInstance>());
+		if (!Voice) { return 0; }
+		const auto* Member = O->OnDuty() ? R->Find(O->RosterId) :
+			R->Second(UCrewRosterSubsystem::DepartmentOf(From));
+		if (!Member || (!O->OnDuty() && Member->Styled() != O->Acting)) { return 0; }
+		return Voice->Speak(*Member, Words, Grade == EReportGrade::Urgent, bPredict, Caption, false, Act, ReplyTo, Grade == EReportGrade::Warning);
+	}
+
+	void PredictStation(UShipSystemsComponent& Systems, EStation From, const FString& Words,
+		ECrewSpeechAct Act = ECrewSpeechAct::Auto)
+	{
+		StationSpeech(Systems, From, Words, EReportGrade::Routine, true, nullptr, Act);
+	}
+}
+
+uint64 UShipSystemsComponent::ReportLine(EStation From, const FString& ReportText, const FLinearColor& Color, EReportGrade Grade, uint64 ReplyTo)
+{
+	FString Text = ReportText;
 	const FOfficer* O = OfficerAt(From);
+	const uint64 Turn = StationSpeech(*this, From, ReportText, Grade, false, &Text,
+		ReplyTo ? ECrewSpeechAct::Acknowledgement : ECrewSpeechAct::Auto, ReplyTo);
+	if (ReplyTo && !Turn) { return 0; }
 	const FString Speaker = O ? O->Speaker() : StationName(From);
-	FBridgeLogEntry E; E.Time = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f; E.Station = From; E.Speaker = Speaker; E.Text = Text; E.Color = Color;
+	FBridgeLogEntry E; E.Time = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f; E.Station = From; E.Speaker = Speaker; E.Text = Text; E.Color = Color; E.Grade = Grade;
 	Log.Add(E);
 	++LogRevision;
 	UE_LOG(LogTemp, Log, TEXT("Bridge log: %s: %s"), *Speaker, *Text);
 	if (Log.Num() > 200) { Log.RemoveAt(0, Log.Num() - 200); }
 	USlonkUIRoot::Message(this, Text, Color.ToFColor(true), 5.f, Speaker);
+	return Turn;
 }
 
 void UShipSystemsComponent::ReportAs(const FString& Speaker, const FString& Text, const FLinearColor& Color)
@@ -136,11 +192,15 @@ void UShipSystemsComponent::SyncOfficersFromRoster()
 {
 	UCrewRosterSubsystem* R = Roster.Get();
 	if (!R) { return; }
+	bool bNewWatch = false;
 	for (FOfficer& O : Officers)
 	{
 		const ECrewDepartment D = UCrewRosterSubsystem::DepartmentOf(O.Station);
 		const FCrewMember* H = R->Head(D);
 		if (!H) { continue; }
+		const bool bWasOnDuty = O.OnDuty();
+		const FString OldActing = O.Acting;
+		const int32 OldId = O.RosterId;
 		O.Name = H->FullName();
 		O.Rank = H->Department == ECrewDepartment::Medical ? TEXT("Dr.") : UCrewRosterSubsystem::RankShort(H->Rank);
 		const FCrewMember* S2 = R->Second(D);
@@ -151,8 +211,28 @@ void UShipSystemsComponent::SyncOfficersFromRoster()
 		if (O.RosterId != H->Id) { O.RosterId = H->Id; O.bLost = false; O.bInjured = false; O.RecoverSeconds = 0.f; }
 		O.bInjured = H->Condition != ECrewCondition::Fit;
 		if (!O.bInjured) { O.RecoverSeconds = 0.f; }
+		bNewWatch |= OldId != O.RosterId || bWasOnDuty != O.OnDuty() || (!O.OnDuty() && OldActing != O.Acting);
 	}
 	RosterRevisionSeen = R->GetRevision();
+	if (!bNewWatch) { return; }
+	if (auto* Voice = UGameInstance::GetSubsystem<UCrewSpeech>(R->GetTypedOuter<UGameInstance>()))
+	{
+		StationSpeech(*this, EStation::Tactical, UCrewSpeech::RedAlert(), EReportGrade::Urgent, true, nullptr, ECrewSpeechAct::Auto);
+		PredictStation(*this, EStation::Tactical, YellowCall);
+		Voice->PrepareWatch([this]()
+		{
+			// The early yellow forecast can be cancelled by a slow loading frame.
+			// Recheck its key when idle, alongside the rest of the watch.
+			PredictStation(*this, EStation::Tactical, YellowCall);
+			PredictStation(*this, EStation::Tactical, StandDown);
+			PredictStation(*this, EStation::Engineering, BalancedCall);
+			for (const auto& Feed : PowerReplies)
+			{
+				PredictStation(*this, EStation::Engineering, DivertCall(Feed.Load));
+				PredictStation(*this, Feed.Post, Feed.Reply, ECrewSpeechAct::Acknowledgement);
+			}
+		});
+	}
 }
 
 void UShipSystemsComponent::TickRoster(float DeltaTime, float RealDeltaTime)
@@ -224,7 +304,7 @@ void UShipSystemsComponent::TickRoster(float DeltaTime, float RealDeltaTime)
 	R->SyncCasualties(Crew.Injured, Crew.Critical, Crew.Dead, CasualtyReports);
 	if (R->GetRevision() != RosterRevisionSeen) { SyncOfficersFromRoster(); }   // a successor speaks, not the one just lost
 	// The dead are named at once; the wounded a few seconds apart, under steady fire the names would come every tick.
-	for (const FString& L : CasualtyReports) { if (L.StartsWith(TEXT("Lost"))) { Report(EStation::Medical, L, FLinearColor(1.f, 0.6f, 0.5f)); } else { HeldLines.Add(L); } }
+	for (const FString& L : CasualtyReports) { if (L.StartsWith(TEXT("Lost"))) { Report(EStation::Medical, L, FLinearColor(1.f, 0.6f, 0.5f), EReportGrade::Warning); } else { HeldLines.Add(L); } }
 	HeldLineCooldown = FMath::Max(HeldLineCooldown - RealDeltaTime, 0.f);
 	if (HeldLines.Num() > 0 && HeldLineCooldown <= 0.f)
 	{
@@ -244,7 +324,7 @@ void UShipSystemsComponent::TickRoster(float DeltaTime, float RealDeltaTime)
 	for (const FCrewReport& C : Said)
 	{
 		const EStation St = UCrewRosterSubsystem::StationOf(C.From);
-		if (St != EStation::Count) { Report(St, C.Text, C.Color); }
+		if (St != EStation::Count) { Report(St, C.Text, C.Color, C.Grade); }
 		else if (const FCrewMember* H = R->Head(C.From)) { ReportAs(H->Styled(), C.Text, C.Color); }
 		else { ReportAs(UCrewRosterSubsystem::DepartmentName(C.From), C.Text, C.Color); }
 	}
@@ -254,6 +334,10 @@ void UShipSystemsComponent::TickRoster(float DeltaTime, float RealDeltaTime)
 		Pushed == EShipSystem::Count && (Log.IsEmpty() || GetWorld()->GetTimeSeconds() - Log.Last().Time >= 4.f);
 	if (const FCrewMember* Speaker = R->TakeBridgeRemark(RealDeltaTime, Quiet))
 	{
+		if (auto* Voice = UGameInstance::GetSubsystem<UCrewSpeech>(R->GetTypedOuter<UGameInstance>()))
+		{
+			Voice->Speak(*Speaker, Speaker->Reaction.WatchLine, false, false, nullptr, true);
+		}
 		ReportAs(Speaker->Styled(), Speaker->Reaction.WatchLine);
 	}
 }
@@ -315,7 +399,7 @@ void UShipSystemsComponent::TickMissions(float DeltaTime, const TArray<FString>&
 	for (const FCrewReport& C : Said)
 	{
 		const EStation Stn = UCrewRosterSubsystem::StationOf(C.From);
-		if (Stn != EStation::Count) { Report(Stn, C.Text, C.Color); }
+		if (Stn != EStation::Count) { Report(Stn, C.Text, C.Color, C.Grade); }
 		else if (R) { if (const FCrewMember* H = R->Head(C.From)) { ReportAs(H->Styled(), C.Text, C.Color); } else { ReportAs(UCrewRosterSubsystem::DepartmentName(C.From), C.Text, C.Color); } }
 		else { ReportAs(TEXT("Operations"), C.Text, C.Color); }
 	}
@@ -469,7 +553,7 @@ void UShipSystemsComponent::TickLifeSupport(float DeltaTime)
 		if (LifeSupportReportCooldown <= 0.f)
 		{
 			LifeSupportReportCooldown = 15.f; bAirWarned = true;
-			Report(EStation::Operations, FString::Printf(TEXT("Life support failing. Atmosphere at %d percent, crew are going down."), FMath::RoundToInt(Atmosphere * 100.f)), FLinearColor(1.f, 0.5f, 0.4f));
+			Report(EStation::Operations, FString::Printf(TEXT("Life support failing. Atmosphere at %d percent, crew are going down."), FMath::RoundToInt(Atmosphere * 100.f)), FLinearColor(1.f, 0.5f, 0.4f), EReportGrade::Urgent);
 		}
 	}
 	else if (bAirWarned && Atmosphere > 0.9f)
@@ -547,7 +631,7 @@ void UShipSystemsComponent::TickCrew(float DeltaTime)
 			T = FString::Printf(TEXT("We've lost %d in sickbay. %d critical still waiting"), FMath::RoundToInt(PendingDead), FMath::RoundToInt(Crew.Critical));
 		}
 		if (Crew.Critical > Crew.SickbayBeds) { T += TEXT(". Sickbay is full"); }
-		Report(EStation::Medical, T + TEXT("."), FLinearColor(1.f, 0.6f, 0.5f));
+		Report(EStation::Medical, T + TEXT("."), FLinearColor(1.f, 0.6f, 0.5f), EReportGrade::Warning);
 		PendingWounded = 0.f; PendingDead = 0.f;
 	}
 }
@@ -748,7 +832,7 @@ void UShipSystemsComponent::Beaten(const ASpaceVessel& By, bool bStruck)
 		for (int32 i = 0; i < (int32)EShipSystem::Count; ++i) { Systems[i].Integrity = FMath::Min(Systems[i].Integrity, MendsTo((EShipSystem)i)); }
 		S->HullIntegrity = FMath::Max(S->HullIntegrity, 1.f);
 		ApplyCasualties(150.f);
-		Report(EStation::Engineering, TEXT("That's all she can take, Captain. The guns are gone, the shields won't hold, and it's warp three if I hold it together with my hands. She needs a station."), FLinearColor(1.f, 0.35f, 0.3f));
+		Report(EStation::Engineering, TEXT("That's all she can take, Captain. The guns are gone, the shields won't hold, and it's warp three if I hold it together with my hands. She needs a station."), FLinearColor(1.f, 0.35f, 0.3f), EReportGrade::Urgent);
 	}
 	if (!Took.IsEmpty()) { Report(EStation::Security, Took, FLinearColor(1.f, 0.7f, 0.5f)); }
 	if (UCrewRosterSubsystem* R = Roster.Get())
@@ -921,7 +1005,7 @@ void UShipSystemsComponent::DamageSystem(int32 Hit, float Loss, const FString& W
 		const int32 Pct = FMath::RoundToInt(St.Integrity * 100.f);
 		const FString Lead = Where.IsEmpty() ? FString() : FString::Printf(TEXT("Hit in %s: "), *Where.ToLower());
 		Report(EStation::Engineering, Lead + (St.Integrity <= 0.f ? FString::Printf(TEXT("%s are out!"), *SystemName((EShipSystem)Hit))
-			: FString::Printf(TEXT("%s at %d percent."), *SystemName((EShipSystem)Hit), Pct)), FLinearColor(1.f, 0.7f, 0.5f));
+			: FString::Printf(TEXT("%s at %d percent."), *SystemName((EShipSystem)Hit), Pct)), FLinearColor(1.f, 0.7f, 0.5f), St.Integrity <= 0.f ? EReportGrade::Urgent : EReportGrade::Routine);
 	}
 }
 
@@ -971,7 +1055,7 @@ void UShipSystemsComponent::OnHitAt(float Applied, float ThroughShields, const F
 		if (const int32 Step=DamageStep(Grid.Reactor); Step>ReactorTold)
 		{
 			ReactorTold=Step;
-			Report(EStation::Engineering,FString::Printf(TEXT("Reactor damaged. Rated output %.0f percent."),100.f*Grid.Reactor),FLinearColor(1.f,.57f,.3f));
+			Report(EStation::Engineering,FString::Printf(TEXT("Reactor damaged. Rated output %.0f percent."),100.f*Grid.Reactor),FLinearColor(1.f,.57f,.3f),EReportGrade::Warning);
 		}
 	}
 	DamageConduit(Load,LocalPoint.Y>0.0 ? 1 : 0,Loss*8.f);
@@ -1015,14 +1099,14 @@ void UShipSystemsComponent::InjureOfficer(float ThroughShields, const FCompartme
 	{
 		O.bLost = true;
 		if (Crew.Fit >= 1.f) { Crew.Fit -= 1.f; Crew.Dead += 1.f; }
-		Report(EStation::Medical, FString::Printf(TEXT("%s is dead, Captain. %s has %s."), *Who, *O.Acting, *StationName(O.Station).ToLower()), FLinearColor(1.f, 0.4f, 0.4f));
+		Report(EStation::Medical, FString::Printf(TEXT("%s is dead, Captain. %s has %s."), *Who, *O.Acting, *StationName(O.Station).ToLower()), FLinearColor(1.f, 0.4f, 0.4f), EReportGrade::Warning);
 		if (UCrewRosterSubsystem* R = Roster.Get()) { R->NoteHeadHurt(UCrewRosterSubsystem::DepartmentOf(O.Station), true, 0.f); }
 	}
 	else
 	{
 		O.bInjured = true; O.RecoverSeconds = 90.f + ThroughShields;
 		if (Crew.Fit >= 1.f) { Crew.Fit -= 1.f; Crew.Injured += 1.f; }
-		Report(EStation::Medical, FString::Printf(TEXT("%s is down, we have them in sickbay. %s has %s."), *Who, *O.Acting, *StationName(O.Station).ToLower()), FLinearColor(1.f, 0.6f, 0.5f));
+		Report(EStation::Medical, FString::Printf(TEXT("%s is down, we have them in sickbay. %s has %s."), *Who, *O.Acting, *StationName(O.Station).ToLower()), FLinearColor(1.f, 0.6f, 0.5f), EReportGrade::Warning);
 		if (UCrewRosterSubsystem* R = Roster.Get()) { R->NoteHeadHurt(UCrewRosterSubsystem::DepartmentOf(O.Station), false, O.RecoverSeconds); }
 	}
 }
@@ -1067,9 +1151,17 @@ void UShipSystemsComponent::SetAlert(EAlertState NewAlert, bool bByWatch)
 	if (bByWatch) { return; }
 	switch (Alert)
 	{
-	case EAlertState::Red: Report(EStation::Tactical, TEXT("Red alert. Shields to full, phasers charging, all decks brace."), FLinearColor(1.f, 0.35f, 0.3f)); break;
-	case EAlertState::Yellow: Report(EStation::Tactical, TEXT("Yellow alert. Shields up."), FLinearColor(1.f, 0.85f, 0.4f)); break;
-	default: Report(EStation::Tactical, TEXT("Standing down. Condition green, shields lowered."), FLinearColor(0.6f, 1.f, 0.6f)); break;
+	case EAlertState::Red:
+		Report(EStation::Tactical, UCrewSpeech::RedAlert(), FLinearColor(1.f, 0.35f, 0.3f), EReportGrade::Urgent);
+		// Predict the next all-clear without playing it, changing the log or advancing the take.
+		PredictStation(*this, EStation::Tactical, StandDown);
+		break;
+	case EAlertState::Yellow:
+		Report(EStation::Tactical, YellowCall, FLinearColor(1.f, 0.85f, 0.4f));
+		PredictStation(*this, EStation::Engineering, DivertCall(EShipSystem::Shields));
+		PredictStation(*this, EStation::Tactical, ShieldFeed, ECrewSpeechAct::Acknowledgement);
+		break;
+	default: Report(EStation::Tactical, StandDown, FLinearColor(0.6f, 1.f, 0.6f)); break;
 	}
 }
 
@@ -1120,6 +1212,20 @@ float UShipSystemsComponent::WitsOf(const FCrewMember* Head, const FCrewMember* 
 	return M ? FMath::Clamp((UCrewRosterSubsystem::Able(*M, UCrewRosterSubsystem::SkillOf(UCrewRosterSubsystem::DepartmentOf(Station))) - 20.f) / 60.f, 0.f, 1.f) : 0.f;
 }
 
+void UShipSystemsComponent::ReportPower(EShipSystem Load, float Before, const FString& Words)
+{
+	const FLinearColor Color(.75f, .9f, 1.f);
+	const uint64 Turn = ReportLine(EStation::Engineering, Words, Color, EReportGrade::Routine, 0);
+	const auto& After = GetSystem(Load);
+	if (!Turn || After.Integrity <= 0.f || After.Power <= Before + .001f) { return; }
+	PredictStation(*this, EStation::Engineering, BalancedCall);
+	// Confirm the actual feed. This says nothing about weapons readiness or shield state.
+	for (const auto& Feed : PowerReplies)
+	{
+		if (Feed.Load == Load) { ReportLine(Feed.Post, Feed.Reply, Color, EReportGrade::Routine, Turn); break; }
+	}
+}
+
 void UShipSystemsComponent::DivertPower(EShipSystem To)
 {
 	if (To>=EShipSystem::Count) { return; }
@@ -1129,7 +1235,7 @@ void UShipSystemsComponent::DivertPower(EShipSystem To)
 	FeedTo = To;
 	UpdatePower(0.f);
 	CreditTransfer(To,Before);
-	Report(EStation::Engineering, FString::Printf(TEXT("Diverting power to %s."), *SystemName(To).ToLower()));
+	ReportPower(To, Before, DivertCall(To));
 }
 
 void UShipSystemsComponent::BalancePower()
@@ -1138,7 +1244,7 @@ void UShipSystemsComponent::BalancePower()
 	FinishBurst(EShipOrderResult::Secured);
 	FeedFrom = FeedTo = Auxiliary = EShipSystem::Count;
 	UpdatePower(0.f);
-	Report(EStation::Engineering, TEXT("Power balanced across all systems."));
+	Report(EStation::Engineering, BalancedCall);
 }
 
 void UShipSystemsComponent::SetRepairPriority(EShipSystem System)

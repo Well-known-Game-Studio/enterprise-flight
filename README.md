@@ -59,7 +59,7 @@ To build it from source you need Unreal Engine 5.8: see [building it](docs/build
 | [Worlds](docs/worlds.md): what is on them, and how to find it | [Warp and relativity](docs/warp-and-relativity.md): the physics of the view |
 | [Stars, moons and nebulae](docs/space.md) | [Building, testing, packaging](docs/building.md) |
 | [The ship](docs/the-ship.md), [engineering](docs/engineering.md), [sector targeting](docs/ship-sectors.md) and [hull damage](docs/hull-damage.md) | [Ships and stations](docs/vessel-generation.md): how the designs are made |
-| [Crew and missions](docs/crew-and-missions.md) | [The design documents](docs/README.md#designs), [research and measurements](docs/README.md#research-and-measurements) |
+| [Crew and missions](docs/crew-and-missions.md) and [spoken crew reports in development builds](tools/crew_speech/README.md#r165-playtest) | [The design documents](docs/README.md#designs), [research and measurements](docs/README.md#research-and-measurements) |
 
 ## Credits
 

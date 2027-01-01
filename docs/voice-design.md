@@ -36,6 +36,12 @@ to phasers” changes it.
    another window has the keyboard: what was half said then is dropped, and not gone on with later. Nothing it gives is kept,
    and nothing leaves the computer. If it is pulled out the strip says so, what was half said is dropped, and
    where it listens all the time it is looked for again every few seconds (else when the button is touched).
+   Where the crew have [voices](../tools/crew_speech/README.md), to hold the key cuts them short, and so does the button in
+   *While held*. Where it listens all the time they wait till the captain has finished, but for an emergency. While one of them
+   speaks the microphone would hear only that, so nothing counts, nor the rest of an order that was begun before it was quiet
+   again: the end of "hold your fire" is another order. A quarter of a second of quiet is enough, or, where the captain was heard
+   to begin, as much as ends any order; and what cannot be taken back is asked about when it follows them that closely. The strip
+   says that it does not listen then, and a question stands for three seconds more.
 2. **A turn** (`VoiceTurn`): what was said at one go, cut out of the sound by how much louder it is than the room, with a
    little before and after. A breath does not end it, and most of a second without a word does. A room that is loud all the
    time is not a voice, and a door is not either.
@@ -133,3 +139,7 @@ Linux the engine has no microphone at all.
 - Learning a player's own way of saying a phrase, from a few examples of it.
 - "Did you mean...?" for what is no phrase of ours but means the same as one.
 - English is all it knows.
+
+## Spoken bridge responses
+
+For optional local voice output in development builds, see [Local bridge speech](../tools/crew_speech/README.md).
