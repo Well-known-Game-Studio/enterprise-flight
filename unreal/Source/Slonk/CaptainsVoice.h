@@ -112,6 +112,8 @@ private:
 	FVoiceReadout::EIs Shown = FVoiceReadout::EIs::Rests;
 	FString ShownWords;
 	double ShownTill = 0.0, ShownAt = 0.0;
+	/** When one of the crew was last speaking. */
+	double HushedAt = 0.0;
 	/** What is left of a recording that is played to it. */
 	TArray<float> Playing;
 	int32 PlayingRate = 0, PlayingChannels = 0;

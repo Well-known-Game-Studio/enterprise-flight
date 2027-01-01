@@ -127,7 +127,7 @@ struct FBridgeSpeechState
 		{
 			if (Try == 3) { bThere = false; } else { FPlatformProcess::Sleep(.004f); }
 		}
-		if (!bThere) { UE_LOG(LogTemp, Warning, TEXT("CrewSpeech could not write the request for %s. Keeping text."), *Line.Label); }
+		if (!bThere) { UE_LOG(LogTemp, Warning, TEXT("CrewSpeech could not write the request for %s. Keeping text."), Line.Label.IsEmpty() ? *Line.Key : *Line.Label); }
 		return bThere;
 	}
 

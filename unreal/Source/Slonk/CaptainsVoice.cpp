@@ -170,7 +170,7 @@ void UCaptainsVoice::Listen(float Dt)
 			bHushed = StandInCrew ? StandInCrew(Is) : Crew && Crew->GateMicrophone(Is);
 			if (bHushed)
 			{
-				Turns.Deafen(); At16.Reset();
+				Turns.Deafen(); At16.Reset(); HushedAt = FPlatformTime::Seconds();
 				// (There is time yet for an answer when they are done. And what was made of the last order is not to hide for long that the next is not heard.)
 				ShownTill = Asked.Num() > 0 ? FMath::Max(ShownTill, FPlatformTime::Seconds() + 3.0) : FMath::Min(ShownTill, ShownAt + 1.5);
 			}
@@ -227,7 +227,10 @@ void UCaptainsVoice::Made(const FHeard& H, bool bCalled, double Began)
 		return;
 	}
 	TArray<SlonkOrders::FOrder> All; const bool bRead = !Words.IsEmpty() && SlonkOrders::ReadAll(*Us, Words, All), bGrave = AnyGrave(All);
-	const EMade Do = Weigh(H.Off(), !Words.IsEmpty(), bRead, bGrave, bCalled); const FString Its = bRead ? SlonkOrders::SayAll(*Us, All) : Words;
+	// (What begins right behind one of the crew may be the end of something that was begun under their voice, and that nobody could hear: "don't", and
+	// then "fire phasers". What cannot be taken back is asked about then.)
+	EMade Do = Weigh(H.Off(), !Words.IsEmpty(), bRead, bGrave, bCalled); if (Do == EMade::Give && bGrave && !bCalled && Began - HushedAt < 0.7) { Do = EMade::Ask; }
+	const FString Its = bRead ? SlonkOrders::SayAll(*Us, All) : Words;
 	UE_LOG(LogSlonkVoice, Verbose, TEXT("\"%s\", off by %.1f: %s"), *Words, H.Off(), Do == EMade::Give ? TEXT("done") : Do == EMade::Ask ? TEXT("asked about") : Do == EMade::Again ? TEXT("asked for again") : TEXT("nothing to us"));
 	if (Do == EMade::Nothing) { return; }
 	if (Asked.Num() > 0) { Asked.Reset(); NextLook = 0.0; }
