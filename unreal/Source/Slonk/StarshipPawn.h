@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GunAim.h"
+#include "BridgeDisplays.h"
 #include "HullHit.h"
 #include "GameFramework/Pawn.h"
 #include "StarshipPawn.generated.h"
@@ -121,7 +123,8 @@ public:
 	/** So fast a warp leg is to go from here on, however long it takes: the rest of it is planned anew. */
 	void SetAutopilotCruise(float Factor) { AutopilotCruiseFactor = Factor; AutopilotScale0 = 0.f; }
 	/** A frame of the clock's holds and of the autopilot, for tests that fly her themselves. */
-	void HelmForTest(float DeltaTime) { TickClock(DeltaTime); TickAutopilot(DeltaTime); TickComeAbout(DeltaTime); TickHeight(DeltaTime); }
+	void HelmForTest(float DeltaTime);
+	void CamerasForTest(float DeltaTime) { UpdateCameras(DeltaTime); }
 	/** The player's HUD: through our controller, or the player's while they are on foot or in the shuttle from here. */
 	class AStarshipHUD* PlayerHUD() const;
 	/** No way on her: the throttle shut, the warp drive off, and the autopilot's leg ended with them (left on, it would go to warp again
@@ -333,6 +336,10 @@ public:
 	/** The ships of the fleet that are with us. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UFleetCompanyComponent> Company;
+
+	/** The helm in a station's harbour: into a berth and out of it by order (DockPilot.h). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<class UDockPilotComponent> DockPilot;
 
 	/** Whoever lies in wait for her, or calls for her; and the probe that is sent to look (SnareComponent.h). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
@@ -706,6 +713,27 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Starship|Camera")
 	EStarshipCameraMode GetCameraMode() const { return CameraMode; }
+
+	// ---- What is on the captain's own display and on the main viewer (BridgeDisplays.cpp) ----
+
+	FBridgeDisplays Displays;
+	/** Her bridge has displays that the captain chooses the panel of. */
+	bool HasDisplays() const;
+	/** The captain sits in the chair there, and sees them from it. */
+	bool SitsOnBridge() const;
+	/** Another panel on the captain's own: kept for the next time as well. */
+	void ShowOnMine(EBridgePanel Which);
+	/** Lean to one of them, so that it can be read; or back in the chair. */
+	void LeanTo(EBridgeLean To);
+	EBridgeLean Leans() const { return LeansTo; }
+	/** Leaned to one that has something on it, the captain has that before them and nothing else. (The main viewer with nothing on it is the view ahead.) */
+	bool ReadsDisplay() const { return LeansTo == EBridgeLean::Mine || (LeansTo == EBridgeLean::Viewer && Displays.IsViewerUp()); }
+	/** Which of them (of UConsoleScreens::Places) is met on a way in the view from the chair, ahead, to starboard and up in it, and where on it; INDEX_NONE for none. */
+	int32 GlassUnder(const FVector& InView, FVector2f& OutAt) const;
+	/** That way in the view is out of the ship: for who sits on her bridge only through the main viewer. */
+	bool IsWayOut(const FVector& InView) const;
+	/** Where the corners of each that is up are, in the same view: four to each of them. */
+	void GlassInView(TArray<FVector>& OutCorners, TArray<int32>* OutWhich = nullptr) const;
 	/** Places the cinematic camera for the Bay mode this frame; false when the craft has no such shots (the mode then drops to Chase). */
 	virtual bool UpdateBayCamera(float DeltaTime) { return false; }
 
@@ -761,7 +789,13 @@ public:
 	/** True while a debug "steer" command is driving the ship (the controller leaves steering alone). */
 	UFUNCTION(BlueprintPure, Category = "Starship")
 	/** The controller leaves the steering alone while a debug steer, an order to come about, a height that is kept or the autopilot owns it. */
-	bool IsDebugSteering() const { return DebugSteerTime > 0.f || ComeAboutTime > 0.f || AutopilotState != 0 || bKeepsHeight; }
+	/** Making for somewhere: by the autopilot, or by the helm round the station that she has just left. */
+	bool IsOnLeg() const;
+	bool IsDebugSteering() const { return DebugSteerTime > 0.f || ComeAboutTime > 0.f || AutopilotState != 0 || bKeepsHeight || DockHasHelm(); }
+	/** She is being taken into a berth or out of one: the stick, the lifters and the thrusters are the helm's. */
+	bool DockHasHelm() const;
+	/** How near to what it makes for the autopilot's leg ends, cm from the middle of it. */
+	double GetAutopilotStandoff() const { return AutopilotStandoffCm; }
 
 	/** All stop, and the helm brings her head round to lie along Dir; the stick is given back when it does, or as soon as it
 	 *  is touched. */
@@ -776,13 +810,18 @@ public:
 	FVector HeadingFor() const { return IsComingAbout() ? ComeAboutTo : GetActorForwardVector(); }
 	/** So far up and to starboard (degrees) of a heading, by the ship's own axes. */
 	FVector HeadingOff(const FVector& From, const FVector2D& UpAndOver) const;
+	/** What was ordered last of what goes on for a while, for a captain who says "belay that": a scan, by whatever it was begun; an orbit, if
+	 *  nothing at all has been ordered since; or anything else of the helm's. */
+	enum class ELasting : uint8 { Helm, Scan, Orbit };
+	ELasting LastOrder = ELasting::Helm;
 	/** What her head is kept on, if anything. */
 	AActor* GetNoseOn() const { return bNoseKept && IsComingAbout() ? NoseOn.Get() : nullptr; }
 	/** A place by another ship that the helm keeps, wherever she goes, till another order or a hand on the stick (HelmPlaces.cpp). Behind
 	 *  her, nose on her, so far off. With her on one side of us (Bearing, degrees from our nose and to starboard): round one that lies still
 	 *  at the pace that the captain has set, and running with one that is under way. Or with her: where we were by her when it was
-	 *  ordered, on her course and at her speed; or abeam of her as she turns (bHers). */
-	enum class EHelmPlace : uint8 { None, Behind, Side, With };
+	 *  ordered, on her course and at her speed; or abeam of her as she turns (bHers). Or with a world or a station between us and
+	 *  whoever is at us, on whichever side of it that is just now (Screen). */
+	enum class EHelmPlace : uint8 { None, Behind, Side, With, Screen };
 	struct FHelmPlace
 	{
 		EHelmPlace Kind = EHelmPlace::None; double RangeCm = 0.0, Bearing = 0.0; bool bHers = false;
@@ -800,6 +839,12 @@ public:
 		bool bThere = false, bWaits = false, bRuns = false, bMost = false;
 		/** It has been said that something is in the way; and for so long (seconds of the captain's) it is not said again, however often it comes and goes. */
 		bool bSaid = false; float Quiet = 0.f;
+		/** On whichever bearing the strongest of our shields is to her (Side): she is only turned so, and how fast she goes is the captain's. */
+		bool bStrong = false;
+		/** Away from whoever is at us, as seen from what is between us; and for how long there has been nobody (Screen). */
+		FVector Shade = FVector::ZeroVector, Axis = FVector::ZeroVector; float Alone = 0.f;
+		/** Who it was last; and she gave us up with that between us (Screen). */
+		TWeakObjectPtr<AActor> From; bool bLost = false;
 	};
 	const FHelmPlace& GetPlace() const { return HelmPlace; }
 	/** Keep it (RangeCm 0: as far off as we are, or near enough to see her by). And what there is against it. */
@@ -822,6 +867,56 @@ public:
 	/** She is to move after us from now on: then we do not wait for her, by whom we keep our place. */
 	void MovesBefore(AActor* Her);
 	void AskSpeed(double Throttle);
+	/** Evasive (HelmFight.cpp): whatever else she is doing, and whoever steers her, the helm throws her about with the thrusters, across the
+	 *  line of fire, so that whoever fires at us points where she was (GunAim.h). How much of it misses is a matter of who has the helm. It
+	 *  is over when the captain says so, or when nobody has been at us for a while. Our own phasers are the less steady for it. */
+	struct FEvade
+	{
+		bool bOn = false;
+		/** The way that she is thrown (cm/s), for how long yet, and how far she has been thrown off her course altogether (cm). */
+		FVector Way = FVector::ZeroVector, Off = FVector::ZeroVector; float Left = 0.f;
+		/** Nobody has been at us for so long; a hand is on the thrusters for so long yet; and nothing is said about a torpedo for so long. */
+		float Alone = 0.f, Hand = 0.f, Quiet = 0.f;
+		/** How she leans: what the helm has put on, and what it is to be (degrees). */
+		float Bank = 0.f, BankRate = 0.f, BankTo = 0.f;
+		/** Torpedoes that have lost us and are not past us yet, and how many have gone by. */
+		TArray<TWeakObjectPtr<class APhotonTorpedo>> Astray; int32 Shaken = 0;
+	};
+	bool IsEvading() const { return Evading.bOn; }
+	const FEvade& GetEvading() const { return Evading; }
+	FString WhyNoEvade() const;
+	void Evade(bool bOn);
+	/** How far off our own gunners point while she is thrown about (cm). */
+	FVector AimShake() const { return Evading.bOn ? OwnAim.Off : FVector::ZeroVector; }
+	/** Whoever is at us: one that fires before one that only comes on, and the nearest of them. */
+	AActor* WhoIsAtUs() const;
+	/** Everybody that is. */
+	TArray<AActor*> AllAtUs() const;
+	/** A beam that is pointed along Ray from there meets her: her hull, or the shields while they are up. Where. */
+	bool MeetsBeam(const FVector& From, const FVector& Ray, double Reach, FHitResult& Out) const;
+	/** We break off: round to where there is nobody and nothing, full impulse, and to warp as soon as she can. */
+	FString WhyNoBreak() const;
+	/** Warp: at that factor (0: as the drive is set, and no slower than five). */
+	void BreakOff(float Warp = 0.f);
+	bool IsBreakingOff() const { return BreakFor >= 0.f; }
+	/** Her nose is still coming round for it: what is ordered of her speed now is how fast she goes when it is. After that she has it at once. */
+	bool IsTurningAway() const { return IsBreakingOff() && !bBreakAway; }
+	/** With so much of full impulse then, and not to warp; with so much more or less of it; or to warp after all. */
+	void BreakOnImpulse(double Share) { BreakShare = Share; bBreakWarps = false; }
+	double BreakFaster(double By) { return BreakShare = FMath::Clamp(BreakShare + By, 0.1, 1.0); }
+	void BreakToWarp() { BreakShare = 1.0; bBreakWarps = true; }
+	/** It is given up, with her nose wherever it is, and no going to warp if she is not there yet. */
+	void BelayBreak();
+	/** Which of our shields is the strongest; the one that is to her already, if it is as good as that. */
+	int32 StrongestTo(const AActor* Her) const;
+	static double BearingOfFacing(int32 Facing) { return Facing == 1 ? 180.0 : Facing == 2 ? -90.0 : Facing == 3 ? 90.0 : 0.0; }
+	/** The nearest world or station that we can have between us and whoever is at us. */
+	AActor* NearestCover() const;
+	/** Tests: what is drawn by lot, again as it was. */
+	void EvadeSeedForTest(int32 Seed) { EvadeRng.Initialize(Seed); }
+	/** Tests: the shields up or down, at once. */
+	void ShieldsForTest(bool bUp) { ShieldUp = bUp ? 1.f : 0.f; }
+
 	/** As near as we go to anything, centre to centre; and as far off as a place is kept, short of a course. */
 	double PlaceClearCm(const AActor* By) const;
 	static constexpr double MostPlaceCm = 1.0e11;
@@ -852,13 +947,15 @@ public:
 	FVector2D LastTurn = FVector2D::ZeroVector;
 
 	UFUNCTION(BlueprintPure, Category = "Starship")
-	bool IsDebugVertical() const { return DebugVerticalTime > 0.f || bHelmLifts; }
+	bool IsDebugVertical() const { return DebugVerticalTime > 0.f || bHelmLifts || DockHasHelm(); }
 
 	UFUNCTION(BlueprintPure, Category = "Starship")
-	bool IsDebugThrusting() const { return DebugThrustTime > 0.f || bHelmThrusts; }
+	bool IsDebugThrusting() const { return DebugThrustTime > 0.f || bHelmThrusts || DockHasHelm(); }
 
 	UFUNCTION()
 	void HandleCollision(const FHitResult& Hit);
+	/** Her side along something: so many points of the plating, and engineering says so. */
+	void Graze(float Points);
 
 protected:
 	double LastScrape = -10.0;
@@ -974,6 +1071,8 @@ public:
 private:
 	/** Hull, running lights, the bridge set and the rooms, for the camera mode and whoever is inside. */
 	void ApplyViewVisibility();
+	/** The player sees the bridge from within: seated at her controls, or on foot there. */
+	bool SeesBridge() const;
 	/** A room's lift and use spots in the ship's own frame (feet transforms), and the word for the use; null when
 	 *  the room has none. Near, also in the ship's frame, picks the nearer of two lifts. */
 	const FShipRoom* RoomSpots(EShipRoom Room, FTransform& Lift, FTransform& Use, FString& Label, const FVector* Near = nullptr) const;
@@ -994,8 +1093,21 @@ private:
 	FVector2D FreeLookAngles = FVector2D::ZeroVector; // (Yaw, Pitch)
 	/** Frames left with the chase arm's rotation lag let go (SnapCameraThisFrame). */
 	int32 CameraSnapFrames = 0;
+	/** The lens within a station: swung so far round her to where there is room for it, and its arm so much shorter than it would be. */
+	void TickDockCamera(float DeltaTime);
+	double DockArmFree(const FVector& Way, double Full) const;
+	float DockYaw = 0.f, DockYawTo = 0.f, DockArm = 1.f, DockLook = 0.f;
 	float ShakeAmplitude = 0.f;
 	float ShakeTime = 0.f;
+	/** What the captain leans to; and how far they are from looking straight ahead (degrees up and to starboard), and how much of it all they see. */
+	EBridgeLean LeansTo = EBridgeLean::Back;
+	FRotator LeanLook = FRotator::ZeroRotator;
+	/** And how far from the chair they are (cm, as the bridge has it). */
+	FVector LeanFrom = FVector::ZeroVector;
+	float LeanFov = 0.f;
+	void UpdateLean(float DeltaTime);
+	/** From the view out of the chair to what the displays' places are measured in. */
+	FTransform ViewOnBridge() const;
 	float OrbitAngle = 0.f;
 	/** How far (cm) the fixed or cinematic camera is raised along the radial to stay above the ground. */
 	double OutsideCameraLiftCm = 0.0;
@@ -1025,7 +1137,20 @@ private:
 	bool TickPlace(float DeltaTime);
 	void ForgetPlace();
 	float PlaceClock() const;
+	FEvade Evading;
+	SlonkAim::FTrack OwnAim;
+	FRandomStream EvadeRng;
+	void TickEvade(float DeltaTime);
+	void Jinks(const FVector& Line, float Wits);
+	/** Going round somebody, as far off as she was: then the throttle is the helm's, and the captain's is what was asked. */
+	bool IsRounding() const { return HelmPlace.Kind == EHelmPlace::Side && !HelmPlace.bRuns && !HelmPlace.bStrong; }
+	/** Seconds since we began to break off; less than none when we do not. And whether she is round and under way. */
+	float BreakFor = -1.f; bool bBreakAway = false, bBreakWarps = true; double BreakShare = 1.0;
+	void TickBreakOff(float DeltaTime);
+	mutable TWeakObjectPtr<AActor> AtUs; mutable uint64 AtUsSeen = 0;
+public:
 	void HelmSays(const FString& Text) const;
+private:
 	/** The height that she keeps over the ground, or is on her way to. */
 	bool bKeepsHeight = false, bHeightThere = false, bHeightCanyon = false;
 	/** The lowest that she has been on her way down, and for how long she has come no lower: on a slope her hull is down before her middle is. */

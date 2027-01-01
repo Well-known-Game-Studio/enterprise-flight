@@ -53,7 +53,7 @@ bool UShipSystemsComponent::TransferPower(EShipSystem From, EShipSystem To)
 	FeedTo=To;
 	UpdatePower(0.f);
 	CreditTransfer(To,BeforeTransfer);
-	Report(EStation::Engineering,FString::Printf(TEXT("Transferring power from %s to %s. Receiving %.0f percent."),
+	ReportPower(To, BeforeTransfer, FString::Printf(TEXT("Transferring power from %s to %s. Receiving %.0f percent."),
 		*SystemName(From).ToLower(),*SystemName(To).ToLower(),100.f*GetSystem(To).Power));
 	return true;
 }
@@ -70,9 +70,10 @@ FString UShipSystemsComponent::CheckReserve(EShipSystem To) const
 bool UShipSystemsComponent::UseReserve(EShipSystem To)
 {
 	if (!CheckReserve(To).IsEmpty()) { return false; }
+	const float Before = GetSystem(To).Power;
 	Auxiliary=To;
 	UpdatePower(0.f);
-	Report(EStation::Engineering, FString::Printf(TEXT("Emergency power to %s. %.0f seconds at full draw."),
+	ReportPower(To, Before, FString::Printf(TEXT("Emergency power to %s. %.0f seconds at full draw."),
 		*SystemName(To).ToLower(),Battery*ReserveSeconds));
 	return true;
 }
@@ -233,7 +234,8 @@ void UShipSystemsComponent::DamageConduit(EShipSystem System, int32 Side, float 
 			Pair.BestSide()!=Side ? FString::Printf(TEXT("Switch to %s."),FeedSide(1-Side)) :
 			Line>0.f ? TEXT("In service.") : System==Jumper ? TEXT("Both lines severed. The bypass is carrying it.") : TEXT("Both lines severed.");
 		Report(EStation::Engineering,FString::Printf(TEXT("%s %s conduit at %.0f percent. %s"),
-			*SystemName(System),FeedSide(Side),Line*100.f,*Advice),FLinearColor(1.f,.57f,.3f));
+			*SystemName(System),FeedSide(Side),Line*100.f,*Advice),FLinearColor(1.f,.57f,.3f),
+			Pair.Health[0]<=0.f && Pair.Health[1]<=0.f && System!=Jumper ? EReportGrade::Urgent : EReportGrade::Warning);
 	}
 }
 

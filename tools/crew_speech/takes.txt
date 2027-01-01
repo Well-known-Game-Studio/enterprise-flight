@@ -1,0 +1,10 @@
+clock 1
+mission dev quiet
+wait 6
+bridgecue 4
+wait 4.15
+bridgecue 4
+wait 5.6
+bridgecue 4
+wait 13
+quit

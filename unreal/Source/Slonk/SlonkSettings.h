@@ -6,12 +6,15 @@
 #include "CoreMinimal.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "GameFramework/SaveGame.h"
+#include "BridgeDisplays.h"
 #include "LcarsTheme.h"
 #include "SlonkSettings.generated.h"
 
 /** Orders by voice (CaptainsVoice.h): none, while a key or the button is held, or whatever is said. */
 UENUM()
 enum class EVoiceOrders : uint8 { Off, Held, Always };
+
+enum class ECrewReports : uint8 { Off, Emergencies, Direct, All };
 
 UCLASS()
 class SLONK_API USlonkSettingsSaveGame : public USaveGame
@@ -39,6 +42,11 @@ public:
 	UPROPERTY() uint8 CornerWords = 0;
 	/** EVoiceOrders. */
 	UPROPERTY() uint8 Voice = 0;
+	// Zero means an older save. Store mode plus one so Off survives a restart.
+	UPROPERTY() uint8 Reports = 0;
+	UPROPERTY() uint8 SpeechPercent = 0;
+	/** What the captain had on their own display on the bridge (EBridgePanel), plus one; 0 in a save from before it. */
+	UPROPERTY() uint8 CaptainsPanel = 0;
 };
 
 /** Loads the settings at start-up, applies them, and saves on every change. */
@@ -72,9 +80,22 @@ public:
 	/** Whether it is drawn, or in words alone. */
 	bool IsCornerDrawn() const { return bCornerDrawn; }
 	void SetCornerDrawn(bool bIs);
+	/** What the captain's own display on the bridge shows, as it was chosen the last time. */
+	EBridgePanel GetCaptainsPanel() const { return CaptainsPanel; }
+	void SetCaptainsPanel(EBridgePanel Which);
 	/** Whether orders are taken by voice, and when the microphone listens for them. */
 	EVoiceOrders GetVoice() const { return Voice; }
 	void SetVoice(EVoiceOrders InVoice);
+	ECrewReports GetReports() const { return Reports; }
+	int32 GetSpeechPercent() const { return SpeechPercent; }
+	void SetReports(ECrewReports Mode);
+	void SetSpeechPercent(int32 Percent);
+	static constexpr int32 DefaultSpeechPercent = 110;
+	static bool AllowsSpeech(ECrewReports Mode, bool bEmergency, bool bAside)
+	{
+		return Mode == ECrewReports::All || (Mode == ECrewReports::Direct && !bAside) ||
+			(bEmergency && Mode != ECrewReports::Off);
+	}
 	/** What a player who has not chosen gets. */
 	static constexpr int32 DefaultGroundDetail = 3;
 
@@ -84,6 +105,9 @@ private:
 	ELcarsMotion Motion = ELcarsMotion::Full;
 	int32 GroundDetail = DefaultGroundDetail;
 	bool bPointer = true, bCornerTurns = true, bCornerDrawn = true;
+	EBridgePanel CaptainsPanel = FBridgeDisplays().Mine;
 	EVoiceOrders Voice = EVoiceOrders::Off;
+	ECrewReports Reports = ECrewReports::All;
+	int32 SpeechPercent = DefaultSpeechPercent;
 	static const TCHAR* SlotName;
 };

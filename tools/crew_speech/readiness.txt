@@ -1,0 +1,26 @@
+clock 1
+mission dev quiet
+bridge mesh
+camera bridge
+wait 16
+exec csvprofile start
+wait 2
+say yellow alert
+wait 7
+say divert power to shields
+wait 6.5
+say balance power
+wait 4
+bridgecue 34
+wait 3.4
+bridgecue 35
+wait 4.3
+bridgecue 11
+wait 5.5
+say red alert
+wait 6
+say stand down
+wait 6.5
+exec csvprofile stop
+wait 3
+quit

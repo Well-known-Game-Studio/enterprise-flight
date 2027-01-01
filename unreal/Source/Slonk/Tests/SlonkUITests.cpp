@@ -22,6 +22,8 @@
 #include "../ShipSystemsComponent.h"
 #include "../SpaceVessel.h"
 #include "../StarshipPawn.h"
+#include "../ContactWatch.h"
+#include "../StarshipWeaponsComponent.h"
 #include "../VesselDesign.h"
 #include "../Ark.h"
 #include "../Hand.h"
@@ -551,6 +553,10 @@ bool FSlonkUIHailTest::RunTest(const FString& Parameters)
 	for (int32 i = 0; i < 4000 && !Us->Snares->HasSuspicion(); ++i) { Us->Snares->Run(0.1f); }
 	P->DeactivateWidget(); P->ActivateWidget(); TestTrue(TEXT("and with something there is"), P->RowNames().Contains(Dark)); P->PressForTest(Dark);
 	TestTrue(TEXT("Called to once, she is let think"), Us->Snares->Get().GetStage() == SlonkSnare::EStage::Found || Us->Snares->Get().DeafLeft() > 0.f);
+	// On the tactical board one that we are locked on has her range for as long as the watch has her.
+	P->DeactivateWidget(); Us->Snares->Clear(); AProceduralStarship* Gone = Add(EStarshipClass::D7, TEXT("Kesh'dar"), 9.0e5); Us->Weapons->LockedTarget = Gone; S.Open<UTacticalPanel>(); TestTrue(TEXT("Out of sight she has none"), S.Tells(TEXT("Out of sight.")));
+	Gone->SetActorLocation(FVector(3.0e6, 0.0, 0.0)); for (int32 i = 0; i < 40; ++i) { Us->Watch->TickComponent(0.05f, LEVELTICK_All, nullptr); } S.Frames(1.f); const FString Far = FString::Printf(TEXT("%.1f km"), UContactWatchComponent::RangeCm(Us, Gone) / 1.0e5);
+	TestTrue(TEXT("The watch has her again"), UContactWatchComponent::Has(Us, Gone)); TestFalse(TEXT("and she is in sight on the board"), S.Tells(TEXT("Out of sight."))); TestTrue(*FString::Printf(TEXT("%s off"), *Far), S.Tells(Far));
 	ULcarsPanel::StandInShip = nullptr;
 	return true;
 }

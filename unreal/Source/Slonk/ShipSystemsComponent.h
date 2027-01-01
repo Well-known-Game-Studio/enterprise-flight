@@ -138,6 +138,11 @@ struct FHurtTold
 	}
 };
 
+/** How much a report matters to whoever hears it. Urgent ones are spoken at once, and are all that is spoken with "Emergencies" chosen.
+ *  A warning is kept before a routine line when more is said than can be spoken. (The colour is for the eye alone.) */
+UENUM(BlueprintType)
+enum class EReportGrade : uint8 { Routine, Warning, Urgent };
+
 USTRUCT(BlueprintType)
 struct FBridgeLogEntry
 {
@@ -147,6 +152,7 @@ struct FBridgeLogEntry
 	UPROPERTY(BlueprintReadOnly) FString Speaker;
 	UPROPERTY(BlueprintReadOnly) FString Text;
 	UPROPERTY(BlueprintReadOnly) FLinearColor Color = FLinearColor::White;
+	UPROPERTY(BlueprintReadOnly) EReportGrade Grade = EReportGrade::Routine;
 };
 
 class AStarshipPawn;
@@ -339,7 +345,7 @@ public:
 	/** The officer at a station, or null if the post is empty. */
 	const FOfficer* OfficerAt(EStation Station) const;
 	/** An officer speaks: on the screen, and into the bridge log. */
-	void Report(EStation From, const FString& Text, const FLinearColor& Color = FLinearColor(0.75f, 0.9f, 1.f));
+	void Report(EStation From, const FString& Text, const FLinearColor& Color = FLinearColor(0.75f, 0.9f, 1.f), EReportGrade Grade = EReportGrade::Routine);
 	/** A line from someone without a station of their own (the first officer, the chief of the boat). */
 	void ReportAs(const FString& Speaker, const FString& Text, const FLinearColor& Color = FLinearColor(0.75f, 0.9f, 1.f));
 	/** The crew roster behind the counts and the officers' names (null on craft without the crew model). */
@@ -431,6 +437,8 @@ private:
 	float StressRate() const;
 	float Exposure(float Seconds) const;
 	float PushRoom(EShipSystem System) const;
+	void ReportPower(EShipSystem Load, float Before, const FString& Words);
+	uint64 ReportLine(EStation From, const FString& Words, const FLinearColor& Color, EReportGrade Grade, uint64 ReplyTo);
 	void UpdateBasePower(float Seconds);
 	void UpdatePower(float Seconds);
 	TArray<FBridgeLogEntry> Log;

@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
 #include "InputActionValue.h"
+#include "Orders.h"
 #include "StarshipPlayerController.generated.h"
 
 class UInputAction;
@@ -157,7 +158,7 @@ public:
 	void PointerRelease(const FKey& Button, const FVector2D& At);
 	void PointerWheel(float Notches);
 	/** It has left the view; and it has been taken from us with a button held. */
-	void PointerGone() { Pointed = nullptr; bPointerIn = false; }
+	void PointerGone() { if (bPointerStays) { return; } Pointed = nullptr; PointedGlass = INDEX_NONE; bPointerIn = false; }
 	void PointerLetGo();
 	/** Held to steer or to look: it is not shown. */
 	bool IsPointerHeld() const { return bSteerHeld || bLookHeld; }
@@ -166,10 +167,18 @@ public:
 	FVector2D GoneToLook() const { return LookDeltaThisFrame; }
 	/** What is under it. */
 	AActor* GetPointed() const { return Pointed.Get(); }
+	/** ...or one of the bridge's displays (UConsoleScreens::Places). */
+	int32 GetPointedGlass() const { return PointedGlass; }
+	/** A click where the pointer is on one of them does something. */
+	bool DoesGlassTake() const { return bGlassTakes; }
 	/** What a click does (for the console and the tests as well): on a thing, or on the empty view. */
 	void PickAt(const FVector2D& At);
+	/** A click on a display of the bridge: from the chair the captain leans to it; then what is on it can be clicked as on the corner display, and next to that they sit back (or are asked what else is to be on the main viewer). */
+	void PickGlass(int32 Which, const FVector2f& On, const FVector2D& At);
 	/** What can be ordered of it, opened at a place in the view; with none given, beside the corner display. */
 	void OpenListOf(AActor* Thing, const FVector2D* At = nullptr);
+	/** What the bridge asks the captain about, with the answers there are to it, in the middle of the screen. */
+	void OfferOrders(const FString& Title, const TArray<SlonkOrders::FOrder>& Orders);
 	/** "pointer click 0.5 0.4 [right]", "pointer move 0.2 0.3", "pointer drag 0.5 0.5 200 0 right", "pointer pick Vulcan": the mouse's own
 	 *  events, at a place in the window (from 0 to 1), as if it had been moved and pressed. What there is to say against it. */
 	FString PointerCommand(const TArray<FString>& Args);
@@ -180,6 +189,12 @@ public:
 	UPROPERTY() TObjectPtr<class USlonkUIRoot> UIRoot;
 	void TickPointer();
 	TWeakObjectPtr<AActor> Pointed;
+	int32 PointedGlass = INDEX_NONE;
+	bool bGlassTakes = false;
+	/** A display was being read a frame ago. */
+	bool bWasReading = false;
+	/** The console has put it where it is, and there it stays until the console says otherwise: the one on the desk is somewhere else. */
+	bool bPointerStays = false;
 	FVector2D PointerAt = FVector2D::ZeroVector, PressedAt = FVector2D::ZeroVector;
 	bool bPointerIn = false, bPressed = false, bSteerHeld = false, bLookHeld = false, bMenuWas = false;
 	/** The phasers are firing by its left button: it stops those, and not what somebody else has begun. */

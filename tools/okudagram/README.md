@@ -5,6 +5,9 @@ in the Star Trek VI style with Pillow and the macOS Avenir Next Condensed font. 
 two outlined bar slots in their right column; `M_Okudagram` fills them from game state (`BarA`/`BarB`, rects in
 `BarARect`/`BarBRect`, alert wash in `Flash`). Import the PNGs to `/Game/Slonk/Bridge` as sRGB UI textures.
 
+On the modelled bridge the stations' screens are drawn live instead (`ConsolePictures` and `ConsoleScreens` in the
+game's source); there only the keys and the helm's pads are these textures. The other rooms still show them.
+
     OKUDA_OUT=/tmp/okuda python3 tools/okudagram/gen_okuda.py
 
 The ship on the screens (the master systems display, the helm pedestal's plan, the deflector status, the red

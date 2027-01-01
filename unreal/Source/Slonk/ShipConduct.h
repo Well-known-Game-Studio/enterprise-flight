@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "FleetAid.h"
+#include "GunAim.h"
 #include "ShipMind.h"
 #include "ShipConduct.generated.h"
 
@@ -37,6 +38,12 @@ public:
 	bool Conduct(float Dt);
 	/** The ship was hit, and what it took of all that she can take. */
 	void Struck(float Share, AActor* By);
+	/** Our scan of her is done: all there is to know of her, and not by stealth. */
+	void Looked();
+	/** She would mind being scanned by us, and do something about it: none that has other things to think of, or is with us. */
+	bool ResentsScan() const;
+	/** She is keeping our sensors out as well as she can. */
+	bool IsJamming() const { return IsAboutUs() && Mind.IsJamming(); }
 	/** One of her side has been fired on near by. */
 	void Alarm(AActor* By);
 	/** Those of the victim's side near enough to help take it up with whoever did it. */
@@ -109,6 +116,14 @@ public:
 	bool FliesBy(const AActor* Whom) const { return Whom && bFlying && Foe.Get() == Whom && Mind.GetMove() == SlonkMind::EMove::Attack; }
 	/** She moves in a frame when we have. */
 	bool MovesAfterUs() const { return bAfterUs; }
+	/** Seconds that her beam has been on us, and that it has gone by us. */
+	double GetOnUs() const { return OnUs; }
+	double GetWide() const { return Wide; }
+	/** A world that is between the two, if there is one. */
+	static AActor* WorldBetween(const UWorld& World, const FVector& A, const FVector& B);
+	/** How long she has had one between her and whom she is at; and so long, and she has lost them (seconds). */
+	float GetBlindFor() const { return BlindFor; }
+	static constexpr float LostSeconds = 45.f;
 	SlonkAid::EOrder GetOrder() const { return Order; }
 	/** The place she keeps, as seen from the Enterprise (cm). */
 	static FVector PlaceOf(int32 Place);
@@ -141,6 +156,13 @@ private:
 	void SpeakFirst(const SlonkMind::FOther& Other);
 	bool Fly(float Dt);
 	void Fire(float Dt);
+	/** As fast as she goes by a world, so far from its middle (cm/s): she keeps an eye on the ground, and no faster than she can turn round it. So a
+	 *  ship with a good hand at the helm can leave her behind there, who in the open is never left. */
+	double MostBy(const AActor& World, double R) const;
+	/** Somebody who is at them together with her, and has them in sight, tells her where they are. */
+	bool IsToldOf(const AActor& Them) const;
+	/** Round the world that is between her and whom she is at: whether she flew so. */
+	bool GoRound(float Dt);
 	/** Under way out of here at warp, once she is clear. */
 	void TickDeparture(float Dt);
 	void LookAbout();
@@ -173,6 +195,13 @@ private:
 	/** She asked us to go: it was not that we had our weapons on her. */
 	bool bAsked = false;
 	bool bAfterUs = false;
+	SlonkAim::FTrack Track;
+	double OnUs = 0.0, Wide = 0.0;
+	float BlindFor = 0.f, RoundFor = 0.f;
+	TWeakObjectPtr<AActor> Behind;
+	/** About which she goes round it, and how fast (cm/s). */
+	FVector RoundAxis = FVector::ZeroVector;
+	double RoundSpeed = 0.0;
 	bool bCompany = false, bOnOrders = false;
 	SlonkAid::EOrder Order = SlonkAid::EOrder::WithUs;
 	TWeakObjectPtr<AActor> Mark;

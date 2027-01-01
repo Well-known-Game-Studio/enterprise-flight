@@ -12,10 +12,12 @@
 #include "PhaserBeam.h"
 #include "PhotonTorpedo.h"
 #include "PlanetBody.h"
+#include "ScienceScannerComponent.h"
 #include "ShipSystemsComponent.h"
 #include "Snare.h"
 #include "SnareComponent.h"
 #include "Standing.h"
+#include "StarBody.h"
 #include "StarSystem.h"
 #include "StarshipMovementComponent.h"
 #include "StarshipPawn.h"
@@ -67,7 +69,7 @@ void UShipConductComponent::SetFoe(AActor* InFoe)
 	const AProceduralStarship* S = Ship();
 	if (bAbreast && !(InFoe && InFoe->IsA<AStarshipPawn>())) { FallBack(); }
 	// (Where we were when she was last put in her place by us is known.)
-	Foe = InFoe; bFoeSeen = bAbreast; bMinded = InFoe != nullptr; bToldBegan = bToldSpared = bFought = bDefied = false; SaidCount = 0; LowFor = 0.f;
+	Foe = InFoe; bFoeSeen = bAbreast; bMinded = InFoe != nullptr; bToldBegan = bToldSpared = bFought = bDefied = false; SaidCount = 0; LowFor = BlindFor = RoundFor = 0.f; Behind = nullptr; Track.Forget();
 	Mind.Begin(NatureOf(S->GetBuiltClass(), S->Seed), S->Seed, HasFire() ? 0.f : Mind.SpentFor()); Helm.Begin(S->Seed);
 }
 
@@ -93,7 +95,8 @@ FOther UShipConductComponent::Look() const
 	if (const AStarshipPawn* Us = Cast<AStarshipPawn>(F))
 	{
 		O.bLocked = Us->Weapons && Us->Weapons->LockedTarget == S;
-		O.bGone = (Us->WarpDrive && Us->WarpDrive->IsWarpEngaged()) || LowFor > 45.f;
+		O.bScans = UScienceScannerComponent::IsOpenlyOn(*S);
+		O.bGone = (Us->WarpDrive && Us->WarpDrive->IsWarpEngaged()) || LowFor > 45.f || BlindFor > LostSeconds;
 		O.bBeaten = Us->HullIntegrity <= 1.01f || (Us->Systems && Us->Systems->IsCrippled() && !bDefied);
 		Theirs = MightOfUs(*Us);
 	}
@@ -187,6 +190,25 @@ void UShipConductComponent::Struck(float Share, AActor* By)
 	RaiseAlarm(*S, By);
 }
 
+void UShipConductComponent::Looked()
+{
+	if (!bMinded || bCompany || Ship()->bStays || !Cast<AStarshipPawn>(Foe.Get())) { return; }
+	const EMood Was = Mind.GetMood();
+	if (!Mind.Looked(Look(), Self())) { return; }
+	if (UStandingSubsystem* Standing = UStandingSubsystem::Get(this)) { Standing->Note(EShipDeed::Scanned, *Ship(), SystemAt(GetWorld(), Ship()->GetActorLocation())); }
+	Follow(Was);
+}
+
+bool UShipConductComponent::ResentsScan() const
+{
+	const AProceduralStarship* S = Ship();
+	if (bCompany || S->bStays || IsEngaged() || IsLying() || S->IsInWarp() || S->HadStruck()) { return false; }
+	// (Before she has had a thought of us, she is what her captain is.)
+	FMind Mine; if (!Cast<AStarshipPawn>(Foe.Get())) { Mine.Begin(NatureOf(S->GetBuiltClass(), S->Seed), S->Seed); }
+	FOwn Own; Own.Regard = RegardForUs();
+	return (Cast<AStarshipPawn>(Foe.Get()) ? Mind : Mine).ResentsScan(Own);
+}
+
 void UShipConductComponent::Alarm(AActor* By)
 {
 	if (!By || Ship()->bStays || !Ship()->AmbushPair.IsNone() || Ship()->IsInWarp()) { return; }
@@ -275,10 +297,13 @@ void UShipConductComponent::Think(float Dt)
 	}
 	const AStarshipPawn* Us = Cast<AStarshipPawn>(Foe.Get());
 	LowFor = Us && Us->Movement && Us->Movement->IsLow() ? LowFor + Dt : 0.f;
-	FOther Other = Look();
+	// (With a world between us for long enough, and nobody with her who sees us, she has lost us.)
+	Behind = Us && IsEngaged() && !S->bStays ? WorldBetween(*S->GetWorld(), S->GetActorLocation(), Us->GetActorLocation()) : nullptr;
+	FOther Other = Look(); Other.bTold = Us && IsEngaged() && (Behind.IsValid() || Other.RangeCm > 2.0e7) && IsToldOf(*Us);
+	BlindFor = Behind.IsValid() && !Other.bTold ? BlindFor + Dt : 0.f;
 	if (S->bStays)
 	{
-		Other.bLocked = false;
+		Other.bLocked = Other.bScans = false;
 		// (She cannot go, so she has done with it when it has been quiet for a while.)
 		if (Mind.GetMood() == EMood::Leaving && Mind.SinceHit() > 15.f) { Other.bGone = true; }
 	}
@@ -304,7 +329,7 @@ void UShipConductComponent::Follow(EMood Was, bool bAgreed, bool bTalked)
 		if (Now == EMood::Leaving) { Parting = bWon ? EParting::BeatUs : EParting::Left; } else if (Now == EMood::Yielded) { Parting = EParting::Struck; }
 		else if (Now != EMood::Calm) { Parting = EParting::None; } else if (Was != EMood::Leaving) { Parting = Mind.Says.Contains(ESay::Truce) ? EParting::Agreed : EParting::LetGo; }
 	}
-	if (Was != Now && Now == EMood::Warning) { bAsked = !Mind.Says.Contains(ESay::Locked) && !Mind.Says.Contains(ESay::Protest); }
+	if (Was != Now && Now == EMood::Warning) { bAsked = !Mind.Says.Contains(ESay::Locked) && !Mind.Says.Contains(ESay::Protest) && !Mind.Says.Contains(ESay::Scanned); }
 	SayAll();
 	// Whatever either has in flight after the other goes no further, once it is settled: a torpedo takes half a minute, and one that
 	// was fired before she struck is no blow struck after it.
@@ -368,7 +393,7 @@ void UShipConductComponent::SayAll()
 	const AProceduralStarship* S = Ship();
 	for (const ESay Say : Said)
 	{
-		Utter(*Us, Speech(Mind.GetNature().Voice, Say, S->Seed + SaidCount++), Say == ESay::Fight || Say == ESay::Ambush || Say == ESay::KeepOff || Say == ESay::Betrayed || Say == ESay::Refuse);
+		Utter(*Us, Speech(Mind.GetNature().Voice, Say, S->Seed + SaidCount++), Say == ESay::Fight || Say == ESay::Ambush || Say == ESay::KeepOff || Say == ESay::Betrayed || Say == ESay::Refuse || Say == ESay::Looked || (Say == ESay::Scanned && Mind.IsJamming()));
 	}
 }
 
@@ -505,6 +530,7 @@ bool UShipConductComponent::Fly(float Dt)
 	if (bAbreast) { AbreastFor += Dt; if (!Ours || Move == EMove::Away || (Ours->WarpDrive && Ours->WarpDrive->IsWarpEngaged()) || (AbreastFor > 12.f && Mind.GetMood() != EMood::Warning)) { FallBack(); } }
 	// After them she goes as they go, a moment behind; otherwise she keeps her own way.
 	if (bAbreast) { Carried = FoeVelocity = Gone; } else { Carried += ((Move == EMove::Attack ? FoeVelocity : FVector::ZeroVector) - Carried) * FMath::Min(1.f, Dt * 1.5f); }
+	if (GoRound(Dt)) { return true; }
 	const FNature& N = Mind.GetNature();
 	const ASpaceVessel* FV = Cast<ASpaceVessel>(F);
 	const double Theirs = FV ? FV->GetBoundingRadiusCm() : F->GetComponentsBoundingBox().GetExtent().GetMax(), Keep = S->GetBoundingRadiusCm() + Theirs + 1.0e4;
@@ -512,6 +538,11 @@ bool UShipConductComponent::Fly(float Dt)
 	const FVector Before = Vel;
 	Helm.Fly(Dt, N, Move, Keep, Rel, Vel, Face, S->DriveOutput());
 	FVector To = There + Rel;
+	if (const APlanetBody* World = Move == EMove::Attack && !bAbreast ? Over.Get() : nullptr)
+	{
+		const double Most = MostBy(*World, FVector::Dist(Here, World->GetActorLocation())), Goes = (To - Here).Size() / Dt;
+		if (Goes > Most) { const double Part = Most / Goes; To = Here + (To - Here) * Part; Vel *= Part; Carried *= Part; }
+	}
 	// Not down into the air of a world, and not through anybody.
 	if (const APlanetBody* World = Over.Get())
 	{
@@ -535,6 +566,57 @@ bool UShipConductComponent::Fly(float Dt)
 	Lean += ((Vel - Before) / Dt / FMath::Max(N.AccelCmS2, 1.0) * 0.45 - Lean) * FMath::Min(1.f, Dt * 2.f);
 	const FQuat Want = FRotationMatrix::MakeFromXZ(Face, FVector::UpVector + Lean.GetClampedToMaxSize(0.9)).ToQuat();
 	S->SetActorLocationAndRotation(To, FQuat::Slerp(S->GetActorQuat(), Want, FMath::Clamp(N.TurnRate * 1.6f * Dt, 0.f, 1.f)));
+	return true;
+}
+
+AActor* UShipConductComponent::WorldBetween(const UWorld& World, const FVector& A, const FVector& B)
+{
+	// (The edge of it hides nobody: it is a little less than all of it that does.)
+	auto Hides = [&](const AActor* W) { return FMath::PointDistToSegmentSquared(W->GetActorLocation(), A, B) < FMath::Square(AStarshipPawn::PlaceBaseCm(W) * 0.98); };
+	for (TActorIterator<APlanetBody> It(&World); It; ++It) { if (Hides(*It)) { return *It; } }
+	for (TActorIterator<AStarBody> It(&World); It; ++It) { if (Hides(*It)) { return *It; } }
+	return nullptr;
+}
+
+bool UShipConductComponent::IsToldOf(const AActor& Them) const
+{
+	const AProceduralStarship* S = Ship();
+	for (TActorIterator<AProceduralStarship> It(S->GetWorld()); It; ++It)
+	{
+		// (Who is done with the fight tells nobody anything; and one who has been left behind as well has nothing to tell.)
+		const UShipConductComponent* C = It->Conduct; if (*It == S || !C || !C->bMinded || C->Mind.GetMood() != EMood::Fighting || C->Foe.Get() != &Them || C->Behind.IsValid() || It->IsDying() || It->IsAway()) { continue; }
+		if (!SlonkPowers::AreTogether(**It, *S) || C->Look().RangeCm >= C->Mind.GetNature().FarCm()) { continue; }
+		// (One who keeps her station goes round nothing, and is not asked what is between us elsewhere.)
+		if (!It->bStays || !WorldBetween(*S->GetWorld(), It->GetActorLocation(), Them.GetActorLocation())) { return true; }
+	}
+	return false;
+}
+
+double UShipConductComponent::MostBy(const AActor& World, double R) const
+{
+	return FMath::Max(0.07 * Mind.GetNature().TurnRate * R, 1.0e6) + 0.5 * FMath::Max(R - 2.0 * AStarshipPawn::PlaceBaseCm(&World), 0.0);
+}
+
+bool UShipConductComponent::GoRound(float Dt)
+{
+	AProceduralStarship* S = Ship(); const AActor* F = Foe.Get(); const AActor* World = Behind.Get();
+	if (!World || !F || Mind.GetMove() != EMove::Attack || bAbreast) { RoundFor = 0.f; RoundSpeed = 0.0; return false; }
+	const FVector C = World->GetActorLocation(), Out = S->GetActorLocation() - C, U = Out.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector), To = (F->GetActorLocation() - C).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+	// The shorter way round, and once begun she keeps to it: whoever goes round before her is run after, and not met by turning back each time
+	// that he is past the far side. (Right opposite one way is as short as another, and she takes her own.)
+	RoundFor -= Dt;
+	FVector Axis = FVector::CrossProduct(U, To);
+	if (Axis.Size() < 0.05) { Axis = FVector::VectorPlaneProject(FRandomStream(S->Seed * 31 + 7).GetUnitVector(), U); }
+	Axis = Axis.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+	if (RoundFor > 0.f && FVector::DotProduct(Axis, RoundAxis) < 0.0) { Axis = -Axis; } else if (RoundFor <= 0.f) { RoundFor = 20.f; }
+	RoundAxis = Axis;
+	const double R = Out.Size(), Base = AStarshipPawn::PlaceBaseCm(World), Low = Base + FloorCm * 2.0;
+	// (Who does not see where we are gropes for us, and goes no faster than that; nor faster than what is left of her engines takes her.)
+	RoundSpeed = FMath::Min3((RoundSpeed > 0.0 ? RoundSpeed : S->Velocity.Size()) + 1.0e7 * Dt, 2.0e7 * S->DriveOutput(), MostBy(*World, R) * 0.7 * S->DriveOutput());
+	const double Angle = RoundSpeed * Dt / FMath::Max(R, 1.0), High = R + (FMath::Max(Low, FMath::Min(R, Base * 1.25)) - R) * FMath::Min(1.f, Dt * 0.5f * S->DriveOutput());
+	const FVector Next = U.RotateAngleAxisRad(Angle, Axis), Way = FVector::CrossProduct(Axis, Next).GetSafeNormal();
+	S->SetVelocityOf(Way * RoundSpeed); Carried = FVector::ZeroVector;
+	S->SetActorLocationAndRotation(C + Next * High, FQuat::Slerp(S->GetActorQuat(), FRotationMatrix::MakeFromXZ(Way, Next).ToQuat(), FMath::Clamp(Mind.GetNature().TurnRate * 1.6f * Dt, 0.f, 1.f)));
 	return true;
 }
 
@@ -820,6 +902,9 @@ void UShipConductComponent::Fire(float Dt)
 {
 	AProceduralStarship* S = Ship(); AActor* F = Foe.Get(); UWorld* World = GetWorld();
 	const FNature& N = Mind.GetNature();
+	// (Her gunners keep their glass on us whether they fire or not. Of anybody else they know where she is, as she does of them.)
+	const AStarshipPawn* Ours = Cast<AStarshipPawn>(F);
+	if (Ours && Ours->Movement) { Track.Follow(Dt, Ours->Movement->Thrown, N.Aim); } else { Track.Forget(); }
 	if (!F || !World || !Mind.WeaponsFree() || S->IsCloakActive()) { StopBeam(); return; }
 	const FVector Here = S->GetActorLocation(), To = F->GetActorLocation() - Here; const double Range = To.Size(); const FVector Dir = To / FMath::Max(Range, 1.0);
 	const bool bBears = N.bGreat || FVector::DotProduct(S->GetActorForwardVector(), Dir) > 0.9;
@@ -854,7 +939,10 @@ void UShipConductComponent::Fire(float Dt)
 	};
 	if (bBeam && ClearShot(Bow))
 	{
-		const FVector Ray=(F->GetActorLocation()-Bow).GetSafeNormal();
+		// Where they think that we are. Thrown about we may be somewhere else, and then it goes by.
+		const bool bOff = Ours && Track.Off.SizeSquared() > 1.0e4;
+		const FVector Ray=(F->GetActorLocation()+(bOff ? Track.Off : FVector::ZeroVector)-Bow).GetSafeNormal();
+		const bool bBy = bOff && !Ours->MeetsBeam(Bow, Ray, N.BeamCm * 1.5, Hit);
 		APhaserBeam* B = Beam.Get();
 		if (!B)
 		{
@@ -863,9 +951,18 @@ void UShipConductComponent::Fire(float Dt)
 			B->BeamColor = N.Weapon; B->BeamThickness = FMath::Clamp(S->SizeCm * 0.015f, 180.f, 700.f);
 			B->FinishSpawning(FTransform(Bow)); Beam = B;
 		}
-		B->SetBeam(Bow, SlonkImpact::BeamFrom(Bow, F, Hit.ImpactPoint, Ray), true);
-		FiredAgo = 0.f;
-		B->ApplyHit(F, N.BeamDps * Hard * Bank * Dt, Ray, Hit, nullptr, S);
+		FiredAgo = 0.f; if (Ours) { (bBy ? Wide : OnUs) += Dt; }
+		if (bBy)
+		{
+			// (On past us, to whatever is behind us, which is too far off to be hurt by it.)
+			FHitResult Far; FCollisionQueryParams Past(SCENE_QUERY_STAT(ShipFireWide), false, S); const FVector End = Bow + Ray * (N.BeamCm * 1.5);
+			B->SetBeam(Bow, World->LineTraceSingleByChannel(Far, Bow, End, ECC_Visibility, Past) ? Far.ImpactPoint : End, false);
+		}
+		else
+		{
+			B->SetBeam(Bow, SlonkImpact::BeamFrom(Bow, F, Hit.ImpactPoint, Ray), true);
+			B->ApplyHit(F, N.BeamDps * Hard * Bank * Dt, Ray, Hit, nullptr, S);
+		}
 	}
 	else if (bBeam) { StopBeam(); }
 	if (bTorpedo && ClearShot(Launch))

@@ -232,7 +232,9 @@ void UStarshipWeaponsComponent::UpdatePhasers(float DeltaTime)
 		return;
 	}
 
-	const FVector AimPoint = BurstOn.IsValid() ? BurstOn->GetActorTransform().TransformPosition(BurstAim) : GetAimPoint();
+	// (With the ship thrown about, the gunners are out by what they have not made up for yet.)
+	const AStarshipPawn* Thrown = Cast<AStarshipPawn>(Owner);
+	const FVector AimPoint = (BurstOn.IsValid() ? BurstOn->GetActorTransform().TransformPosition(BurstAim) : GetAimPoint()) + (Thrown ? Thrown->AimShake() : FVector::ZeroVector);
 	const FTransform ShipTransform = Owner->GetActorTransform();
 
 	// Rank the banks by how squarely they face the aim point. A bank looking the other way cannot bear at all,

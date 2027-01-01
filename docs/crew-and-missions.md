@@ -53,6 +53,26 @@ Smaller shifts show in blue on the list and count as neutral. The personnel file
   Significant changes and faults also enter the service history. The crew save keeps those records, the
   latest account and the time limits. Stress and trust already affect skill checks.
 
+### Impulse inside Spacedock
+
+Regulations are thrusters only until a ship is clear of the doors. A captain can order impulse all the same, and what comes of it
+hangs on three things.
+
+- **Will they?** An officer with courage who trusts you does it gladly. One who goes by the book asks whether you mean it. One who
+  has no faith in you, or is badly shaken, refuses, and the order is not carried out. More impulse is more to ask.
+  Giving way to them is remembered as well: you listened. Calling the order off and giving it again does not change how it goes.
+- **Can they?** The run through the doors is one check of helm skill, harder at full impulse than at a quarter. A good
+  helm officer goes out by the middle. A lesser one passes close to the door, or takes some paint off on it.
+- **What does everybody else think?** The department heads and the people on watch make up their own minds. The bold ones and those who
+  trust you are proud of a clean run; those who go by the book think less of you even so. A near thing frightens most of them, and
+  a scrape costs you with nearly everybody. Friends of the helm officer think better of a run that touched nothing. How the last run went counts
+  the next time you ask. **Crew → Reactions** has each of them in their own words.
+
+Nobody is won over by the same thing twice in a day. A scrape counts every time.
+
+To let a junior officer take her out is the other choice to be made there. The first time does a lot for their trust in you
+and for their skill, and goes in their service record.
+
 ### Hearing the watch out
 
 Try **“Open engineering debrief”** after a burst. It opens the engineering head's account of the most recent
@@ -167,6 +187,8 @@ Most missions are one to three situations and a few choices. A rarer kind is a p
 ## Science
 
 Every world, star, station, ship, belt and nebula can be scanned into a science log. Pick it as the nav target (or lock it with T), close to sensor range, which the HUD shows, and press Enter: the scan runs for a few seconds while the target stays ahead of the ship, then the readings go on screen and into the log with the points they earned. Planets report their class, size, gravity, day, orbit and zone, atmosphere, oceans, ice, rings, moons and city lights; stars their spectral class and planets; stations and ships their type and condition. Some scans turn up a discovery, dilithium, ruins, life, a protostar, worth extra.
+
+A ship met on the way, a derelict, a distress call, an Orion with her transponder dark, an unknown vessel, is better dealt with by people who know what they are going into. Scan her first and every check in that mission is the easier for it; the board says under the captain's choice whether she has been scanned. (Such a ship has other things to think about. [Others may object](the-ship.md#scanning-another-ship).)
 
 Points add up to a Starfleet Science rating, from Field Researcher to Daystrom Fellow, and scanning every star and planet of a system completes its survey for a bonus. Land the shuttle and Enter surveys the ground instead: elevation, slope, a core sample and the air, a record of its own on top of the orbital scan. The log is saved between sessions; `/` opens the catalogue.
 

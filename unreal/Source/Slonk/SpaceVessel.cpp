@@ -11,6 +11,7 @@
 #include "ShuttlecraftPawn.h"
 #include "BorgCube.h"
 #include "ContactWatch.h"
+#include "ScienceScannerComponent.h"
 #include "ShipConduct.h"
 #include "Standing.h"
 #include "StarSystem.h"
@@ -538,7 +539,9 @@ void ASpaceVessel::TakeHit(float Applied, const FDamageEvent& DamageEvent, AActo
 		const FVector Contact = SlonkImpact::ShellPoint(Shield->GetComponentTransform(), Point, Incoming);
 		Shield->RegisterImpact(Contact, FMath::Clamp(Stopped / 20.f, .3f, 2.5f));
 	}
-	Shields -= Stopped;
+	// (A beam that is matched to them takes more from her shields, and no more from what is behind them.)
+	const auto* Gunner = Stopped > 0.f ? Cast<AStarshipPawn>(DamageCauser) : nullptr;
+	Shields = FMath::Max(0.f, Shields - Stopped * (Gunner && Gunner->Scanner ? Gunner->Scanner->EdgeOn(*this) : 1.f));
 	Health -= Applied - Stopped;
 	if (Applied > Stopped && (bPoint || bBlast))
 	{
@@ -4120,6 +4123,41 @@ bool ASpaceStation::InHarbour(const FVector& At) const
 	return SlonkDock::InHarbour(GetActorTransform().InverseTransformPosition(At)/SizeCm);
 }
 
+bool ASpaceStation::GiveBerth(AStarshipPawn& Ship,int32& Port,int32& Side)
+{
+	if (GetBuiltStyle()!=EStationStyle::Spacedock || Leaves.Num()!=2*SlonkDock::Ports || !FitsBerths(Ship)) { return false; }
+	int Best=INDEX_NONE;
+	for (int I=0; I<SlonkDock::Ports; ++I)
+	{
+		const auto& Entry=Traffic[I];
+		if (Entry.Pilot.IsValid() || Entry.Lane.OwnsChannel()) { continue; }
+		if (Best==INDEX_NONE || (Entry.Lane.Alongside() && (!Traffic[Best].Lane.Alongside() || Entry.Lane.Clock<Traffic[Best].Lane.Clock))) { Best=I; }
+	}
+	if (Best==INDEX_NONE) { return false; }
+	auto& Entry=Traffic[Best];
+	Entry.Pilot=&Ship;
+	Entry.WasMoored=true;
+	Entry.Leaving=false;
+	Entry.PilotSide=Entry.Lane.ReservedSide()?-Entry.Lane.Side:Entry.Lane.Side;
+	Port=Best;
+	Side=Entry.PilotSide;
+	return true;
+}
+
+void ASpaceStation::LetOut(const AStarshipPawn& Ship)
+{
+	for (auto& Entry : Traffic) { if (Entry.Pilot.Get()==&Ship) { Entry.WasMoored=Entry.Leaving=true; } }
+}
+
+void ASpaceStation::TurnBack(const AStarshipPawn& Ship)
+{
+	for (auto& Entry : Traffic) { if (Entry.Pilot.Get()==&Ship) { Entry.WasMoored=Entry.Leaving=false; } }
+}
+
+const USceneComponent* ASpaceStation::ServiceVessel(int32 Bay) const { return Visitors.IsValidIndex(3*Bay) ? Visitors[3*Bay].Get() : nullptr; }
+
+bool ASpaceStation::ServiceComesAbout(int32 Bay) const { return Bay>=0 && Bay<Visitors.Num()/3 && Traffic[Bay].Lane.ComesAbout(); }
+
 int32 ASpaceStation::DockingGuidance(const AActor* Ship,int32& Side,FVector& Target,bool& Alongside) const
 {
 	using namespace SlonkDock;
@@ -4146,6 +4184,8 @@ int32 ASpaceStation::DockingGuidance(const AActor* Ship,int32& Side,FVector& Tar
 			if (Q.X<TransferX-.005) { Next={TransferX,Side*BerthY,Mid}; }
 			else if (FMath::Abs(Q.Y)>.005) { Next={TransferX,0,Mid}; }
 			else { Next={.94,0,Mid}; }
+			// (The doors were shut behind her: no further than the apron till they are open.)
+			if (Gates[I].Aperture<1. && Q.X<.34 && Next.X>TransferX) { Next={TransferX,0,Mid}; }
 		}
 		if (Gates[I].Aperture<1. && Q.X>.52 && !Entry.Leaving) { Next={.54,0,Mid}; }
 		Target=Frame.TransformPosition(LocalPoint(I,SizeCm,Next));
@@ -4261,6 +4301,9 @@ void ASpaceStation::Tick(float DeltaTime)
 			// (Not only at the doors: the clock may run fast for a ship at rest, and the entrance would swing away from one lined up
 			// with it, or the cradles through one that lies between the bays.)
 			bHoldRotation |= SlonkDock::InHarbour(P);
+			// One that is moored keeps no doors open. She keeps her berth.
+			const auto* Craft=Cast<AStarshipPawn>(Ship);
+			if (Craft && Craft->Movement && Craft->Movement->bMoored) { return; }
 			for (int32 I=0; I<Ports; ++I)
 			{
 				const FVector Q = Bearing(I).UnrotateVector(P);

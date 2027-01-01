@@ -20,7 +20,7 @@ FNature NatureOf(EStarshipClass Class, int32 Seed)
 	if (SlonkDesign::IsKlingon(Class))
 	{
 		N.Temper = ETemper::Proud; N.Voice = EVoice::Klingon; N.Weapon = FLinearColor(0.25f, 1.f, 0.3f);
-		N.Patience = 22.f; N.ArmSeconds = 3.f; N.SpaceCm = 5.0e7; N.BreakAt = 0.2f;
+		N.Patience = 22.f; N.ArmSeconds = 3.f; N.Aim = 0.78f; N.SpaceCm = 5.0e7; N.BreakAt = 0.2f;
 		Build(380.f, 320.f, 20.f, 22.f, 8.f); Fly(480.0, 260.0, 1.2f);
 		if (Class == C::Ktinga) { Build(420.f, 380.f, 22.f, 24.f, 8.f); }
 		if (Class == C::KtingaFlagship) { Build(560.f, 520.f, 22.f, 26.f, 8.f); Fly(420.0, 220.0, 1.f); }
@@ -28,7 +28,7 @@ FNature NatureOf(EStarshipClass Class, int32 Seed)
 	else if (SlonkDesign::IsRomulan(Class))
 	{
 		N.Temper = ETemper::Sly; N.Voice = EVoice::Romulan; N.Weapon = FLinearColor(0.07f, 1.f, 0.32f); N.bCloaks = true;
-		N.Patience = 30.f; N.ArmSeconds = 2.5f; N.SpaceCm = 6.0e7; N.BreakAt = 0.45f;
+		N.Patience = 30.f; N.ArmSeconds = 2.5f; N.Aim = 0.84f; N.SpaceCm = 6.0e7; N.BreakAt = 0.45f;
 		Build(260.f, 240.f, 18.f, 40.f, 12.f); Fly(520.0, 300.0, 1.3f);
 		if (Class == C::RomulanStormwing) { Build(420.f, 420.f, 22.f, 34.f, 10.f); Fly(440.0, 220.0, 1.f); }
 		if (Class == C::RomulanScout) { Build(140.f, 140.f, 12.f, 0.f, 9.f); N.Temper = ETemper::Wary; Fly(640.0, 380.0, 1.6f); }
@@ -43,7 +43,7 @@ FNature NatureOf(EStarshipClass Class, int32 Seed)
 	else if (SlonkDesign::IsOrion(Class))
 	{
 		N.Temper = ETemper::Greedy; N.Voice = EVoice::Orion; N.Weapon = FLinearColor(1.f, 0.72f, 0.1f);
-		N.Patience = 18.f; N.ArmSeconds = 2.5f; N.SpaceCm = 2.5e7; N.BreakAt = 0.5f; N.YieldAt = 0.35f;
+		N.Patience = 18.f; N.ArmSeconds = 2.5f; N.Aim = 0.66f; N.SpaceCm = 2.5e7; N.BreakAt = 0.5f; N.YieldAt = 0.35f;
 		Build(240.f, 220.f, 20.f, 0.f, 9.f); Fly(600.0, 360.0, 1.6f);
 		if (Class == C::OrionMerchant) { Build(260.f, 160.f, 6.f, 0.f, 9.f); N.Temper = ETemper::Meek; N.YieldAt = 0.5f; Fly(260.0, 90.0, 0.7f); }
 		if (Class == C::OrionInterceptor) { Build(80.f, 80.f, 12.f, 0.f, 9.f); Fly(780.0, 500.0, 2.2f); }
@@ -51,7 +51,7 @@ FNature NatureOf(EStarshipClass Class, int32 Seed)
 	else if (SlonkDesign::IsAndorian(Class))
 	{
 		N.Temper = ETemper::Proud; N.Voice = EVoice::Andorian; N.Weapon = FLinearColor(0.35f, 0.75f, 1.f);
-		N.Patience = 25.f; N.SpaceCm = 2.0e7; N.BreakAt = 0.3f; N.YieldAt = 0.12f;
+		N.Patience = 25.f; N.Aim = 0.84f; N.SpaceCm = 2.0e7; N.BreakAt = 0.3f; N.YieldAt = 0.12f;
 		Build(260.f, 240.f, 22.f, 0.f, 9.f); Fly(560.0, 320.0, 1.4f);
 		if (Class == C::AndorianCruiser) { Build(460.f, 440.f, 22.f, 22.f, 9.f); Fly(420.0, 200.0, 1.f); }
 		if (Class == C::AndorianPatrol) { Build(130.f, 110.f, 14.f, 0.f, 9.f); Fly(660.0, 420.0, 1.9f); }
@@ -59,7 +59,7 @@ FNature NatureOf(EStarshipClass Class, int32 Seed)
 	else if (SlonkDesign::IsVulcan(Class))
 	{
 		N.Temper = ETemper::Steady; N.Voice = EVoice::Vulcan; N.Weapon = FLinearColor(1.f, 0.35f, 0.1f);
-		N.SpaceCm = 1.0e7; N.BreakAt = 0.5f; N.YieldAt = 0.25f;
+		N.SpaceCm = 1.0e7; N.BreakAt = 0.5f; N.YieldAt = 0.25f; N.Aim = 0.88f;
 		Build(240.f, 300.f, 8.f, 0.f, 9.f); Fly(360.0, 160.0, 0.9f);
 		if (Class == C::VulcanCruiser) { Build(460.f, 560.f, 24.f, 0.f, 9.f); }
 		if (Class == C::VulcanLaunch) { Build(40.f, 40.f, 0.f, 0.f, 9.f); N.Temper = ETemper::Meek; }
@@ -67,7 +67,7 @@ FNature NatureOf(EStarshipClass Class, int32 Seed)
 	else if (SlonkDesign::IsTellarite(Class))
 	{
 		N.Temper = ETemper::Steady; N.Voice = EVoice::Tellarite; N.Weapon = FLinearColor(1.f, 0.45f, 0.2f);
-		N.SpaceCm = 1.0e7; N.BreakAt = 0.35f; N.YieldAt = 0.2f;
+		N.SpaceCm = 1.0e7; N.BreakAt = 0.35f; N.YieldAt = 0.2f; N.Aim = 0.65f;
 		Build(460.f, 300.f, 20.f, 22.f, 9.f); Fly(380.0, 180.0, 0.9f);
 		if (Class != C::TellariteCruiser) { const bool bTug = Class == C::TellariteTug; Build(bTug ? 200.f : 300.f, bTug ? 80.f : 140.f, 0.f, 0.f, 9.f); N.Temper = ETemper::Meek; N.YieldAt = 0.5f; Fly(240.0, 80.0, 0.6f); }
 	}
@@ -89,7 +89,7 @@ FNature NatureOf(EStarshipClass Class, int32 Seed)
 	else
 	{
 		N.Temper = ETemper::Steady; N.Voice = EVoice::Starfleet;
-		N.SpaceCm = 0.0; N.BreakAt = 0.35f; N.YieldAt = 0.f; N.Patience = 30.f;
+		N.SpaceCm = 0.0; N.BreakAt = 0.35f; N.YieldAt = 0.f; N.Patience = 30.f; N.Aim = 0.8f;
 		Build(400.f, 400.f, 22.f, 22.f, 8.f); Fly(460.0, 240.0, 1.1f);
 		if (Class == C::Miranda) { Build(340.f, 320.f, 20.f, 20.f, 9.f); Fly(500.0, 280.0, 1.2f); }
 		if (Class == C::Excelsior) { Build(560.f, 560.f, 26.f, 24.f, 7.f); Fly(400.0, 200.0, 0.9f); }
@@ -100,6 +100,7 @@ FNature NatureOf(EStarshipClass Class, int32 Seed)
 	N.BreakAt = FMath::Clamp(N.BreakAt + Rng.FRandRange(-0.08f, 0.08f), 0.05f, 0.95f);
 	if (N.YieldAt > 0.f) { N.YieldAt = FMath::Clamp(N.YieldAt + Rng.FRandRange(-0.06f, 0.06f), 0.05f, N.BreakAt - 0.02f); }
 	N.Patience *= Rng.FRandRange(0.8f, 1.25f);
+	N.Aim *= Rng.FRandRange(0.9f, 1.1f);
 	return N;
 }
 
@@ -152,6 +153,16 @@ void FMind::Caught(const FOther& Other, bool bHarm)
 	if (bStays) { Warn(ESay::Caught, bWould); bCaught = true; bOnlyWatched = !bHarm; } else { Leave(ESay::Caught); }
 }
 
+bool FMind::Looked(const FOther& Other, const FOwn& Own)
+{
+	if (Mood != EMood::Warning || !bScanWarned || bLooked) { return false; }
+	// (Who would fight for it gives us a last chance to put it right; the others have no more reason to stay.)
+	if (Dares(Other) && Own.Regard < -0.1f && Nature.Temper != ETemper::Sly) { bLooked = true; Say(ESay::Looked); Patience = FMath::Clamp(Patience, 10.f, 15.f); bWillAct = bAwaits = true; }
+	else if (Nature.Temper == ETemper::Proud) { Enter(EMood::Calm); Say(ESay::Looked); ScannedFor = 0.f; }
+	else { Leave(ESay::Looked); }
+	return true;
+}
+
 void FMind::Meet(const FOther& Other, const FOwn& Own)
 {
 	if (Mood != EMood::Calm || !Unwelcome(Other, Own) || Nature.Temper == ETemper::Meek || Nature.Temper == ETemper::Wary) { return; }
@@ -162,14 +173,14 @@ void FMind::Meet(const FOther& Other, const FOwn& Own)
 void FMind::Enter(EMood To)
 {
 	if (To == Mood) { return; }
-	Mood = To; InMood = 0.f; bAwaits = false; Refusals = 0; Deaf = 0.f; bWillAct = false; Content = 0.f;
-	bCloak = bOrdered = bCaught = bOnlyWatched = false; ArmLeft = 0.f;
+	Mood = To; InMood = FarFor = 0.f; bAwaits = false; Refusals = 0; Deaf = 0.f; bWillAct = false; Content = 0.f;
+	bCloak = bOrdered = bCaught = bOnlyWatched = bScanWarned = bLooked = false; ArmLeft = 0.f;
 	Move = To == EMood::Fighting ? EMove::Attack : To == EMood::Leaving ? EMove::Away : To == EMood::Calm ? EMove::Own : EMove::Stand;
 	if (To == EMood::Yielded) { bShields = false; } else if (To != EMood::Calm) { bShields = true; }
 	// (Whatever had been agreed is not worth much now.)
-	if (To == EMood::Fighting) { Truce = 0.f; }
+	if (To == EMood::Fighting) { Truce = 0.f; bLeave = false; }
 	// It is over, and what comes after is another matter.
-	if (To == EMood::Calm) { bWeBegan = bSpared = bBetrayed = false; Promises = 0; }
+	if (To == EMood::Calm) { bToldScanned = bToldLocked = false; bWeBegan = bSpared = bBetrayed = false; Promises = 0; }
 }
 
 void FMind::Warn(ESay What, bool bAct)
@@ -201,7 +212,7 @@ void FMind::Yield()
 void FMind::Peace(ESay What, float Seconds)
 {
 	Enter(EMood::Calm); Say(What);
-	Truce = Seconds; LockedFor = 0.f; Taken = 0.f; SinceFirst = 1000.f; bToldLocked = false;
+	Truce = Seconds; LockedFor = ScannedFor = 0.f; Taken = 0.f; SinceFirst = 1000.f; bToldLocked = bToldScanned = false;
 }
 
 bool FMind::Unwelcome(const FOther& Other, const FOwn& Own, double Margin) const
@@ -246,12 +257,21 @@ void FMind::Think(float Dt, const FOther& Other, const FOwn& Own)
 	const bool bAlarm = bAlarmed; bAlarmed = false;
 	const bool bLocked = Other.bLocked && !Other.bGone && Other.RangeCm < 1.5e7;
 	LockedFor = bLocked ? FMath::Min(LockedFor + Dt, 4.f) : FMath::Max(0.f, LockedFor - Dt);
+	const bool bScans = Other.bScans && !Other.bGone;
+	ScannedFor = bScans ? ScannedFor + Dt : 0.f;
 	if (Mood == EMood::Calm)
 	{
 		if (InMood > 20.f) { bShields = false; }
 		// (What was on its way when it was made up is not a new blow.)
 		if (bHit && (Truce <= 0.f || InMood > 1.5f)) { Provoked(Other, Own); return; }
 		if (bAlarm) { Warn(ESay::Protest, false); return; }
+		// (Whatever has been agreed between us, it was not that we might look through her.)
+		if (ScannedFor > 1.f && !bToldScanned && MindsScan(Own))
+		{
+			bToldScanned = true;
+			if (ResentsScan(Own)) { Warn(ESay::Scanned, WouldFire(Other)); bScanWarned = true; return; }
+			Say(ESay::Scanned);
+		}
 		if (Truce > 0.f || Other.bGone) { return; }
 		if (bLocked && LockedFor > 3.f && !bToldLocked) { bToldLocked = true; Warn(ESay::Locked, WouldFire(Other)); return; }
 		if (Unwelcome(Other, Own))
@@ -272,7 +292,12 @@ void FMind::Think(float Dt, const FOther& Other, const FOwn& Own)
 				return;
 			}
 		}
-		const bool bTrouble = bLocked || Unwelcome(Other, Own, 1.2) || SinceStruck < 10.f || (bCaught && Other.RangeCm < Nature.SpaceCm * 1.2);
+		// (At odds with us over something else, she has this against us as well.)
+		if (ScannedFor > 1.f && !bToldScanned && ResentsScan(Own)) { bToldScanned = bScanWarned = true; Say(ESay::Scanned); }
+		const bool bLooks = bScans && !bLeave, bNear = Unwelcome(Other, Own, 1.2) || (bCaught && Other.RangeCm < Nature.SpaceCm * 1.2);
+		// (What she spoke of is put right, and our weapons are on her still: she says so, and gives us the time to do something about that.)
+		if (bLocked && LockedFor > 3.f && !bToldLocked && bScanWarned && !bLooks && !bLooked && !bNear) { bToldLocked = true; Say(ESay::Locked); Patience = FMath::Max(Patience, 12.f); bAwaits = true; }
+		const bool bTrouble = bLocked || bLooks || bLooked || bNear || SinceStruck < 10.f;
 		Content = bTrouble ? 0.f : Content + Dt;
 		if (Content > 4.f) { Peace(ESay::Satisfied, 90.f); return; }
 		// (One that stands on the law stands there for as long as it takes. The others do something about it, or go.)
@@ -290,7 +315,9 @@ void FMind::Think(float Dt, const FOther& Other, const FOwn& Own)
 		if (bOrdered && (Other.bBeaten || Other.bGone || Other.RangeCm > 3.0e8)) { Released(); return; }
 		if (Other.bBeaten) { Leave(ESay::Won); return; }
 		// (However far off they are, whoever is still hitting her is not gone.)
-		if (!bOrdered && (Other.bGone || (Other.RangeCm > Nature.SpaceCm * 1.5 + 2.0e7 && SinceStruck > 10.f))) { Enter(EMood::Calm); Truce = 60.f; return; }
+		// (Nor is one who has only got ahead of her for a moment, or gone behind a world: she goes after them for as long as she has patience, and for as long as another with her has them in sight.)
+		FarFor = !Other.bTold && Other.RangeCm > Nature.FarCm() && SinceStruck > 10.f ? FarFor + Dt : 0.f;
+		if (!bOrdered && (Other.bGone || FarFor > Nature.Patience)) { Enter(EMood::Calm); Truce = 60.f; return; }
 		if (Own.Hull < Nature.YieldAt) { Yield(); return; }
 		if (Own.Hull < Nature.BreakAt || (Own.Shields < 0.15f && Other.Might > 2.2f)) { Leave(ESay::Leave); return; }
 		// Nothing left to fight with: she runs for it, and if there is nothing to run with either, gives in, if she is one who ever does.
@@ -371,6 +398,8 @@ bool FMind::Hear(EHail Hail, float Roll, float Skill, const FOther& Other, const
 	switch (Hail)
 	{
 	case EHail::Peace:
+		// (Told that it is only to look, she lets us look.)
+		bLeave = bLeave || bScanWarned;
 		if (Mood == EMood::Leaving) { Say(ESay::Truce); Truce = 300.f; } else { Peace(ESay::Truce, 300.f); }
 		break;
 	case EHail::StandDown:
@@ -383,7 +412,7 @@ bool FMind::Hear(EHail Hail, float Roll, float Skill, const FOther& Other, const
 		// She holds her fire while we go; and goes on where she was if we do not.
 		const bool bWas = Mood == EMood::Fighting || bWillAct;
 		if (Mood == EMood::Fighting) { Enter(EMood::Warning); }
-		++Promises; bWillAct = bWas; Patience = 45.f; bAwaits = false; SinceStruck = FMath::Max(SinceStruck, 10.f); Say(ESay::Truce);
+		++Promises; bWillAct = bWas; Patience = 45.f; bAwaits = bLooked = false; SinceStruck = FMath::Max(SinceStruck, 10.f); Say(ESay::Truce);
 		break;
 	}
 	case EHail::Strike: Leave(ESay::Won); break;
@@ -480,6 +509,8 @@ FString Speech(EVoice Voice, ESay What, int32 Pick)
 			{ TEXT("We struck! In God's name, Enterprise, we struck!"), TEXT("We have surrendered! What are you doing?") },
 			{ TEXT("Forgive the welcome, Enterprise. We had orders to see how you would take it."), TEXT("Weapons free. I am sorry for this.") },
 			{ TEXT("Well spotted, Enterprise. That was to have been an exercise."), TEXT("You have good eyes over there. We were told to be harder to find.") },
+			{ TEXT("Enterprise, you are scanning us. You might have asked; our books are open."), TEXT("We read your scan, Enterprise. Is there something that we should know?") },
+			{ TEXT("You have all of it now, Enterprise. I hope that it was worth the asking."), TEXT("You could have had that for a word, Captain.") },
 		},
 		{	// Klingon
 			{ TEXT("You have come far enough. Turn, or be turned."), TEXT("This is no road for Starfleet. Go back the way you came.") },
@@ -497,6 +528,8 @@ FString Speech(EVoice Voice, ESay What, int32 Pick)
 			{ TEXT("You fire on a ship that has struck! Your name will be spat on from here to the homeworld!"), TEXT("Coward! We had struck!") },
 			{ TEXT("Now, Enterprise! Today is a good day, and I have waited for it behind a rock!"), TEXT("You were so long in coming that my gunners were falling asleep. They are awake now.") },
 			{ TEXT("You looked behind the door. Good. I was growing ashamed of standing there."), TEXT("So you have eyes. Then let us talk face to face, or do the other thing.") },
+			{ TEXT("Your sensors crawl over my ship like lice. Call them off."), TEXT("You count my guns, Captain? Stop it, or I shall let you count them from the front.") },
+			{ TEXT("You were told, and you looked. Now give me a reason not to answer that."), TEXT("So. You know what I carry. Shall I show you that it works?") },
 		},
 		{	// Romulan
 			{ TEXT("You are mistaken in your position, Captain. Correct it."), TEXT("This space is watched. You will find it healthier elsewhere.") },
@@ -514,6 +547,8 @@ FString Speech(EVoice Voice, ESay What, int32 Pick)
 			{ TEXT("We had yielded, Captain. It is being recorded."), TEXT("And they call us treacherous.") },
 			{ TEXT("You were so quiet, Captain. It seemed a pity to announce ourselves."), TEXT("You should look behind you more often.") },
 			{ TEXT("How observant. We were merely passing, Captain, at some length."), TEXT("You see us. That is a thing which I shall not put in my report, and I advise you to do the same.") },
+			{ TEXT("You are scanning this vessel. I am sure that it is an oversight. Correct it."), TEXT("Curiosity, Captain? It is not a healthy habit out here. Put it away.") },
+			{ TEXT("You have seen what you came to see, Captain. So have we."), TEXT("You were asked, and you went on. That is what will be remembered of it.") },
 		},
 		{	// Orion
 			{ TEXT("Private business, friend. Move along."), TEXT("You're bad for trade, Starfleet. Go and be it somewhere else.") },
@@ -531,6 +566,8 @@ FString Speech(EVoice Voice, ESay What, int32 Pick)
 			{ TEXT("We gave up! That's not how it's done!"), TEXT("Hey! There are rules!") },
 			{ TEXT("Surprise, Starfleet! Hands up, holds open!"), TEXT("Now, boys, now, while their shields are down!") },
 			{ TEXT("Ah. You saw us. We were only resting, friend. It is a very restful spot."), TEXT("All right, all right, there you have us. No law against sitting in the dark, is there?") },
+			{ TEXT("Hey, hey! What's in my holds is between me and my customers. Switch that off."), TEXT("Looking costs, Starfleet. Everything costs. Turn it off and we'll call it a sample.") },
+			{ TEXT("Had a good look? Then you'll have seen that we don't like being looked at."), TEXT("Now you know what we carry, and I know that you can't be told. Bad for both of us.") },
 		},
 		{	// Andorian
 			{ TEXT("You crowd us, Enterprise. Stand off."), TEXT("That is close enough.") },
@@ -548,6 +585,8 @@ FString Speech(EVoice Voice, ESay What, int32 Pick)
 			{ TEXT("We had struck! Is there no shame in you?"), TEXT("That was murder, Captain.") },
 			{ TEXT("You did not think to look for us. Think of it now."), TEXT("The cold comes from behind, Enterprise.") },
 			{ TEXT("You found us. Then there is a use for your sensors after all."), TEXT("We watch who comes and goes. You have seen us do it, and that is all that there is to it.") },
+			{ TEXT("One does not go through an ally's pockets, Captain. Ask, or leave off."), TEXT("We feel your sensors on us. At home that is an insult. Here, I will take it for a mistake. Once.") },
+			{ TEXT("You had your answer, and you went on looking. I shall not forget it."), TEXT("Now you have seen it all. I hope that you are ashamed of it.") },
 		},
 		{	// Vulcan
 			{ TEXT("Your present course serves no purpose. We ask that you alter it."), TEXT("You are nearer than is prudent, Enterprise.") },
@@ -565,6 +604,8 @@ FString Speech(EVoice Voice, ESay What, int32 Pick)
 			{ TEXT("We had surrendered. There is no logic that excuses this."), TEXT("You fire on the helpless. We had thought better of you.") },
 			{ TEXT("Your inattention was predictable. We regret that we have to make use of it."), TEXT("We have calculated this moment with some care.") },
 			{ TEXT("You have detected us. Concealment has no more purpose; we shall explain ourselves."), TEXT("We were observing you. It seemed courteous not to mention it.") },
+			{ TEXT("You are scanning this vessel. We have nothing to hide. It would have been polite to ask."), TEXT("Your sensors are on us. If there is a question, Captain, it can be put in words.") },
+			{ TEXT("You now have a complete description of us. We trust that it will be put to some use."), TEXT("We had objected. It is recorded that you continued.") },
 		},
 		{	// Tellarite
 			{ TEXT("Are you lost, or only rude? Give us room!"), TEXT("You fly like a cargo pod. Do it further off.") },
@@ -582,6 +623,8 @@ FString Speech(EVoice Voice, ESay What, int32 Pick)
 			{ TEXT("We surrendered, you lunatics!"), TEXT("We'd stopped! There's no arguing with some people!") },
 			{ TEXT("Ha! Asleep on your feet, the lot of you!"), TEXT("You never looked up, you fools! Nobody ever looks up!") },
 			{ TEXT("You took your time! We have been sitting here for hours!"), TEXT("Yes, yes, you found us. Do you want a medal?") },
+			{ TEXT("Oi! Who said that you could look in there? Were you raised in an airlock?"), TEXT("If you want to know what we carry, ask! Then I can have the pleasure of not telling you!") },
+			{ TEXT("Well? Seen enough? I want it back when you've finished with it!"), TEXT("No manners. None. I shall be dining out on this for a year.") },
 		},
 		{	// Trader
 			{ TEXT("Enterprise, we're heavy and we don't turn well. Give us room, would you?"), TEXT("Stand clear, please, Enterprise. This tub takes an hour to stop.") },
@@ -599,6 +642,8 @@ FString Speech(EVoice Voice, ESay What, int32 Pick)
 			{ TEXT("We gave up! Why are you still shooting?"), TEXT("Please! Please stop!") },
 			{ TEXT("We are sorry. They said that they would let us go if we did it."), TEXT("God forgive us. Now!") },
 			{ TEXT("Do not shoot! We only did as we were told!"), TEXT("We were hiding, that is all. There are people out here worth hiding from.") },
+			{ TEXT("Enterprise, is that you scanning us? Our papers are in order, Captain, all of them."), TEXT("You gave my operator a turn, there. Look all you like, we're only hauling grain.") },
+			{ TEXT("Did you find anything? No? Well, there you are, then."), TEXT("All in order, Captain? Only, we've a schedule.") },
 		},
 		{	// Stranger
 			{ TEXT("You are near. We are not used to near. Go back a little."), TEXT("The space between us is ours. Leave it so.") },
@@ -616,6 +661,8 @@ FString Speech(EVoice Voice, ESay What, int32 Pick)
 			{ TEXT("We had stopped. We had stopped!"), TEXT("So that is what you do with them.") },
 			{ TEXT("We waited until you looked away. That is how it is done here."), TEXT("You did not see us. Now you do.") },
 			{ TEXT("You have found us. We had not thought that you could."), TEXT("We were being small. It did not help.") },
+			{ TEXT("You are looking at our insides. We do not do that to one another. Please stop."), TEXT("Something of yours goes through our walls. It frightens the young ones. Take it back.") },
+			{ TEXT("You have seen all of us now, and we have seen none of you. That is not even."), TEXT("We asked. You did not stop. Now we know something of you as well.") },
 		},
 	};
 	return Lines[(int32)Voice][(int32)What][(uint32)Pick % 2];

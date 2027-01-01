@@ -1,10 +1,13 @@
 #include "BridgeInteriorComponent.h"
 #include "CrewFigure.h"
+#include "ConsoleScreens.h"
 #include "CrewWalkers.h"
 #include "CrewRoster.h"
 #include "StarshipPawn.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "Camera/PlayerCameraManager.h"
 
 #include "Components/BoxComponent.h"
 #include "Components/DynamicMeshComponent.h"
@@ -644,6 +647,8 @@ void UBridgeInteriorComponent::Build()
 	Materials.Reset();
 	TacticalScreens.Reset();
 	HelmScreens.Reset();
+	bLiveConsoles = false;
+	ViewerGlass[0] = ViewerGlass[1] = nullptr;
 	WalkBlocks.Reset();
 	SetFrame = this;
 	RefitStationIndex = 0;
@@ -889,8 +894,11 @@ void UBridgeInteriorComponent::BuildRefitMesh()
 			if (UMaterialInstanceDynamic* Screen = MakeOkuda(*Tex, DisplayIntensity * 2.35f))
 			{
 				C->SetMaterial(i, Screen);
-				if (Tex == TEXT("Tactical")) { TacticalScreens.Add(Screen); }
-				if (Tex == TEXT("Helm")) { HelmScreens.Add(Screen); }
+				// (Live, the whole of it; else as it was painted, with two bars.)
+				if (bMovingSet && !Consoles) { Consoles = NewObject<UConsoleScreens>(this); }
+				if (UTexture* Glass = bMovingSet ? Consoles->GlassOf(Tex) : nullptr) { Screen->SetTextureParameterValue(TEXT("Screen"), Glass); bLiveConsoles = true; }
+				else if (Tex == TEXT("Tactical")) { TacticalScreens.Add(Screen); }
+				else if (Tex == TEXT("Helm")) { HelmScreens.Add(Screen); }
 			}
 		}
 		else if (Name == TEXT("LightStrip") && Strip) { C->SetMaterial(i, Strip); }
@@ -898,6 +906,7 @@ void UBridgeInteriorComponent::BuildRefitMesh()
 		else if (Name == TEXT("ClockRed") && Clock) { C->SetMaterial(i, Clock); }
 		else if (Name == TEXT("TouchPanel") && Touch) { C->SetMaterial(i, Touch); }
 	}
+	if (bLiveConsoles) { BuildViewerGlass(); }
 
 	if (bShowCrew && bMovingSet)
  {
@@ -1125,6 +1134,39 @@ UMaterialInstanceDynamic* UBridgeInteriorComponent::MakeOkuda(const TCHAR* Textu
 	M->SetScalarParameterValue(TEXT("UVMode"), ScreenUVMode);
 	Materials.Add(M);
 	return M;
+}
+
+void UBridgeInteriorComponent::BuildViewerGlass()
+{
+	for (int32 i = 0; i < UConsoleScreens::Places().Num(); ++i)
+	{
+		const EConsole Is = UConsoleScreens::Places()[i].What; if (Is != EConsole::ViewerPort && Is != EConsole::ViewerStarboard) { continue; }
+		FVector Corner, Across, Down; UTexture* Glass = Consoles->GlassOf(UConsoleScreens::Places()[i].Slot); UMaterialInstanceDynamic* M = Glass && UConsoleScreens::FaceOf(i, Corner, Across, Down) ? MakeOkuda(TEXT("Schematic"), DisplayIntensity * 2.35f) : nullptr; if (!M) { continue; }
+		// (The engine's plane has its picture's breadth along X and goes down it along Y.)
+		M->SetTextureParameterValue(TEXT("Screen"), Glass); UStaticMesh* const Plane = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
+		UStaticMeshComponent* G = Piece(Plane, Corner + (Across + Down) * 0.5, FVector(Across.Size(), Down.Size(), 100.0), FRotationMatrix::MakeFromXY(Across, Down).Rotator(), M, false); if (G) { G->SetHiddenInGame(true); }
+		ViewerGlass[Is == EConsole::ViewerPort ? 0 : 1] = G;
+	}
+}
+
+UConsoleScreens* UBridgeInteriorComponent::GetDisplays() const { return (bLiveConsoles || !FApp::CanEverRender()) && UConsoleScreens::AreLive() && SetFrame && SetFrame != this ? Consoles : nullptr; }
+
+FTransform UBridgeInteriorComponent::GetSetTransform() const { return SetFrame ? SetFrame->GetComponentTransform() : GetComponentTransform(); }
+
+void UBridgeInteriorComponent::TickConsoles(AStarshipPawn& Us, const APlayerController& Whose)
+{
+	const APlayerCameraManager* Cam = Whose.PlayerCameraManager; if (!bLiveConsoles || !Consoles || !SetFrame || !Cam) { return; }
+	int32 W = 0, H = 0; Whose.GetViewportSize(W, H); Consoles->Tick(Us, SetFrame->GetComponentTransform(), Cam->GetCameraLocation(), Cam->GetCameraRotation().Vector(), UConsoleScreens::HalfOf(Cam->GetFOVAngle(), W > 0 && H > 0 ? (double)W / H : 16.0 / 9.0));
+	// (After they are drawn: what comes up has its picture on it already.)
+	for (int32 h = 0; h < 2; ++h) { if (ViewerGlass[h]) { ViewerGlass[h]->SetHiddenInGame(!Us.Displays.Viewer[h].IsSet() || !UConsoleScreens::AreLive()); } }
+}
+
+FTransform UBridgeInteriorComponent::BeforeConsole(int32 Which) const
+{
+	const TConstArrayView<UConsoleScreens::FPlace> All = UConsoleScreens::Places(); if (!SetFrame || !All.IsValidIndex(Which)) { return GetComponentTransform(); }
+	// (The stations are round the upper deck; the last three are in the middle, and looked at from the chair.)
+	const FVector At = All[Which].At; const bool bMiddle = At.Z < 150.0; const FVector In = bMiddle ? FVector(-1.0, 0.0, 0.0) : -At.GetSafeNormal2D(), Feet = FVector(At.X, At.Y, bMiddle ? 0.0 : 60.0) + In * (bMiddle ? 90.0 : All[Which].Broad > 150.f ? 185.0 : 135.0);
+	return FTransform((-In).Rotation(), Feet) * SetFrame->GetComponentTransform();
 }
 
 void UBridgeInteriorComponent::SetLiveReadouts(float ShieldFraction, float HullFraction, float Throttle, float WarpFraction, bool bAlert)

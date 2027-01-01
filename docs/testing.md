@@ -480,6 +480,15 @@ diameters from its middle and facing in (the log says how each entrance lies to 
 `ship spacedock in 17 0.255` flies her in, to 0.255 of a diameter from the middle, in 17 s. The doors open for her as for any
 ship that comes near. The station's turning is held from the first of these on.
 
+**Beginning in the dock.** A game begins moored in the nearest Spacedock, and the log says "Beginning in bay 3 of Starbase 11".
+It does not when it is run by a script (`-SlonkScript=`) or shows a seed (`-SlonkProbeSeed=`, `-SlonkAlienProbeSeed=`,
+`-SlonkYard=`), for these put things before the ship where the level has her; nor in a level played from the editor's camera.
+`-SlonkStart=dock` and `-SlonkStart=open` say it outright. `Slonk.Vessel.DockPilot.*` fly her in and out of every bay of a
+small and a large Spacedock, against the walls themselves, from twelve places about it, and through eighteen meetings with the
+bay's own ship; `TurnsBack` calls her in again from ten places on her way out, and `SecondThoughts` belays and changes every order; `Gauge` holds the measures in `Spacedock.h` to the walls, and `Lens` the camera. What the officers and the crew make of it is in `Officers`, `SameHand`,
+`AnotherHand` and `Odds`, `TwoDocks` sends her from one dock to another and elsewhere, and there is
+`Slonk.Crew.DoorRuns`.
+
 **Lightning close by.** In a storm over the camera (a thunderstorm's, an ash plume's, an ion storm's, now and then a dust
 storm's) flashes come within 12 km on the world's own seconds: a bolt to the ground drawn from the cloud's base
 (M_LightningBolt over cylinders, built by `tools/planet_materials/lightning_material.py`, three pixels wide at least),

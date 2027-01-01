@@ -26,19 +26,20 @@ namespace SlonkEar
 		// The file is read aside; what is made of it begins on this thread and is finished aside, for that takes the longest.
 		Async(EAsyncExecution::ThreadPool, [Net, Runner, Where]
 		{
-			TSharedRef<TArray64<uint8>> Bytes = MakeShared<TArray64<uint8>>(); const bool bThere = FFileHelper::LoadFileToArray(*Bytes, *(Where + TEXT(".onnx")));
+			Net->At = 1; TSharedRef<TArray64<uint8>> Bytes = MakeShared<TArray64<uint8>>(); const bool bThere = FFileHelper::LoadFileToArray(*Bytes, *(Where + TEXT(".onnx"))); Net->At = 2;
 			AsyncTask(ENamedThreads::GameThread, [Net, Runner, Bytes, bThere]
 			{
-				if (Net->bOver) { return; }
+				if (Net->bOver) { return; } Net->At = 3;
 				if (bThere && Runner.IsValid())
 				{
 					TStrongObjectPtr<UNNEModelData> Data(NewObject<UNNEModelData>(GetTransientPackage())); Data->Init(TEXT("onnx"), *Bytes);
 					if (Runner->CanCreateModelCPU(Data.Get()) == INNERuntimeCPU::ECanCreateModelCPUStatus::Ok) { Net->Model = Runner->CreateModelCPU(Data.Get()); }
 				}
 				if (!Net->Model) { UE_LOG(LogTemp, Warning, TEXT("No voice orders: the net %s."), bThere ? TEXT("does not run here") : TEXT("is not there")); Net->bFailed = true; return; }
+				Net->At = 4;
 				Async(EAsyncExecution::ThreadPool, [Net]
 				{
-					FScopeLock Lock(&Net->One); if (Net->bOver) { return; }
+					FScopeLock Lock(&Net->One); if (Net->bOver) { return; } Net->At = 5;
 					Net->Running = Net->Model->CreateModelInstanceCPU();
 					if (Net->Running)
 					{
@@ -53,6 +54,12 @@ namespace SlonkEar
 	}
 
 	void FNet::Finish() { bOver = true; FScopeLock Lock(&One); bReady = false; Running.Reset(); Model.Reset(); }
+
+	const TCHAR* FNet::Stage() const
+	{
+		static const TCHAR* const Names[] = { TEXT("waiting for a thread to read the file"), TEXT("reading the file"), TEXT("waiting for the game's thread"), TEXT("making the net of it"), TEXT("waiting for a thread to get it running"), TEXT("getting it running") };
+		return bReady ? TEXT("ready") : bFailed ? TEXT("failed") : Names[FMath::Clamp(At.load(), 0, (int32)UE_ARRAY_COUNT(Names) - 1)];
+	}
 
 	bool FNet::Wait(double Seconds) const
 	{

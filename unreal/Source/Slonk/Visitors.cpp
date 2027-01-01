@@ -44,6 +44,18 @@ EStarshipClass Caller(const FVector& Ly, FRandomStream& Rng)
 
 FString Recollection(EVoice Voice, EShipDeed Deed, const FString& At)
 {
+	// (Looked through against her word. Starfleet's do not mind, and a trader has said that her papers are in order.)
+	if (Deed == EShipDeed::Scanned)
+	{
+		const TCHAR* Of = Voice == EVoice::Klingon ? TEXT("You looked through my ship {at} when I had told you not to. I have had my shields seen to since, Captain. Try it again.")
+			: Voice == EVoice::Romulan ? TEXT("You were so very curious about us {at}. I have taken an interest in you, in return.")
+			: Voice == EVoice::Orion ? TEXT("It's the one who can't keep their sensors to themselves! My holds are empty, before you ask. They are. Don't look.")
+			: Voice == EVoice::Andorian ? TEXT("You went through my ship {at} like a customs man. I would sooner that you had asked me.")
+			: Voice == EVoice::Vulcan ? TEXT("You scanned us {at} over our objection. We have since published the results, to save you the trouble.")
+			: Voice == EVoice::Tellarite ? TEXT("You! You poked about in my ship {at}! Well? What did you find? I have been wondering ever since!")
+			: Voice == EVoice::Stranger ? TEXT("You are the ones who looked into us {at}. We have thought about it. We should like to look into you.") : TEXT("");
+		return FString(Of).Replace(TEXT("{at}"), *At);
+	}
 	// Fired on (or fought); struck to us and let go; talked; had us at her mercy; was helped.
 	enum EPart { Wronged, Spared, Talked, BeatUs, Helped, Parts };
 	const int32 Part = Deed == EShipDeed::FiredOn || Deed == EShipDeed::DroveThem ? Wronged : Deed == EShipDeed::Spared ? Spared : Deed == EShipDeed::Talked || Deed == EShipDeed::Withdrew ? Talked

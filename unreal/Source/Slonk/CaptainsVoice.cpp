@@ -1,6 +1,7 @@
 // Slonk - orders by voice: see CaptainsVoice.h.
 
 #include "CaptainsVoice.h"
+#include "CrewSpeech.h"
 #include "Async/Async.h"
 #include "Audio.h"
 #include "AudioCaptureCore.h"
@@ -114,7 +115,7 @@ void UCaptainsVoice::Release()
 /** As it listens when nobody holds anything. */
 void UCaptainsVoice::Settle() { Turns.Set(How() == EVoiceOrders::Always && !bMuted ? FTurns::EMode::Open : FTurns::EMode::Closed); }
 
-void UCaptainsVoice::Show(EIs Is, const FString& Words, float Seconds) { Shown = Is; ShownWords = Words; ShownTill = FPlatformTime::Seconds() + Seconds; }
+void UCaptainsVoice::Show(EIs Is, const FString& Words, float Seconds) { Shown = Is; ShownWords = Words; ShownAt = FPlatformTime::Seconds(); ShownTill = ShownAt + Seconds; }
 
 void UCaptainsVoice::TickComponent(float Dt, ELevelTick TickType, FActorComponentTickFunction* Fn)
 {
@@ -137,7 +138,7 @@ void UCaptainsVoice::TickComponent(float Dt, ELevelTick TickType, FActorComponen
 /** What the microphone gave since the last frame, cut into what was said. */
 void UCaptainsVoice::Listen(float Dt)
 {
-	TArray<float> Raw, At16;
+	TArray<float> Raw, At16; bHushed = false;
 	if (Playing.Num() > 0)
 	{
 		// (A recording comes as fast as it was spoken, with a second of nothing behind it.)
@@ -161,6 +162,18 @@ void UCaptainsVoice::Listen(float Dt)
 			if (Raw.Num() > 0) { bMicFailed = false; GaveAt = Now; if (!ToRate.IsStarted()) { ToRate.Start(Its, Channels); } ToRate.Add(Raw, At16); }
 			// (One that was pulled out says nothing of it, and gives nothing. Some take a second or two to begin.)
 			else if (Now - GaveAt > MicPatience) { Lost(TEXT("The microphone gives nothing any more.")); }
+			// A key or the button cuts the crew short. Where it listens all the time the crew wait for the end of what is said, and of a question; while
+			// one of them speaks the microphone hears only that, so nothing counts, nor any order that was begun meanwhile: half of one may be another
+			// ("hold your fire"). A recording, above, has no loudspeaker beside it.
+			const ECaptainTalk Is = bHeld || Turns.IsCalled() ? ECaptainTalk::Calls : Turns.IsSpeaking() || Asked.Num() > 0 ? ECaptainTalk::Speaks : ECaptainTalk::Silent;
+			const UGameInstance* GI = GetWorld() ? GetWorld()->GetGameInstance() : nullptr; UCrewSpeech* Crew = GI ? GI->GetSubsystem<UCrewSpeech>() : nullptr;
+			bHushed = StandInCrew ? StandInCrew(Is) : Crew && Crew->GateMicrophone(Is);
+			if (bHushed)
+			{
+				Turns.Deafen(); At16.Reset(); HushedAt = FPlatformTime::Seconds();
+				// (There is time yet for an answer when they are done. And what was made of the last order is not to hide for long that the next is not heard.)
+				ShownTill = Asked.Num() > 0 ? FMath::Max(ShownTill, FPlatformTime::Seconds() + 3.0) : FMath::Min(ShownTill, ShownAt + 1.5);
+			}
 		}
 	}
 	Turns.Add(At16);
@@ -175,9 +188,9 @@ void UCaptainsVoice::Know()
 	if (Graph && !Turns.Wants() && Waiting.Num() == 0) { return; }
 	NextLook = Now + 1.0; SlonkOrders::FAround Is = SlonkOrders::FAround::Of(*Us); Is.bAsked = Asked.Num() > 0; if (Graph && Is == Around) { return; }
 	Around = Is; bMaking = true;
-	Async(EAsyncExecution::ThreadPool, [Me = TWeakObjectPtr<UCaptainsVoice>(this), Is = MoveTemp(Is), With = Net.ToSharedRef()]
+	Async(EAsyncExecution::ThreadPool, [Me = TWeakObjectPtr<UCaptainsVoice>(this), Snapshot = MoveTemp(Is), With = Net.ToSharedRef()]
 	{
-		TSharedRef<FGraph> G = MakeShared<FGraph>(With); SlonkOrders::Speakable(Is, G->Its);
+		TSharedRef<FGraph> G = MakeShared<FGraph>(With); SlonkOrders::Speakable(Snapshot, G->Its);
 		AsyncTask(ENamedThreads::GameThread, [Me, G] { if (UCaptainsVoice* V = Me.Get()) { V->Graph = G; V->bMaking = false; } });
 	});
 }
@@ -186,8 +199,8 @@ void UCaptainsVoice::Know()
 void UCaptainsVoice::Next()
 {
 	if (bHearing || bMaking || !Graph || Waiting.Num() == 0) { return; }
-	FSaid One = MoveTemp(Waiting[0]); Waiting.RemoveAt(0); bHearing = true;
-	Async(EAsyncExecution::ThreadPool, [Me = TWeakObjectPtr<UCaptainsVoice>(this), Of = Turn, G = Graph.ToSharedRef(), One = MoveTemp(One)]
+	FSaid Queued = MoveTemp(Waiting[0]); Waiting.RemoveAt(0); bHearing = true;
+	Async(EAsyncExecution::ThreadPool, [Me = TWeakObjectPtr<UCaptainsVoice>(this), Of = Turn, G = Graph.ToSharedRef(), One = MoveTemp(Queued)]
 	{
 		TArray<float> Likely; const double T = FPlatformTime::Seconds(); FHeard H; if (G->Net->Likely(One.Sound, Likely)) { H = SlonkEar::Listen(G->Its, Likely, G->Net->Pieces().Its.Num()); }
 		AsyncTask(ENamedThreads::GameThread, [Me, Of, H, bCalled = One.bCalled, Began = One.Began, Long = (float)One.Sound.Num() / Rate, Took = FPlatformTime::Seconds() - T]
@@ -205,7 +218,7 @@ static bool AnyGrave(const TArray<SlonkOrders::FOrder>& All) { for (const SlonkO
 void UCaptainsVoice::Made(const FHeard& H, bool bCalled, double Began)
 {
 	AStarshipPawn* Us = Ship(); if (!Us || !Same() || How() == EVoiceOrders::Off) { return; }
-	const FString Words = H.Text();
+	FString Words = H.Text(); if (Asked.Num() > 0 && (Words == TEXT("do it") || Words == TEXT("yes do it"))) { Words = TEXT("yes"); }   // (to her own question, and not to one of the helm's)
 	if (Asked.Num() > 0 && (Words == TEXT("yes") || Words == TEXT("no")))
 	{
 		// (A yes has to be as sure as the order would have had to be, and to have been said since it was asked. A no costs nothing.)
@@ -214,7 +227,10 @@ void UCaptainsVoice::Made(const FHeard& H, bool bCalled, double Began)
 		return;
 	}
 	TArray<SlonkOrders::FOrder> All; const bool bRead = !Words.IsEmpty() && SlonkOrders::ReadAll(*Us, Words, All), bGrave = AnyGrave(All);
-	const EMade Do = Weigh(H.Off(), !Words.IsEmpty(), bRead, bGrave, bCalled); const FString Its = bRead ? SlonkOrders::SayAll(*Us, All) : Words;
+	// (What begins right behind one of the crew may be the end of something that was begun under their voice, and that nobody could hear: "don't", and
+	// then "fire phasers". What cannot be taken back is asked about then.)
+	EMade Do = Weigh(H.Off(), !Words.IsEmpty(), bRead, bGrave, bCalled); if (Do == EMade::Give && bGrave && !bCalled && Began - HushedAt < 0.7) { Do = EMade::Ask; }
+	const FString Its = bRead ? SlonkOrders::SayAll(*Us, All) : Words;
 	UE_LOG(LogSlonkVoice, Verbose, TEXT("\"%s\", off by %.1f: %s"), *Words, H.Off(), Do == EMade::Give ? TEXT("done") : Do == EMade::Ask ? TEXT("asked about") : Do == EMade::Again ? TEXT("asked for again") : TEXT("nothing to us"));
 	if (Do == EMade::Nothing) { return; }
 	if (Asked.Num() > 0) { Asked.Reset(); NextLook = 0.0; }
@@ -233,7 +249,7 @@ void UCaptainsVoice::Answer(bool bYes)
 FVoiceReadout UCaptainsVoice::Read() const
 {
 	FVoiceReadout R; const EVoiceOrders As = How(); if (As == EVoiceOrders::Off || !Ship()) { return R; }
-	R.Level = Turns.Level();
+	R.Level = Turns.Level(); R.bHushed = bHushed || Turns.IsDeaf();
 	if (bNoNet) { R.Is = EIs::Deaf; R.Words = TEXT("No voice. It does not run here"); return R; }
 	if (!Net || !Net->IsReady()) { R.Is = EIs::Early; return R; }
 	const bool bFresh = FPlatformTime::Seconds() < ShownTill;
@@ -242,7 +258,7 @@ FVoiceReadout UCaptainsVoice::Read() const
 	if (Turns.IsSpeaking()) { R.Is = EIs::Speaks; return R; }
 	if (bHearing || Waiting.Num() > 0) { R.Is = EIs::Thinks; return R; }
 	if (bFresh && Shown != EIs::Asks) { R.Is = Shown; R.Words = ShownWords; return R; }
-	R.Is = As == EVoiceOrders::Always && bMuted ? EIs::Muted : Turns.Wants() ? EIs::Listens : EIs::Rests; return R;
+	R.Is = As == EVoiceOrders::Always && bMuted ? EIs::Muted : R.bHushed ? EIs::Hushed : Turns.Wants() ? EIs::Listens : EIs::Rests; return R;
 }
 
 bool UCaptainsVoice::Play(const FString& File)
@@ -250,5 +266,5 @@ bool UCaptainsVoice::Play(const FString& File)
 	TArray<uint8> Bytes; FWaveModInfo W; if (!FFileHelper::LoadFileToArray(Bytes, *File) || !W.ReadWaveInfo(Bytes.GetData(), Bytes.Num()) || !W.pBitsPerSample || *W.pBitsPerSample != 16 || !W.pChannels || !W.pSamplesPerSec) { return false; }
 	const int16* S = (const int16*)W.SampleDataStart; const int32 n = W.SampleDataSize / 2; PlayingRate = *W.pSamplesPerSec; PlayingChannels = FMath::Max((int32)*W.pChannels, 1);
 	Playing.SetNumZeroed(n + PlayingRate * PlayingChannels); for (int32 i = 0; i < n; ++i) { Playing[i] = S[i] / 32768.f; }
-	PlayRate.Start(PlayingRate, PlayingChannels); return true;
+	PlayRate.Start(PlayingRate, PlayingChannels); Turns.Hear(); return true;
 }

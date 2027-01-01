@@ -435,6 +435,7 @@ bool FSlonkBypassTest::RunTest(const FString&)
 	Y.DamageConduit(E::Warp,0,1.f);
 	Y.DamageConduit(E::Warp,1,1.f);
 	TestTrue(TEXT("the battery stays on the air, and a dead line is not in service"),Y.GetLog().Last().Text.Contains(TEXT("Both lines severed")) &&
+		Y.GetLog().Last().Grade==EReportGrade::Urgent && Y.GetLog().Last(1).Grade==EReportGrade::Warning &&
 		!Y.EngineeringAdvice().Contains(TEXT("emergency power")));
 	Y.SecureReserve();
 	SlonkOrders::Hear(*M.Us,TEXT("Disconnect bypass"));

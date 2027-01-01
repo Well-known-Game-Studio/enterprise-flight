@@ -30,6 +30,9 @@
 #include "../PlanetBody.h"
 #include "../StarSystem.h"
 #include "Engine/GameInstance.h"
+#include "../ScienceLog.h"
+#include "../ScienceScannerComponent.h"
+#include "SlonkHelmStage.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -4673,6 +4676,29 @@ bool FSlonkMissionDeadlineTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("failed by the deadline"), (int32)S.Missions->Find(Id)->State, (int32)EMissionState::Failed);
 	TestEqual(TEXT("counted"), S.Missions->GetFailed(), 1);
 	TestTrue(TEXT("standing fell"), S.Missions->GetStanding() < 0);
+	return true;
+}
+
+/** A ship met on the way: who deals with her does it the better for knowing what she is. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkMissionScannedTest, "Slonk.Missions.Scanned", SLONK_TEST_FLAGS)
+bool FSlonkMissionScannedTest::RunTest(const FString& Parameters)
+{
+	using K = EMissionKind;
+	for (const K Kind : { K::Derelict, K::Smuggler, K::Rescue, K::Contact, K::Anomaly })
+	{
+		FSystems S; const int32 Id = S.Missions->DevSpawn(Kind, EMissionSource::Event); if (!TestTrue(TEXT("spawned"), Id > 0)) { break; } const bool bShip = Kind != K::Anomaly; auto M = [&]() -> const FMission& { return *S.Missions->Find(Id); }; const FString Is = M().Title;
+		TestEqual(*(Is + TEXT(": whether there is a ship to scan")), UMissionSubsystem::WantsScan(M()), bShip); TestFalse(TEXT("It is not done yet"), UMissionSubsystem::IsScanned(M())); TArray<float> Was; for (const FMissionOption& O : M().Stages[0].Options) { Was.Add(S.Missions->Odds(M(), O)); }
+		S.Missions->NoteScan(M().TargetName + TEXT(" II")); TestEqual(TEXT("Another's scan is no help"), UMissionSubsystem::FromScan(M()), 0.f); const int32 Lines = M().Log.Num(); S.Missions->NoteScan(M().TargetName); S.Missions->NoteScan(M().TargetName); TestEqual(TEXT("It is written down the once"), M().Log.Num(), Lines + (bShip ? 1 : 0));
+		for (int32 i = 0; i < Was.Num(); ++i) { const FMissionOption& O = M().Stages[0].Options[i]; const float Now = S.Missions->Odds(M(), O); TestTrue(*FString::Printf(TEXT("%s, \"%s\": %.2f, scanned %.2f"), *Is, *O.Text, Was[i], Now), bShip ? Now > Was[i] || Was[i] >= 1.f : Now == Was[i]); AddInfo(FString::Printf(TEXT("%s: %.2f, scanned %.2f"), *O.Text, Was[i], Now)); }
+		// (Her people in our sickbay, there is nothing more to be had from a scan of the wreck.)
+		if (M().Stages.Num() > 1 && bShip) { FMission Later = M(); Later.Stage = 1; TestTrue(TEXT("Later it is no help"), !UMissionSubsystem::WantsScan(Later) && UMissionSubsystem::FromScan(Later) == 0.f); }
+	}
+	// By the scanner itself.
+	{
+		FSystems S; UMissionSubsystem::StandIn = S.Missions; const int32 Id = S.Missions->DevSpawn(K::Derelict, EMissionSource::Event); SlonkTest::FHelmStage M(TEXT("SlonkMissionScan"), 1.f); UScienceLogSubsystem* Log = NewObject<UScienceLogSubsystem>(S.Outer); Log->AddToRoot(); Log->InitForTest(); UScienceLogSubsystem::StandIn = Log;
+		AProceduralStarship* Hull = M.Add(EStarshipClass::Freighter, *S.Missions->Find(Id)->TargetName, FVector(60.0, 0.0, 0.0)); FString No; TestTrue(TEXT("She is scanned"), M.Us->Scanner->BeginScan(Hull, Hull->GetDisplayName(), No)); for (int32 i = 0; i < 400 && M.Us->Scanner->IsBusy(); ++i) { M.Us->Scanner->TickComponent(0.05f, LEVELTICK_All, nullptr); }
+		TestTrue(TEXT("and the mission knows it"), UMissionSubsystem::IsScanned(*S.Missions->Find(Id))); UMissionSubsystem::StandIn = nullptr; UScienceLogSubsystem::StandIn = nullptr; Log->RemoveFromRoot();
+	}
 	return true;
 }
 

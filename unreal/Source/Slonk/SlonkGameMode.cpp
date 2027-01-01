@@ -22,6 +22,10 @@
 #include "Fog.h"
 #include "Nebula.h"
 #include "SpaceTraffic.h"
+#include "SlonkLoadSubsystem.h"
+#include "DockPilot.h"
+#include "Engine/PlayerStartPIE.h"
+#include "SpaceVessel.h"
 #include "StarBody.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
@@ -129,6 +133,35 @@ UFloatingOriginComponent* ASlonkGameMode::FindFloatingOrigin(const UWorld* World
 		return GM->FloatingOrigin;
 	}
 	return nullptr;
+}
+
+void ASlonkGameMode::StartPlay()
+{
+	Super::StartPlay();
+	// (Now everything that the level has in it is there, or waits to be built behind the loading screen; and the captain has the ship.)
+	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	if (AStarshipPawn* Ship = PC ? Cast<AStarshipPawn>(PC->GetPawn()) : nullptr) { BeginInDock(*Ship); }
+}
+
+void ASlonkGameMode::BeginInDock(AStarshipPawn& Ship)
+{
+	UWorld* World = Ship.GetWorld(); const ASlonkGameMode* Mode = World ? World->GetAuthGameMode<ASlonkGameMode>() : nullptr;
+	if (!Mode || Ship.IsShuttle() || !Ship.DockPilot) { return; }
+	FString Where; const TCHAR* Line = FCommandLine::Get(); const bool bSaid = FParse::Value(Line, TEXT("SlonkStart="), Where);
+	// (What is put before the ship to be looked at is put before her where the level has her.)
+	FString Shown; const bool bShows = FParse::Value(Line, TEXT("SlonkScript="), Shown) || FParse::Value(Line, TEXT("SlonkProbeSeed="), Shown) || FParse::Value(Line, TEXT("SlonkAlienProbeSeed="), Shown) || FParse::Value(Line, TEXT("SlonkYard="), Shown);
+	if (bSaid ? Where != TEXT("dock") : !Mode->bStartInDock || bShows) { return; }
+#if WITH_EDITOR
+	// (Played from where the editor's camera is: that is where somebody means to be.)
+	if (TActorIterator<APlayerStartPIE>(World)) { return; }
+#endif
+	// (Behind the stations in the queue: there is no berth till one is built. The loading screen is up all the while.)
+	USlonkLoadSubsystem::Enqueue(&Ship, TEXT("Making fast in Spacedock"), [Its = TWeakObjectPtr<AStarshipPawn>(&Ship)]()
+	{
+		AStarshipPawn* Us = Its.Get(); ASpaceStation* Station = Us ? UDockPilotComponent::NearestDock(*Us) : nullptr;
+		if (!Station || !Us->DockPilot->BeginIn(*Station)) { UE_LOG(LogTemp, Warning, TEXT("No berth to begin in; starting in the open")); }
+		else { UE_LOG(LogTemp, Log, TEXT("Beginning in bay %d of %s"), Us->DockPilot->GetPort() + 1, *Station->GetDisplayName()); }
+	}, 0.5f);
 }
 
 void ASlonkGameMode::DisableWorldBoundsChecks()

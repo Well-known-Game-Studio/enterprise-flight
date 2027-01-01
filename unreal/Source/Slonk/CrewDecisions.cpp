@@ -212,6 +212,91 @@ namespace
 	}
 }
 
+namespace
+{
+	/** The same run looks different to one who would have liked to have the helm, to one who goes by the book, and to one who believes in the
+	 *  captain or does not. */
+	FJudgment JudgeDoors(const FCrewMember& M, const FDoorRun& D)
+	{
+		const float Courage = M.Facet(ECrewFacet::Courage) * .01f, Duty = M.Facet(ECrewFacet::Discipline) * .01f, Nerve = M.Facet(ECrewFacet::Resolve) * .01f;
+		const bool bThrill = M.HasTrait(TEXT("ThrillSeeker")), bFlew = M.Id == D.Helm;
+		const float Daring = Courage + .25f * M.Facet(ECrewFacet::Ambition) * .01f + (bThrill ? .35f : 0.f);
+		const FCrewRelationship* Bond = M.RelationWith(D.Helm); const float Fond = Bond ? Bond->Affinity : 0.f;
+		float Recall = 0.f; for (const FCrewMemory& Its : M.Memories) { if (Its.Command == TEXT("DoorRun")) { Recall += Its.Weight; } } Recall = FMath::Clamp(Recall, -.2f, .2f);
+		const float More = 1.f + .6f * FMath::Clamp((D.Share - .25f) / .75f, 0.f, 1.f), Shaken = FMath::Clamp(1.3f - .5f * Nerve - .3f * Courage + .4f * M.Stress - .2f * M.Trust, .3f, 2.f);
+		const float Liked = .06f * (Daring - 1.15f * Duty) + .05f * M.Trust - .03f * M.Stress + .03f * Fond + .1f * Recall;
+		if (D.Result == EDoorRun::Scraped)
+		{
+			const float Opinion = -(.045f + .045f * Duty) * More + .045f * FMath::Max(M.Trust, 0.f) + (bThrill ? .02f : 0.f) - (bFlew && D.bInsisted ? .025f : 0.f);
+			return { Opinion, .08f * Shaken * More, bFlew ? (D.bInsisted ? TEXT("I said it was too tight, and then I was the one who hit the door.") : TEXT("I had the helm. That scrape is mine.")) :
+				M.Trust > .5f ? TEXT("It was a bad moment. I still know who I'd follow.") : Duty > .65f ? TEXT("There's a rule about that door, and now there's a mark on it.") : TEXT("We hit the dock. For what?") };
+		}
+		if (D.Result == EDoorRun::Close)
+		{
+			const float Opinion = Liked - (.015f + .03f * Duty) * More + (bThrill ? .03f : 0.f) + (bFlew ? .01f : 0.f);
+			return { Opinion, .045f * Shaken * More, bFlew ? TEXT("I saw the edge of that door go by. I'd like to know it was worth it.") :
+				Opinion > .006f ? TEXT("My heart stopped, and then I laughed. I'd do it again.") : Fond > .35f ? TEXT("That was a lot to ask of the helm.") : TEXT("We could have counted the rivets on that door.") };
+		}
+		const float Opinion = Liked + (bFlew ? .02f : 0.f);
+		return { Opinion, Opinion > .006f ? -.02f * (1.f + M.Trust) : .02f * Shaken * More, bFlew && Opinion > .006f ? TEXT("The captain thought I could do it. So I did.") :
+			Opinion > .006f ? (Fond > .35f ? TEXT("Did you see that flying? That was one of ours at the helm.") : M.Trust > .4f ? TEXT("That's our captain. I wouldn't be on any other ship.") : TEXT("I didn't know she could be flown like that.")) :
+			Opinion < -.006f ? (M.Trust < -.05f ? TEXT("Showing off, with all of us aboard.") : Duty > .65f ? TEXT("The rule is there for the day it doesn't work.") : TEXT("I'd have been happier on thrusters.")) : TEXT("It came off. I'm not sure what I think of it.") };
+	}
+}
+
+void UCrewRosterSubsystem::NoteHeeded(int32 Id)
+{
+	FCrewMember* M = FindMutable(Id); if (!M) { return; }
+	// (Once in a day, as with all that is thought better of a captain for about those doors.)
+	const double Now = GetCaptainHours(); if (M->Reaction.LastDoorsCredit >= 0. && Now - M->Reaction.LastDoorsCredit < 20.) { return; }
+	M->Reaction.LastDoorsCredit = Now; M->Trust = FMath::Min(M->Trust + .02f, 1.f); Record(*M, ECrewEventKind::Moment, TEXT("Spoke up about impulse inside Spacedock, and the captain listened.")); UpdateMood(*M); Dirty(); RequestSave();
+}
+
+void UCrewRosterSubsystem::NoteTookHerOut(int32 Id, bool bClean)
+{
+	FCrewMember* M = FindMutable(Id); if (!M) { return; }
+	const bool bFirst = !M->Memories.ContainsByPredicate([](const FCrewMemory& Its) { return Its.Command == TEXT("TookHerOut"); });
+	// (The first time is the one that is written home about. After that it is once in a day.)
+	const double Now = GetCaptainHours(); if (!bFirst && M->Reaction.LastDoorsCredit >= 0. && Now - M->Reaction.LastDoorsCredit < 20.) { return; } M->Reaction.LastDoorsCredit = Now;
+	M->Trust = FMath::Min(M->Trust + (bFirst ? .08f : .015f), 1.f); if (!bClean) { M->Stress = FMath::Min(M->Stress + .04f, 1.f); }
+	if (bFirst) { Grow(*M, ECrewSkill::Helm, 60.f); Record(*M, ECrewEventKind::Moment, bClean ? TEXT("Took the Enterprise out of Spacedock for the first time.") : TEXT("Took the Enterprise out of Spacedock for the first time, with a wobble at the doors."), true); }
+	Remember(*M, TEXT("Took the Enterprise out of Spacedock"), bFirst ? .25f : .06f, bFirst, FName(TEXT("TookHerOut"))); UpdateMood(*M); Dirty(); RequestSave();
+	UE_LOG(LogTemp, Log, TEXT("Crew: %s took her out of the dock (%s)"), *M->Styled(), bClean ? TEXT("clean") : TEXT("a wobble"));
+}
+
+void UCrewRosterSubsystem::NoteDoorRun(const FDoorRun& D)
+{
+	const int32 Sequence = LatestDecision() + 1; const double Now = GetCaptainHours(); int32 Reached = 0; const FCrewMember* Speaker = nullptr; float Best = -1.f;
+	const FString Order = FString::Printf(TEXT("Impulse inside Spacedock, %s"), D.Result == EDoorRun::Clean ? TEXT("clear of the doors") : D.Result == EDoorRun::Close ? TEXT("close to the doors") : TEXT("a door struck"));
+	for (FCrewMember& M : Roster)
+	{
+		if (!M.IsFit() || M.Rank == ECrewRank::Captain) { continue; }
+		const bool bWatch = M.Activity == ECrewActivity::OnWatch, bFlew = M.Id == D.Helm; if (!M.bHead && !bWatch && !bFlew) { continue; }
+		FCrewReaction& View = M.Reaction;
+		// (Seen once it is a thing to talk about; the third time in an hour it is how we leave. Damage is damage every time.)
+		if (D.Result != EDoorRun::Scraped && View.LastDoors >= 0. && Now - View.LastDoors < 1.) { continue; }
+		FJudgment J = JudgeDoors(M, D); const float TrustWas = M.Trust, StressWas = M.Stress;
+		if (D.Result != EDoorRun::Scraped) { View.LastDoors = Now; }
+		// (And nobody is won by the same thing twice in a day.)
+		const float Opinion = J.Trust; const bool bHeld = J.Trust > 0.f && View.LastDoorsCredit >= 0. && Now - View.LastDoorsCredit < 20.;
+		if (bHeld) { J.Trust = 0.f; } else if (J.Trust > 0.f) { View.LastDoorsCredit = Now; }
+		M.Trust = FMath::Clamp(M.Trust + J.Trust, -1.f, 1.f); M.Stress = FMath::Clamp(M.Stress + J.Stress, 0.f, 1.f);
+		View.Sequence = Sequence; View.Order = Order; View.Reason = J.Why; View.TrustChange = M.Trust - TrustWas; View.StressChange = M.Stress - StressWas;
+		View.Advice = ECrewAdvice::None; View.Subject = EShipSystem::Count; View.bEngineering = false; View.bCreditHeld = bHeld; View.Exchange.Reset(); View.FollowUp.Reset();
+		View.WatchLine = D.Result == EDoorRun::Scraped ? (Opinion < 0.f ? TEXT("That door has our paint on it.") : TEXT("Well. They'll remember us here.")) :
+			D.Result == EDoorRun::Close ? (Opinion > .006f ? TEXT("I'd like to see that again. From further away.") : TEXT("I'll start breathing again in a minute.")) :
+			Opinion > .006f ? TEXT("They'll be talking about that one in the mess tonight.") : TEXT("Thrusters next time, I hope.");
+		View.Recommendation = Opinion > .006f ? TEXT("Nothing to recommend, Captain. Just tell me when you mean to do it again.") : D.Result == EDoorRun::Scraped ? TEXT("Send the dockmaster a word about the door. And thrusters, the next time.") : TEXT("Keep it for the day we need it. The dock isn't the place to find out what she can do.");
+		const float Impact = J.Trust - .3f * FMath::Max(0.f, View.StressChange); if (FMath::Abs(Impact) >= .008f || bFlew) { Remember(M, Order, bFlew ? (D.Result == EDoorRun::Clean ? .15f : D.Result == EDoorRun::Close ? .02f : -.18f) : Impact, false, FName(TEXT("DoorRun"))); }
+		if (bFlew || FMath::Abs(J.Trust) >= .025f) { Record(M, ECrewEventKind::Moment, Order + TEXT(". ") + View.Reason); }
+		UpdateMood(M); ++Reached;
+		if (bWatch && !bFlew && (M.bHead || M.bSecond)) { const float Score = (M.bHead ? .5f : 0.f) + .004f * M.Facet(ECrewFacet::Sociability) + 12.f * FMath::Abs(J.Trust); if (Score > Best) { Speaker = &M; Best = Score; } }
+	}
+	if (!Reached) { return; }
+	RemarkFrom = Speaker && RemarkCooldown <= 0.f ? Speaker->Id : INDEX_NONE; RemarkSequence = Sequence; RemarkAge = 0.f;
+	Dirty(); RequestSave(); UE_LOG(LogTemp, Log, TEXT("Crew decision %d. %s"), Sequence, *DecisionReport());
+}
+
 int32 UCrewRosterSubsystem::LatestDecision() const
 {
 	int32 Last=0;
@@ -310,7 +395,7 @@ FString UCrewRosterSubsystem::DecisionReport() const
 		++Count;
 	}
 	return Count ? FString::Printf(TEXT("%s. Of %d aboard who reacted, %d gained trust and %d lost trust."),*Order,Count,Up,Down) :
-		FString(TEXT("No recent engineering decisions to report."));
+		FString(TEXT("No recent orders of yours that the crew has an opinion of."));
 }
 
 const FCrewMember* UCrewRosterSubsystem::DebriefOfficer() const

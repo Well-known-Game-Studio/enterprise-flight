@@ -1,0 +1,46 @@
+clock 1
+mission dev quiet
+bridge mesh
+camera bridge
+wait 2
+say yellow alert
+wait 1.5
+say engineering advice
+wait 1.5
+say divert power to shields
+wait 1.5
+say balance power
+wait 1.5
+say divert power to sensors
+wait 1.5
+say balance power
+wait 1.5
+say divert power to impulse
+wait 1.5
+say balance power
+wait 1.5
+say divert power to phasers
+wait 1.5
+say balance power
+wait 1.5
+say divert power to torpedoes
+wait 1.5
+say balance power
+wait 1.5
+say divert power to warp
+wait 1.5
+say balance power
+wait 1.5
+say divert power to life support
+wait 1.5
+say balance power
+wait 1.5
+say red alert
+wait 1.5
+say engineering advice
+wait 1.5
+say stand down
+wait 1.5
+say engineering advice
+wait 1.5
+quit

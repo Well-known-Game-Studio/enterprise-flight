@@ -70,14 +70,17 @@ protected:
 	virtual FString PanelTitle() const override { return TEXT("Settings"); }
 	virtual FLinearColor FrameColor() const override { return Lcars::Tan; }
 	virtual FVector2D PanelSize() const override { return FVector2D(1480.0, 900.0); }
+	virtual void NativeOnActivated() override;
 
 private:
 	/** A row of choices, under what they are of and a word about it; the current one is lit. OnPick gets the index and
-	 *  returns the new current index. */
-	void AddChoiceRow(UVerticalBox* Into, const FString& Label, const FString& Note, const TArray<FString>& Choices, int32 Current, TFunction<int32(int32)> OnPick);
+	 *  returns the new current index. The word about it is handed back: it may have to be written again. */
+	class URichTextBlock* AddChoiceRow(UVerticalBox* Into, const FString& Label, const FString& Note, const TArray<FString>& Choices, int32 Current, TFunction<int32(int32)> OnPick);
 	struct FChoiceRow { TArray<ULcarsButton*> Buttons; int32 Current = 0; };
 	TArray<FChoiceRow> Rows;
 	void Light(const FChoiceRow& Row);
+	UPROPERTY() TObjectPtr<class URichTextBlock> OfReports;
+	FString AboutReports() const;
 };
 
 /** /: the science catalogue, by kind, and the record chosen in full. */

@@ -11,6 +11,7 @@
 
 class UBorder;
 class UShipConductComponent;
+struct FCornerMap;
 class UCanvasPanel;
 class USizeBox;
 class UTextBlock;
@@ -109,6 +110,8 @@ struct FCornerReadout
 	/** The tabs that have something to say (FCornerTurn::Bit). */
 	uint32 Calls = 0;
 	TArray<FCornerRow> Rows;
+	/** Who stands in which of its rows is kept here; with nothing, where the corner keeps its own. */
+	FCornerPlaces* Places = nullptr;
 	/** A drawing in place of the rows: what can be clicked on it (FOkudaInk::FSpot::Which numbers these), what is drawn, and where a word
 	 *  about what the pointer is on stands. */
 	bool bDrawn = false;
@@ -137,10 +140,10 @@ namespace SlonkCorner
 	SLONK_API FLinearColor TabColor(ECornerTab T);
 
 	/** What a station's tab shows of the ship now, in words (the map is the HUD's own); the same as a drawing; the map as one, for whoever
-	 *  is on foot as well (no ship); and a word for the head. */
+	 *  is on foot as well (no ship; Own: as it was laid out for this drawing, and not the one that is up); and a word for the head. */
 	SLONK_API void Read(AStarshipPawn& Us, ECornerTab Tab, FCornerReadout& Out);
 	SLONK_API void Draw(AStarshipPawn& Us, ECornerTab Tab, FCornerReadout& Out);
-	SLONK_API void DrawMap(class AStarshipHUD& Hud, AStarshipPawn* Us, FCornerReadout& Out);
+	SLONK_API void DrawMap(class AStarshipHUD& Hud, AStarshipPawn* Us, FCornerReadout& Out, TSharedPtr<const FCornerMap> Own = nullptr);
 	/** All of a drawing: the picture, what stands on it to be clicked, and what that would do where the pointer is. */
 	SLONK_API void Paint(FOkudaInk& Ink, const FCornerReadout& Now, AStarshipPawn* Us);
 	SLONK_API FString Note(AStarshipPawn& Us, ECornerTab Tab);

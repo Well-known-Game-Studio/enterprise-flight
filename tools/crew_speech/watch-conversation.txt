@@ -1,0 +1,30 @@
+clock 1
+mission dev quiet
+bridge mesh
+camera bridge
+wait 9
+say yellow alert
+wait 3.5
+say divert power to shields
+wait 5.5
+say balance power
+wait 3.5
+say divert power to sensors
+wait 5.5
+say divert power to impulse
+wait 5.5
+say divert power to warp
+wait 5.5
+bridgecue 44
+wait 8
+bridgecue 46
+wait 5.5
+bridgecue 47
+wait 5
+bridgecue 48
+wait 8
+say red alert
+wait 6
+say stand down
+wait 9
+quit

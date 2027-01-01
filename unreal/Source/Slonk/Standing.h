@@ -18,7 +18,9 @@ enum class EShipDeed : uint8
 	/** She had us at her mercy; we came when she called. */
 	BeatUs, Helped,
 	/** She called for help, and we told her that she lied. */
-	Doubted, Count
+	Doubted,
+	/** She told us to take our sensors off her, and we went on till we had seen it all. */
+	Scanned, Count
 };
 
 namespace SlonkPowers

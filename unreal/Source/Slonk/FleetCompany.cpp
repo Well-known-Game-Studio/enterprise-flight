@@ -271,7 +271,7 @@ void UFleetCompanyComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 		FMember& M = Members[i]; AProceduralStarship* V = M.Ship.Get();
 		if (V && V->IsDying() && M.bHere)
 		{
-			S->Systems->Report(EStation::Tactical, FString::Printf(TEXT("We've lost the %s, Captain. %s"), *M.Name.RightChop(4), M.bNeed ? TEXT("She came because we needed her.") : TEXT("She was with us.")), FLinearColor(1.f, 0.5f, 0.4f));
+			S->Systems->Report(EStation::Tactical, FString::Printf(TEXT("We've lost the %s, Captain. %s"), *M.Name.RightChop(4), M.bNeed ? TEXT("She came because we needed her.") : TEXT("She was with us.")), FLinearColor(1.f, 0.5f, 0.4f), EReportGrade::Warning);
 			if (UFleetSubsystem* F = Fleet()) { F->LostBesideUs(M.Name); }
 			if (V->Conduct) { V->Conduct->GoWithUs(false); }
 			UE_LOG(LogTemp, Log, TEXT("Company: %s is lost with us"), *M.Name);

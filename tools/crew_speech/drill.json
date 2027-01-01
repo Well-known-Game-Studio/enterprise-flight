@@ -1,0 +1,264 @@
+[
+  {
+    "speaker": "Imani Okonkwo",
+    "seed": 3402795419,
+    "bank": "f",
+    "species": "Human",
+    "style": "steady",
+    "voice": "Sohee",
+    "tone": "calm",
+    "text": "Khitomer dead ahead. Holding at one quarter impulse."
+  },
+  {
+    "speaker": "T'Lara",
+    "seed": 2291139593,
+    "bank": "f",
+    "species": "Vulcan",
+    "style": "precise",
+    "voice": "Vivian",
+    "tone": "calm",
+    "text": "Captain, the freighter has stopped transmitting."
+  },
+  {
+    "speaker": "Imani Okonkwo",
+    "seed": 3402795419,
+    "bank": "f",
+    "species": "Human",
+    "style": "steady",
+    "voice": "Sohee",
+    "tone": "tense",
+    "text": "She's turning across our bow. I can't see her running lights."
+  },
+  {
+    "speaker": "Sorek",
+    "seed": 3856566712,
+    "bank": "m",
+    "species": "Vulcan",
+    "style": "precise",
+    "voice": "Aiden",
+    "tone": "urgent",
+    "text": "Torpedoes! Port side!"
+  },
+  {
+    "speaker": "Sorek",
+    "seed": 3856566712,
+    "bank": "m",
+    "species": "Vulcan",
+    "style": "precise",
+    "voice": "Aiden",
+    "tone": "urgent",
+    "text": "Red alert. Shields to full, phasers charging, all decks brace."
+  },
+  {
+    "speaker": "Rhys Dahl",
+    "seed": 1053093759,
+    "bank": "m",
+    "species": "Human",
+    "style": "steady",
+    "voice": "Ryan",
+    "tone": "tense",
+    "text": "Port relay's gone. I'm switching to the reserve feed."
+  },
+  {
+    "speaker": "Imani Okonkwo",
+    "seed": 3402795419,
+    "bank": "f",
+    "species": "Human",
+    "style": "steady",
+    "voice": "Sohee",
+    "tone": "anxious",
+    "text": "Captain, she's still coming. We're losing steering!"
+  },
+  {
+    "speaker": "Rhys Dahl",
+    "seed": 1053093759,
+    "bank": "m",
+    "species": "Human",
+    "style": "steady",
+    "voice": "Ryan",
+    "tone": "frustrated",
+    "text": "I need that circuit open. It's feeding straight into the short!"
+  },
+  {
+    "speaker": "Sorek",
+    "seed": 3856566712,
+    "bank": "m",
+    "species": "Vulcan",
+    "style": "precise",
+    "voice": "Aiden",
+    "tone": "urgent",
+    "text": "Port shields down! Brace for impact!"
+  },
+  {
+    "speaker": "T'Lara",
+    "seed": 2291139593,
+    "bank": "f",
+    "species": "Vulcan",
+    "style": "precise",
+    "voice": "Vivian",
+    "tone": "tense",
+    "text": "A gap in the debris. Bearing 014."
+  },
+  {
+    "speaker": "Imani Okonkwo",
+    "seed": 3402795419,
+    "bank": "f",
+    "species": "Human",
+    "style": "steady",
+    "voice": "Sohee",
+    "tone": "anxious",
+    "text": "Come on. Give me the helm."
+  },
+  {
+    "speaker": "Rhys Dahl",
+    "seed": 1053093759,
+    "bank": "m",
+    "species": "Human",
+    "style": "steady",
+    "voice": "Ryan",
+    "tone": "urgent",
+    "text": "Reserve feed connected! Try it now!"
+  },
+  {
+    "speaker": "Imani Okonkwo",
+    "seed": 3402795419,
+    "bank": "f",
+    "species": "Human",
+    "style": "steady",
+    "voice": "Sohee",
+    "tone": "relieved",
+    "text": "Steering restored. We're clear, Captain."
+  },
+  {
+    "speaker": "Rhys Dahl",
+    "seed": 1053093759,
+    "bank": "m",
+    "species": "Human",
+    "style": "steady",
+    "voice": "Ryan",
+    "tone": "relieved",
+    "text": "Port shields back online. The repair team made it out."
+  },
+  {
+    "speaker": "Sorek",
+    "seed": 3856566712,
+    "bank": "m",
+    "species": "Vulcan",
+    "style": "precise",
+    "voice": "Aiden",
+    "tone": "relieved",
+    "text": "Condition green. Shields lowered. Standing down."
+  },
+  {
+    "speaker": "T'Lara",
+    "seed": 2291139593,
+    "bank": "f",
+    "species": "Vulcan",
+    "style": "precise",
+    "voice": "Vivian",
+    "tone": "calm",
+    "text": "Khitomer is hailing us, Captain."
+  },
+  {
+    "speaker": "T'Lara",
+    "seed": 2291139593,
+    "bank": "f",
+    "species": "Vulcan",
+    "style": "precise",
+    "voice": "Vivian",
+    "tone": "calm",
+    "text": "Channel open."
+  },
+  {
+    "speaker": "Imani Okonkwo",
+    "seed": 3402795419,
+    "bank": "f",
+    "species": "Human",
+    "style": "steady",
+    "voice": "Sohee",
+    "tone": "calm",
+    "text": "Standing by."
+  },
+  {
+    "speaker": "Sorek",
+    "seed": 3856566712,
+    "bank": "m",
+    "species": "Vulcan",
+    "style": "precise",
+    "voice": "Aiden",
+    "tone": "calm",
+    "text": "Scanning aft."
+  },
+  {
+    "speaker": "Imani Okonkwo",
+    "seed": 3402795419,
+    "bank": "f",
+    "species": "Human",
+    "style": "steady",
+    "voice": "Sohee",
+    "tone": "tense",
+    "text": "Standing by."
+  },
+  {
+    "speaker": "Rhys Dahl",
+    "seed": 1053093759,
+    "bank": "m",
+    "species": "Human",
+    "style": "steady",
+    "voice": "Ryan",
+    "tone": "calm",
+    "text": "Captain, we need to reroute power to the shields."
+  },
+  {
+    "speaker": "Rhys Dahl",
+    "seed": 1053093759,
+    "bank": "m",
+    "species": "Human",
+    "style": "steady",
+    "voice": "Ryan",
+    "tone": "tense",
+    "text": "Captain, we need to reroute power to the shields.",
+    "retry": 1
+  },
+  {
+    "speaker": "Rhys Dahl",
+    "seed": 1053093759,
+    "bank": "m",
+    "species": "Human",
+    "style": "steady",
+    "voice": "Ryan",
+    "tone": "anxious",
+    "text": "Captain, we need to reroute power to the shields."
+  },
+  {
+    "speaker": "Rhys Dahl",
+    "seed": 1053093759,
+    "bank": "m",
+    "species": "Human",
+    "style": "steady",
+    "voice": "Ryan",
+    "tone": "frustrated",
+    "text": "Captain, we need to reroute power to the shields."
+  },
+  {
+    "speaker": "Rhys Dahl",
+    "seed": 1053093759,
+    "bank": "m",
+    "species": "Human",
+    "style": "steady",
+    "voice": "Ryan",
+    "tone": "urgent",
+    "text": "Captain, we need to reroute power to the shields.",
+    "retry": 2
+  },
+  {
+    "speaker": "Rhys Dahl",
+    "seed": 1053093759,
+    "bank": "m",
+    "species": "Human",
+    "style": "steady",
+    "voice": "Ryan",
+    "tone": "relieved",
+    "text": "Captain, we need to reroute power to the shields."
+  }
+]

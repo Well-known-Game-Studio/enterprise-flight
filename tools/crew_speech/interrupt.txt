@@ -1,0 +1,10 @@
+clock 1
+mission dev quiet
+wait 2
+say engineering advice
+wait 1.75
+say red alert
+wait 5.25
+say stand down
+wait 6
+quit

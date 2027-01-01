@@ -34,11 +34,21 @@ What the watch raised it lowers again after forty quiet seconds. It leaves the c
 
 ![Two strangers told of at condition green, one of them made out; the same two on the tactical board; the shields under a Borg cube's beam; and the board in the middle of it](media/contacts_watch.jpg)
 
+### Scanning another ship
+
+To scan a ship is to look through her walls, and she knows when it is done. Starfleet's do not mind. An ally or a merchant may have a word to say about it, and leaves it at that. A Klingon, a Romulan or an Orion tells us to stop, puts up her shields and jams us, so that the scan goes at less than half its speed: some ten seconds in which the captain can still call it off. Called off, she is content, if our weapons are not on her. Carried through, we know all there is to know of her, and she remembers it: some fight for it if they get no answer, some leave. Hail her and say that we mean no harm, and she may let us look.
+
+"Scan her quietly" goes by what comes from her of itself. It takes four times as long and has to be done from beyond 30 km, and she never knows. It tells what she is, who she is, how she is and what she has to fight with, but not who is aboard nor how she is put together: to aim at a part of her takes an open scan.
+
+An open scan gives the frequency of her shields too, and our phasers are matched to it. They take 40% more from her shields, and no more from her hull, until forty seconds after the first hit. Then she has found out and changed it, Science says so, and another scan finds it again. The tactical tab has a button for that, and "match phasers to her shields" does the same.
+
+![A Klingon read quietly; the same ship objecting to an open scan; a mission's better odds once the ship in it is scanned; phasers matched to her shields](media/scanning.jpg)
+
 ### Other captains
 
 Every other ship has a captain with a temper, a voice and a memory. A Klingon answers a blow with a blow, a Romulan strikes from hiding, an Orion counts what there is in it, a Vulcan stands on the law, a freighter runs and calls for help. They warn before they fight: a ship that wants us further off, or has our weapons locked on her, puts up her shields, says so and waits for an answer, and the flight display shows how long she will wait. What happens next depends on what we do and on how the two ships measure up, friends on both sides counted.
 
-In a fight they fly: runs in and past for the small ones, broadsides from a distance for the great ones, with shields, beams and torpedoes of their own. They break off when they are hurt, some strike, and those who never wanted it leave off as soon as we do. Once it is settled, by a surrender or by words, the torpedoes still in flight on either side are stood down. A ship of the same side within 500 km comes to help one that is fired on. A station has shields, protests, and brings her patrols.
+In a fight they fly: runs in and past for the small ones, broadsides from a distance for the great ones, with shields, beams and torpedoes of their own. They break off when they are hurt, some strike, and those who never wanted it leave off as soon as we do. They aim by eye: throw the ship about ("evasive manoeuvres") and part of their fire goes by, more of it with a good officer at the helm, though our own aim suffers too. Get a moon between you and them, and they have to come round it, or lose you. Or turn your strongest shield to them, or break off and run. Once it is settled, by a surrender or by words, the torpedoes still in flight on either side are stood down. A ship of the same side within 500 km comes to help one that is fired on. A station has shields, protests, and brings her patrols.
 
 Backspace opens a channel to a ship within 3,000 km, the one that waits for an answer first. The channel shows her range, shields, hull, how she looks at us and what she last said, with what we may say to her: a greeting, that we mean no harm, that she is to stand down, that we are going, or that we strike. Beside each is how likely she is to take it, which goes by her temper, what she thinks of us, how the fight stands and who aboard is best at talking. The clock keeps to real time while there is anything to settle.
 
@@ -109,7 +119,7 @@ The shields are four facings, fore, aft, port and starboard, each with its own s
 
 A starbase orbits each planet, the deep-space stations (K-7, Regula, Epsilon IX, Vanguard) sit out on their own beyond seven AU, beside the nebulae where there are any, and every one of them has traffic: Constitution, Miranda and Excelsior class ships patrol between stations and warp when they leave. Hulls carry running lights, floodlights and rows of lit windows that show through on the dark side; stations have hub and ring windows, a strobe chase and beacons.
 
-A Spacedock can be flown into. Come slowly at one of its three entrances and the doors open, the guide lights run ahead to a free berth, and the ships already moored lie alongside. Near the station the drive is held to 250 m/s, and the clock to x1 while she moves, so she can be brought in by hand: the helm names the bay and which way to go, the arrow keys move her sideways and back, and any service ship in the channel turns back to let her by.
+A Spacedock can be flown into. Come slowly at one of its three entrances and the doors open, the guide lights run ahead to a free berth, and the ships already moored lie alongside. Near the station the drive is held to 250 m/s, and the clock to x1 while she moves, so she can be brought in by hand: the flight display names the bay and which way to go, the arrow keys move her sideways and back, and any service ship in the channel turns back to let her by. Or [tell the helm](flying.md#out-of-spacedock) to take her in or out. While she is moored the camera looks for the side of her from which most of her can be seen, and stays within the walls.
 
 ![The Enterprise inside a Spacedock, beside a berth and the lit galleries of its core](media/still_spacedock.jpg)
 
@@ -145,7 +155,7 @@ F at a lift door brings the car. You step in and choose a deck, the decks are ca
 
 Some of them are sets, modelled after the films:
 
-- **The bridge**, on deck A, with officers at the stations and the viewscreen showing what is really ahead.
+- **The bridge**, on deck A, with officers at the stations and the viewscreen showing what is really ahead, or [whatever the captain puts on it](panels.md#the-captains-display-and-the-main-viewer).
 - **The airlock's staging area**, on B, with the suits; F at its hatch puts you out on top of the saucer.
 - **The officers' mess** on C, **the captain's quarters** on D, **the crew quarters** on F.
 - **Sickbay, the transporter room and the rec deck** on G.

@@ -105,6 +105,9 @@ public:
 	/** The name that a list goes by. */
 	static FString NameOf(AStarshipPawn& Us, AActor* Of);
 
+	/** Somebody asked it, and it is gone when what it begins with is no longer to be answered. */
+	bool bQuestion = false;
+
 	static constexpr float Width = 296.f;
 	static constexpr float RowHeight = 33.f;
 

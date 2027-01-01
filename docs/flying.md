@@ -24,6 +24,29 @@ https://github.com/user-attachments/assets/d1a76720-41e4-4bc3-ae41-177799456d21
 
 What the relativistic view shows, and why, is in [warp and relativity](warp-and-relativity.md).
 
+## Out of Spacedock
+
+The game begins moored in Spacedock, with the doors shut and the crew at their stations. Click the view for the orders that can be
+given there, or say one (`ship say take us out` in the console does the same):
+
+- **"Take us out"**: the helm backs her out of the cradle on thrusters, comes about on the apron, waits for the doors and takes her
+  through. She stops outside, clear of the lane, or takes up the course you had laid in. It takes about a minute and a half.
+- **"Let the ensign take her out"**: the same, with a junior helm officer at the conn. You can ask for one by name. Nobody forgets
+  their first time.
+- **"Take us out on one quarter impulse"**: against regulations inside the dock, and everybody aboard knows it. Whether the helm
+  does it at once, asks whether you mean it, or refuses depends on who has the helm and on what they think of you; how near she
+  goes to the door depends on how good they are. [Trust](crew-and-missions.md#impulse-inside-spacedock) has the details.
+- **"Clear all moorings"** and take the stick yourself. A hand on the stick takes her from the helm at any time, and "belay that"
+  stops her where she is.
+
+**"Take us in"**, near a Spacedock or with one as the target, brings her to an entrance, waits for a free lane and the doors,
+and moors her in a berth. She can be told so on her way out as well. "Dock at Starbase 11" does the same for the one you name; from far off
+the autopilot takes her there first.
+
+Start the game with `-SlonkStart=open` to begin in open space instead.
+
+![Moored with the orders open; the helm asks about impulse; out through the doors; and in again](media/spacedock_orders.jpg)
+
 ## Getting somewhere
 
 L steps through what there is to steer for and I filters the list by kind; M opens the star chart, where a click picks a target. P hands the ship to the autopilot: a warp leg when the target is far, an impulse approach when it is near. O holds an orbit round the target at the height the ship has.
@@ -77,7 +100,7 @@ The nav target is the pulsing ring with four ticks (white to blue), the weapons 
 
 ## By voice
 
-Say it as you would on the bridge: "twenty degrees to port", "come to 213 mark 15", "ahead one quarter", "put our nose on the station", "follow her at ten kilometres", "keep her to starboard", "take us down to 300 metres and follow the ground", "hail the Long Haul", "red alert, raise shields", "target her port nacelle and fire", "belay that". Choose it first in the settings (The flight display, Orders by voice): *while held* listens while Left Ctrl or the Voice button at the foot of the view is held, or to the next thing said after either is touched; *all the time* needs no hands at all.
+Say it as you would on the bridge: "twenty degrees to port", "come to 213 mark 15", "ahead one quarter", "put our nose on the station", "follow her at ten kilometres", "keep her to starboard", "take us down to 300 metres and follow the ground", "hail the Long Haul", "red alert, raise shields", "target her port nacelle and fire", "evasive manoeuvres", "put that moon between us", "belay that". Choose it first in the settings (The flight display, Orders by voice): *while held* listens while Left Ctrl or the Voice button at the foot of the view is held, or to the next thing said after either is touched; *all the time* needs no hands at all.
 
 What was heard stands beside the button. If the bridge is not sure it asks "Did you say...?", which is answered with "yes" or "no", said or pressed. For a shot, or to lower the shields, it wants to be surer, and if you named a target it asks with that name. All of it is made out on your own computer, and nothing is kept or sent anywhere. [How it works](voice-design.md).
 

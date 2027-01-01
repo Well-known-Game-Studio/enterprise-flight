@@ -34,6 +34,53 @@ namespace
 	const TCHAR* MoodName(EMood M) { static const TCHAR* N[] = { TEXT("calm"), TEXT("warning"), TEXT("fighting"), TEXT("leaving"), TEXT("yielded") }; return N[(int32)M]; }
 }
 
+/** Sensors on her: what each makes of it, and of a captain who stops, who goes on, and who says what it is for. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkMindScanned, "Slonk.Mind.Scanned", SLONK_TEST_FLAGS)
+bool FSlonkMindScanned::RunTest(const FString&)
+{
+	using C = EStarshipClass;
+	auto Scan = [](FHead& H, float Seconds) { H.Other.bScans = true; H.Run(Seconds); };
+	for (int32 i = 1; i <= (int32)C::TellariteTug; ++i)
+	{
+		FHead H((C)i, 40 + i); const FNature& N = H.N(); const FString Who = FString::Printf(TEXT("Class %d"), i); H.Other.bScans = true; H.Run(0.6f); TestTrue(*(Who + TEXT(" has to notice it first")), H.Said.Num() == 0);
+		const bool bActs = H.Mind.ResentsScan(H.Own), bMinds = H.Mind.MindsScan(H.Own); H.Run(2.f); TestEqual(*(Who + TEXT(" speaks of it, or does not")), H.Heard(ESay::Scanned), N.Voice != EVoice::Starfleet); TestEqual(*(Who + TEXT(" minds it")), bMinds, N.Voice != EVoice::Starfleet); TestEqual(*(Who + TEXT(" acts on it, or does not")), H.Mind.GetMood() == EMood::Warning && H.Mind.IsJamming(), bActs);
+		// Stopped, it is over; and it is told once, however often it is done.
+		H.Other.bScans = false; H.Run(8.f); TestTrue(*(Who + TEXT(" is content when it stops")), H.Mind.GetMood() == EMood::Calm && !H.Heard(ESay::Fight) && !H.Mind.IsJamming()); if (!bActs) { H.Said.Reset(); Scan(H, 20.f); TestTrue(*(Who + TEXT(" has said it")), H.Said.Num() == 0 && H.Mind.GetMood() == EMood::Calm); TestFalse(*(Who + TEXT(" makes nothing of the whole of it")), H.Mind.Looked(H.Other, H.Own)); }
+		{ FHead A((C)i, 40 + i); A.Own.Regard = 0.5f; Scan(A, 30.f); TestTrue(*(Who + TEXT(" does nothing about it when we are on good terms")), A.Mind.GetMood() == EMood::Calm && !A.Mind.ResentsScan(A.Own)); TestEqual(*(Who + TEXT(" may wonder")), A.Heard(ESay::Scanned), N.Voice == EVoice::Andorian || (N.Voice != EVoice::Starfleet && A.Mind.IsEasy())); }
+		// A friend may look.
+		FHead F((C)i, 40 + i); F.Own.Regard = 0.85f; Scan(F, 30.f); TestTrue(*(Who + TEXT(" lets a friend look")), F.Said.Num() == 0 && F.Mind.GetMood() == EMood::Calm);
+	}
+	// A Klingon scanned from end to end against her word has her last word, and then does as she said.
+	{ FHead H(C::D7); H.Own.Regard = -0.3f; Scan(H, 3.f); TestTrue(TEXT("Done against her word"), H.Mind.Looked(H.Other, H.Own)); H.Other.bScans = false; H.Run(0.4f); TestTrue(TEXT("She says so, and waits"), H.Heard(ESay::Looked) && H.Mind.GetMood() == EMood::Warning && H.Mind.AwaitsAnswer() && !H.Mind.IsJamming()); TestFalse(TEXT("It is done the once"), H.Mind.Looked(H.Other, H.Own)); H.Run(20.f); TestTrue(TEXT("and fights, if she gets no answer"), H.Mind.GetMood() == EMood::Fighting && !H.Heard(ESay::Satisfied)); }
+	{ FHead H(C::D7); H.Own.Regard = -0.3f; Scan(H, 3.f); H.Mind.Looked(H.Other, H.Own); H.Other.bScans = false; H.Run(1.f); TestTrue(TEXT("Told that we are going, she waits for it"), H.Say(EHail::Withdraw, 0.f)); H.Run(20.f); TestTrue(TEXT("with no shot fired"), H.Mind.GetMood() != EMood::Fighting); }
+	{ FHead H(C::D7); H.Own.Regard = -0.3f; H.Other.Might = 4.f; Scan(H, 3.f); H.Mind.Looked(H.Other, H.Own); H.Other.bScans = false; H.Run(60.f); TestTrue(TEXT("One who dares not says what she thinks, and leaves it at that"), H.Mind.GetMood() != EMood::Fighting && H.Heard(ESay::Looked)); }
+	// The sly and the wary have been seen, and are off.
+	{ FHead H(C::RomulanBirdOfPrey); H.Own.Regard = -0.35f; Scan(H, 3.f); H.Mind.Looked(H.Other, H.Own); H.Run(1.f); TestTrue(TEXT("A Romulan goes"), H.Mind.GetMood() == EMood::Leaving && H.Heard(ESay::Looked)); }
+	// Told what it is for, she lets us look; and after that we may.
+	{ FHead H(C::D7); Scan(H, 3.f); TestTrue(TEXT("We mean no harm by it"), H.Say(EHail::Peace, 0.f)); H.Said.Reset(); H.Run(30.f); TestTrue(TEXT("She lets us look"), H.Mind.GetMood() == EMood::Calm && H.Said.Num() == 0 && !H.Mind.MindsScan(H.Own)); TestFalse(TEXT("and has nothing to say of it after"), H.Mind.Looked(H.Other, H.Own)); }
+	// At odds with us already, she has that against us too.
+	{ FHead H(C::D7); H.Own.Regard = -0.3f; H.Other.bLocked = true; H.Run(4.f); TestTrue(TEXT("Aimed at, she says so"), H.Heard(ESay::Locked) && !H.Mind.IsJamming()); Scan(H, 2.f); TestTrue(TEXT("and scanned as well, that"), H.Heard(ESay::Scanned) && H.Mind.IsJamming() && H.Mind.Looked(H.Other, H.Own)); }
+	// Locked on and scanned in one: she speaks of the scan, and, that stopped, of the lock, with time to take that off as well.
+	for (const bool bOff : { true, false })
+	{
+		FHead H(C::D7); H.Own.Regard = -0.3f; H.Other.bLocked = true; Scan(H, 2.f); TestTrue(TEXT("Of the scan first"), H.Heard(ESay::Scanned) && !H.Heard(ESay::Locked)); H.Other.bScans = false; H.Run(3.f); TestTrue(TEXT("Then of the lock"), H.Heard(ESay::Locked) && H.Mind.GetMood() == EMood::Warning && H.Mind.AwaitsAnswer());
+		H.Run(6.f); TestTrue(TEXT("There is time to put it right"), H.Mind.GetMood() == EMood::Warning); H.Other.bLocked = !bOff; H.Run(bOff ? 9.f : 30.f); TestTrue(bOff ? TEXT("and then it is settled") : TEXT("and she does not wait for ever"), H.Mind.GetMood() == (bOff ? EMood::Calm : EMood::Fighting)); TestEqual(TEXT("It is said once"), H.Said.FilterByPredicate([](ESay X) { return X == ESay::Locked; }).Num(), 1);
+	}
+	// Who leaves it at that, having been scanned to the end, has the lock against us still.
+	{ FHead H(C::D7); H.Own.Regard = -0.05f; H.Other.bLocked = true; Scan(H, 2.f); H.Other.bScans = false; H.Run(3.f); TestTrue(TEXT("Of the lock"), H.Heard(ESay::Locked)); Scan(H, 2.f); TestTrue(TEXT("Scanned to the end"), H.Mind.Looked(H.Other, H.Own) && H.Mind.GetMood() == EMood::Calm); H.Other.bScans = false; H.Said.Reset(); H.Run(1.f); TestTrue(TEXT("she says so again"), H.Heard(ESay::Locked) && H.Mind.GetMood() == EMood::Warning); }
+	// A fight later it is all new: neither what was said of it counts any more, nor the leave that was given.
+	for (const bool bPeace : { false, true })
+	{
+		FHead H(C::D7); H.Own.Regard = -0.3f; Scan(H, 3.f); if (bPeace) { H.Say(EHail::Peace, 0.f); } H.Other.bScans = false; H.Run(2.f); H.Hit(20.f); H.Run(1.f); TestTrue(TEXT("Fired on, she fights"), H.Mind.GetMood() == EMood::Fighting);
+		H.Other.bGone = true; H.Run(2.f); TestTrue(TEXT("We are gone"), H.Mind.GetMood() == EMood::Calm); H.Other.bGone = false; H.Said.Reset(); H.Run(5.f); Scan(H, 3.f); TestTrue(bPeace ? TEXT("No leave is left") : TEXT("She says it again"), H.Heard(ESay::Scanned) && H.Mind.IsJamming());
+	}
+	// In the middle of a fight nobody minds that.
+	{ FHead H(C::D7); H.Hit(20.f); H.Run(1.f); H.Said.Reset(); Scan(H, 5.f); TestFalse(TEXT("In a fight nobody speaks of it"), H.Heard(ESay::Scanned) || H.Mind.Looked(H.Other, H.Own)); }
+	// Nor does a promise not to fight have to do with it.
+	{ FHead H(C::D7); H.Hit(5.f); H.Run(3.f); H.Say(EHail::Peace, 0.f); H.Run(1.f); H.Said.Reset(); Scan(H, 3.f); TestTrue(TEXT("There is peace between us, and she minds it all the same"), H.Mind.GetMood() == EMood::Warning && H.Heard(ESay::Scanned)); }
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkMindTemper, "Slonk.Mind.Temper", SLONK_TEST_FLAGS)
 bool FSlonkMindTemper::RunTest(const FString&)
 {

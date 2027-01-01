@@ -1,0 +1,44 @@
+clock 1
+mission dev quiet
+bridge mesh
+camera bridge
+wait 2
+say yellow alert
+wait 1.4
+say divert power to shields
+wait 1.4
+say balance power
+wait 1.4
+bridgecue 36
+wait 1.4
+bridgecue 42
+wait 1.4
+bridgecue 38
+wait 1.4
+bridgecue 41
+wait 1.4
+bridgecue 37
+wait 1.4
+bridgecue 43
+wait 1.4
+bridgecue 39
+wait 1.4
+bridgecue 40
+wait 1.4
+bridgecue 42
+wait 1.4
+bridgecue 43
+wait 1.4
+bridgecue 38
+wait 1.4
+bridgecue 39
+wait 1.4
+bridgecue 28
+wait 1.4
+bridgecue 32
+wait 1.4
+say red alert
+wait 1.4
+say stand down
+wait 1.4
+quit

@@ -502,9 +502,9 @@ void UMissionSubsystem::RenameTarget(const FString& OldName, const FString& NewN
 	if (bAny) { Dirty(); }
 }
 
-void UMissionSubsystem::Report(const FString& Text, const FLinearColor& Color, ECrewDepartment From)
+void UMissionSubsystem::Report(const FString& Text, const FLinearColor& Color, ECrewDepartment From, EReportGrade Grade)
 {
-	FCrewReport R; R.From = From; R.Text = Text; R.Color = Color;
+	FCrewReport R; R.From = From; R.Text = Text; R.Color = Color; R.Grade = Grade;
 	Reports.Add(R);
 	UE_LOG(LogTemp, Log, TEXT("Missions: %s"), *Text);
 }
@@ -1091,7 +1091,7 @@ void UMissionSubsystem::LeaveLeviathan(FMission& M)
 		if (Want == 1) { PutCoreOut(12.0); }
 		Felt(TEXT("Beast.Struck"), 0.7f, TEXT("A leviathan took what it came for from the ship, and nobody stopped it"), false);
 		Report(Want == 1 ? TEXT("It has taken what it came for and gone, Captain, and the core has gone with it: twelve hours to relight. Damage and casualties to follow.")
-			: TEXT("It has taken what it came for and gone, Captain. Damage and casualties to follow."), Grave, ECrewDepartment::Engineering);
+			: TEXT("It has taken what it came for and gone, Captain. Damage and casualties to follow."), Grave, ECrewDepartment::Engineering, EReportGrade::Urgent);
 		if (Body) { Body->Lash(); Body->Depart(false); }
 	}
 	else if (M.Exit == FName(TEXT("Driven")))
@@ -1100,7 +1100,7 @@ void UMissionSubsystem::LeaveLeviathan(FMission& M)
 		if (Ship && Ship->Systems) { Ship->Systems->OnHit(35.f, 35.f); }
 		Legacy.AddUnique(TEXT("Leviathan.Blooded")); Legacy.Remove(TEXT("Leviathan.Given"));
 		Felt(TEXT("Beast.Harmed"), 0.9f, TEXT("A living thing that had done the ship no harm, burned until it turned"), true);
-		Report(TEXT("It struck us as it went, Captain. The pieces are aboard for Science."), Grave, ECrewDepartment::Tactical);
+		Report(TEXT("It struck us as it went, Captain. The pieces are aboard for Science."), Grave, ECrewDepartment::Tactical, EReportGrade::Urgent);
 		if (Body) { Body->Lash(); Body->Depart(false); }
 	}
 	else if (M.Exit == FName(TEXT("Slipped")))
@@ -1305,7 +1305,7 @@ void UMissionSubsystem::EndGlass(FMission& M, const TCHAR* Exit)
 		Done(0, TEXT("out, and armed"), TEXT("The shell went, and what came out of it came out in ranks: one house's ships, with the rest of that world burning under them. They fired on the first thing they saw in the sky."));
 		Contact(-1, TEXT("Out from under their glass one house over the rest, and shooting"));
 		Struck(30.f);
-		Report(FString::Printf(TEXT("We are hit, Captain. The %s are out, those who won. They have broken off; I do not think they are done with us."), *People), Grave, ECrewDepartment::Tactical);
+		Report(FString::Printf(TEXT("We are hit, Captain. The %s are out, those who won. They have broken off; I do not think they are done with us."), *People), Grave, ECrewDepartment::Tactical, EReportGrade::Urgent);
 		Felt(TEXT("Contact.Hostile"), 0.7f, TEXT("The ones who came out from under the glass came out shooting"), true);
 		Felt(TEXT("World.Lost"), 0.4f, TEXT("The rest of that world did not come out at all"), true);
 		if (Body) { Body->Burn(); Body->Open(true); }
@@ -4970,7 +4970,7 @@ void UMissionSubsystem::ImpactOutcome(const FString& Rock, const FString& World,
 	const bool bColony = F && F->ColonyWorlds().Contains(World);
 	if (F) { F->Strike(World, bEvacuated, Text); }   // a colony's lights are its own: dimmed by its scar
 	if (!bColony && F) { F->ScarWorld(World, bEvacuated ? 0.5f : 0.25f); }   // a world of theirs: the scar kept and put back next session
-	Report(FString::Printf(TEXT("%s has struck %s. %s"), *Rock, *World, *Text), FLinearColor(1.f, 0.4f, 0.3f), ECrewDepartment::Science);
+	Report(FString::Printf(TEXT("%s has struck %s. %s"), *Rock, *World, *Text), FLinearColor(1.f, 0.4f, 0.3f), ECrewDepartment::Science, EReportGrade::Urgent);
 	if (UCrewRosterSubsystem* R = Roster())
 	{
 		FCrewExperience E; E.Tag = TEXT("Loss.Civilians"); E.Intensity = bEvacuated ? 0.6f : 0.9f; E.Place = World; E.Text = FString::Printf(TEXT("%s struck %s"), *Rock, *World);
@@ -4997,7 +4997,7 @@ void UMissionSubsystem::SpawnEventVessel(FMission& M, const FString& Name)
 	const FVector Dir = FVector(Rng.FRandRange(0.6f, 1.f), Rng.FRandRange(-0.5f, 0.5f), Rng.FRandRange(-0.2f, 0.2f)).GetSafeNormal();
 	const FVector Loc = Last.Location + Dir * Rng.FRandRange(0.8e7, 1.8e7);   // within the 300 km the ship counts as nearby
 	const bool bAlien = M.Kind == EMissionKind::Contact || M.Kind == EMissionKind::FirstContact;
-	if (ASpaceVessel* V = Traffic->SpawnNamedShip(Name, Loc, !bAlien, bAlien, M.Group)) { EventHulls.Add(M.Id, V); }
+	if (ASpaceVessel* V = Traffic->SpawnNamedShip(Name, Loc, !bAlien, bAlien, M.Group)) { EventHulls.Add(M.Id, V); if (AProceduralStarship* Hull = Cast<AProceduralStarship>(V); Hull && M.Kind == EMissionKind::Derelict) { Hull->Aboard = 0; } }
 }
 
 void UMissionSubsystem::RetireHull(int32 MissionId)
@@ -5293,6 +5293,17 @@ TArray<int32> UMissionSubsystem::WhoMight(const FMission& M, const FMissionOptio
 	return Out;
 }
 
+TWeakObjectPtr<UMissionSubsystem> UMissionSubsystem::StandIn;
+
+void UMissionSubsystem::NoteScan(const FString& Ship)
+{
+	for (FMission& M : Missions)
+	{
+		if (!M.IsOpen() || M.TargetName != Ship || !WantsScan(M) || IsScanned(M)) { continue; }
+		M.Marks.Add(FName(TEXT("Scanned"))); M.Log.Add(FString::Printf(TEXT("%.1f  She has been scanned: whoever deals with her knows what to look for."), Stardate())); Dirty();
+	}
+}
+
 float UMissionSubsystem::Odds(const FMission& M, const FMissionOption& O) const
 {
 	const UCrewRosterSubsystem* R = Roster();
@@ -5300,7 +5311,7 @@ float UMissionSubsystem::Odds(const FMission& M, const FMissionOption& O) const
 	const TArray<int32> Party = WhoGoes(M, O);
 	if (Party.Num() == 0) { return 0.f; }
 	// (Work already done carries without a check, as an order does: see Act.)
-	return O.bSure || O.bNeedsSurvey || O.bNeedsWorks ? 1.f : R->Chance(O.Skill, O.Difficulty, Party, 0.f, M.Group);
+	return O.bSure || O.bNeedsSurvey || O.bNeedsWorks ? 1.f : R->Chance(O.Skill, O.Difficulty, Party, FromScan(M), M.Group);
 }
 
 bool UMissionSubsystem::IsGuess(const FMission& M, const FMissionOption& O)
@@ -5439,7 +5450,7 @@ bool UMissionSubsystem::Act(int32 Id, int32 Option, FMissionOutcome& Out, FStrin
 	// (A wrong guess is wrong whoever makes it; and what is only an order given is carried as given.)
 	else if (O.bWrong) { C.bSuccess = false; C.Margin = -100.f; C.BestId = Party[0]; C.Summary = bLeviathan ? TEXT("Done as ordered. It was not what it wanted") : TEXT("Sent true, and in time. It was not the answer"); }
 	else if (O.bSure) { C.bSuccess = true; C.Margin = 100.f; C.BestId = Party[0]; C.Summary = TEXT("Done as ordered"); }
-	else { C = R->Check(O.Skill, O.Difficulty, Party, 0.f, M.Group); }
+	else { C = R->Check(O.Skill, O.Difficulty, Party, FromScan(M), M.Group); }
 	ActLead = Party[0]; ActSaid.Empty();
 	Out.bSuccess = C.bSuccess; Out.CheckSummary = C.Summary; Out.Text = C.bSuccess ? O.SuccessText : O.FailText;
 	M.Log.Add(FString::Printf(TEXT("%.1f  %s: %s %s"), Stardate(), *St->Title, *O.Text, C.bSuccess ? TEXT("- carried.") : TEXT("- failed.")));

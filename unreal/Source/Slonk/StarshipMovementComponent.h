@@ -97,6 +97,11 @@ public:
 	 *  a touch of either is kilometres a second in the open. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Thrusters")
 	double HarbourMaxSpeed = 2.5e4;
+	/** More than that, for as long as she is under an order for it (UDockPilotComponent): 0 for none. */
+	double HarbourLeave = 0.0;
+	double HarbourLimit() const { return FMath::Max(HarbourMaxSpeed, HarbourLeave); }
+	/** Fast in a berth: nothing that is done at the helm moves her till she is cast off. And somebody is trying to. */
+	bool bMoored = false, bPulled = false;
 	/** The station whose harbour she is in (AStarshipPawn::TickHarbour); none in the open. */
 	TWeakObjectPtr<class ASpaceStation> Harbour;
 
@@ -114,6 +119,13 @@ public:
 	{
 		ThrusterInput = FVector(FMath::Clamp(ForwardRightUp.X, -1.0, 1.0), FMath::Clamp(ForwardRightUp.Y, -1.0, 1.0), FMath::Clamp(ForwardRightUp.Z, -1.0, 1.0));
 	}
+
+	/** Evasive (AStarshipPawn::Evade): the helm throws her about with the thrusters, this way in the world (cm/s), on top of whatever she
+	 *  is doing and whoever steers her; and leans her into it by so much roll. They stand till they are changed. */
+	FVector Jink = FVector::ZeroVector;
+	/** What the thrusters carry her at, whoever works them (the world's way, cm/s). */
+	FVector Thrown = FVector::ZeroVector;
+	float Lean = 0.f;
 
 	/** While holding orbit the ship circles OrbitBody at OrbitRadius; the throttle sets the tangential speed. */
 	UPROPERTY(BlueprintReadOnly, Category = "Orbit")

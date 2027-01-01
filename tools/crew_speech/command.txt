@@ -1,0 +1,22 @@
+clock 1
+mission dev quiet
+bridge mesh
+camera bridge
+wait 12
+exec csvprofile start
+wait 2
+bridgecue 25
+wait 6.4
+bridgecue 27
+wait 3.8
+bridgecue 28
+wait 6.8
+bridgecue 30
+wait 6.5
+bridgecue 7
+wait 3.4
+bridgecue 32
+wait 9.5
+exec csvprofile stop
+wait 3
+quit

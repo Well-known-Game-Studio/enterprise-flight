@@ -1,0 +1,18 @@
+<!doctype html><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bridge voice auditions</title><style>body{margin:6vh auto;padding:0 5%;max-width:850px;background:#111824;color:#f4f7f9;font:17px/1.5 system-ui}
+h1{letter-spacing:-.04em;font-size:2.3em;margin:.1em 0}
+h2{font-size:1.35em;margin:0;color:#ffcc86}p{color:#b9d6e6;margin:6px 0 16px}section{padding:24px 0;border-top:1px solid #3e4b60}
+button{font:inherit;border:1px solid #557391;border-radius:9px;padding:9px 16px;margin:0 6px 8px 0;color:#eef7ff;background:#203043;cursor:pointer}
+button:hover,button.on{color:#102434;background:#8be0dd}b{color:#8be0dd;font:600 14px monospace;letter-spacing:.14em}audio{width:100%}footer{background:#111824;position:sticky;bottom:0;padding:12px 0}</style>
+<b>R154 &nbsp; / &nbsp; LOCAL SPEECH</b><h1>Bridge voice auditions</h1><p>Choose a line to compare readings. The last test holds the speaker constant so you can isolate the species treatment.</p>
+<!--SECTIONS-->
+<footer><audio id="player" controls></audio></footer>
+<script>
+const samples = /*SAMPLES*/;
+const a = document.querySelector('audio');
+function playLine(b,i) {
+  document.querySelectorAll('.on').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on');
+  a.src = 'data:audio/wav;base64,'+samples[i];
+  a.play();
+}
+</script>

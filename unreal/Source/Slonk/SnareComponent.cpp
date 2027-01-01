@@ -54,7 +54,7 @@ ASpaceTraffic* USnareComponent::Traffic() const
 void USnareComponent::Say(EStation From, const FString& Words, int32 Grade) const
 {
 	static const FLinearColor Colors[3] = { FLinearColor(0.75f, 0.9f, 1.f), FLinearColor(1.f, 0.85f, 0.4f), FLinearColor(1.f, 0.45f, 0.35f) };
-	if (const AStarshipPawn* S = Us(); S && S->Systems && !Words.IsEmpty()) { S->Systems->Report(From, Words, Colors[FMath::Clamp(Grade, 0, 2)]); }
+	if (const AStarshipPawn* S = Us(); S && S->Systems && !Words.IsEmpty()) { S->Systems->Report(From, Words, Colors[FMath::Clamp(Grade, 0, 2)], EReportGrade(FMath::Clamp(Grade, 0, 2))); }
 }
 
 FString USnareComponent::WorldName() const { return World.IsValid() ? World->GetDisplayName() : FString(TEXT("that world")); }
@@ -135,7 +135,7 @@ bool USnareComponent::Set(EKind Kind, FRandomStream& From, TOptional<bool> Means
 		}
 		AProceduralStarship* Ship = Make(C::Freighter, At); if (!Ship) { return false; }
 		// (She lies where she is, whatever is done about her, till it is over.)
-		Ship->bStays = true; Caller = Ship;
+		Ship->bStays = true; Ship->Aboard = 11; Caller = Ship;
 		// (With a course for somewhere else laid in, that is not to be meddled with.)
 		FNavObject Laid; AStarshipHUD* H = Display(); bMark = H && !H->GetNavTargetInfo(Laid);
 		if (bMeans)
@@ -192,7 +192,7 @@ FNow USnareComponent::Now(float Dt)
 	// (One that is down in a world's air, or has her hands full, or has nothing left to take, is let be for now; and so is a ship with her
 	// captain out of her. But whoever calls for help goes on calling.)
 	const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
-	const bool bBusy = (S->Movement && (S->Movement->bLanded || S->Movement->IsLow())) || (S->Systems && S->Systems->IsCrippled()) || (S->Watch && S->Watch->IsThreatened()) || (Player && Player != S);
+	const bool bBusy = (S->Movement && (S->Movement->bLanded || S->Movement->IsLow() || S->Movement->Harbour.IsValid())) || (S->Systems && S->Systems->IsCrippled()) || (S->Watch && S->Watch->IsThreatened()) || (Player && Player != S);
 	// (And with something on her hands that nobody is to break in upon, nothing else goes on at all.)
 	const bool bCall = Snare.GetKind() == EKind::Call;
 	ElseTimer -= Dt; if (ElseTimer <= 0.f) { ElseTimer = 1.f; const ASpaceTraffic* T = bCall ? nullptr : Traffic(); bElsewhere = (T && T->IsElsewhere(*S)) || ASpaceTraffic::HasHandsFull(*S); }

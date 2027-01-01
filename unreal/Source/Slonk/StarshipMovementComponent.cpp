@@ -125,6 +125,16 @@ void UStarshipMovementComponent::TickComponent(float DeltaTime, ELevelTick TickT
 		}
 	}
 
+	if (bMoored)
+	{
+		bPulled = SteeringInput.GetAbsMax() > 0.4 || ThrusterInput.GetAbsMax() > 0.3 || FMath::Abs(VerticalInput) > 0.3f || !FMath::IsNearlyZero(Throttle, 0.001);
+		bGliding = bCruising = bOrbitHold = false; Throttle = 0.0; Velocity = FVector::ZeroVector; AngularVelocity = FRotator::ZeroRotator;
+		LastSteeringInput = LastThrusterInput = SteeringInput = ThrusterInput = FVector::ZeroVector; LastVerticalInput = VerticalInput = 0.f;
+		ApplyTerrainFloor(DeltaTime);
+		UpdateComponentVelocity();
+		return;
+	}
+
 	if (bGliding)
 	{
 		TickGlide(DeltaTime);
@@ -151,7 +161,7 @@ void UStarshipMovementComponent::TickComponent(float DeltaTime, ELevelTick TickT
 	const FRotator TargetRates(
 		SteeringInput.X * MaxPitchRate * SteerScale,
 		SteeringInput.Y * MaxYawRate * SteerScale,
-		SteeringInput.Z * MaxRollRate * SteerScale);
+		FMath::Clamp(SteeringInput.Z + (bWarpActive ? 0.0 : Lean), -1.0, 1.0) * MaxRollRate * SteerScale);
 
 	// Frame-rate independent exponential approach to the target rates.
 	const float Alpha = 1.f - FMath::Exp(-AngularResponse * DeltaTime);
@@ -195,7 +205,15 @@ void UStarshipMovementComponent::TickComponent(float DeltaTime, ELevelTick TickT
 			OrbitRadius = FMath::Max(FMath::Lerp(OrbitRadius, OrbitRadiusTarget, 1.0 - FMath::Exp(-1.2 * DeltaTime)), MinRadius);
 			const double Speed = GetOrbitSpeed();
 			const double Angle = Speed * SimDt / FMath::Max(OrbitRadius, 1.0);
-			const FVector NewRadial = Radial.RotateAngleAxisRad(Angle, OrbitAxis).GetSafeNormal();
+			FVector NewRadial = Radial.RotateAngleAxisRad(Angle, OrbitAxis).GetSafeNormal();
+			// (Evading, she is thrown about in it: a little higher or lower, sooner or later, or off to one side, and the orbit goes on from there.)
+			Thrown = Jink;
+			if (!Jink.IsZero())
+			{
+				const FVector Moved = NewRadial * OrbitRadius + Jink * DeltaTime; const double Now = FMath::Max(Moved.Size(), MinRadius);
+				OrbitRadiusTarget = FMath::Max(OrbitRadiusTarget + Now - OrbitRadius, MinRadius); OrbitRadius = Now; NewRadial = Moved.GetSafeNormal(UE_SMALL_NUMBER, NewRadial);
+				OrbitAxis = FVector::VectorPlaneProject(OrbitAxis, NewRadial).GetSafeNormal(UE_SMALL_NUMBER, OrbitAxis);
+			}
 			const FVector NewPos = Center + NewRadial * OrbitRadius;
 			Velocity = (NewPos - Here) / FMath::Max(SimDt, 1e-6f);
 			FQuat OrbitQuat = NewQuat;
@@ -228,7 +246,12 @@ void UStarshipMovementComponent::TickComponent(float DeltaTime, ELevelTick TickT
 		// Manoeuvring thrusters add a small body-frame velocity on top of the impulse drive: enough to translate
 		// alongside a station or back out of a dock, nothing like the drive itself.
 		const FVector Right = NewQuat.GetRightVector();
-		const FVector Thrusters = (Forward * ThrusterInput.X + Right * ThrusterInput.Y + Up * ThrusterInput.Z) * ThrusterMaxSpeed;
+		if (!Jink.IsZero() && ThrusterMaxSpeed > 0.0)
+		{
+			const FVector J = NewQuat.UnrotateVector(Jink) / ThrusterMaxSpeed;
+			ThrusterInput = FVector(FMath::Clamp(ThrusterInput.X + J.X, -1.0, 1.0), FMath::Clamp(ThrusterInput.Y + J.Y, -1.0, 1.0), FMath::Clamp(ThrusterInput.Z + J.Z, -1.0, 1.0)); LastThrusterInput = ThrusterInput;
+		}
+		const FVector Thrusters = Thrown = (Forward * ThrusterInput.X + Right * ThrusterInput.Y + Up * ThrusterInput.Z) * ThrusterMaxSpeed;
 		// Vertical thrust: a fraction of full impulse in deep space (1500 km/s), but near a planet a climb rate that
 		// grows with the square root of the height above ground: 60 m/s at 100 m, 190 at 1 km, 600 at 10 km. The
 		// fixed fraction was 1500 km/s next to the ground, and only felt fine going down because the terrain
@@ -242,7 +265,7 @@ void UStarshipMovementComponent::TickComponent(float DeltaTime, ELevelTick TickT
 		if (Harbour.IsValid())
 		{
 			VerticalSpeed = FMath::Min(VerticalSpeed, HarbourMaxSpeed);
-			ImpulseSpeed = FMath::Clamp(ImpulseSpeed, -HarbourMaxSpeed, HarbourMaxSpeed);
+			ImpulseSpeed = FMath::Clamp(ImpulseSpeed, -HarbourMaxSpeed, HarbourLimit());
 		}
 		const FVector TargetVelocity = Forward * ImpulseSpeed + Up * (VerticalInput * VerticalSpeed) + Thrusters;
 		const FVector DeltaV = TargetVelocity - Velocity;

@@ -706,6 +706,8 @@ void UMissionPanel::FillChoices(const FMission& M)
 		Put(AsideTop, Row, 4.f, 12.f);
 	}
 	Put(AsideTop, Lcars::MakeText(WidgetTree, TEXT("The captain's choice"), 15.f, Lcars::Peach, false, true), 4.f, 8.f);
+	// (What can be known of her before anybody is sent.)
+	if (UMissionSubsystem::WantsScan(M)) { const bool bDone = UMissionSubsystem::IsScanned(M); PutFact(TEXT("Sensors"), bDone ? TEXT("scanned: better odds") : TEXT("not scanned yet")); }
 	const int32 Id = M.Id;
 	for (int32 i = 0; i < St->Options.Num(); ++i)
 	{

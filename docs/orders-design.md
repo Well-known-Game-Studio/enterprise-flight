@@ -58,8 +58,8 @@ said back: "Fire on the Potemkin" is answered with "I know of no Potemkin", and 
   again. A stop in the middle changes nothing: "Stop! Fire!" is somebody short of breath.
 - **Nobody fires in the breath that held it.** "Hold your fire until they shoot. Then fire at will" holds fire and asks
   for the rest again: what is to be done *then* is not done now.
-- **"Belay that"** takes back all that was said before it in the same breath, whatever it was. Said by itself it is for the
-  helm.
+- **"Belay that"** takes back all that was said before it in the same breath, whatever it was. Said by itself it is for
+  what was ordered last: the helm, or a scan.
 - **Manners** are passed over: "please", "Mister Sulu", "now", "would you". Any other question is no order. A name that we
   do not know is somebody of ours if commas set it off ("Worf, raise the shields"); a word that something is ordered with
   never is, so "lower shields and surrender" is asked for again.
@@ -87,6 +87,18 @@ shields and the alert. That is one rule for all of these, and any other order in
 - it is asked: nobody is fired on for "can you fire?".
 
 `ship say <words>` in the console gives one.
+
+**Scans** are of two kinds. "Scan her" is with all our sensors, and she notices. "Scan her quietly", "run a passive scan", "have a
+quiet look at her", "scan her without being noticed" is the other (`scan.quiet`); it is in the list of a ship that is not at us or
+with us, if it can be done from where we are. Science says beforehand when a ship is likely to object. "Stop the scan" and "call off
+the scan" are heard at any time, and "belay that" is for the scan if that was ordered last, or if there is nothing else to belay. What
+is not ahead of us is scanned as soon as it is, and the answer says so. "Match phasers to her shields" and "find the frequency of her
+shields" (`scan.match`) are a scan by what it is for.
+
+A ship can be named by what sort she is, once that has been made out: "the freighter", "that cruiser", "the bird of prey". Of several
+it is the one we are about or locked on, then one that is at us, then the one everybody calls so, then the nearest. For the sensors a
+world is "it" and "her" is a ship, if there is one within their reach: "scan her" with a course laid for a world is not about the
+world.
 
 ## 4. The helm
 
@@ -132,7 +144,77 @@ She comes no nearer to anybody than two and a half times their size and her own 
 station between them she waits, and the helm says what is in the way, though not more than once in twenty seconds. While a place is kept the clock is held to what the
 helm can fly at that distance (`PlaceClock`).
 
-Still to come: manoeuvres in a fight ("evasive", "put that moon between us").
+### In and out of a dock
+
+`UDockPilotComponent` (`DockPilot.h`) is the helm in a Spacedock: it flies the ship through the same movement as a hand does, in
+the station's own frame, by the measures of the doors and the cradles in `Spacedock.h`. A run is *In*, *Out* or *Out on impulse*.
+
+- **In**: to a place before the entrance, in by the middle of the lane, across the apron, into the cradle, and the moorings are made
+  fast. She keeps out of the lane while the bay's own ship is in it or comes about before it. Told to come in while she is on her
+  way out, she turns on the apron or outside, never between the doors.
+- **Out**: the same the other way. She waits on the apron, nose to the doors, until they are open.
+- **Out on impulse**: as the doors open she goes for them from the apron. How near she passes to the door is settled as
+  she begins, by one check of the helm officer's skill: nearly the middle, close, or a scrape, which costs some hull. That check is
+  made once for each officer and each stay: belaying the order and giving it again changes nothing. Ordered when her bow is
+  already between the doors, impulse waits till she is through them. The station and the crew have seen it from the moment she is
+  in the doors, whatever is ordered after that.
+- **Another hand**: she can be given to a junior officer before she leaves, or on her way until she is lined up with the doors. The
+  course she was to take up stands. An order for impulse does too, but the new officer was not asked about it, and is.
+
+The officer may ask before an order to use impulse in there. The question stands beside the ship as a list of two, and is answered
+by a click, by "you heard the order" or "do it", by "thrusters, then", or by giving the order again. "That's an order" behind
+another order belongs to that one, and answers nothing. Left alone for twenty
+seconds it is dropped, and she goes on with what she was about. "Do it" means something only while a question stands. More impulse
+than was asked about is a new question.
+
+"Ahead" and "slow ahead" are on thrusters in there; more has to be said. "Belay that" stops her where she is.
+
+"Take us in" means the dock whose harbour she is in, or the one that is the target, or else one within 250,000 km. With an enemy near and no dock spoken of, the helm
+asks what is meant.
+
+Moored, she does not move, and the helm says so when a hand is on the stick or the throttle, or warp is ordered. A course given in a
+dock takes her out first. It is taken up when she is clear, and if the station lies in the way she goes round it. Near the station
+the helm keeps her until she cannot turn toward it, because the autopilot turns her with way on. An order for warp in that time is for
+the course, and a click beside it asks first, as on any leg. Another course laid
+in while she is bound for a dock is the one she is flown by after three seconds, and then she does not dock.
+
+### In a fight
+
+Four orders (`HelmFight.cpp`, and the places in `HelmPlaces.cpp`):
+
+- **"Evasive"**: a manner and not a course. Whatever else she is doing, and whoever steers her, the helm throws her about with the
+  thrusters across the line of fire. It works because of how other ships aim (`GunAim.h`): her course, her speed and her turns
+  are on a gunner's plot, but what her thrusters do to her he sees a moment late, and his beam goes where he points it. A ship
+  that lies still, goes straight on or turns as hard as she likes is hit every time. One that is thrown this way and that is
+  missed for part of it, and the beam is seen to go by. No dice are rolled for this. How
+  much is missed depends on the helm officer's skill, on how good that people's gunners are, on the range, and on whether the
+  shields are up, for they stand well out from the hull. A torpedo that is nearly on us has one chance to lose her, by the officer's
+  skill, and the helm says so when it has gone by. It costs some of our own aim, and small parts of a ship suffer most by that. Held in
+  an orbit she is thrown about within it, and the orbit goes on. A cube's beam follows us whatever we do, and the helm says that too. It ends by "stop evading", "steady as she
+  goes", "belay that" or "all stop", at warp, in harbour, or when nobody has been at us for twenty seconds. A hand on the
+  thrusters has them for as long as it is there, but in an orbit, where it only makes the orbit higher or lower.
+- **"Put that moon between us"**, "take cover": a place on the far side of a world or a station from all who are at us. She goes
+  round it as they do. In the open nobody who is after us is ever left behind, but close by a world they go no faster than they can
+  turn round it, and that is what makes a far side of it. How soon we are there is the helm officer's skill. They come round after us
+  for as long as they have patience; out of sight for three quarters of a minute, and with nobody of theirs who sees us, they have lost
+  us. A station stops part of what they fire, but nobody is lost behind one: it is taken only where there is no world, or by name.
+  Once one of them has cloaked we stay there for a minute, since she may be anywhere. How near we lie to it is the helm's: "hold at 500 kilometres" does not
+  take us out of there, but "close to 500 kilometres" does, for that is to the enemy.
+- **"Keep our strongest shield to her"**: she is turned so, and turned again when another side is clearly the better. No way is
+  put on her for it.
+- **"Get us out of here"**, "break off", "retreat": round to where there is nobody and nothing, full impulse as her nose comes on, and
+  then warp, at five or more or as it is ordered ("get us out of here, warp six"; "break off, ahead one half" is on impulse). What is ordered of her speed while she is still
+  turning is for when she is round; after that it is done at once. "Belay that" ends it, and warp that is still charging, whoever ordered that.
+  From low over a world it is up and away from it, by as much as 15 degrees over the horizon: the lower, the steeper. "Stop following her" and "cancel the autopilot"
+  end that alone, and not warp that was ordered besides.
+
+"Withdraw", "break off" and "take cover" are also what one says to the other side, or to one's own people. In a message ("tell them to
+stand down and withdraw"), in a question to whoever is on the channel ("will you withdraw?"), to "Captain" with a channel open, or to
+security or the crew, whether they are named before it or after it, they are not done by us. With "us" or "our" in it they always are.
+
+By the mouse they stand in the list of whoever is at us, and the second in the list of a world or a station. The tactical corner has a
+key for "evasive" while somebody is at us; it is lit for as long as she evades, and ends it. It has the
+place of "release" then, which is in the list of whoever we are locked on as well.
 
 ## 5. Trying it
 
@@ -140,4 +222,5 @@ Still to come: manoeuvres in a fight ("evasive", "put that moon between us").
 places and heights that the helm keeps, by ships that lie still, turn, run and attack; `Slonk.Pointer.*` of what
 is under the pointer, against the picture that the engine makes in windows of five shapes; of every way that two buttons
 can go down and come up, sent through the engine's own routing with a mouse of the test's own; of the list; and of every
-tab of the corner display at three window sizes and in three typefaces.
+tab of the corner display at three window sizes and in three typefaces. `Slonk.Consoles.Chosen` clicks its way through the
+captain's display and the main viewer from the chair.
