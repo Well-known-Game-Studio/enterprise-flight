@@ -65,8 +65,8 @@ namespace SlonkReadingsTest
 		bool Logged(const TCHAR* Text) const { return Us->Systems->GetLog().ContainsByPredicate([&](const FBridgeLogEntry& L) { return L.Text.Contains(Text); }); }
 		FString Last() const { return Us->Systems->GetLog().Num() ? Us->Systems->GetLog().Last().Text : FString(); }
 		const FNavObject* Listed() const { return Hud->GetNavObjects().FindByPredicate([](const FNavObject& O) { return O.Kind == ENavObjectKind::Reading; }); }
-		bool Order(const TCHAR* Id, AActor* Of = nullptr) { return SlonkOrders::Give(*Us, SlonkOrders::FOrder(Id, Of)); }
-		FString Why(const TCHAR* Id, AActor* Of = nullptr) { return SlonkOrders::Why(*Us, SlonkOrders::FOrder(Id, Of)); }
+		bool Order(const TCHAR* Id, AActor* Of = nullptr, double A = 0.0) { return SlonkOrders::Give(*Us, SlonkOrders::FOrder(Id, Of, A)); }
+		FString Why(const TCHAR* Id, AActor* Of = nullptr, double A = 0.0) { return SlonkOrders::Why(*Us, SlonkOrders::FOrder(Id, Of, A)); }
 		bool Can(const TCHAR* Id, AActor* Of) { return SlonkOrders::About(*Us, Of).ContainsByPredicate([Id](const SlonkOrders::FOrder& O) { return O.Is(Id); }); }
 	};
 }
@@ -319,6 +319,15 @@ bool FSlonkReadingsKept::RunTest(const FString&)
 		M.Order(TEXT("scan.search")); M.Go(40.f); M.Near(40.0); M.Go(1.f); TestTrue(TEXT("Locked on"), M.Order(TEXT("target.this"), It) && M.Us->Weapons->LockedTarget == It); M.Order(TEXT("reading.leave"), It); TestTrue(TEXT("Weapons off it"), !M.Us->Weapons->LockedTarget);
 		// And what turns out to be nothing is nowhere to go on to.
 		M.Lay(EKind::Ghost, 3); M.Order(TEXT("scan.search")); M.Go(40.f); M.Near(900.0); It = M.It(); if (!TestNotNull(TEXT("An echo"), It)) { return false; } M.Hud->NavTarget = It; M.Us->ToggleAutopilot(); for (int32 i = 0; i < 48; ++i) { M.Frame(); } TestTrue(TEXT("Under way to it"), M.Us->AutopilotState == 2 && M.Us->Movement->Throttle > 0.0); M.Found.MakeOutForTest(*It); M.Hud->GetNavObjects(true); M.Frame(); TestTrue(TEXT("It was nothing, and she stops"), M.Us->AutopilotState == 0 && M.Us->Movement->Throttle == 0.0);
+	}
+	// As near to it as is said, and there she stops; and no nearer than is good for her.
+	for (const bool bRock : { false, true })
+	{
+		FStage M(TEXT("SlonkReadingsNearer")); M.Lay(bRock ? EKind::Rock : EKind::Wreck, 9); M.Order(TEXT("scan.search")); M.Go(40.f); M.Found.MakeOutForTest(*M.It()); M.Near(60.0); AActor* It = M.It(); const double Rock = bRock ? M.One().T.RadiusCm : 0.0;
+		auto Off = [&]() { return (FVector::Dist(It->GetActorLocation(), M.Us->GetActorLocation()) - Rock) / 1.0e5; }; auto There = [&]() { for (int32 i = 0; i < 24 * 120 && M.Us->AutopilotState != 0; ++i) { M.Frame(); } return M.Us->AutopilotState == 0; };
+		TestTrue(TEXT("Closer"), M.Order(TEXT("helm.range"), It, 20000.0) && M.Last().Contains(TEXT("closing to 20 kilometres")) && M.Us->AutopilotState == 2); TestTrue(*FString::Printf(TEXT("She is there: %.2f km"), Off()), There() && FMath::Abs(Off() - 20.0) < 1.1);
+		TestEqual(TEXT("No need of it twice"), M.Why(TEXT("helm.range"), It, 20000.0), FString(TEXT("We're as near as that already, Captain."))); TestFalse(TEXT("Nor to go back for it"), M.Order(TEXT("helm.range"), It, 50000.0));
+		TestTrue(TEXT("Too close"), M.Order(TEXT("helm.range"), It, 50.0) && M.Last().Contains(TEXT("closer than I'd take her"))); TestTrue(*FString::Printf(TEXT("As near as is good for her: %.2f km"), Off()), There() && Off() > (bRock ? 1.4 : 0.15) && Off() < (bRock ? 2.6 : 2.0) && M.Us->HullIntegrity == 100.f);
 	}
 	// To shoot at what we have read is as bad as before we had.
 	{

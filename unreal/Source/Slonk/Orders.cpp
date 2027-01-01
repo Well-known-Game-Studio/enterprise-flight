@@ -604,10 +604,29 @@ namespace SlonkOrders
 				return K.Us.GetPlace().Kind != EPlace::None;
 			});
 		// (Of the place that we keep by her; and if we keep none, behind her.)
+		// (What was on no chart lies still, and is not followed: we go as near to it as is said, and stop. To a rock it is from its ground that
+		// it is counted. How far off that is from its middle, and how much of it is rock.)
+		auto Still = [Kept](const FAsk& K) { return Kept(K) == EPlace::Behind && UReadingsComponent::FindIn(&K.Us, K.Of); };
+		auto Reach = [](const FAsk& K, double& Rock)
+		{
+			const UReadingsComponent::FHeld* H = UReadingsComponent::FindIn(&K.Us, K.Of); Rock = H && H->State >= SlonkReadings::EState::MadeOut && H->T.Kind == SlonkReadings::EKind::Rock ? H->T.RadiusCm : 0.0;
+			return Rock + FMath::Max(K.Order.A * 100.0, Rock > 0.0 ? 1.5e5 : K.Us.PlaceClearCm(K.Of));
+		};
 		Add(TEXT("helm.range"), Helm, TEXT("Keep our distance"), [Metres](const FAsk& K) { return K.Of ? FString::Printf(TEXT("Stay %s from %s"), *Metres(K.Order.A), *K.The()) : FString::Printf(TEXT("Stay %s off"), *Metres(K.Order.A)); },
-			[Kept,TooFar](const FAsk& K) { const FString No = K.Us.WhyNoPlace(K.Of, Kept(K)); return !No.IsEmpty() ? No : TooFar(K.Order.A) ? FString(SoFar) : K.Order.A <= 0.0 ? FString(TEXT("How far off, Captain?")) : Kept(K) == EPlace::Screen ? FString(TEXT("We're as far off as hides us best, Captain.")) : FString(); },
-			[Take,Kept](const FAsk& K, FString& Reply)
+			[Kept,TooFar,Still,Reach](const FAsk& K)
 			{
+				const bool bStill = Still(K); const FString No = K.Us.WhyNoPlace(K.Of, bStill ? EPlace::Side : Kept(K)); double Rock = 0.0; const double To = bStill ? Reach(K, Rock) : 0.0;
+				if (bStill && No.IsEmpty() && K.Order.A > 0.0 && FVector::Dist(K.Of->GetActorLocation(), K.Us.GetActorLocation()) < To + FMath::Min(1.0e5, To * 0.2)) { return FString(TEXT("We're as near as that already, Captain.")); }
+				return !No.IsEmpty() ? No : TooFar(K.Order.A) ? FString(SoFar) : K.Order.A <= 0.0 ? FString(TEXT("How far off, Captain?")) : Kept(K) == EPlace::Screen ? FString(TEXT("We're as far off as hides us best, Captain.")) : FString();
+			},
+			[Take,Kept,Still,Reach](const FAsk& K, FString& Reply)
+			{
+				if (Still(K))
+				{
+					double Rock = 0.0; const double To = Reach(K, Rock); if (!K.Hud || !K.Hud->SetNavTargetActor(K.Of)) { Reply = TEXT("It isn't on the charts, Captain."); return false; }
+					K.Us.BelayComeAbout(); K.Us.SetOrbitHold(false); K.Us.SetAutopilot(2, To / 1.0e5, 0.5f);
+					Reply = FString::Printf(TEXT("%s %s, and no nearer."), To - Rock > K.Order.A * 100.0 + 100.0 ? TEXT("That's closer than I'd take her, Captain. Closing to") : TEXT("Aye, closing to"), *AStarshipPawn::SayRange(To - Rock)); return K.Us.AutopilotState == 2;
+				}
 				FPlace P; if (K.Us.GetNoseOn() == K.Of) { P.Bearing = K.Us.GetPlace().Bearing; P.bHers = K.Us.GetPlace().bHers; } P.Kind = Kept(K);
 				P.RangeCm = K.Order.A * 100.0; return Take(K, P, P.Kind == EPlace::Behind ? TEXT("following ") + K.The() : TEXT("keeping our place by ") + K.The(), Reply);
 			});
