@@ -21,7 +21,10 @@
 #include "../FlightDisplay.h"
 #include "../LcarsWidgets.h"
 #include "../Orders.h"
+#include "../PlanetBody.h"
 #include "../PointerLayer.h"
+#include "../Readings.h"
+#include "../ReadingsComponent.h"
 #include "../ShipSystemsComponent.h"
 #include "../SlonkUIRoot.h"
 #include "../StarshipWeaponsComponent.h"
@@ -211,6 +214,12 @@ bool FSlonkVoiceNetTest::RunTest(const FString&)
 	FHelmStage M(TEXT("SlonkVoiceTrial")); AStarshipPawn& Us = *M.Us; M.Add(EStarshipClass::Miranda, TEXT("Long Haul"), FVector(30.0, 0.0, 0.0)); M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(0.0, 20.0, 0.0)); AActor* Foe = M.Add(EStarshipClass::D7, TEXT("Klingon"), FVector(0.0, -30.0, 0.0));
 	// (Locked on to her where "her" has to be somebody: SLONK_VOICE_FOE.)
 	if (FPlatformMisc::GetEnvironmentVariable(TEXT("SLONK_VOICE_FOE")).Len() > 0) { Us.Weapons->SetLockedTarget(Foe); Us.Watch->NoteScan(Foe); for (int32 i = 0; i < 40; ++i) { Us.Watch->TickComponent(0.1f, LEVELTICK_All, nullptr); } }
+	// (With a wreck and a lost probe near us that are on no chart: SLONK_VOICE_FIND.)
+	if (FPlatformMisc::GetEnvironmentVariable(TEXT("SLONK_VOICE_FIND")).Len() > 0)
+	{
+		APlanetBody* By = M.World->SpawnActor<APlanetBody>(FVector(6.0e8, 0.0, 0.0), FRotator::ZeroRotator); By->RadiusKm = 3000.f; SlonkReadings::FThing One = SlonkReadings::Make(SlonkReadings::EKind::Wreck, 9), Two = SlonkReadings::Make(SlonkReadings::EKind::LostProbe, 4); One.Key = TEXT("t:1"); Two.Key = TEXT("t:2"); Us.Readings->SetForTest({ One, Two }, By); for (int32 i = 0; i < 4000; ++i) { Us.Readings->Run(0.1f); }
+		for (const auto& H : Us.Readings->GetAll()) { if (H.It.IsValid()) { Us.SetActorLocation(H.It->GetActorLocation() + FVector(-3.0e6, 0.0, 0.0)); for (int32 i = 0; i < 30; ++i) { Us.Readings->Run(0.1f); } } } M.Hud->GetNavObjects(true);
+	}
 	T = FPlatformTime::Seconds(); SlonkEar::FSayings S(Net->Pieces()); Speakable(FAround::Of(Us), S); const FString Head = FString::Printf(TEXT("%d states, %d arcs, made in %.0f ms\n"), S.States(), S.Arcs(), (FPlatformTime::Seconds() - T) * 1000.0);
 	for (const FString& Folder : Folders)
 	{

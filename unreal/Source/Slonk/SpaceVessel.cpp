@@ -440,10 +440,25 @@ void ASpaceVessel::Rebuild()
 	Secondaries.Reset();
 	Sectors.Build(*this);
 	RefreshSectorPower(true);
+	if (IsDark()) { PutOut(); }
 	if (Shield)
 	{
 		const double Radius = GetBoundingRadiusCm() * 1.15;
 		Shield->SetShellExtent(FVector(Radius, Radius, ShieldHeight > 0. ? ShieldHeight : Radius));
+	}
+}
+
+void ASpaceVessel::PutOut()
+{
+	if (RunningLights) { RunningLights->SetLights({}); RunningLights->SetFloodlights({}); }
+	TInlineComponentArray<UMeshComponent*> Parts(this);
+	for (UMeshComponent* Part : Parts)
+	{
+		for (int32 Slot = 0; Slot < Part->GetNumMaterials(); ++Slot)
+		{
+			// (Of these each material has what it has: a hull its windows, a glow how bright it is.)
+			if (UMaterialInstanceDynamic* Mat = Cast<UMaterialInstanceDynamic>(Part->GetMaterial(Slot))) { for (const TCHAR* Lit : { TEXT("WindowGlow"), TEXT("Intensity"), TEXT("Occupancy") }) { Mat->SetScalarParameterValue(Lit, 0.f); } }
+		}
 	}
 }
 
@@ -619,8 +634,8 @@ void ASpaceVessel::BeginDying()
 	bDying = true;
 	CascadeTime = bCoreFailure ? FMath::Max(DeathSeconds,2.65f) : DeathSeconds;
 	DeathTimer = CascadeTime;
-	// The ship's people live it: an enemy destroyed, or a friend lost, and by whose hand.
-	if (UWorld* W = GetWorld())
+	// The ship's people live it: an enemy destroyed, or a friend lost, and by whose hand. (Of a thing that nobody was in, whoever found it tells.)
+	if (UWorld* W = bReading ? nullptr : GetWorld())
 	{
 		const auto* Vessel = Cast<AProceduralStarship>(this);
 		if (Vessel && SlonkDesign::IsFleetClass(Vessel->GetBuiltClass()))
@@ -3063,6 +3078,8 @@ void AProceduralStarship::GoFrom(const FVector& Way)
 void AProceduralStarship::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	// (With nobody aboard there is no power, and no shields.)
+	if (Aboard == 0) { Shields = 0.f; bShieldsUp = false; }
 	if (!WarbirdTrim.IsEmpty() && !bDying) { UpdateWarbirdDetail(); }
 	const float TargetPhase=bStowVulcanDrive?1.f:0.f;
 	if (bPlayingSortie)

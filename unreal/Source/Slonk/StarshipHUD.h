@@ -21,7 +21,9 @@ enum class ENavObjectKind : uint8
 	Nebula,
 	Target,
 	/** A ship that has not said who she is. */
-	Stranger
+	Stranger,
+	/** Something that was on no chart till we came upon it (Readings.h). */
+	Reading
 };
 
 /** Which kinds the nav markers, the minimap and L cycling show (I cycles, "ship nav filter <kind>" sets). */

@@ -21,7 +21,9 @@ enum class EScanKind : uint8
 	Nebula,
 	Surface,
 	/** Points from elsewhere (a mission's findings): never a first-of-kind, worth what they say. */
-	Reward
+	Reward,
+	/** Something that was on no chart (Readings.h): worth what it says. */
+	Find
 };
 
 /** One completed scan. Key is "<system>/<label>" (plus "/surface" for a landed survey), stable across sessions
@@ -79,7 +81,7 @@ public:
 	/** Add a completed scan: applies the first-of-kind bonus, stores and saves. Returns the record's total points. */
 	int32 Add(FScanRecord& Record);
 	/** A reward in points from elsewhere (a mission's findings): stored as a record with these points as given, no scan bonuses. */
-	int32 AddReward(const FString& Key, const FString& System, const FString& Label, int32 Points, const FString& Note);
+	int32 AddReward(const FString& Key, const FString& System, const FString& Label, int32 Points, const FString& Note, EScanKind Kind = EScanKind::Reward);
 	bool IsScanned(const FString& Key) const { return Find(Key) != nullptr; }
 	const FScanRecord* Find(const FString& Key) const;
 	const TArray<FScanRecord>& GetRecords() const { return Records; }

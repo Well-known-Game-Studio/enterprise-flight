@@ -5,6 +5,7 @@
 #include "SlonkSettings.h"
 #include "CloakContact.h"
 #include "ContactWatch.h"
+#include "ReadingsComponent.h"
 #include "FleetCompany.h"
 #include "ShipConduct.h"
 #include "Missions.h"
@@ -919,6 +920,7 @@ FLinearColor AStarshipHUD::KindColor(ENavObjectKind Kind) const
 	case ENavObjectKind::Ship: return FLinearColor(1.f, 0.95f, 0.6f);
 	case ENavObjectKind::Hostile: return FLinearColor(1.f, 0.3f, 0.25f);
 	case ENavObjectKind::Stranger: return FLinearColor(0.93f, 0.93f, 1.f);
+	case ENavObjectKind::Reading: return FLinearColor(0.45f, 1.f, 0.88f);
 	case ENavObjectKind::Nebula: return FLinearColor(0.9f, 0.55f, 0.95f);
 	default: return Warning;
 	}
@@ -1053,6 +1055,15 @@ void AStarshipHUD::GatherNavObjects(bool bForce)
 		O.RadiusCm = It->Radius;
 		NavObjects.Add(O);
 	}
+	// What was on no chart.
+	if (const UReadingsComponent* Found = UReadingsComponent::Of(this))
+	{
+		for (const UReadingsComponent::FHeld& H : Found->GetAll())
+		{
+			if (!H.IsListed()) { if (H.It.IsValid() && NavTarget.Get() == H.It.Get()) { NavTarget = nullptr; } continue; }   // (let be: no course is for it)
+			FNavObject O; O.Actor = H.It.Get(); O.Label = UReadingsComponent::LabelOf(H); O.Kind = ENavObjectKind::Reading; O.Location = O.Actor->GetActorLocation(); O.RadiusCm = UReadingsComponent::SizeOf(H); NavObjects.Add(O);
+		}
+	}
 	// Ships: those that say who they are, and of the rest what the bridge has of them.
 	const UContactWatchComponent* Watch = UContactWatchComponent::Of(this);
 	auto KindOfShip = [Watch](const ASpaceVessel* V)
@@ -1074,6 +1085,7 @@ void AStarshipHUD::GatherNavObjects(bool bForce)
 	}
 	for (TActorIterator<AProceduralStarship> It(World); It; ++It)
 	{
+		if (It->bReading) { continue; }
 		if (It->IsAway() || !SlonkCloak::CanTrack(*It) || !UContactWatchComponent::Has(this, *It)) { if (NavTarget.Get() == Cast<AActor>(*It)) { NavTarget = nullptr; } continue; }   // out of the system on a run
 		FNavObject O;
 		O.Actor = *It;
@@ -1237,7 +1249,7 @@ bool AStarshipHUD::PassesNavFilter(ENavObjectKind Kind) const
 	case ENavFilter::Worlds: return Kind == ENavObjectKind::Planet;
 	case ENavFilter::Moons: return Kind == ENavObjectKind::Moon;
 	case ENavFilter::Stations: return Kind == ENavObjectKind::Station;
-	case ENavFilter::Ships: return Kind == ENavObjectKind::Ship || Kind == ENavObjectKind::Hostile || Kind == ENavObjectKind::Stranger;
+	case ENavFilter::Ships: return Kind == ENavObjectKind::Ship || Kind == ENavObjectKind::Hostile || Kind == ENavObjectKind::Stranger || Kind == ENavObjectKind::Reading;
 	case ENavFilter::Nebulae: return Kind == ENavObjectKind::Nebula || Kind == ENavObjectKind::Belt;
 	default: return true;
 	}
@@ -1342,7 +1354,7 @@ void AStarshipHUD::DrawNavMarkers(const AActor* Ship, float UIScale)
 	// room for it.
 	struct FName_ { FString Text; FLinearColor Color; FVector2D At; float Off, Size; int32 Rank; double Dist; bool bTick; int32 Mark; };
 	TArray<FName_> Names;
-	auto RankOf = [](const FNavObject& O) { switch (O.Kind) { case ENavObjectKind::Hostile: return 1; case ENavObjectKind::Stranger: case ENavObjectKind::Ship: return 2; case ENavObjectKind::Station: return 3; case ENavObjectKind::Planet: return 4; case ENavObjectKind::Star: return IsUnchartedStar(O) ? 9 : 5; case ENavObjectKind::Moon: return 6; case ENavObjectKind::Nebula: return 7; default: return 8; } };
+	auto RankOf = [](const FNavObject& O) { switch (O.Kind) { case ENavObjectKind::Hostile: return 1; case ENavObjectKind::Stranger: case ENavObjectKind::Ship: case ENavObjectKind::Reading: return 2; case ENavObjectKind::Station: return 3; case ENavObjectKind::Planet: return 4; case ENavObjectKind::Star: return IsUnchartedStar(O) ? 9 : 5; case ENavObjectKind::Moon: return 6; case ENavObjectKind::Nebula: return 7; default: return 8; } };
 
 	for (const FNavObject& O : NavObjects)
 	{

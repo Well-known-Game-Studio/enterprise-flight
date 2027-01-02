@@ -14,6 +14,7 @@
 #include "StarChartPanel.h"
 #include "StarshipPawn.h"
 #include "PersonPawn.h"
+#include "ReadingsComponent.h"
 #include "ShipInterior.h"
 #include "StarshipHUD.h"
 #include "StarshipMovementComponent.h"
@@ -479,6 +480,7 @@ namespace
 		case EScanKind::Belt: return Lcars::Tan;
 		case EScanKind::Nebula: return Lcars::Lavender;
 		case EScanKind::Surface: return Lcars::Orange;
+		case EScanKind::Find: return Lcars::Gold;
 		default: return Lcars::Sky;
 		}
 	}
@@ -490,7 +492,7 @@ bool UScienceLogPanel::InGroup(const FScanRecord& R, int32 Group)
 {
 	switch (Group)
 	{
-	case Finds: return !R.Discovery.IsEmpty();
+	case Finds: return !R.Discovery.IsEmpty() || R.Kind == EScanKind::Find;
 	case SunScans: return R.Kind == EScanKind::Star;
 	case WorldScans: return R.Kind == EScanKind::Planet || R.Kind == EScanKind::Moon;
 	case VesselScans: return R.Kind == EScanKind::Station || R.Kind == EScanKind::Ship || R.Kind == EScanKind::Hostile;
@@ -1082,6 +1084,8 @@ void UTacticalPanel::FindContacts(const AStarshipPawn& Us, TArray<TPair<AActor*,
 	for (AActor* A : Found)
 	{
 		if (!A || A==S) { continue; }
+		// (What nobody has made out yet is for science, and what we have let be is for nobody.)
+		if (const UReadingsComponent::FHeld* H = UReadingsComponent::FindIn(S, A); H && (!H->IsListed() || H->State < SlonkReadings::EState::MadeOut)) { continue; }
 		const auto Contact = SlonkCloak::Observe(A,S);
 		if (Contact==SlonkCloak::EContact::Lost) { continue; }
 		// (One that keeps to herself is there from as far off as the bridge has her, and not before.)

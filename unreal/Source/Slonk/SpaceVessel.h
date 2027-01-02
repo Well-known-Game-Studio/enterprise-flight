@@ -70,6 +70,8 @@ public:
 	 *  the sensors, made out, and known by a scan or from close by (ContactWatch.h). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vessel")
 	bool bDeclares = true;
+	/** She is one of the things that are on no chart (Readings.h), and theirs to tell of: nobody's ship to the watch, nor anybody's loss. */
+	bool bReading = false;
 	virtual bool Declares() const { return bDeclares; }
 	virtual EVesselPosture GetPosture() const { return EVesselPosture::Passive; }
 	/** An enemy of everybody's, whatever she is doing. */
@@ -78,6 +80,8 @@ public:
 	bool bHasHitUs = false, bWeBegan = false;
 	/** She has struck her colours, and is at whoever's mercy it is. */
 	virtual bool HasYielded() const { return false; }
+	/** There is nobody aboard, and nothing running: no window is lit, no drive and no lamp. */
+	virtual bool IsDark() const { return false; }
 	/** She has struck to somebody since the trouble began, whatever has come of it: she is there still, was let go, or was fired on all the same. */
 	virtual bool HadStruck() const { return HasYielded(); }
 	/** What the end of her is to our crew: an enemy destroyed, a friend lost, or a stranger; and by our hand or not. */
@@ -188,6 +192,7 @@ protected:
 	bool bSuppliesNormals = false;
 	virtual void BuildMeshes(UDynamicMesh* HullMesh, UDynamicMesh* GlowMesh, FRandomStream& Rng) {}
 	void ApplyMaterials();
+	void PutOut();
 
 	/** Filled by BuildMeshes (local positions); handed to RunningLights when the hull is done. */
 	TArray<FRunningLight> PendingLights;
@@ -353,6 +358,7 @@ public:
 	virtual bool Declares() const override;
 	virtual EVesselPosture GetPosture() const override;
 	virtual bool HasYielded() const override;
+	virtual bool IsDark() const override { return Aboard == 0; }
 	virtual bool HadStruck() const override;
 
 	/** Her captain. */

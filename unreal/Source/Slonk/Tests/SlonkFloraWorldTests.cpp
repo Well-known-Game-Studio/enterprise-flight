@@ -577,10 +577,11 @@ bool FSlonkFloraSpeciesTest::RunTest(const FString& Parameters)
 			for (int32 i = 0; i < Ew.Num(); ++i)
 			{
 				++Warm;
-				// The same place across the ground, to a few centimetres: a taller tree only sinks further along its own axis.
-				const FVector Up = Ew[i].GetLocation().GetSafeNormal();
+				// The same place, to a millimetre: a taller tree only sinks further along its own axis, and by less than a metre.
+				const FVector Axis = Ew[i].GetRotation().GetAxisZ();
 				const FVector Apart = Hw[i].GetLocation() - Ew[i].GetLocation();
-				const bool bSamePlace = (Apart - Up * FVector::DotProduct(Apart, Up)).Size() < 5.0;
+				const double Along = FVector::DotProduct(Apart, Axis);
+				const bool bSamePlace = (Apart - Axis * Along).Size() < 0.1 && FMath::Abs(Along) < 100.0;
 				NotScaled += bSamePlace && FMath::Abs(Hw[i].GetScale3D().Z / Ew[i].GetScale3D().Z - 1.5) < 1e-9 ? 0 : 1;
 			}
 		}

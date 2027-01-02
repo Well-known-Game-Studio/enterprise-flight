@@ -115,6 +115,8 @@ public:
 	const FShipMemory* Remembers(const FString& Name) const;
 	/** Something has passed between us. Where is the system's name. */
 	void Note(EShipDeed Deed, const ASpaceVessel& Ship, const FString& Where);
+	/** A people has heard of something that we did, and thinks so much the more of us for it, or the less. */
+	void Nudge(SlonkPowers::EPower Power, float By);
 	void SpokenOf(const FString& Name);
 	const TArray<FShipMemory>& GetShips() const { return Ships; }
 	const TMap<FName, FPowerRegard>& GetPowers() const { return Powers; }

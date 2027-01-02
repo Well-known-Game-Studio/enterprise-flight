@@ -360,6 +360,7 @@ FString UStarChartWidget::DescribeBody(const FBody& B, TArray<FString>& OutLines
 	case ENavObjectKind::Ship: Kind = TEXT("Ship"); break;
 	case ENavObjectKind::Hostile: Kind = TEXT("Hostile"); break;
 	case ENavObjectKind::Stranger: Kind = TEXT("Unidentified ship"); break;
+	case ENavObjectKind::Reading: Kind = TEXT("On no chart but ours"); break;
 	case ENavObjectKind::Nebula: Kind = TEXT("Nebula"); break;
 	default: break;
 	}

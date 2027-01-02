@@ -56,7 +56,9 @@ public:
 	TObjectPtr<UStaticMeshComponent> Body;
 
 	/** The name the console and the nav list use (the actor's label; the impactor its own). */
-	virtual FString GetDisplayName() const { return GetActorNameOrLabel(); }
+	virtual FString GetDisplayName() const { return CalledAs.IsEmpty() ? GetActorNameOrLabel() : CalledAs; }
+	/** What it is listed as, if it is listed (ReadingsComponent.h). */
+	FString CalledAs;
 
 	UFUNCTION(BlueprintPure, Category = "Target")
 	float GetHealthFraction() const { return MaxHealth > 0.f ? Health / MaxHealth : 0.f; }

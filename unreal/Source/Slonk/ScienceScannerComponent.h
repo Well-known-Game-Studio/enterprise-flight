@@ -63,6 +63,8 @@ public:
 	/** The sensors of some craft of ours are on this ship, for anybody aboard her to see. */
 	static bool IsOpenlyOn(const AActor& Ship);
 	/** No nearer to her than this (cm), or she notices a quiet one as well; and how many times as long it takes. */
+	/** Something that was on no chart is made out. */
+	void CompleteFind(class AStarshipPawn& Ship, AActor& It);
 	static constexpr double QuietCm = 3.0e6;
 	static constexpr float QuietTimes = 4.f;
 	/** What is left of the sensors' speed against somebody who wants them kept out. */

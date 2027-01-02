@@ -1329,7 +1329,11 @@ bool FSlonkLandFaceStepTest::RunTest(const FString& Parameters)
 		Steep[g] = 100.0 * Over / Slopes.Num();
 	}
 	AddInfo(FString::Printf(TEXT("hillsides in the ranges, at a face's middle, by an edge's and by a corner: one in a hundred steeper than %.3f, %.3f and %.3f; over 45 degrees %.2f%%, %.2f%% and %.2f%%"), High[0], High[1], High[2], Steep[0], Steep[1], Steep[2]));
-	TestTrue(TEXT("hillsides stand as steep by an edge and a corner as at a face's middle"), FMath::Max(High[1], High[2]) < 1.12 * High[0] && FMath::Max(Steep[1], Steep[2]) < 0.8);
+	// (The steepest hundredth within a fifth. It was within an eighth till the ranges' bare rock came to stand up to three quarters
+	// steeper than the rest may, and a massif of hard rock steeper yet (SlonkAlpine::ScarpLimit, 2027-01-01): one of those among these 64 places by an edge makes it 13%
+	// there, and on four worlds of 96 places it is 11% at the most. Counted in steps, the slopes come to 29% and 36%, and the share
+	// over 45 degrees to 3% and 5%.)
+	TestTrue(TEXT("hillsides stand as steep by an edge and a corner as at a face's middle"), FMath::Max(High[1], High[2]) < 1.2 * High[0] && FMath::Max(Steep[1], Steep[2]) < 0.8);
 	// ---- a small world's tiles, each worked out whole: two side by side by a corner the same where they overlap (each by its own
 	// middle's steps, one cell in seventeen had its valleys off by a tenth of their depth and more) ----
 	{
