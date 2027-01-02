@@ -196,6 +196,8 @@ struct FMission
 	UPROPERTY() TArray<FString> Places;
 	/** The ship's hour at which what follows from a mission she went away from is known (0: nothing to come). */
 	UPROPERTY() double FollowAtHours = 0.0;
+	/** How many hours away it was at warp 7 when that was last looked at: a ship taken up again lies at a dock, and not where she was left. */
+	UPROPERTY() double WayHours = -1.0;
 	/** Another ship it will come to, if this one goes away from it: the next to meet an hour, or a salvager with a claim. */
 	UPROPERTY() FString Astern;
 	bool Knows(FName Mark) const { return Mark.IsNone() || Marks.Contains(Mark); }
@@ -791,7 +793,9 @@ private:
 	/** Days that went by while she was too badly hurt to go anywhere are not counted against what she is to travel to. */
 	void KeepDays(double Hours, const FMissionShipState& Ship);
 	/** What is nearly out of time is said once, while there is still time to go. */
-	void WarnOfDeadlines(bool bFirst = false);
+	/** In some star's system, and not between them. */
+	bool IsByStar() const { return !Last.SystemName.IsEmpty() && Last.SystemName != TEXT("Deep space"); }
+	void WarnOfDeadlines();
 	/** It is over, and nobody is to blame for it. */
 	void TooFarGone(FMission& M);
 	/** A later word of something closed, in the inbox as well as said. */
@@ -813,6 +817,8 @@ private:
 	int32 SeenTo = 0;
 	bool bDevQuiet = false;
 	int32 DevTelling = -1;
+	/** Whether the ways to where the missions are have been looked at since she was taken up again. */
+	bool bWaysLookedAt = false;
 	int32 TrustTold = -1;
 	double TrustAgainHours = 0.0;
 	/** What earlier missions left behind them (saved), and the ship's hour a cold core is lit again (saved). */

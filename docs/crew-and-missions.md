@@ -155,7 +155,8 @@ a starbase posts its own board as soon as the ship comes alongside (and both ask
 [exploration](#exploration)); and space brings the rest unasked while under way: a
 distress call, a derelict across the course, an Orion freighter with her transponder dark, a reading the sensors
 cannot place, now and then a ship of no known design, the ones with a hull spawning one off the bow; and, rarely, a puzzle
-(below). Something of the kind turns up every four to eight hours or so, and nobody minds if you pass it by, unless it was a call for help.
+(below). Something of the kind turns up every eight hours or so, and nobody has ordered you to stop for it. Only a
+call for help is held against a ship that passes it by; but what came of the rest may find its way back to you.
 
 Each mission points at a real place in the galaxy and runs through one to three situations, mostly with two to four options; an option
 is a check on the crew (the captain's named party or the department's head, second and best hands), read through

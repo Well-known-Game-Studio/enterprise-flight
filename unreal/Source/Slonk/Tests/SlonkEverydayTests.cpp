@@ -276,12 +276,25 @@ bool FSlonkEverydayLeftTest::RunTest(const FString& Parameters)
 		FMissionOutcome Out; FString Said; TestFalse(TEXT("it is refused"), V.Missions->Act(Id, 0, Out, Said)); TestTrue(Said, Said.Contains(TEXT("not the time"))); TestTrue(TEXT("but there is time to take them aboard"), V.Missions->HasHoursFor(M, M.Stages[0].Options[1]));
 	}
 	// Orders that were given where she lay are not lost by her being taken up again at a dock a long way off: and after that the days are the days.
-	for (int32 First = 0; First < 2; ++First)
+	for (int32 First = 0; First < 3; ++First)   // (in the middle of a voyage; and taken up again, with little time and with some)
 	{
 		FVoyage V(12); V.Missions->DevQuiet(); if (First == 0) { V.Tick(); } const int32 Id = V.Missions->DevSpawn(K::Survey, EMissionSource::Starfleet); if (!TestTrue(TEXT("orders"), Id >= 0)) { return false; } FMission& M = const_cast<FMission&>(V.The(Id));
-		const double Way = V.Missions->TravelDays(M); if (!TestTrue(FString::Printf(TEXT("for a place that is some way off (%.1f days)"), Way), Way > 0.2)) { return false; } M.DeadlineStardate = V.Missions->Stardate() + Way * 0.4; const int32 Was = V.Missions->GetStanding();
-		V.Missions->AdvanceSeconds(2.f, V.Ship); TestEqual(First ? TEXT("just taken up again she has the days for it") : TEXT("in the middle of a voyage it goes to another ship"), V.The(Id).State == EMissionState::Offered, First == 1); TestEqual(TEXT("at the price of orders unanswered, or none"), V.Missions->GetStanding() - Was, First ? 0 : -UMissionSubsystem::Unanswered);
+		const double Way = V.Missions->TravelDays(M); if (!TestTrue(FString::Printf(TEXT("for a place that is some way off (%.1f days)"), Way), Way > 0.2)) { return false; } M.DeadlineStardate = V.Missions->Stardate() + Way * (First == 2 ? 0.7 : 0.4); const int32 Was = V.Missions->GetStanding();
+		V.Missions->AdvanceSeconds(2.f, V.Ship); TestEqual(First ? TEXT("just taken up again she has the days for it") : TEXT("in the middle of a voyage it goes to another ship"), V.The(Id).State == EMissionState::Offered, First > 0); TestEqual(TEXT("at the price of orders unanswered, or none"), V.Missions->GetStanding() - Was, First ? 0 : -UMissionSubsystem::Unanswered);
 		if (First) { TestTrue(TEXT("enough of them"), V.The(Id).DeadlineStardate - V.Missions->Stardate() > Way); }
+	}
+	// And so many as she has been put back, where that is known: none for one who lay at the dock all the time, however often she is taken up again.
+	for (int32 Back = 0; Back < 2; ++Back)
+	{
+		FVoyage V(12); V.Missions->DevQuiet(); const int32 Id = V.Missions->DevSpawn(K::Survey, EMissionSource::Starfleet); FMission& M = const_cast<FMission&>(V.The(Id)); M.State = EMissionState::Active; const double Way = V.Missions->WayOf(M).Here + V.Missions->WayOf(M).On;
+		M.WayHours = Back ? Way - 30.0 : Way; M.DeadlineStardate = V.Missions->Stardate() + 20.0 / 24.0; const double Due = M.DeadlineStardate; V.Missions->AdvanceSeconds(2.f, V.Ship);
+		TestTrue(FString::Printf(TEXT("%.1f hours more"), (V.The(Id).DeadlineStardate - Due) * 24.0), FMath::IsNearlyEqual((V.The(Id).DeadlineStardate - Due) * 24.0, Back ? 30.0 : 0.0, 0.05)); TestTrue(TEXT("and it is known how far it is"), FMath::IsNearlyEqual(V.The(Id).WayHours, Way, 1.0));
+		const double Then = V.The(Id).DeadlineStardate; for (int32 i = 0; i < 5; ++i) { V.Missions->AdvanceSeconds(2.f, V.Ship); } TestEqual(TEXT("once"), V.The(Id).DeadlineStardate, Then);
+	}
+	// Between the stars nothing falls into one. (The sensors call that deep space.)
+	{
+		FVoyage V(3); V.Missions->DevQuiet(); V.Ship.SystemName = TEXT("Deep space"); V.Tick();
+		for (int32 i = 0; i < 12; ++i) { const int32 Id = V.Missions->DevSpawn(K::Rescue, EMissionSource::Event); if (Id < 0) { continue; } TestTrue(V.The(Id).Title, V.The(Id).Telling != 2); const_cast<FMission&>(V.The(Id)).State = EMissionState::Completed; }
 	}
 	return true;
 }

@@ -15,7 +15,7 @@ A mission is one of three things, and the game says which it was.
   what Starfleet thinks of her (§4). They are *offered*: accept them or let them lapse.
   Letting one lapse costs 2 of Starfleet's regard, and dropping one accepted costs half of what it was worth; the crew notice too. An
   offer that she could not reach in time any more, at twice the pace that it was given for, goes to another ship (`WarnOfDeadlines`); but a ship
-  that is taken up again at a dock far from where she lay gets the days that it takes from there. A ship that has been beaten and can only
+  that is taken up again at a dock gets as many days more as that is further off than where she was left (`WayHours`). A ship that has been beaten and can only
   crawl is sent nothing new, and the days of what she was to travel to wait till she is mended (`KeepDays`).
 - **A starbase's board** fills when the ship comes alongside a station (within resupply range): three postings of three kinds for
   any ship that will take them, whatever Starfleet thinks of her, shorter deadlines, lesser regard, the station's own concerns (supplies for a colony,
@@ -33,7 +33,7 @@ A mission is one of three things, and the game says which it was.
   (`HullGone`): destroyed by the ship, it is held against her, and a people first met like that is recorded as hostile. An
   inquest's salvager is the exception: her house sends another. There is no accepting. Nobody had ordered it, so to let one
   go by is no failure, and mostly costs nothing with Starfleet. To leave a call for help unanswered costs a third of what it is worth. Where there is an order that
-  lets a thing go, to drop it comes to the same as giving that order, and the price is said before (`LeftToIt`). To let its day run out is to have given no
+  lets a thing go, to drop it costs what giving that order costs, and the price is said before (`LeftToIt`). To let its day run out is to have given no
   order, good or bad: it costs nothing then, but the same people think the same of it, and what came of it is heard all the same (`LetBe`).
 
 ## 2. The shape of a mission
