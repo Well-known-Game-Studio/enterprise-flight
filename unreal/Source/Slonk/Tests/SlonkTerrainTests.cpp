@@ -719,6 +719,310 @@ bool FSlonkTerrainRocksCliffTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainJointTest, "Slonk.Terrain.RocksJoints", SLONK_TEST_FLAGS)
+bool FSlonkTerrainJointTest::RunTest(const FString& Parameters)
+{
+	// Compare opposite sides of a joint at the same original radius.
+	double Most = 0., Mean = 0.;
+	int32 Invalid = 0;
+	for (int32 I = 0; I < 256; ++I)
+	{
+		const FVector D = Fibonacci(I, 256);
+		const double A = SlonkSurface::MesaRetreat(D * 0.22, 0.22, 0.75);
+		const double B = SlonkSurface::MesaRetreat(-D * 0.22, 0.22, 0.75);
+		Invalid += !FMath::IsFinite(A) || A < 0. || A != SlonkSurface::MesaRetreat(D * 0.22, 0.22, 0.75);
+		Most = FMath::Max(Most, FMath::Abs(A - B));
+		Mean += FMath::Abs(A - B) / 256.;
+	}
+	TestTrue(TEXT("Cuts vary between the sheltered and exposed sides"), Most > 0.05 && Mean > 0.012);
+	TestEqual(TEXT("Retreat is deterministic and never grows the footprint"), Invalid, 0);
+	TestEqual(TEXT("No cut on a vanished outcrop"), SlonkSurface::MesaRetreat(FVector::ZeroVector, 0., 1.), 0.);
+
+	FVector P[9];
+	for (int32 J = -1; J <= 1; ++J)
+	{
+		for (int32 I = -1; I <= 1; ++I) { P[4 + J * 3 + I] = FVector(I, J, 4 * I + 3 * J); }
+	}
+	const FVector Expected = FVector(-4., -3., 1.).GetSafeNormal();
+	auto Normal = [&](double W) { return SlonkSurface::CliffNormal(P + 4, 3, FVector::ZAxisVector, W); };
+	TestTrue(TEXT("Filtered normals reproduce a tilted face"), Normal(1.).Equals(Expected));
+	// Put a one-cell alternating error in the perpendicular direction.
+	for (FVector& V : P) { V.Z += V.X * (V.Y == 0. ? 2. : -2.); }
+	TestTrue(TEXT("Reject grid-aligned striping without flattening the face"), Normal(1.).Equals(Expected) && !Normal(0.).Equals(Expected));
+
+	SlonkScatter::FChunkGrid Grid;
+	FVector Dirs[9] = {};
+	FPlanetTerrainSample Samples[9];
+	Dirs[4] = FVector::ZAxisVector;
+	Grid.W = 3;
+	Grid.Dirs = Dirs;
+	Grid.Pos = P;
+	Grid.Samples = Samples;
+	const SlonkScatter::FChunkFrame Frame(Grid);
+	for (const float Wall : {0.f, 0.29f, 1.f})
+	{
+		Samples[4].Wall = Wall;
+		const FVector Drawn = Normal(FMath::SmoothStep(0.04, 0.54, (double)Wall));
+		TestTrue(TEXT("Scatter reads the slope drawn on the cliff"), FMath::Abs(Frame.VertexSlope(4) - (1. - Drawn.Z)) < 1.e-9);
+	}
+	Samples[4].bWater = true;
+	TestEqual(TEXT("The water surface is level for scatter too"), Frame.VertexSlope(4), 0.);
+	for (const double Strength : {0.01, 0.25, 0.5, 1.})
+	{
+		TestEqual(TEXT("Cap fades to zero inside the plateau"), SlonkSurface::CapExposure(-0.38 * Strength, Strength), 0.);
+		TestTrue(TEXT("The lip meets the face continuously"), SlonkSurface::CapExposure(-1.e-8, Strength) > 0.999999);
+		TestEqual(TEXT("The face is exposed"), SlonkSurface::CapExposure(0., Strength), 1.);
+	}
+	TestEqual(TEXT("No band behind a wet rim"), SlonkSurface::CapExposure(-1.e-8, 0.), 0.);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainExposureTest, "Slonk.Terrain.RocksExposure", SLONK_TEST_FLAGS)
+bool FSlonkTerrainExposureTest::RunTest(const FString& Parameters)
+{
+	int32 Invalid = 0, Shoulders = 0;
+	for (uint32 I = 0; I < 128; ++I)
+	{
+		const uint32 Cell = I * 2654435761u;
+		const FVector Axis = Fibonacci(I, 128);
+		const double A = SlonkSurface::CapLoss(Axis, 1., Cell);
+		const double B = SlonkSurface::CapLoss(-Axis, 1., Cell);
+		Shoulders += FMath::Abs(A - B) > 0.12;
+		Invalid += !FMath::IsFinite(A) || A < 0. || A > 0.5;
+		const double Rib = I / 63.5 - 1.;
+		double Last = 1.;
+		for (int32 K = 0; K <= 200; ++K)
+		{
+			const double CosAngle = K / 200.;
+			const double Cut = SlonkSurface::TributaryExposure(CosAngle, Rib, 1.);
+			Invalid += !FMath::IsFinite(Cut) || Cut < 0. || Cut > Last + 1.e-10 || Last - Cut > 0.04;
+			Invalid += SlonkSurface::TributaryExposure(CosAngle, Rib, 0.) != 1. - FMath::SmoothStep(0.45, 0.85, CosAngle);
+			Last = Cut;
+		}
+		Invalid += Last != 0.;
+	}
+	TestTrue(TEXT("Uneven crowns coexist with intact ones"), Shoulders > 15 && Shoulders < 100);
+	TestTrue(TEXT("A recess and a spur differ at the same wall angle"),
+		SlonkSurface::TributaryExposure(0.65, 0.3, 1.) - SlonkSurface::TributaryExposure(0.65, -0.3, 1.) > 0.45);
+	TestEqual(TEXT("Bounded cap loss and smooth wall ending at the original ground"), Invalid, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainBlockTest, "Slonk.Terrain.RocksBlocks", SLONK_TEST_FLAGS)
+bool FSlonkTerrainBlockTest::RunTest(const FString& Parameters)
+{
+	constexpr double R = 0.23, Foot = R + 0.115 + 0.45 * R;
+	int32 Open = 0, Invalid = 0, Broad = 0, Narrow = 0;
+	for (int32 I = 0; I < 512; ++I)
+	{
+		const FVector Dir = Fibonacci(I, 512);
+		double Last = 0.;
+		for (int32 K = 0; K <= 20; ++K)
+		{
+			const double Run = R * K / 20.;
+			const double Cut = SlonkSurface::CrownCut(Dir * Run, R, Run, Foot, 0.44);
+			Invalid += !FMath::IsFinite(Cut) || Cut + 1.e-10 < Last || (K <= 4 && Cut > 0.);
+			Last = Cut;
+		}
+		Open += Last > 0.01;
+		const double D = SlonkSurface::BlockDistance(Dir * R, R, R, Foot, 0.46);
+		Broad += D < R * 0.95;
+		Narrow += D > R * 1.05;
+		Invalid += SlonkSurface::BlockDistance(Dir * Foot, R, Foot, Foot, 0.46) != Foot;
+		Invalid += SlonkSurface::CrownCut(Dir * R, R, Foot, Foot, 0.44) != 0.;
+	}
+	TestTrue(TEXT("Clefts open outward and leave intact faces"), Open > 10 && Open < 256);
+	TestTrue(TEXT("The plane cuts and broad shoulders both affect the silhouette"), Broad > 15 && Narrow > 15);
+	TestEqual(TEXT("No inward cut returns to the crest or crosses the foot"), Invalid, 0);
+	TestEqual(TEXT("Crossing wash breaches the saddle"), SlonkSurface::ValleyBench(0., 0., 0.4), 0.);
+	TestEqual(TEXT("An intact bed stands between washes"), SlonkSurface::ValleyBench(0., 0.4, 0.4), 1.);
+	TestEqual(TEXT("The bench runs out beyond the ridge"), SlonkSurface::ValleyBench(0.5, 0.4, 0.4), 0.);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainMesaValleyTest, "Slonk.Terrain.RocksValley", SLONK_TEST_FLAGS)
+bool FSlonkTerrainMesaValleyTest::RunTest(const FString& Parameters)
+{
+	int32 Slots = 0, Solid = 0, Invalid = 0;
+	for (int32 I = 0; I < 512; ++I)
+	{
+		const FVector D = Fibonacci(I, 512);
+		const double Cut = SlonkSurface::MesaCleft(D * 0.2, 0.2, 0.2, 0.405, 0.44);
+		Slots += Cut > 0.012;
+		Solid += Cut == 0.;
+		Invalid += !FMath::IsFinite(Cut) || Cut < 0. || Cut > 0.0721;
+		Invalid += SlonkSurface::MesaCleft(D * 0.405, 0.2, 0.405, 0.405, 0.44) != 0.;
+	}
+	TestTrue(TEXT("Deep slots leave substantial intact faces"), Slots > 10 && Solid > 256);
+	TestEqual(TEXT("Slots stop above the apron"), Invalid, 0);
+
+	// A 1.6 scale glass facade reaches 28 m either side of its centre,
+	// which can jitter 12.8 m along the ledge. Check both ends and faces.
+	for (double Sign : { -1., 1. })
+	{
+		TestEqual(TEXT("Corner of a projecting building remains clear"),
+			SlonkSurface::CliffClearanceCm(Sign * 104080., 32500., 100000.), 0.);
+		TestEqual(TEXT("Valley below a long town can carry loose rock"),
+			SlonkSurface::CliffClearanceCm(0., Sign * 50000., 100000.), 14800.);
+	}
+
+	const FPlanetTerrainParams P = DesertLike(6371.);
+	FPlanetTerrainParams Bare = P;
+	Bare.bSmallValleys = false;
+	int32 Visited = 0, Changed = 0, Buried = 0;
+	for (int32 I = 0; I < 40000 && Visited < 64; ++I)
+	{
+		const FVector D = Fibonacci(I, 40000);
+		const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(Bare, D, 20000.);
+		if (A.bWater || A.Badland < 0.25f || A.Wall > 0.06f) { continue; }
+		const FPlanetTerrainSample B = SlonkTerrain::SampleStructure(P, D, 20000.);
+		++Visited;
+		Changed += FMath::Abs(A.HeightCm - B.HeightCm) > 500.;
+		Buried += A.Badland - B.Badland > 0.08f;
+		Invalid += !FMath::IsFinite(B.HeightCm) || B.bWater;
+	}
+	AddInfo(FString::Printf(TEXT("%d dry valley samples, %d moved over five metres, %d with buried rills"), Visited, Changed, Buried));
+	TestTrue(TEXT("Relief and sediment remain at 200 m detail"), Changed > 0 && Buried > 0);
+	TestEqual(TEXT("Dry floors remain above water"), Invalid, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainFacetsTest, "Slonk.Terrain.RocksFacets", SLONK_TEST_FLAGS)
+bool FSlonkTerrainFacetsTest::RunTest(const FString& Parameters)
+{
+	int32 Changed = 0, Intact = 0, Invalid = 0;
+	for (int32 I = 0; I < 256; ++I)
+	{
+		const FVector D = Fibonacci(I, 256);
+		const double Cut = SlonkSurface::MesaFacet(D * 0.2, 0.2, 0.2, 0.405, 0.6);
+		Changed += Cut > 0.02;
+		Intact += Cut == 0.;
+		Invalid += !FMath::IsFinite(Cut) || Cut < 0. || Cut > 0.1;
+		Invalid += SlonkSurface::MesaFacet(D * 0.405, 0.2, 0.405, 0.405, 0.6) != 0.;
+	}
+	TestTrue(TEXT("Fractures truncate some faces and spare others"), Changed > 32 && Intact > 0);
+	TestEqual(TEXT("Faces stay within the original apron"), Invalid, 0);
+	for (const double Band : { 0., 0.5, 1. })
+	{
+		double Last = 0.;
+		for (int32 I = 0; I <= 180; ++I)
+		{
+			const double Large = SlonkSurface::RubbleReturn(I * 100., Band, true, false);
+			const double Small = SlonkSurface::RubbleReturn(I * 100., Band, false, true);
+			Invalid += Large < Last || Large > Small || Large - Last > 0.02 || (I == 0 && Small != 0.);
+			Last = Large;
+		}
+		Invalid += Last != 1.;
+	}
+	TestEqual(TEXT("Clearing fades continuously, with gravel returning before blocks"), Invalid, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainRockfallTest, "Slonk.Terrain.RocksFoot", SLONK_TEST_FLAGS)
+bool FSlonkTerrainRockfallTest::RunTest(const FString& Parameters)
+{
+	const FPlanetTerrainParams P = DesertLike(6371.);
+	FPlanetTerrainSample Ground;
+	Ground.HeightCm = 210000.;
+	Ground.Wall = 0.4f;
+	Ground.Slope = 0.08f;
+	int32 Stable = 0, Loaded = 0, Bare = 0, Protected = 0, Quieter = 0;
+	for (int32 I = 0; I < 512; ++I)
+	{
+		const FVector D = Fibonacci(I, 512);
+		auto Read = [&](double Wave, bool bOn, const FVector& At)
+		{
+			SlonkTerrain::FLedgeTune Tune;
+			Tune.Formations = bOn ? 1. : 0.;
+			SlonkTerrain::FLedgeTuneHere Here(Tune);
+			FPlanetTerrainSample A = Ground;
+			SlonkTerrain::Refine(P, At, Ground.Slope, Wave, A);
+			return A;
+		};
+		const FPlanetTerrainSample A = Read(25., true, D);
+		Stable += A.Scree == Read(100., true, D).Scree;
+		const double Rise = A.HeightCm - Read(25., false, D).HeightCm;
+		Loaded += A.Scree > 0.65f && Rise > 100.;
+		Bare += A.Scree < 0.22f && Rise < 25.;
+		Ground.Wall = 0.f;
+		Ground.Badland = 1.f;
+		// Measure roughness over a ten-metre span independently of any
+		// broad change in elevation or tilt of the valley floor.
+		const FVector E = FVector::CrossProduct(D, FVector::ZAxisVector).GetSafeNormal() * (500. / P.RadiusCm);
+		auto Roughness = [&](bool bOn)
+		{
+			return FMath::Abs(Read(25., bOn, (D - E).GetSafeNormal()).HeightCm
+				+ Read(25., bOn, (D + E).GetSafeNormal()).HeightCm - 2. * Read(25., bOn, D).HeightCm);
+		};
+		Quieter += Roughness(true) < Roughness(false);
+		Ground.Bank = 1.f;
+		Protected += Read(25., true, D).HeightCm == Read(25., false, D).HeightCm;
+		Ground.Bank = Ground.Badland = 0.f;
+		Ground.Wall = 0.4f;
+	}
+	AddInfo(FString::Printf(TEXT("512 toes: %d loaded, %d bare, %d quieter wash samples"), Loaded, Bare, Quieter));
+	TestTrue(TEXT("Rockfall raises pockets at the toe and leaves gaps"), Loaded > 40 && Bare > 40);
+	TestEqual(TEXT("The debris mask holds between close levels"), Stable, 512);
+	TestTrue(TEXT("Washes reduce short-range roughness across most of the plain"), Quieter > 256);
+	TestEqual(TEXT("Banks keep their existing profile"), Protected, 512);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainMesaTest, "Slonk.Terrain.RocksMesa", SLONK_TEST_FLAGS)
+bool FSlonkTerrainMesaTest::RunTest(const FString& Parameters)
+{
+	int32 Invalid = 0;
+	double SlopeJump = 0.;
+	for (double Radius : { 0.001, 0.035, 0.12, 0.24, 0.34 })
+	{
+		for (int32 K = 0; K <= 16; ++K)
+		{
+			const double Wear = K / 16.;
+			double Side = 0.;
+			auto Read = [&](double D) { return SlonkSurface::MesaFlank(D, Radius, Wear, Side); };
+			double Last = Read(0.);
+			const double Foot = Radius + 0.115 + 0.45 * Radius;
+			for (int32 I = 1; I <= 512; ++I)
+			{
+				const double H = Read(Foot * I / 512.);
+				Invalid += !FMath::IsFinite(H) || H < 0. || H > Last || Side < 0. || Side > 1.;
+				Last = H;
+			}
+			Invalid += Last != 0. || Read(0.) != 1.;
+			const double Toe = Radius + 0.047 + 0.008 * Wear;
+			for (double D : { Radius - FMath::Min(Radius * 0.42, 0.012 + 0.055 * Wear), Toe, Foot })
+			{
+				const double Delta = 1.e-6;
+				const double H = Read(D);
+				const double Left = (H - Read(D - Delta)) / Delta;
+				const double Right = (Read(D + Delta) - H) / Delta;
+				SlopeJump = FMath::Max(SlopeJump, FMath::Abs(Right - Left));
+			}
+		}
+	}
+	// The continuous rim can recede past the original edge into the plateau.
+	for (double Crest : { -0.365, -0.055 })
+	{
+		for (double Toe : { 0.21, 0.33 })
+		{
+			double Last = 1., Flank = 0.;
+			for (int32 I = -400; I <= 1000; ++I)
+			{
+				const double H = SlonkSurface::CliffProfile(I / 1000., Crest, Toe, 1., 0.39, Flank);
+				Invalid += !FMath::IsFinite(H) || H > Last || H < 0. || Flank < 0. || Flank > 1.;
+				Last = H;
+			}
+			Invalid += Last != 0.;
+		}
+	}
+	TestEqual(TEXT("Mesa walls descend continuously from the cap to the existing apron footprint"), Invalid, 0);
+	TestTrue(TEXT("Crown, toe and apron have matching tangents"), SlopeJump < 0.005);
+	double Side = 0.;
+	const double Hard = SlonkSurface::MesaFlank(0.24, 0.24, 0., Side);
+	TestTrue(TEXT("Softer rock loses more of the crown"), SlonkSurface::MesaFlank(0.24, 0.24, 1., Side) < Hard - 0.1);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainFormationTest, "Slonk.Terrain.RocksFormations", SLONK_TEST_FLAGS)
 bool FSlonkTerrainFormationTest::RunTest(const FString& Parameters)
 {

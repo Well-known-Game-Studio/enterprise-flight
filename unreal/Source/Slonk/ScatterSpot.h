@@ -9,6 +9,7 @@
 #include "CoreMinimal.h"
 #include "PlanetTerrain.h"
 #include "TerrainScatter.h"
+#include "SurfaceGeology.h"
 
 namespace SlonkScatter
 {
@@ -204,9 +205,7 @@ namespace SlonkScatter
 		double VertexSlope(int32 k) const
 		{
 			const FVector& D = G.Dirs[k];
-			FVector N = FVector::CrossProduct(G.Pos[k + 1] - G.Pos[k - 1], G.Pos[k + G.W] - G.Pos[k - G.W]).GetSafeNormal();
-			if (FVector::DotProduct(N, D) < 0.0) { N = -N; }
-			if (N.IsNearlyZero()) { N = D; }
+			const FVector N = SlonkSurface::VertexNormal(&G.Pos[k], G.W, D, G.Samples[k]);
 			return FMath::Clamp(1.0 - FVector::DotProduct(N, D), 0.0, 1.0);
 		}
 
