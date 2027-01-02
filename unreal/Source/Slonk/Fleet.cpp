@@ -485,7 +485,7 @@ void UFleetSubsystem::LiveHour(FFleetShip& S)
 			if (M.TroubleHours >= 24.f)
 			{
 				// (A ship that is herself beaten is not one that did not come.)
-				const UMissionSubsystem* Mi = Missions(); const bool bCouldNot = Mi && Mi->IsExcused(M.SupportMissionId);
+				const UMissionSubsystem* Mi = Missions(); const bool bCouldNot = M.bHelpCouldNot || (Mi && Mi->IsExcused(M.SupportMissionId));
 				SupportResolved(S.Name, false, !bCouldNot && (M.SupportMissionId >= 0 || M.bHelpRefused), bCouldNot);
 			}
 			break;
@@ -581,7 +581,7 @@ void UFleetSubsystem::EndMission(FFleetShip& S, bool bSuccess, const FString& Wh
 	if (M.SupportMissionId >= 0) { if (UMissionSubsystem* Mi = Missions()) { Mi->FleetWorkOver(M.SupportMissionId, false); } }
 	if (M.bAssisted) { if (UCrewRosterSubsystem* Ros = Roster()) { Ros->NoteShipNews(S.Name, FString::Printf(TEXT("%s finished %s%s"), *S.Name, *M.Title, bSuccess ? TEXT(", with our help") : TEXT(", badly")), bSuccess ? 0.12f : -0.08f); } }
 	M.Task = EFleetTask::Returning; M.HoursLeft = FMath::Max(M.TravelHours, 1.f);
-	M.Trouble = EFleetTrouble::None; M.SupportMissionId = -1; M.AssistMissionId = -1; M.bHelpRefused = false;
+	M.Trouble = EFleetTrouble::None; M.SupportMissionId = -1; M.AssistMissionId = -1; M.bHelpRefused = false; M.bHelpCouldNot = false;
 	if (!M.bFar) { SendActor(S, false); }   // her hull heads home now; the countdown is the trip. A far hull stays out of sight until it ends.
 	if (InRange(S)) { Report(FString::Printf(TEXT("%s reports %s %s; she is heading home."), *S.Name, *M.Title, bSuccess ? TEXT("done") : TEXT("a failure"))); }
 	Dirty();
@@ -711,13 +711,14 @@ UFleetSubsystem* UFleetSubsystem::Get(const UObject* Context)
 	return G ? G->GetSubsystem<UFleetSubsystem>() : StandIn.Get();
 }
 
-void UFleetSubsystem::SupportDeclined(const FString& ShipName)
+void UFleetSubsystem::SupportDeclined(const FString& ShipName, bool bCouldNot)
 {
 	FFleetShip* S = FindMutable(ShipName);
 	if (!S) { return; }
 	FFleetMission& M = S->Mission;
 	M.SupportMissionId = -1;
 	if (M.Trouble == EFleetTrouble::None) { Dirty(); return; }   // she managed in the meantime; nothing to tell her
+	if (bCouldNot) { M.bHelpCouldNot = true; Log(*S, TEXT("Told that no help can come; they carry on alone.")); Dirty(); return; }
 	// She is told, and goes on alone with what is left of her day; her people remember who turned away.
 	M.bHelpRefused = true;
 	S->Relation = FMath::Max(-1.f, S->Relation - 0.15f);
@@ -738,7 +739,7 @@ void UFleetSubsystem::SelfResolved(FFleetShip& S)
 {
 	FFleetMission& M = S.Mission;
 	if (M.SupportMissionId >= 0) { if (UMissionSubsystem* Mi = Missions()) { Mi->FleetWithdraw(M.SupportMissionId, FString::Printf(TEXT("the %s has her trouble in hand"), *S.Name)); } }
-	M.Trouble = EFleetTrouble::None; M.SupportMissionId = -1;
+	M.Trouble = EFleetTrouble::None; M.SupportMissionId = -1; M.bHelpRefused = false; M.bHelpCouldNot = false;
 	Requests.RemoveAll([&S](const FFleetRequest& Q) { return Q.bSupport && Q.ShipName == S.Name; });
 	if (UCrewRosterSubsystem* Ros = Roster()) { Ros->NoteShipNews(S.Name, FString::Printf(TEXT("%s has her trouble in hand"), *S.Name), 0.1f); }
 	Dirty();

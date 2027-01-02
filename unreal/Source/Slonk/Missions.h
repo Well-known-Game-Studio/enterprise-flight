@@ -435,9 +435,10 @@ public:
 	static FString SayHours(double H);
 	/** One of the fleet's own called, and this ship is beaten and could not have gone: nobody holds that against her. */
 	bool IsExcused(int32 Id) const;
-	/** The days it takes to get to where the mission is at, and on from there to where it is all about (a starbase first, for some), with
-	 *  what has to be built there. Via: whether there is a starbase on the way. */
-	double DaysNeeded(const FMission& M, bool& bVia) const;
+	/** What is still to be flown and built before the last of a mission can be done, in hours at warp seven: to where it is at now, on from
+	 *  there to the star it is all about (some begin at a starbase), and the works there. Nothing, for what can be done from anywhere. */
+	struct FWay { double Here = 0.0, On = 0.0, Works = 0.0; bool bVia = false; double Hours() const { return Here + On + Works; } };
+	FWay WayOf(const FMission& M) const;
 	/** How long there is to do it in, in hours. */
 	double HoursToDo(const FMission& M) const;
 	/** Take an option of the current stage; the party is the mission's named one or the department's own. */

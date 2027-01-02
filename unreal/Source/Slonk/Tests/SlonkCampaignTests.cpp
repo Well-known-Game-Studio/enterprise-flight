@@ -324,6 +324,34 @@ bool FSlonkMissionDaysTest::RunTest(const FString& Parameters)
 		AddInfo(FString::Printf(TEXT("calls that nobody came to: %d by a sound ship, %d by a beaten one"), Ends[0], Ends[1]));
 		TestTrue(TEXT("enough of them to tell"), Ends[0] > 0 && Ends[1] > 0);
 	}
+	// (Told by a beaten ship that she cannot come, the caller does not hold that against her either; and the hour that it runs out in may be the mission's own.)
+	for (int32 How = 0; How < 3; ++How)
+	{
+		FVoyage V(3); V.Missions->DevQuiet(); V.Fleet->RegisterShip(TEXT("USS Hood"), TEXT("Excelsior"), TEXT("Starbase 11"), TEXT("Sol")); V.Ship.Nearby = { TEXT("USS Hood") }; V.Tick();
+		FString Said; V.Fleet->DevTrouble(TEXT("USS Hood"), EFleetTrouble::Engineering, Said); V.Tick(); int32 Id = -1; for (const FMission& M : V.Missions->GetMissions()) { if (M.Kind == EMissionKind::Support && M.IsOpen()) { Id = M.Id; } }
+		if (!TestTrue(TEXT("she calls"), Id >= 0)) { return false; }
+		V.Ship.Nearby.Reset(); V.Ship.SystemName = TEXT("Deneb"); V.Ship.bCrippled = true; V.Tick(); const int32 Was = V.Missions->GetStanding(), Failed = V.Missions->GetFailed(); const float Regard = V.Fleet->Find(TEXT("USS Hood"))->Relation;
+		if (How == 0) { TestFalse(TEXT("nothing to lose by saying so"), V.Missions->DropText(V.The(Id)).Contains(TEXT("*"))); V.Missions->Abandon(Id, Said); const_cast<FFleetShip*>(V.Fleet->Find(TEXT("USS Hood")))->Mission.TroubleHours = 23.5f; V.Pass(1); }
+		else
+		{
+			if (How == 2) { const_cast<FMission&>(V.The(Id)).DeadlineStardate = V.Missions->Stardate() + 5.0 / 24.0; V.Pass(1); TestTrue(TEXT("still calling"), V.The(Id).IsOpen()); V.Ship.bCrippled = false; V.Tick(); }   // (mended with five hours left)
+			const_cast<FMission&>(V.The(Id)).DeadlineStardate = V.Missions->Stardate() - 0.01; V.Tick();
+		}
+		TestFalse(TEXT("over"), V.The(Id).IsOpen()); TestEqual(TEXT("no regard lost"), V.Missions->GetStanding(), Was); TestEqual(TEXT("no failure"), V.Missions->GetFailed(), Failed); TestTrue(TEXT("and she thinks no worse of us"), V.Fleet->Find(TEXT("USS Hood"))->Relation >= Regard - 0.01f);
+		if (How > 0) { TestEqual(TEXT("said once"), V.HeardOf(TEXT("Nobody holds it against us")), 1); TestEqual(TEXT("and her own work is over"), V.Fleet->Find(TEXT("USS Hood"))->Failed, 1); }
+	}
+	// Orders that begin at a starbase can be carried out from wherever the ship is when they come; and what is filed from anywhere has no way to go.
+	for (const EMissionKind Kind : { EMissionKind::Outpost, EMissionKind::Colony, EMissionKind::Starbase })
+	{
+		FVoyage V(4); V.Missions->DevQuiet(); FVector At; AStarSystem::FindNamedLocation(V.World, TEXT("Mizar"), At); V.Ship.SystemName = TEXT("Mizar"); V.Ship.Location = At; V.Ship.Nearby = { TEXT("Mizar III") }; V.Tick();
+		const int32 Id = V.Missions->DevSpawnAt(Kind, EMissionSource::Starfleet, TEXT("Deneb III"), FString()); if (!TestTrue(TEXT("an order"), Id >= 0)) { return false; }
+		const double Spare = V.Missions->HoursToDo(V.The(Id)) - V.Missions->WayOf(V.The(Id)).Hours(); TestTrue(FString::Printf(TEXT("%s: two to four days to spare, and no less (%.0f hours)"), *UMissionSubsystem::KindName(Kind), Spare), Spare > 46.0 && Spare < 98.0);
+		V.Tick(); TestFalse(TEXT("and nobody presses for an answer yet"), V.The(Id).Marks.Contains(TEXT("Warned")));
+	}
+	{
+		FVoyage V(4); V.Missions->DevQuiet(); V.Tick(); const int32 Id = V.Missions->DevSpawnAt(EMissionKind::Survey, EMissionSource::Starfleet, TEXT("Mizar III"), FString()); FString Said; V.Missions->Accept(Id, Said);
+		FMission& M = const_cast<FMission&>(V.The(Id)); TestTrue(TEXT("a way to go"), V.Missions->WayOf(M).Hours() > 24.0); M.Stage = 1; TestFalse(TEXT("the report"), M.Current()->bAtTarget); TestEqual(TEXT("none to file it"), V.Missions->WayOf(M).Hours(), 0.0);
+	}
 	// What begins at a starbase and ends at another star is warned of in time for both, and for what has to be built.
 	for (const EMissionKind Kind : { EMissionKind::Outpost, EMissionKind::Colony, EMissionKind::Starbase })
 	{
@@ -333,7 +361,17 @@ bool FSlonkMissionDaysTest::RunTest(const FString& Parameters)
 			FString Said; V.Missions->Accept(Id, Said); V.Ship.Nearby.Reset(); V.Ship.bAlongside = Docked == 1; if (Docked == 1) { V.Ship.StationName = TEXT("Starbase 11"); V.Ship.Nearby = { TEXT("Starbase 11") }; }
 			FVector Mizar; AStarSystem::FindNamedLocation(V.World, TEXT("Mizar III"), Mizar); const double Least = UWarpDriveComponent::HoursFor(FVector::Dist(V.Ship.Location, Mizar), 7.0) + (Kind == EMissionKind::Starbase ? UFrontierSubsystem::StarbaseWorksHours : 0.0);
 			double At = -1.0; for (int32 h = 0; h < 24 * 40 && V.The(Id).IsOpen() && At < 0.0; ++h) { V.Pass(1); if (V.The(Id).Marks.Contains(TEXT("Warned"))) { At = V.Missions->HoursToDo(V.The(Id)); } }
-			TestTrue(FString::Printf(TEXT("%s%s: warned with %.0f hours left, and it takes %.0f"), *UMissionSubsystem::KindName(Kind), Docked ? TEXT(", alongside") : TEXT(""), At, Least), At >= Least);
+			TestTrue(FString::Printf(TEXT("%s%s: warned with %.0f hours left, and it takes %.0f"), *UMissionSubsystem::KindName(Kind), Docked ? TEXT(", alongside") : TEXT(""), At, Least), At >= Least && At <= Least + 7.5);
+			const FString Told = V.Heard.Num() ? V.Heard.Last() : FString(); AddInfo(Told);
+			TestEqual(TEXT("the way is said as it is"), Told.Contains(TEXT("by way of a starbase")), Docked == 0); TestEqual(TEXT("from where she is"), Told.Contains(TEXT("from here on to ")), Docked == 1);
+			TestEqual(TEXT("and the works as works"), Told.Contains(TEXT("the works there take 3 days")), Kind == EMissionKind::Starbase);
+			if (Kind != EMissionKind::Starbase) { continue; }
+			// With the corps aboard: the works are still to be counted on the way there, and nothing but them when she is there.
+			FMission& M = const_cast<FMission&>(V.The(Id)); M.Stage = 1; M.DeadlineStardate += 20.0; V.Ship.bAlongside = false; V.Ship.StationName.Empty(); V.Ship.Nearby.Reset(); V.Tick();
+			TestFalse(TEXT("more time, and it is to be said again"), M.Marks.Contains(TEXT("Warned"))); UMissionSubsystem::FWay W = V.Missions->WayOf(M);
+			TestEqual(TEXT("the works"), W.Works, UFrontierSubsystem::StarbaseWorksHours); TestTrue(TEXT("and the way"), W.Here > 24.0 && W.On == 0.0 && !W.bVia);
+			V.Ship.SystemName = TEXT("Mizar"); V.Ship.Location = Mizar; V.Ship.Nearby = { TEXT("Mizar III") }; V.Tick(); W = V.Missions->WayOf(M); TestTrue(TEXT("at the place"), W.Here == 0.0 && W.On == 0.0 && W.Works > 0.0);
+			M.DeadlineStardate = V.Missions->Stardate() + 76.0 / 24.0; V.Tick(); TestTrue(*(TEXT("only the works are left: ") + V.Heard.Last()), V.Heard.Last().Contains(TEXT("left, and the works take 3 days")) && !V.Heard.Last().Contains(TEXT("from here")));
 		}
 	}
 	// A first contact lost by nothing but the session ending is made up for, once.
