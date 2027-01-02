@@ -1537,8 +1537,10 @@ bool FSlonkVoiceSaidTest::RunTest(const FString& Parameters)
 	{
 		const int32 More[] = { Ms.DevSpawn(EMissionKind::Anomaly, EMissionSource::Starfleet), Ms.DevSpawn(EMissionKind::Anomaly, EMissionSource::Starfleet), Ms.DevSpawn(EMissionKind::Anomaly, EMissionSource::Starfleet) }; V.P->Open(More[2]); V.S.Frames(0.3f); FString Which;
 		TestTrue(TEXT("Not taken on unseen"), !V.P->AcceptThis(Which, false) && Is(More[2]).State == EMissionState::Offered); TestTrue(*Which, Which.Contains(TEXT("Which one"))); TestTrue(TEXT("and they are all there to be told apart"), V.P->GetPage() == UMissionPanel::Board && !V.P->IsOpen());
-		const int32 Lit = V.P->GetSelected(); V.Say(TEXT("the next one"), TEXT("page.step")); V.S.Frames(0.3f); const int32 Next = V.P->GetSelected(); TestTrue(TEXT("The next one is opened"), Next != Lit && V.P->IsOpen());
-		if (Is(Next).State == EMissionState::Offered) { TestTrue(TEXT("and it is that one that is taken on"), V.Say(TEXT("accept it"), TEXT("mission.accept")) && Is(Next).State == EMissionState::Active); } else { TestFalse(TEXT("which is in hand already"), V.Say(TEXT("accept it"), TEXT("mission.accept"))); }
+		const int32 Lit = V.P->GetSelected(); TestTrue(TEXT("with the first of them lit"), Is(Lit).State == EMissionState::Offered && !Ms.GetMissions().ContainsByPredicate([&](const FMission& M) { return M.State == EMissionState::Offered && M.DeadlineStardate < Is(Lit).DeadlineStardate; })); V.Say(TEXT("the next one"), TEXT("page.step")); V.S.Frames(0.3f); const int32 Next = V.P->GetSelected(); TestTrue(TEXT("The next one is opened"), Next != Lit && V.P->IsOpen());
+		TestTrue(TEXT("which is on offer too"), Is(Next).State == EMissionState::Offered); TestTrue(TEXT("and it is that one that is taken on"), V.Say(TEXT("accept it"), TEXT("mission.accept")) && Is(Next).State == EMissionState::Active);
+		// (What it is about is called by its name: there is one Federation.)
+		{ FMission Whose; Whose.Group = TEXT("Federation"); TestEqual(TEXT("the Federation"), UMissionPanel::Concerns(Whose), FString(TEXT("the Federation"))); Whose.Group = TEXT("Klingon"); TestEqual(TEXT("the Klingons"), UMissionPanel::Concerns(Whose), FString(TEXT("the Klingons"))); Whose.Group = TEXT("Unknown"); TestTrue(TEXT("nobody knows"), UMissionPanel::Concerns(Whose).IsEmpty()); }
 		for (const int32 Id : More) { const_cast<FMission&>(Is(Id)).State = EMissionState::Expired; } V.P->Open(Way); V.S.Frames(0.3f);
 	}
 	// From the log's page a mission in hand is asked about on its own.

@@ -149,6 +149,15 @@ bool FSlonkMissionShipGoneTest::RunTest(const FString& Parameters)
 			const int32 Before = V.Missions->GetStanding(); V.Missions->NoteDestroyed(*Her, true); TestEqual(*(What + TEXT(": once")), V.Missions->GetStanding(), Before);
 		}
 	}
+	// One that is burned because her dead had asked for it goes up, and it is nothing but what was done.
+	{
+		FVoyage V(44); UMissionSubsystem::StandIn = V.Missions; V.World->SpawnActor<ASpaceTraffic>(); V.Tick(); V.Missions->DevTell(2); const int32 Id = V.Missions->RaiseEvent(EMissionKind::Derelict); V.Missions->DevTell(-1); if (!TestTrue(TEXT("a dead ship"), Id >= 0)) { return false; }
+		AProceduralStarship* Her = nullptr; for (TActorIterator<AProceduralStarship> It(V.World); It; ++It) { if (It->GetDisplayName() == V.The(Id).TargetName) { Her = *It; } } if (!TestNotNull(TEXT("she is there"), Her)) { return false; }
+		FMissionStage& St = const_cast<FMission&>(V.The(Id)).Stages[0]; const int32 Burn = St.Options.IndexOfByPredicate([](const FMissionOption& O) { return O.bEndsHer; }); if (!TestTrue(TEXT("she can be burned"), Burn >= 0)) { return false; } St.Options[Burn].bSure = true;
+		const int32 Was = V.Missions->GetStanding(), Says = UMissionSubsystem::Comes(V.The(Id), St.Options[Burn], true); V.Ship.Nearby.Add(V.The(Id).TargetName); V.Tick(); FMissionOutcome Out; FString Said; TestTrue(*(TEXT("done: ") + Said), V.Missions->Act(Id, Burn, Out, Said));
+		TestTrue(TEXT("she goes up"), Her->IsDying()); TestTrue(TEXT("and it is done"), V.The(Id).State == EMissionState::Completed); TestEqual(TEXT("for what was said"), V.Missions->GetStanding() - Was, Says);
+		const int32 Lines = V.The(Id).Log.Num(); for (int32 i = 0; i < 4; ++i) { V.Tick(); V.Missions->AdvanceSeconds(2.f, V.Ship); } TestTrue(TEXT("and no more is said of it"), V.Missions->GetStanding() - Was == Says && V.The(Id).Log.Num() == Lines && V.The(Id).State == EMissionState::Completed);
+	}
 	// A salvager's claim is her house's: there is another, and as long again till she comes.
 	{
 		FVoyage V(7); UMissionSubsystem::StandIn = V.Missions; V.World->SpawnActor<ASpaceTraffic>();
@@ -323,7 +332,7 @@ bool FSlonkMissionDaysTest::RunTest(const FString& Parameters)
 	// A first contact lost by nothing but the session ending is made up for, once.
 	{
 		FVoyage V(6); V.Tick(); const int32 Id = V.Missions->RaiseEvent(EMissionKind::FirstContact); if (!TestTrue(TEXT("a contact"), Id >= 0)) { return false; }
-		V.Missions->LoseContacts(); TestFalse(TEXT("lost"), V.The(Id).IsOpen());
+		V.Missions->LoseContacts(); TestFalse(TEXT("lost"), V.The(Id).IsOpen()); TestTrue(TEXT("today, and not some day to come"), V.The(Id).ClosedStardate >= V.The(Id).OfferedStardate && V.The(Id).ClosedStardate <= FMath::Max(V.Roster->GetStardate(), V.The(Id).OfferedStardate));
 		TestTrue(TEXT("and made up for"), V.Missions->TakeLostContact()); TestFalse(TEXT("once"), V.Missions->TakeLostContact());
 	}
 	return true;

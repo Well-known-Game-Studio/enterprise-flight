@@ -817,7 +817,7 @@ FString UMissionPanel::TakesText(const FMission& M, const FMissionOption& O)
 	if (UMissionSubsystem::IsWorthKnown(M, O))
 	{
 		const int32 Well = UMissionSubsystem::Comes(M, O, true), Ill = UMissionSubsystem::Comes(M, O, false);
-		if (!bChecked) { Takes += Well > 0 ? FString::Printf(TEXT(" It is worth *%+d* of Starfleet's regard."), Well) : Well < 0 ? FString::Printf(TEXT(" It costs *%d* of Starfleet's regard."), -Well) : FString(TEXT(" Starfleet will think no more and no less of us for it.")); }
+		if (!bChecked) { Takes += Well > 0 ? FString::Printf(TEXT(" %s *%+d* of Starfleet's regard."), O.NextOnSuccess >= 0 ? TEXT("With the rest done well it comes to") : TEXT("It is worth"), Well) : Well < 0 ? FString::Printf(TEXT(" It costs *%d* of Starfleet's regard."), -Well) : FString(TEXT(" Starfleet will think no more and no less of us for it.")); }
 		else
 		{
 			const FString If = bEnds ? FString() : Ill > 0 ? FString::Printf(TEXT(", and *%+d* if it goes badly"), Ill) : Ill < 0 ? FString::Printf(TEXT(", and it costs *%d* if it goes badly"), -Ill) : FString(TEXT(", and nothing if it goes badly"));

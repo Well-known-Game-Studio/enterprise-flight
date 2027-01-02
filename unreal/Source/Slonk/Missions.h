@@ -102,6 +102,8 @@ struct FMissionOption
 	UPROPERTY(BlueprintReadOnly) bool bLetGo = false;
 	/** The ship that it was about is destroyed in it. */
 	UPROPERTY(BlueprintReadOnly) bool bEndsHer = false;
+	/** What the crew live in it is not about the people that the mission concerns: nobody thinks the better of slavers for freeing those they had. */
+	UPROPERTY(BlueprintReadOnly) bool bApart = false;
 };
 
 USTRUCT(BlueprintType)
@@ -302,6 +304,7 @@ public:
 	static constexpr int32 Kept = 1;
 	UPROPERTY() int32 Rules = 0;
 	UPROPERTY() int32 TrustTold = -1;
+	UPROPERTY() double TrustAgainHours = 0.0;
 };
 
 /**
@@ -480,9 +483,13 @@ public:
 	static bool IsWorthKnown(const FMission& M, const FMissionOption& O) { return M.Telling >= 0 || O.Pays != 1.f; }
 	/** How far Starfleet trusts the ship by what it thinks of her, 0 to 4, and whether it would ask her for this. */
 	static int32 TrustAt(int32 Regard);
-	/** What it costs to leave orders unanswered; and to leave alone something that was met with, which is nothing, but for a call for help. */
+	/** What it costs to leave orders unanswered; and to leave alone something that was met with: a third of what it is worth for a call for help, what
+	 * it comes to to let it go where there is an order for that, and for the rest nothing. Who only lets its day go by has given no such order, and pays
+	 * for a call for help alone (and hears what came of it, as the others do). */
 	static constexpr int32 Unanswered = 2;
-	static int32 LeftToIt(const FMission& M) { return M.Source == EMissionSource::Event && M.Kind == EMissionKind::Rescue ? M.Standing / 3 : 0; }
+	static int32 LeftToIt(const FMission& M, bool bDropped = true);
+	/** The order that lets an everyday thing go, if it has one and nothing has been done about it yet. */
+	static const FMissionOption* LettingGo(const FMission& M);
 	/** Nobody is asked to answer for what nobody had ordered: what an older game took for that, which comes to this much, in so many entries. */
 	static int32 GiveBack(TArray<FMission>& Of, int32& OutEntries);
 	static bool IsAskedAt(EMissionKind Kind, int32 Trust);
@@ -597,6 +604,10 @@ private:
 	void TellOne(FMission& M, FRandomStream& R) const;
 	/** Word gets to the people a mission is about, and they think the more or the less of us for it. */
 	void HearOf(FMission& M, float By);
+	/** Nothing (more) is done about something met with: dropped, or its day run out. It has come to what letting it go comes to. */
+	void LetBe(FMission& M, EMissionState As, const FString& Why);
+	/** What came of it is heard some days on, where there is anything to be heard. */
+	void ComesLater(FMission& M);
 	/** What came of an everyday mission, days later. */
 	void EverydayFollows(FMission& M);
 	/** What Starfleet will ask of her, when that has changed. */
@@ -780,7 +791,7 @@ private:
 	/** Days that went by while she was too badly hurt to go anywhere are not counted against what she is to travel to. */
 	void KeepDays(double Hours, const FMissionShipState& Ship);
 	/** What is nearly out of time is said once, while there is still time to go. */
-	void WarnOfDeadlines();
+	void WarnOfDeadlines(bool bFirst = false);
 	/** It is over, and nobody is to blame for it. */
 	void TooFarGone(FMission& M);
 	/** A later word of something closed, in the inbox as well as said. */

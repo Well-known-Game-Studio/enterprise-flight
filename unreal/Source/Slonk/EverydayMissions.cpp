@@ -31,6 +31,7 @@ namespace SlonkEveryday
 			FWay& Lost() { O.bFailEndsMission = true; return *this; }
 			FWay& LetGo() { O.bLetGo = true; return *this; }
 			FWay& EndsHer() { O.bEndsHer = true; return *this; }
+			FWay& Apart() { O.bApart = true; return *this; }
 		};
 		/** An order, carried as it is given: nobody can do it well or badly. */
 		FWay Order(const TCHAR* Text, ECrewDepartment Who, const TCHAR* Done) { FWay W(Text, S::Command, Who, 0.f, Done, Done); W.O.bSure = true; W.O.Pays = 0.f; return W; }
@@ -103,11 +104,11 @@ namespace SlonkEveryday
 				{
 					FWay(TEXT("Send a damage-control party, and save the ship as well"), S::Engineering, D::Engineering, 78.f, TEXT("The party cuts through, gets the air back and shuts the reactor down by hand. She will fly again. So will they."), TEXT("The party gets them out, but the deck comes apart round them while they do it. She is a wreck.")).Bold().Hurts(0.4f).Lived(TEXT("Rescue"), TEXT("Away.Danger")).To(1, 1),
 					FWay(TEXT("Beam them across, and let her go"), S::Operations, D::Operations, 52.f, TEXT("Every one of them comes through, coughing and alive. An hour later she goes up with everything her master owned, and he watches it from a port."), TEXT("The transporter cannot hold a lock through the leak. By the time it does, not all of them are breathing.")).Pays(0.7f).Lived(TEXT("Rescue"), TEXT("Loss.Civilians")).To(1, 1).EndsHer(),
-					FWay(TEXT("Tow her clear of her own leak first"), S::Helm, D::Helm, 70.f, TEXT("Clear of it she holds together long enough, and there is something left of her to tow home."), TEXT("The tow pulls her apart, and the stern goes with two of her crew.")).Bold().Pays(0.9f).Lived(TEXT("Rescue"), TEXT("Loss.Civilians")).To(1, 1),
+					FWay(TEXT("Tow her clear of her own leak first"), S::Helm, D::Helm, 70.f, TEXT("Clear of it she holds together long enough, and there is something left of her to tow home."), TEXT("The tow opens her up aft, and two of her crew are lost before the rest can be got across.")).Bold().Pays(0.9f).Lived(TEXT("Rescue"), TEXT("Loss.Civilians")).To(1, 1),
 				});
-				Put(M, TEXT("Sickbay"), TEXT("Her crew are aboard, most of them hurt. Sickbay has them."), false,
+				Put(M, TEXT("Sickbay"), TEXT("Her crew have come across, and most of them are hurt. Sickbay has them."), false,
 				{
-					FWay(TEXT("Treat them, and set them down at the nearest port"), S::Medicine, D::Medical, 45.f, TEXT("All who came across will live. The freighter's master asks the ship's name, and writes it on his hand."), TEXT("Two of them do not see the port. The rest go ashore.")).Lived(TEXT("Rescue"), TEXT("Loss.Civilians")),
+					FWay(TEXT("Treat them, and see them on their way"), S::Medicine, D::Medical, 45.f, TEXT("All who came across will live. The freighter's master asks the ship's name, and writes it on his hand."), TEXT("Two of them do not see the morning. The rest go on their way, and do not say much.")).Lived(TEXT("Rescue"), TEXT("Loss.Civilians")),
 				});
 				break;
 			case 1:
@@ -116,7 +117,7 @@ namespace SlonkEveryday
 				Put(M, TEXT("Two hundred"), TEXT("Her master has counted the hours himself, twice. He would sooner not say the number where his passengers can hear."), true,
 				{
 					FWay(TEXT("Build her a new plant out of our spares, in eight hours"), S::Engineering, D::Engineering, 80.f, TEXT("It is two-thirds water recycler and one-third bad language, and it runs. They go on to their shrine with the chief's name in their prayers."), TEXT("At eight hours it runs, and at eight and a half it does not. They are got across in a hurry, all but four.")).Bold().Takes(8.f).Lived(TEXT("Rescue"), TEXT("Loss.Civilians")),
-					FWay(TEXT("Take all of them aboard, and her in tow"), S::Operations, D::Operations, 50.f, TEXT("They sleep in the corridors and the shuttle bay, and the galley has never been so busy. At the next port they line the rail, such as it is, and sing."), TEXT("They are got aboard, and for two days there is no corner of the ship without somebody crying in it. There was a quicker way to do it, and somebody will find it in the report.")).Pays(0.75f).Takes(5.f).Lived(TEXT("Rescue"), TEXT("Loss.Civilians")),
+					FWay(TEXT("Take all of them aboard, and her in tow"), S::Operations, D::Operations, 50.f, TEXT("They sleep in the corridors and the shuttle bay, and the galley has never been so busy. At the next port they line the rail, such as it is, and sing."), TEXT("They are got aboard, and there are three who do not wake. For two days there is no corner of the ship without somebody crying in it.")).Pays(0.75f).Takes(5.f).Lived(TEXT("Rescue"), TEXT("Loss.Civilians")),
 					FWay(TEXT("Give her our own reserve tanks, and a course for the nearest port"), S::Command, D::Command, 46.f, TEXT("It is enough, with an hour over. She signals from port: all well, and thank you."), TEXT("It was enough by the book. They breathe more than the book does: they make port with eleven in a coma.")).Pays(0.5f).Lived(TEXT("Rescue"), TEXT("Loss.Civilians")).Or(TEXT("Tanks")),
 				});
 				break;
@@ -174,7 +175,7 @@ namespace SlonkEveryday
 				M.Brief = TEXT("The {S} drifts with a yellow lamp burning, thirty-one years after it was lit. It is the oldest signal there is: plague aboard, keep away, and whoever finds her is asked to burn her.");
 				Put(M, TEXT("What they asked"), TEXT("It was her surgeon who lit it, by the log that the lamp repeats. There were nineteen of them, and she gives no names. She asks that nobody come aboard, and says please."), true,
 				{
-					FWay(TEXT("Burn her, as they asked"), S::Tactical, D::Tactical, 38.f, TEXT("One long burst, and the lamp goes out. The bridge is standing, though nobody gave the order."), TEXT("It takes three, which is two more than it should. The lamp goes out with the last.")).Pays(0.6f).Lived(TEXT("Discovery"), None).Or(TEXT("Burned")).EndsHer(),
+					FWay(TEXT("Burn her, as they asked"), S::Tactical, D::Tactical, 38.f, TEXT("One long burst, and the lamp goes out. The bridge is standing, though nobody gave the order."), TEXT("It takes three, which is two more than it should. The lamp goes out with the last.")).Pays(0.9f).Lived(TEXT("Discovery"), None).Or(TEXT("Burned")).EndsHer(),
 					FWay(TEXT("Send the doctors aboard, in suits"), S::Medicine, D::Medical, 78.f, TEXT("It died when the last of them did. There is a letter for everybody's family, in the surgeon's hand, and there are samples from which a vaccine could be made. Then she is burned."), TEXT("It did not die when the last of them did. One of ours has a torn glove, and a bad fortnight. Then she is burned, as they had asked in the first place.")).Bold().Hurts(0.9f).Learns(160).Pays(1.5f).Lived(TEXT("Discovery"), TEXT("Away.Danger")).Or(TEXT("Letters")).EndsHer(),
 					FWay(TEXT("Read her log from here, and then burn her"), S::Science, D::Science, 52.f, TEXT("Her log gives up the names, all nineteen, and the surgeon's notes to the last day. They are read out on the bridge before the phasers are."), TEXT("Her log gives up six of the names. They are read out on the bridge before the phasers are.")).Learns(70).Takes(1.f).Lived(TEXT("Discovery"), None).EndsHer(),
 					Order(TEXT("Leave her as she is, and mark the place"), D::Operations, TEXT("The lamp is good for another thirty years. Whoever comes next is asked the same.")).LetGo(),
@@ -213,9 +214,9 @@ namespace SlonkEveryday
 				M.Brief = TEXT("The Orion freighter {S} has machine parts in her after hold, by the manifest. By the sensors they are warm, and there are forty of them, and they are breathing.");
 				Put(M, TEXT("Machine parts"), TEXT("Her master has seen that we have seen. He has his hand on something below the edge of the screen, and it is probably the hold's outer door."), true,
 				{
-					FWay(TEXT("Beam a party into the hold, now"), S::Security, D::Security, 78.f, TEXT("They are between him and the forty before his hand comes down. He finds that the door does not work, and then that he is under arrest."), TEXT("His hand comes down. The party has the door shut again in nine seconds. There are thirty-four in the hold.")).Bold().Hurts(0.4f).Pays(1.6f, 0.4f).Sits(-0.1f, -0.1f).Lived(TEXT("Rescue"), TEXT("Loss.Civilians")),
-					FWay(TEXT("Ask him what he was going to be paid"), S::Diplomacy, D::Command, 32.f, TEXT("It is not very much. It is paid, out of a fund with a dull name, and forty people come aboard blinking. He goes, and he has made his profit, and everybody aboard knows it."), TEXT("It is a great deal, and then it is more. It is paid. Forty people come aboard, and he goes, smiling.")).Pays(0.7f, 0.4f).Takes(1.f).Sits(0.04f, 0.04f).Lived(TEXT("Rescue"), TEXT("Rescue")).Or(TEXT("Paid")),
-					FWay(TEXT("Say nothing of it, and follow him to whoever is buying"), S::Helm, D::Helm, 76.f, TEXT("A day at the edge of his sensors, and he takes us to a moon with a landing field, and three hundred more. Starfleet is sent for, and comes."), TEXT("A day at the edge of his sensors, and then he turns into an ion storm, and does not come out on the side he should. Forty people.")).Bold().Takes(20.f).Pays(2.2f).Sits(-0.15f, 0.f).Lived(TEXT("Rescue"), TEXT("Loss.Civilians")).Or(TEXT("Followed")).Lost(),
+					FWay(TEXT("Beam a party into the hold, now"), S::Security, D::Security, 78.f, TEXT("They are between him and the forty before his hand comes down. He finds that the door does not work, and then that he is under arrest."), TEXT("His hand comes down. The party has the door shut again in nine seconds. There are thirty-four in the hold.")).Bold().Apart().Hurts(0.4f).Pays(1.6f, 0.4f).Sits(-0.1f, -0.1f).Lived(TEXT("Rescue"), TEXT("Loss.Civilians")),
+					FWay(TEXT("Ask him what he was going to be paid"), S::Diplomacy, D::Command, 32.f, TEXT("It is not very much. It is paid, out of a fund with a dull name, and forty people come aboard blinking. He goes, and he has made his profit, and everybody aboard knows it."), TEXT("It is a great deal, and then it is more. It is paid. Forty people come aboard, and he goes, smiling.")).Apart().Pays(0.7f, 0.4f).Takes(1.f).Sits(0.04f, 0.04f).Lived(TEXT("Rescue"), TEXT("Rescue")).Or(TEXT("Paid")),
+					FWay(TEXT("Say nothing of it, and follow him to whoever is buying"), S::Helm, D::Helm, 76.f, TEXT("A day at the edge of his sensors, and he takes us to a moon with a landing field, and three hundred more. Starfleet is sent for, and comes."), TEXT("A day at the edge of his sensors, and then he turns into an ion storm, and does not come out on the side he should. Forty people.")).Bold().Apart().Takes(20.f).Pays(2.2f).Sits(-0.15f, 0.f).Lived(TEXT("Rescue"), TEXT("Loss.Civilians")).Or(TEXT("Followed")).Lost(),
 					Order(TEXT("Let him go"), D::Command, TEXT("He goes. Nobody on the bridge says anything, and it goes on for some time.")).Pays(-1.f).Sits(0.02f, 0.f).Lived(TEXT("Loss.Civilians"), None).Or(TEXT("Forty")).LetGo(),
 				});
 				break;
@@ -232,7 +233,7 @@ namespace SlonkEveryday
 				M.Brief = TEXT("A ship of no known design holds station off the bow. She is not hailing, not running, and not firing. Nobody has seen her like.");
 				Put(M, TEXT("She waits"), TEXT("She waits. Whatever is said in the next hour, somebody will have to write down."), true,
 				{
-					FWay(TEXT("Hail her with everything we have, every protocol"), S::Diplomacy, D::Command, 40.f, TEXT("An answer: numbers first, and then something that might be good morning. They are traders, a long way from their own roads. They give us a star for a star, off their charts and ours, and go on."), TEXT("An answer, and it is a shriek on every band at once. She has turned and gone before the speakers stop ringing. It will be a while before anybody tries those people again.")).Bold().Learns(220).Lived(TEXT("Contact.First"), TEXT("Contact.Hostile")),
+					FWay(TEXT("Hail her with everything we have, every protocol"), S::Diplomacy, D::Command, 40.f, TEXT("An answer: numbers first, and then something that might be good morning. They are traders, a long way from their own roads. They give us a star for a star, off their charts and ours, and go on."), TEXT("An answer, and it is a shriek on every band at once. She has turned and gone before the speakers stop ringing. It will be a while before anybody tries those people again.")).Bold().Pays(1.f, 0.f).Learns(220).Lived(TEXT("Contact.First"), TEXT("Contact.Hostile")),
 					FWay(TEXT("Listen to her for an hour before we say anything"), S::Science, D::Science, 50.f, TEXT("She hums, and she clicks. By the end of the hour there are eleven words that are probably words. We say three of them. She says them back, corrected."), TEXT("She tires of being listened to, and goes.")).Pays(0.7f).Takes(1.f).Learns(140).Lived(TEXT("Contact.First"), None),
 					Order(TEXT("Hold still, and show our lights"), D::Command, TEXT("Forty minutes, two ships, side by side in the dark. Then her lights go round once, and she leaves. Nobody can say what it was. It was civil.")).Pays(0.3f).Learns(40),
 				});
@@ -252,7 +253,7 @@ namespace SlonkEveryday
 				M.Brief = TEXT("A ship has come up on the beam, and her running lights are ours: the same colours, the same places, the same blink. Ten minutes ago they were not. She has no saucer to put them on.");
 				Put(M, TEXT("The copyist"), TEXT("When we turn, she turns. When we dimmed the bridge, she dimmed something. Tactical does not care for it. Communications thinks that she is trying to talk, and has only got our half of it."), true,
 				{
-					FWay(TEXT("Give her something new to copy"), S::Command, D::Command, 76.f, TEXT("The whole saucer, deck by deck, light out and light on, in a wave: cadets do it on their last night. She does it back, and adds a bit. By the end of the watch there are forty signals that both sides know, and one of them is a joke."), TEXT("She copies it, and copies it wrong, and something aboard her burns. She backs away with half her lights out. Nobody meant it.")).Bold().Takes(2.f).Learns(240).Lived(TEXT("Contact.First"), TEXT("Contact.Hostile")),
+					FWay(TEXT("Give her something new to copy"), S::Command, D::Command, 76.f, TEXT("The whole saucer, deck by deck, light out and light on, in a wave: cadets do it on their last night. She does it back, and adds a bit. By the end of the watch there are forty signals that both sides know, and one of them is a joke."), TEXT("She copies it, and copies it wrong, and something aboard her burns. She backs away with half her lights out. Nobody meant it.")).Bold().Pays(1.f, 0.f).Takes(2.f).Learns(240).Lived(TEXT("Contact.First"), TEXT("Contact.Hostile")),
 					FWay(TEXT("Copy her"), S::Science, D::Science, 52.f, TEXT("It is slower. But when her lights change at last to her own, two long greens and a flutter, and ours follow, she comes in by half a kilometre, and stays for an hour."), TEXT("We copy her, copying us. After an hour of it she goes.")).Pays(0.7f).Takes(1.f).Learns(140).Lived(TEXT("Contact.First"), None),
 					Order(TEXT("Raise the shields, and see if she can copy that"), D::Tactical, TEXT("She cannot. She stops copying altogether, and presently she goes. Tactical sleeps the better for it, and communications does not.")).Pays(0.1f).Lived(TEXT("Contact.Hostile"), None),
 				});
@@ -279,8 +280,8 @@ namespace SlonkEveryday
 				break;
 			case 1:
 				M.Title = TEXT("{T} does not add up");
-				M.Brief = TEXT("Two ships have weighed {T}, thirty years apart, and it has lost a thousandth part of itself in between. Worlds do not lose weight. Starfleet wants a third opinion.");
-				Put(M, TEXT("A third opinion"), TEXT("{T} turns below, looking like any other. Either there is something wrong with a survey that ships have steered by for thirty years, or there is something wrong with {T}."), true,
+				M.Brief = TEXT("Two ships have weighed {T}, thirty years apart, and it has lost one part in ten million of itself in between. Worlds do not lose weight. Starfleet wants a third opinion.");
+				Put(M, TEXT("A third opinion"), TEXT("{T} turns below, looking like any other. Either there is something wrong with a survey that everybody has gone by for thirty years, or there is something wrong with {T}."), true,
 				{
 					FWay(TEXT("Put a gravimeter on the ground"), S::Engineering, D::Engineering, 76.f, TEXT("There is a hollow under the northern plain the size of a small sea, and it was not there thirty years ago. Whatever was in it has been pumped out. There are the footings of a derrick, and no flag on it."), TEXT("The ground is hollow, and the party finds it out the hard way. They are got out. The gravimeter is not.")).Bold().Hurts(0.3f).Pays(1.4f).Learns(200).Lived(TEXT("Discovery"), TEXT("Away.Danger")).Or(TEXT("Hollow")),
 					FWay(TEXT("Weigh it again from up here, twice over"), S::Science, D::Science, 50.f, TEXT("It has lost it, and it is losing it still: a little since breakfast. Somebody will have to go and ask it how."), TEXT("Two answers, and neither of them is either of theirs. Starfleet thanks us for a fourth opinion.")).Pays(0.7f).Takes(6.f).Learns(110).Lived(TEXT("Discovery"), None),
@@ -365,7 +366,7 @@ namespace SlonkEveryday
 				Put(M, TEXT("Terms"), TEXT("The last day is the hard one. They will sign something tonight, or go home."), false,
 				{
 					FWay(TEXT("Hold out for all of it"), S::Diplomacy, D::Command, 42.f, TEXT("Signed, at ten to midnight, with nothing left out. They will keep to it, and they will not forget who made them."), TEXT("They sign nothing, and go home. The ships stay where they are.")).Bold().Pays(1.25f).Sits(-0.04f, -0.05f).Lived(TEXT("Parley.Held"), TEXT("Parley.Failed")).Lost(),
-					FWay(TEXT("Split the difference"), S::Diplomacy, D::Command, 34.f, TEXT("Signed by supper. Neither side likes it, which is how it is known to be fair."), TEXT("Signed, and then read again, and signed again with a line through the third paragraph.")).Pays(0.8f).Sits(0.04f, 0.f).Lived(TEXT("Parley.Held"), TEXT("Parley.Failed")),
+					FWay(TEXT("Split the difference"), S::Diplomacy, D::Command, 34.f, TEXT("Signed by supper. Neither side likes it, which is how it is known to be fair."), TEXT("Signed, and then read again, and signed again with a line through the third paragraph.")).Sits(0.04f, 0.f).Lived(TEXT("Parley.Held"), TEXT("Parley.Failed")),
 					Order(TEXT("Give them the harbour due, and get the ships out"), D::Command, TEXT("Signed in ten minutes. They are delighted, and puzzled. Starfleet is only puzzled.")).Pays(0.35f).Sits(0.1f, 0.f).Lived(TEXT("Contact.Friendly"), None),
 				});
 				break;
@@ -406,9 +407,9 @@ namespace SlonkEveryday
 					: TEXT("The hospitals are full, and so are the streets outside them. The ship's doctors want to go down, and might bring it back with them."), true,
 				{
 					FWay(bAboard ? TEXT("Send the medical staff across") : TEXT("Send the medical staff down"), S::Medicine, D::Medical, 76.f, TEXT("The fever breaks under the ship's doctors, and the beds begin to empty."), TEXT("The fever is ahead of them, and comes home with one of them.")).Bold().Hurts(0.5f).Lived(TEXT("Rescue"), TEXT("Loss.Civilians")).To(1, 1),
-					FWay(TEXT("Treat it from the ship: supplies, and word of what to do"), S::Medicine, D::Medical, 50.f, TEXT("It is slower, and it holds. Nobody from the ship is ever in the same room with it."), TEXT("From here it is not enough.")).Pays(0.7f).Takes(6.f).Lived(TEXT("Rescue"), TEXT("Loss.Civilians")).To(1, 1),
+					FWay(TEXT("Treat it from the ship: supplies, and word of what to do"), S::Medicine, D::Medical, 50.f, TEXT("It is slower, and it holds. Nobody from the ship is ever in the same room with it."), TEXT("From here it is not enough. It burns itself out in the end, and it has had its share by then.")).Pays(0.7f).Takes(6.f).Lived(TEXT("Rescue"), TEXT("Loss.Civilians")).To(1, 1),
 				});
-				Put(M, TEXT("Where it came from"), TEXT("They are mending. The fever came from somewhere, and nobody has found out where."), true,
+				Put(M, TEXT("Where it came from"), TEXT("The worst of it is over. The fever came from somewhere, and nobody has found out where."), true,
 				{
 					FWay(TEXT("Trace it to its source"), S::Science, D::Science, 52.f, bAboard ? TEXT("A fault in her water plant, and it is put right. It will not come again from there.") : TEXT("One bad well, and it is capped. It will not come again from there."), TEXT("Nine hours, and every sample is clean. It came from somewhere.")).Takes(9.f).Learns(80).Lived(TEXT("Discovery"), None),
 					Order(TEXT("Leave that to them, and go"), D::Command, TEXT("They say that they will see to it, when there is somebody to do it.")).Pays(0.7f).Or(TEXT("Source")),
@@ -471,8 +472,8 @@ namespace SlonkEveryday
 				{
 					FWay(TEXT("Send our engineers across"), S::Engineering, D::Engineering, 76.f, TEXT("Nine hours, and four of them spent persuading him. She goes home on her own drive, and he sends over a bottle of something that the doctor locks up."), TEXT("Halfway through it somebody over there takes a spanner for something else. They are got back. She is adrift still, and now she is angry.")).Bold().Hurts(0.25f).Pays(1.3f).Takes(9.f).Sits(0.2f, -0.06f).Lived(TEXT("Rescue"), TEXT("Away.Danger")),
 					FWay(TEXT("Say nothing about it, and offer her a tow"), S::Helm, D::Helm, 50.f, TEXT("He says that he had been thinking of going that way. She is let go a little over the line. He does not say thank you. He dips her lights, once."), TEXT("He says that he had been thinking of going that way. The tow parts twice, and he has something to say about it each time.")).Pays(0.8f).Takes(4.f).Sits(0.1f, 0.03f).Lived(TEXT("Contact.Friendly"), None),
-					FWay(TEXT("Take her in charge, crew and all: she is over the line"), S::Security, D::Security, 74.f, TEXT("It is the law, and it is done by the law. There are sixty of them in the cargo bay, and none of them will eat."), TEXT("It is the law. He blows her locks himself, sooner than have it done to her. There are forty of them in the cargo bay.")).Bold().Pays(1.2f, 0.f).Sits(-0.2f, -0.3f).Lived(TEXT("Contact.Hostile"), TEXT("Loss.Civilians")).Or(TEXT("Charged")),
-					Order(TEXT("Tell her to go, as ordered"), D::Tactical, TEXT("He is told to go. He says that he will, when he is ready. He is told again the next day, and there is nobody aboard her then to hear it.")).Pays(0.3f).Takes(20.f).Sits(-0.1f, 0.f).Lived(TEXT("Loss.Civilians"), None),
+					FWay(TEXT("Take her in charge, crew and all: she is over the line"), S::Security, D::Security, 74.f, TEXT("It is the law, and it is done by the law. There are sixty of them in the cargo bay, and none of them will eat."), TEXT("It is the law. He blows her locks himself, sooner than have it done to her. There are forty of them in the cargo bay.")).Bold().Apart().Pays(1.2f, 0.f).Sits(-0.2f, -0.3f).Lived(TEXT("Contact.Hostile"), TEXT("Loss.Civilians")).Or(TEXT("Charged")),
+					Order(TEXT("Tell her to go, as ordered"), D::Tactical, TEXT("He is told to go. He says that he will, when he is ready. He is told again the next day, and there is nobody aboard her then to hear it.")).Apart().Pays(0.3f).Takes(20.f).Sits(-0.1f, 0.f).Lived(TEXT("Loss.Civilians"), None),
 				});
 				break;
 			}
@@ -511,7 +512,7 @@ namespace SlonkEveryday
 			default:
 				Put(M, TEXT("Will it do?"), TEXT("There is nothing here that anybody would call home at first sight. There is somewhere that could be made into one, by people who meant it. Six thousand of them are going to read whatever is written here."), true,
 				{
-					FWay(TEXT("Live on it for a day and a half, and then say"), S::Science, D::Science, 74.f, TEXT("They come back filthy and cheerful, with a list of what to bring. It is the most-read thing that Starfleet has put out in years."), TEXT("They come back in half a day. The report is one line.")).Bold().Pays(1.3f).Hurts(0.25f).Takes(20.f).Learns(120).Lived(TEXT("Away.Routine"), TEXT("Away.Danger")),
+					FWay(TEXT("Live on it for a day and a half, and then say"), S::Science, D::Science, 74.f, TEXT("They come back filthy and cheerful, with a list of what to bring. It is the most-read thing that Starfleet has put out in years."), TEXT("They come back the worse for it, and say very little. The report is one line.")).Bold().Pays(1.3f).Hurts(0.25f).Takes(36.f).Learns(120).Lived(TEXT("Away.Routine"), TEXT("Away.Danger")),
 					FWay(TEXT("Write down the truth of it, the bad with the good"), S::Science, D::Science, 50.f, TEXT("Four thousand of them take their names off the list. The others ask what to pack."), TEXT("It reads like a manual. Nobody can tell from it whether we liked the place.")).Learns(60).Lived(TEXT("Discovery"), None),
 					Order(TEXT("Tell them no"), D::Command, TEXT("They stay on the list. Somebody moves the pin.")).Pays(0.6f),
 				});
@@ -541,10 +542,10 @@ namespace SlonkEveryday
 			{ K::Smuggler, 1, TEXT("Sent"), 4.f, TEXT("The colony's council"), TEXT("The {S} came in with it on the Tuesday, and there has been nobody new in the ward since the Friday. Her master wants it known that he was under contract."), 4, 0.03f, TEXT("Rescue"), true },
 			{ K::Smuggler, 1, TEXT("Passed"), 4.f, TEXT("No name given"), TEXT("It got there. You did not see us, and we did not see you. There are some children here who say thank you to nobody in particular."), 0, 0.03f, TEXT("Rescue") },
 			{ K::Smuggler, 2, TEXT("Forty"), 5.f, Fleet, TEXT("Thirty of the forty have been found, on a world without a name. They were asked who had let them go by. They could not say, but one of them had read the name on the hull."), -8, 0.f, TEXT("Loss.Civilians") },
-			{ K::Smuggler, 2, TEXT("Paid"), 6.f, Fleet, TEXT("The master of the {S} has been back to the same market, with our money. It was a good price, and everybody there knows it now."), -4, 0.02f, TEXT("Captain.Unfair"), true },
-			{ K::Smuggler, 2, TEXT("Followed"), 5.f, TEXT("Three hundred and forty people"), TEXT("We are all home, or somewhere that will do. There were two hundred names to sign this, and then there was no more room."), 4, 0.f, TEXT("Rescue") },
+			{ K::Smuggler, 2, TEXT("Paid"), 6.f, Fleet, TEXT("The master of the {S} has been back to the same market, with our money. Everybody there knows now that we pay."), -4, 0.02f, TEXT("Captain.Unfair"), true },
+			{ K::Smuggler, 2, TEXT("Followed"), 5.f, TEXT("Three hundred and forty people"), TEXT("We are all home, or somewhere that will do. There were two hundred names to sign this, and then there was no more room."), 4, 0.f, TEXT("Rescue"), false, true },
 			{ K::Survey, 1, TEXT("Hollow"), 5.f, TEXT("Starfleet Security"), TEXT("The derrick at {T} belonged to a company that did not exist. It had eleven other worlds on its books. It does not have them now."), 4, 0.f, TEXT("Discovery") },
-			{ K::Survey, 1, TEXT("Signed"), 5.f, Fleet, TEXT("A freighter that steered by our figure for {T} has gone into a lower orbit than she meant to. Nobody was killed. It is our signature on the figure."), -5, 0.f, TEXT("Captain.Unfair") },
+			{ K::Survey, 1, TEXT("Signed"), 5.f, Fleet, TEXT("A surveyor's party has put down on the northern plain of {T}, by our figure, and has gone through it. Nobody was killed. It is our signature on the figure."), -5, 0.f, TEXT("Captain.Unfair") },
 			{ K::Survey, 3, TEXT("Shut"), 7.f, TEXT("The Academy of Sciences"), TEXT("What was under the stones at {T} is a kind of life that nobody has met before, and it is older than we are. The company has withdrawn its complaint."), 4, 0.f, TEXT("Discovery"), true },
 			{ K::Survey, 3, TEXT("Dirt"), 7.f, TEXT("The Academy of Sciences"), TEXT("There was one patch of it left at {T} when somebody thought to look. It was alive, and it was like nothing else there is. The rest is under a landing ground. We are told that a ship signed for it."), -12, 0.f, TEXT("World.Lost") },
 			{ K::Delivery, 1, TEXT("Round"), 6.f, TEXT("{T}"), TEXT("He died in his sleep, three nights after you left, at his own window. There was one more song: four lines, about going round a place slowly and saying its names. He said that the ship was to have it first."), 2, 0.f, TEXT("Contact.Friendly") },
@@ -566,13 +567,26 @@ namespace SlonkEveryday
 
 	bool Fits(EMissionKind Kind, int32 Telling, const FPlace& At)
 	{
-		// (Weather, and what lives under stones, want air.)
-		return Telling >= 0 && Telling < Tellings(Kind) && (Kind != EMissionKind::Survey || Telling < 2 || At.bAir);
+		using K = EMissionKind; if (Telling < 0 || Telling >= Tellings(Kind)) { return false; }
+		switch (Kind)
+		{
+		case K::Survey: return Telling < 2 || At.bAir;   // (weather, and what lives under stones)
+		case K::Anomaly: return Telling != 1 || !At.bHome;   // (nobody finds a dead star on Earth's doorstep)
+		case K::Rescue: return Telling != 2 || At.bStar;   // (she is falling towards one)
+		case K::Derelict: return Telling != 2 || !At.bHome;   // (nor a plague ship that has burned her lamp for thirty-one years)
+		case K::Contact: return !At.bHome;
+		case K::Delivery: return Telling != 0 || !At.bBase;   // (a starbase does not sit in the dark for want of a generator)
+		case K::Medical: return Telling != 1 || !At.bBase;   // (and has more than one doctor)
+		case K::Diplomacy: return Telling != 2 || !At.bHome;   // (Earth is not an office there)
+		default: return true;
+		}
 	}
+	bool FitsAny(EMissionKind Kind, const FPlace& At) { for (int32 n = 0; n < Tellings(Kind); ++n) { if (Fits(Kind, n, At)) { return true; } } return false; }
+	float HoursFor(EMissionKind Kind, int32 Telling) { return Kind == EMissionKind::Rescue && Telling == 1 ? 9.f : 24.f; }
 
 	TConstArrayView<const TCHAR*> Whom(EMissionKind Kind, int32 Telling)
 	{
-		static const TCHAR* Any[] = { TEXT("Klingon"), TEXT("Romulan"), TEXT("Orion"), TEXT("Andorian"), TEXT("Vulcan"), TEXT("Tellarite") };
+		static const TCHAR* Any[] = { TEXT("Klingon"), TEXT("Romulan"), TEXT("Orion"), TEXT("Andorian"), TEXT("Tellarite") };   // (Vulcans do not fall out over a harbour due)
 		static const TCHAR* Stately[] = { TEXT("Klingon"), TEXT("Romulan"), TEXT("Andorian"), TEXT("Tellarite") };
 		static const TCHAR* Across[] = { TEXT("Klingon"), TEXT("Romulan"), TEXT("Orion") };
 		static const TCHAR* Empires[] = { TEXT("Klingon"), TEXT("Romulan") };
@@ -595,7 +609,7 @@ namespace SlonkEveryday
 			if (n == Last || !Fits(Kind, n, At) || Times[n] > Least) { continue; }
 			if (Times[n] < Least) { Least = Times[n]; Best.Reset(); } Best.Add(n);
 		}
-		return Best.Num() > 0 ? Best[R.RandRange(0, Best.Num() - 1)] : 0;
+		if (Best.Num() > 0) { return Best[R.RandRange(0, Best.Num() - 1)]; } return Fits(Kind, Last, At) ? Last : 0;   // (the same again, where nothing else can be true there)
 	}
 
 	FString Named(const TCHAR* Text, const FMission& M)

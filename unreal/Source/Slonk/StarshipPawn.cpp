@@ -7765,7 +7765,7 @@ void AStarshipPawn::HandleMissionCommand(const TArray<FString>& Args)
 		if (Word(2).ToLower() == TEXT("quiet")) { M->DevQuiet(); Say(TEXT("Nothing else will come up by itself"), FColor::Orange); return; }
 		EMissionKind K;
 		if (!UMissionSubsystem::ParseKind(Word(2), K)) { Say(TEXT("dev <survey|rescue|diplomacy|delivery|anomaly|medical|patrol|contact|derelict|smuggler|explore|firstcontact|prewarp|beacon|outpost|colony|starbase|impact|timeloop|leviathan|glassworld|lostboat|assize|starstorm|inquest|sentry|ark|hand> [orders|board|event] [which telling], or dev quiet"), FColor::Orange); return; }
-		const FString Src = Word(3).ToLower();
+		const FString Src = Word(3).IsNumeric() ? FString() : Word(3).ToLower();
 		const bool bEventKind = K == EMissionKind::Rescue || K == EMissionKind::Anomaly || K == EMissionKind::Contact || K == EMissionKind::Derelict || K == EMissionKind::Smuggler || K == EMissionKind::FirstContact || K == EMissionKind::PreWarp || K == EMissionKind::Beacon || K == EMissionKind::TimeLoop || K == EMissionKind::Leviathan || K == EMissionKind::GlassWorld || K == EMissionKind::LostBoat || K == EMissionKind::Assize || K == EMissionKind::StarStorm || K == EMissionKind::Inquest || K == EMissionKind::Sentry || K == EMissionKind::Ark || K == EMissionKind::Hand;
 		const EMissionSource S = Src.StartsWith(TEXT("ev")) ? EMissionSource::Event : Src.StartsWith(TEXT("b")) || Src.StartsWith(TEXT("st")) ? EMissionSource::Starbase : bEventKind && Src.IsEmpty() ? EMissionSource::Event : EMissionSource::Starfleet;
 		// (A number after it: the way that an everyday one is told, from 1.)

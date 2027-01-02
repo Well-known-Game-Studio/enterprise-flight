@@ -307,6 +307,7 @@ bool UMissionSubsystem::ParseKind(const FString& Word, EMissionKind& Out)
 void UMissionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	Collection.InitializeDependency<UCrewRosterSubsystem>();   // (the calendar is the crew's)
 	Load();
 	Rng.Initialize((int32)(FDateTime::Now().GetTicks() % 1000003));
 }
@@ -318,14 +319,15 @@ void UMissionSubsystem::Load()
 	{
 		if (const USlonkMissionSaveGame* S = Cast<USlonkMissionSaveGame>(UGameplayStatics::LoadGameFromSlot(SlotName, 0)))
 		{
-			Missions = S->Missions; Inbox = S->Inbox; Legacy = S->Legacy; DriveColdUntilHours = S->DriveColdUntilHours; DriveColdForHours = S->DriveColdForHours; Standing = S->Standing; NextId = S->NextId; NextOrdersHours = S->NextOrdersHours; NextEventHours = S->NextEventHours; Completed = S->Completed; Failed = S->Failed; BoardDays = S->BoardDays; TrustTold = S->TrustTold;
+			Missions = S->Missions; Inbox = S->Inbox; Legacy = S->Legacy; DriveColdUntilHours = S->DriveColdUntilHours; DriveColdForHours = S->DriveColdForHours; Standing = S->Standing; NextId = S->NextId; NextOrdersHours = S->NextOrdersHours; NextEventHours = S->NextEventHours; Completed = S->Completed; Failed = S->Failed; BoardDays = S->BoardDays; TrustTold = S->TrustTold; TrustAgainHours = S->TrustAgainHours;
 			if (S->Rules < USlonkMissionSaveGame::Kept)
 			{
+				TrustTold = TrustAt(0);   // (nobody has told her yet that it is anything but what any ship starts with)
 				int32 Entries = 0; const int32 Back = GiveBack(Missions, Entries); bSaveWanted = true; SaveDelaySeconds = 2.f;
 				if (Entries > 0)
 				{
 					int32 Were = 0; for (const FMission& M : S->Missions) { Were += M.State == EMissionState::Failed ? 1 : 0; } for (const FMission& M : Missions) { Were -= M.State == EMissionState::Failed ? 1 : 0; }
-					Standing += Back; Failed = FMath::Max(Failed - Were, 0); TrustTold = TrustAt(Standing);
+					Standing += Back; Failed = FMath::Max(Failed - Were, 0);
 					FStarfleetMessage Msg; Msg.Stardate = Stardate(); Msg.From = TEXT("Starfleet Command"); Msg.Subject = TEXT("The ship's record");
 					Msg.Text = FString::Printf(TEXT("We have been over your log. A ship cannot stop for everything that she passes, and nobody had ordered you to; nor can she answer everything that we send. %s been struck out or put right, and our regard for the ship is the higher by %d. A call for help is another matter, and always will be."), Entries == 1 ? TEXT("One entry has") : *FString::Printf(TEXT("%d entries have"), Entries), Back);
 					Inbox.Add(Msg); UE_LOG(LogTemp, Log, TEXT("Missions: %d entries struck from the record, standing %+d"), Entries, Back);
@@ -344,7 +346,7 @@ void UMissionSubsystem::LoseContacts()
 	for (FMission& M : Missions)
 	{
 		bool bNeedsHull = false; for (int32 i = M.Stage; i < M.Stages.Num(); ++i) { bNeedsHull |= M.Stages[i].bAtTarget; }
-		if (M.IsOpen() && M.Source == EMissionSource::Event && M.TargetKind == EMissionTarget::Vessel && bNeedsHull) { M.State = EMissionState::Expired; M.ClosedStardate = M.DeadlineStardate; M.Log.Add(TEXT("      Contact lost between sessions.")); if (M.Kind == EMissionKind::FirstContact) { M.Marks.AddUnique(TEXT("LostBetween")); } bSaveWanted = true; SaveDelaySeconds = 2.f; }
+		if (M.IsOpen() && M.Source == EMissionSource::Event && M.TargetKind == EMissionTarget::Vessel && bNeedsHull) { M.State = EMissionState::Expired; M.ClosedStardate = FMath::Max(FMath::Min(Stardate(), M.DeadlineStardate), M.OfferedStardate); M.Log.Add(TEXT("      Contact lost between sessions.")); if (M.Kind == EMissionKind::FirstContact) { M.Marks.AddUnique(TEXT("LostBetween")); } bSaveWanted = true; SaveDelaySeconds = 2.f; }
 	}
 }
 
@@ -353,7 +355,7 @@ void UMissionSubsystem::Save()
 	if (bNoDisk) { bSaveWanted = false; return; }
 	USlonkMissionSaveGame* S = Cast<USlonkMissionSaveGame>(UGameplayStatics::CreateSaveGameObject(USlonkMissionSaveGame::StaticClass()));
 	if (!S) { return; }
-	S->Missions = Missions; S->Inbox = Inbox; S->Legacy = Legacy; S->DriveColdUntilHours = DriveColdUntilHours; S->DriveColdForHours = DriveColdForHours; S->Standing = Standing; S->NextId = NextId; S->NextOrdersHours = NextOrdersHours; S->NextEventHours = NextEventHours; S->Completed = Completed; S->Failed = Failed; S->BoardDays = BoardDays; S->Rules = USlonkMissionSaveGame::Kept; S->TrustTold = TrustTold;
+	S->Missions = Missions; S->Inbox = Inbox; S->Legacy = Legacy; S->DriveColdUntilHours = DriveColdUntilHours; S->DriveColdForHours = DriveColdForHours; S->Standing = Standing; S->NextId = NextId; S->NextOrdersHours = NextOrdersHours; S->NextEventHours = NextEventHours; S->Completed = Completed; S->Failed = Failed; S->BoardDays = BoardDays; S->Rules = USlonkMissionSaveGame::Kept; S->TrustTold = TrustTold; S->TrustAgainHours = TrustAgainHours;
 	UGameplayStatics::SaveGameToSlot(S, SlotName, 0);
 	bSaveWanted = false;
 }
@@ -502,7 +504,7 @@ void UMissionSubsystem::EverydayFollows(FMission& M)
 	const FString Text = SlonkEveryday::Named(L->Text, M), From = SlonkEveryday::Named(L->From, M);
 	M.Log.Add(FString::Printf(TEXT("%.1f  %s: %s"), Stardate(), *From, *Text));
 	Word(M, From, Text);
-	if (UCrewRosterSubsystem* R = *L->Felt ? Roster() : nullptr) { FCrewExperience E; E.Tag = L->Felt; E.Intensity = 0.4f; E.Group = M.Group; E.Place = M.TargetName; E.Text = FString::Printf(TEXT("%s: %s"), *M.Title, *Text); E.bCaptainsChoice = true; R->Experience(E); }
+	if (UCrewRosterSubsystem* R = *L->Felt ? Roster() : nullptr) { FCrewExperience E; E.Tag = L->Felt; E.Intensity = 0.4f; E.Group = L->bApart ? FName() : M.Group; E.Place = M.TargetName; E.Text = FString::Printf(TEXT("%s: %s"), *M.Title, *Text); E.bCaptainsChoice = true; R->Experience(E); }
 	Report(FString::Printf(TEXT("There's word about \"%s\", Captain. It's in your inbox."), *M.Title), FLinearColor(0.75f, 0.9f, 1.f), ECrewDepartment::Operations);
 	HearOf(M, L->Theirs);
 	if (L->Regard != 0) { M.Regard = (M.Regard == FMission::NoRegard ? 0 : M.Regard) + L->Regard; AddStanding(L->Regard, M.Title + TEXT(", and what came of it")); }
@@ -512,6 +514,7 @@ void UMissionSubsystem::TellTrust()
 {
 	const int32 Now = TrustAt(Standing);
 	if (TrustTold < 0) { TrustTold = Now; Dirty(); return; }   // (a ship starts with what any ship starts with)
+	TrustAgainHours = FMath::Min(TrustAgainHours, Hours() + 24.0);   // (a clock begun again does not put it off)
 	if (Now == TrustTold || Hours() < TrustAgainHours || IsHeldInTime() || bDevQuiet) { return; }
 	static const TCHAR* const Up[] = { TEXT(""),
 		TEXT("The board has met, and has let it rest. You will have patrols again. We should like to see how they go."),
@@ -535,7 +538,7 @@ int32 UMissionSubsystem::GiveBack(TArray<FMission>& Of, int32& OutEntries)
 	{
 		// (Orders that nobody answered count for what they count now, too.)
 		if (M.Source == EMissionSource::Starfleet && M.State == EMissionState::Expired && M.Regard != FMission::NoRegard && M.Regard < -Unanswered) { Back += -Unanswered - M.Regard; M.Regard = -Unanswered; ++OutEntries; continue; }
-		if (M.Source != EMissionSource::Event || M.State != EMissionState::Failed || M.Log.Num() == 0 || !M.Log.Last().Contains(TEXT("the deadline passed"))) { continue; }
+		if (M.Source != EMissionSource::Event || M.State != EMissionState::Failed || !M.Log.ContainsByPredicate([](const FString& L) { return L.Contains(TEXT("the deadline passed")); })) { continue; }
 		const int32 Was = M.Regard != FMission::NoRegard ? -M.Regard : M.Standing / 2, Now = LeftToIt(M);
 		Back += FMath::Max(Was - Now, 0); M.Regard = -Now; M.State = EMissionState::Expired; ++OutEntries;
 		M.Log.Add(TEXT("      Struck from the ship's record since: nobody had ordered it."));
@@ -724,7 +727,7 @@ void UMissionSubsystem::AdvanceSeconds(float Seconds, const FMissionShipState& S
 		TArray<int32> Gone;
 		if (GetWorld()) { for (const TPair<int32, TWeakObjectPtr<ASpaceVessel>>& Hull : EventHulls) { const ASpaceVessel* Her = Hull.Value.Get(); const AProceduralStarship* Under = Cast<AProceduralStarship>(Her); if (!Her || (Under && !Her->IsDying() && Under->IsAway())) { Gone.Add(Hull.Key); } } }
 		for (const int32 Id : Gone) { for (FMission& M : Missions) { if (M.Id == Id && M.IsOpen()) { HullGone(M, EHullGone::Left); } } }
-		WarnOfDeadlines();
+		WarnOfDeadlines(bFirstLook);
 	}
 	for (FMission& M : Missions)
 	{
@@ -1028,6 +1031,8 @@ bool UMissionSubsystem::HasHoursFor(const FMission& M, const FMissionOption& O) 
 {
 	// (The court's last sitting is for a deed, or for the court's own: not for the stone, nor for saying which it is.)
 	if (M.Kind == EMissionKind::Assize && (O.Does == FName(TEXT("Rests")) || O.Does == FName(TEXT("Stone")))) { return PassHoursLeft(M) > 1.5; }
+	// (Those with so many hours of air cannot wait for what takes longer.)
+	if (M.Telling >= 0 && M.Source == EMissionSource::Event && M.Stage == 0 && SlonkEveryday::HoursFor(M.Kind, M.Telling) < 24.f) { return (M.DeadlineStardate - Stardate()) * 24.0 + 0.5 >= O.Hours; }
 	return O.Hours <= 0.f || !Budgeted(M) || PassHoursLeft(M) + 1.0e-3 >= O.Hours;
 }
 
@@ -1985,9 +1990,8 @@ void UMissionSubsystem::Expire()
 		else if (M.Source == EMissionSource::Event && M.Kind != EMissionKind::Impact)
 		{
 			// (Nobody had ordered it. Only a call for help is asked about after.)
-			const int32 Loss = LeftToIt(M); Close(M, EMissionState::Expired, SlonkEveryday::LeftAlone); if (Loss > 0) { Think(M, -Loss); }
+			const int32 Loss = LeftToIt(M, false); LetBe(M, EMissionState::Expired, M.Telling >= 0 && M.Stage > 0 ? TEXT("left at that") : SlonkEveryday::LeftAlone);
 			Report(M.Title + TEXT(": it is too late to do anything about it now, Captain.") + (Loss > 0 ? FString::Printf(TEXT(" Starfleet's regard: %d."), -Loss) : FString()), FLinearColor(1.f, 0.75f, 0.5f), ECrewDepartment::Command, Loss > 0 ? EReportGrade::Warning : EReportGrade::Routine);
-			if (UCrewRosterSubsystem* R = Loss > 0 ? Roster() : nullptr) { FCrewExperience E; E.Tag = TEXT("Loss.Civilians"); E.Intensity = 0.5f; E.Place = M.TargetName; E.Group = M.Group; E.Text = FString::Printf(TEXT("%s left undone"), *M.Title); E.bCaptainsChoice = true; R->Experience(E); }
 		}
 		else if (M.Kind == EMissionKind::Support && IsExcused(M.Id))
 		{
@@ -3885,7 +3889,7 @@ bool UMissionSubsystem::PickTarget(FMission& M, FRandomStream& R)
 	};
 	auto System = [&]() -> bool
 	{
-		TArray<AStarSystem*> Others; for (AStarSystem* S : Systems) { if (S->SystemName != Last.SystemName) { Others.Add(S); } }
+		TArray<AStarSystem*> Others; for (AStarSystem* S : Systems) { if (S->SystemName != Last.SystemName && S->SystemName != TEXT("Sol")) { Others.Add(S); } }   // (home has a fleet of its own)
 		if (Others.Num() == 0) { return false; }
 		M.TargetKind = EMissionTarget::System; M.TargetName = Others[R.RandRange(0, Others.Num() - 1)]->SystemName; return true;
 	};
@@ -3904,7 +3908,10 @@ void UMissionSubsystem::TellOne(FMission& M, FRandomStream& R) const
 {
 	SlonkEveryday::FPlace At; At.bStation = M.TargetKind == EMissionTarget::Station;
 	if (M.TargetKind == EMissionTarget::World && GetWorld()) { for (TActorIterator<APlanetBody> It(GetWorld()); It; ++It) { if (It->GetDisplayName() == M.TargetName) { At.bAir = It->Style.bClouds && It->Style.AtmosphereHeightKm > 0.f; break; } } }
-	const int32 Telling = SlonkEveryday::Fits(M.Kind, DevTelling, At) ? DevTelling : SlonkEveryday::Choose(M.Kind, Missions, At, R);
+	// (Of those that can be true there. The one that is asked for by number is told wherever it is.)
+	At.bHome = M.Source == EMissionSource::Event && Last.SystemName == TEXT("Sol"); At.bBase = At.bStation && (M.TargetName.Contains(TEXT("Starbase")) || M.TargetName.Contains(TEXT("Spacedock"))); At.bStar = !Last.SystemName.IsEmpty();
+	if (M.TargetKind == EMissionTarget::World && GetWorld()) { for (TActorIterator<AStarSystem> It(GetWorld()); It; ++It) { if (It->SystemName == TEXT("Sol")) { for (const APlanetBody* P : It->Planets) { At.bHome |= P && P->GetDisplayName() == M.TargetName; } } } }
+	const int32 Telling = DevTelling >= 0 && DevTelling < SlonkEveryday::Tellings(M.Kind) ? DevTelling : SlonkEveryday::Choose(M.Kind, Missions, At, R);
 	if (const TConstArrayView<const TCHAR*> Whom = SlonkEveryday::Whom(M.Kind, Telling); Whom.Num() > 0) { M.Group = Pick(R, Whom); }
 	SlonkEveryday::Tell(M, Telling, At);
 }
@@ -4856,8 +4863,9 @@ bool UMissionSubsystem::RollEvent()
 	FRandomStream R(Rng.RandRange(1, 1 << 20));
 	// (Nothing of a kind that she has had in the last two days.)
 	static const TPair<EMissionKind, float> Met[] = { { EMissionKind::Anomaly, 0.3f }, { EMissionKind::Rescue, 0.25f }, { EMissionKind::Derelict, 0.2f }, { EMissionKind::Smuggler, 0.17f }, { EMissionKind::Contact, 0.08f } };
-	float X = 0.f; for (const auto& Each : Met) { if (!HadLately(Each.Key, 2.0)) { X += Each.Value; } } const bool bAny = X > 0.f; X *= R.FRand();
-	EMissionKind Kind = EMissionKind::Anomaly; for (const auto& Each : Met) { if (!HadLately(Each.Key, 2.0)) { Kind = Each.Key; X -= Each.Value; if (X <= 0.f) { break; } } }
+	SlonkEveryday::FPlace Here; Here.bHome = Last.SystemName == TEXT("Sol"); Here.bStar = !Last.SystemName.IsEmpty(); const auto May = [&](EMissionKind Each) { return !HadLately(Each, 2.0) && SlonkEveryday::FitsAny(Each, Here); };
+	float X = 0.f; for (const auto& Each : Met) { if (May(Each.Key)) { X += Each.Value; } } const bool bAny = X > 0.f; X *= R.FRand();
+	EMissionKind Kind = EMissionKind::Anomaly; for (const auto& Each : Met) { if (May(Each.Key)) { Kind = Each.Key; X -= Each.Value; if (X <= 0.f) { break; } } }
 	// Where there is a world with people on it, one time in six the sky throws something at it.
 	FMission M; M.Id = -1;
 	// Once in a long while the ship runs into a fold in time: one event in sixteen, and none within ten days of the
@@ -4908,7 +4916,7 @@ bool UMissionSubsystem::RollEvent()
 	else if (R.FRand() < 0.17f && !HadLately(EMissionKind::Impact, 4.0)) { M = MakeMission(EMissionKind::Impact, EMissionSource::Event, R); }
 	if (M.Id < 0 && bAny) { M = MakeMission(Kind, EMissionSource::Event, R); }
 	if (M.Id < 0) { return false; }
-	M.State = EMissionState::Active; if (M.Kind != EMissionKind::Impact) { M.DeadlineStardate = Stardate() + 1.0; }
+	M.State = EMissionState::Active; if (M.Kind != EMissionKind::Impact) { M.DeadlineStardate = Stardate() + SlonkEveryday::HoursFor(M.Kind, M.Telling) / 24.0; }
 	M.Log.Add(FString::Printf(TEXT("%.1f  %s"), Stardate(), *M.Brief));
 	Place(M);
 	Missions.Add(M);
@@ -5149,18 +5157,21 @@ UMissionSubsystem::FWay UMissionSubsystem::WayOf(const FMission& M) const
 	return W;
 }
 
-void UMissionSubsystem::WarnOfDeadlines()
+void UMissionSubsystem::WarnOfDeadlines(bool bFirst)
 {
 	if (IsHeldInTime()) { return; }   // (nobody could do anything about it)
 	for (FMission& M : Missions)
 	{
 		const bool bOffer = M.State == EMissionState::Offered;
 		if (!M.IsOpen() || Budgeted(M) || (bOffer && M.Source != EMissionSource::Starfleet && M.Source != EMissionSource::Starbase) || M.Kind == EMissionKind::Impact || M.Kind == EMissionKind::StarStorm || M.Kind == EMissionKind::Ark || M.Kind == EMissionKind::Hand) { continue; }
-		const FWay W = WayOf(M); const double Left = HoursToDo(M), Way = W.Hours();
+		const FWay W = WayOf(M); double Left = HoursToDo(M); const double Way = W.Hours();
+		// (At the best that she can do, which is twice as fast, and with the works to come after.)
+		const bool bTooFar = W.Here + W.On >= 2.0 && Left < (W.Here + W.On) * 0.5 + W.Works;
+		// (Taken up again she may lie at a dock a long way from where she was when it was given: that is not held against her.)
+		if (bTooFar && bFirst && Left > 0.0 && (M.Source == EMissionSource::Starfleet || M.Source == EMissionSource::Starbase)) { M.DeadlineStardate += (Way + 24.0 - Left) / 24.0; Dirty(); continue; }
 		if (bOffer)
 		{
-			// (At the best that she can do, which is twice as fast, and with the works to come after.)
-			if (W.Here + W.On >= 2.0 && Left < (W.Here + W.On) * 0.5 + W.Works)
+			if (bTooFar)
 			{
 				const bool bOrders = M.Source == EMissionSource::Starfleet; Close(M, EMissionState::Expired, TEXT("another ship was sent"));
 				if (bOrders) { Think(M, -Unanswered); Report(FString::Printf(TEXT("%s: we could not get there in time any more, Captain. Starfleet has sent somebody else. Starfleet's regard: %d."), *M.Title, -Unanswered), FLinearColor(1.f, 0.75f, 0.5f), ECrewDepartment::Operations); }
@@ -5328,7 +5339,7 @@ int32 UMissionSubsystem::DevSpawnAt(EMissionKind Kind, EMissionSource Source, co
 	if (M.TargetKind == EMissionTarget::Vessel && Source != EMissionSource::Event) { return -2; }   // its hull only exists as an encounter
 	if (Source == EMissionSource::Event)
 	{
-		M.State = EMissionState::Active; if (Kind != EMissionKind::Impact) { M.DeadlineStardate = Stardate() + 1.0; }
+		M.State = EMissionState::Active; if (Kind != EMissionKind::Impact) { M.DeadlineStardate = Stardate() + SlonkEveryday::HoursFor(M.Kind, M.Telling) / 24.0; }
 		if (Kind == EMissionKind::Inquest || Kind == EMissionKind::Sentry) { M.ComeDays = DaysToCome(M); M.DeadlineStardate = Stardate() + M.ComeDays; }
 		if (Kind == EMissionKind::Ark) { M.ComeDays = 0.0; M.DeadlineStardate = Stardate() + SlonkArk::DaysToFind; }
 		if (Kind == EMissionKind::Hand) { M.ComeDays = SlonkHand::DaysToSale; M.DeadlineStardate = Stardate() + M.ComeDays; }
@@ -5400,6 +5411,36 @@ bool UMissionSubsystem::IsExcused(int32 Id) const
 	return (Last.bCrippled || (M->Marks.Contains(TEXT("Beaten")) && !(Her && Her->SystemName == Last.SystemName))) && M->IsOpen() && M->Source == EMissionSource::Fleet && !IsAtTarget(*M);
 }
 
+int32 UMissionSubsystem::LeftToIt(const FMission& M, bool bDropped)
+{
+	if (M.Source != EMissionSource::Event) { return 0; }
+	if (M.Kind == EMissionKind::Rescue) { return M.Telling >= 0 && M.Stage > 0 ? 0 : M.Standing / 3; }   // (who is aboard already is not left to anything)
+	const FMissionOption* O = bDropped ? LettingGo(M) : nullptr; return O ? FMath::Max(-Comes(M, *O, true), 0) : 0;
+}
+
+const FMissionOption* UMissionSubsystem::LettingGo(const FMission& M)
+{
+	if (M.Telling < 0 || M.Source != EMissionSource::Event || M.Stage != 0 || M.Stages.Num() == 0) { return nullptr; }
+	return M.Stages[0].Options.FindByPredicate([](const FMissionOption& O) { return O.bLetGo; });
+}
+
+void UMissionSubsystem::LetBe(FMission& M, EMissionState As, const FString& Why)
+{
+	// (To drop it is to let it go, and comes to the same. To give no order at all is not to have given a bad one; but the same people think the same of
+	// it, and as much is heard of it after.)
+	const int32 Loss = LeftToIt(M, As == EMissionState::Abandoned); const bool bCall = M.Kind == EMissionKind::Rescue && M.Stage == 0; FName Tag = bCall ? FName(TEXT("Loss.Civilians")) : FName();
+	bool bApart = false; if (const FMissionOption* O = LettingGo(M)) { bApart = O->bApart; Tag = O->SuccessTag; M.Exit = O->Exit; HearOf(M, O->Theirs); }
+	Close(M, As, Why); if (Loss > 0) { Think(M, -Loss); }
+	if (UCrewRosterSubsystem* R = Tag.IsNone() ? nullptr : Roster()) { FCrewExperience E; E.Tag = Tag; E.Intensity = bCall ? 0.7f : 0.6f; E.Place = M.TargetName; E.Group = bApart ? FName() : M.Group; E.Text = M.Title + (As == EMissionState::Expired ? TEXT(" left undone") : TEXT(" abandoned")); E.bCaptainsChoice = true; R->Experience(E); }
+	ComesLater(M);
+}
+
+void UMissionSubsystem::ComesLater(FMission& M)
+{
+	const SlonkEveryday::FLater* L = M.Telling >= 0 ? SlonkEveryday::Later(M) : nullptr; if (!L) { return; }
+	M.HoursLeft = L->Days * 24.0 * Rng.FRandRange(0.85, 1.15); M.FollowAtHours = Hours() + M.HoursLeft; Dirty();
+}
+
 FString UMissionSubsystem::DropText(const FMission& M) const
 {
 	if (M.Kind == EMissionKind::Impact)
@@ -5412,7 +5453,8 @@ FString UMissionSubsystem::DropText(const FMission& M) const
 	if (M.State == EMissionState::Offered) { return M.Source == EMissionSource::Starfleet ? TEXT("It has not been taken on: saying no now costs nothing. Left unanswered, it is noted.") : TEXT("It has not been taken on: saying no costs nothing."); }
 	if ((M.Kind == EMissionKind::Inquest && InquestBegun(M)) || (M.Kind == EMissionKind::Hand && M.Stage > 0) || (M.Kind == EMissionKind::Ark && M.Stage > 0)) { return TEXT("What has been found is left as it is, and it will be known that we did so."); }
 	if (M.Kind == EMissionKind::Sentry) { return TEXT("There are people under it who called. They are left to it, and it will be known that we did so."); }
-	if (const int32 Loss = LeftToIt(M); Loss > 0) { return FString::Printf(TEXT("They called for help, and we heard them. To leave them to it costs *%d* of Starfleet's regard, and the crew will know."), Loss); }
+	if (const int32 Loss = LeftToIt(M); Loss > 0) { return FString::Printf(TEXT("%s costs *%d* of Starfleet's regard, and the crew will know."), M.Kind == EMissionKind::Rescue ? TEXT("They called for help, and we heard them. To leave them to it") : TEXT("Nobody ordered it, but we have seen what it is. To leave it at that"), Loss); }
+	if (M.Telling >= 0 && M.Source == EMissionSource::Event && M.Stage > 0) { return TEXT("What has been done is done. It ends there, and Starfleet's regard stays as it is."); }
 	if (M.Source == EMissionSource::Event) { return TEXT("Nobody ordered it, so Starfleet will not hold it against the ship. The crew will know that it was left."); }
 	return FString::Printf(TEXT("It was taken on, and dropping it costs *%d* of Starfleet's regard. The crew will know."), M.Standing / 2);
 }
@@ -5447,10 +5489,11 @@ bool UMissionSubsystem::Abandon(int32 Id, FString& OutReply)
 		if (M.Kind == EMissionKind::Ark && M.State == EMissionState::Active && M.Stage > 0) { LeaveArk(M); OutReply = TEXT("They are left where they are"); return true; }
 		// (It is known who it was, or what; and nothing is settled: somebody else will have to see to it.)
 		if (M.Kind == EMissionKind::Hand && M.State == EMissionState::Active && M.Stage > 0) { FHandCase C = SlonkHand::Taken(M.Gauges); C.Fate = EHandFate::Left; SlonkHand::Keep(C, M.Gauges); EndHand(M); ActSaid.Empty(); OutReply = C.Cause == EBurnedBy::Taken ? TEXT("Nothing is done about it") : TEXT("It is left for somebody else to settle"); return true; }
+		if (M.Telling >= 0 && M.Source == EMissionSource::Event && M.State == EMissionState::Active) { LetBe(M, EMissionState::Abandoned, TEXT("by the captain's decision")); OutReply = FString::Printf(TEXT("%s abandoned"), *M.Title); return true; }
 		const bool bWasActive = M.State == EMissionState::Active, bExcused = IsExcused(M.Id);
 		Close(M, EMissionState::Abandoned, TEXT("by the captain's decision"));
 		if (bWasActive && M.Source != EMissionSource::Event && !bExcused) { Think(M, -(M.Standing / 2)); ++Failed; }
-		if (const int32 Loss = bWasActive ? LeftToIt(M) : 0; Loss > 0) { Think(M, -Loss); }
+		if (const int32 Loss = bWasActive ? LeftToIt(M) : 0; Loss > 0) { Think(M, -Loss); }   // (a call from before there were several ways to tell one)
 		// She is told no help is coming and goes on alone with the day she has left; only its end counts as no help came.
 		if (M.Kind == EMissionKind::Support) { if (UFleetSubsystem* F = Fleet()) { F->SupportDeclined(M.TargetName, bExcused); } }
 		if (M.Kind == EMissionKind::Assist) { if (UFleetSubsystem* F = Fleet()) { F->SetAssistMission(M.TargetName, -1); } }
@@ -5658,7 +5701,8 @@ bool UMissionSubsystem::Act(int32 Id, int32 Option, FMissionOutcome& Out, FStrin
 	}
 	if (!HasHoursFor(M, O))
 	{
-		OutReply = bInquest ? FString::Printf(TEXT("There is not the time: it wants %s, and the %s is %s"), *GlassHours(FMath::RoundToInt(O.Hours)), *M.Astern, M.Marks.Contains(TEXT("Here")) ? TEXT("here") : PassHoursLeft(M) < 0.99 ? TEXT("less than one off") : *(GlassHours(FMath::FloorToInt(PassHoursLeft(M) + 0.01)) + TEXT(" off")))
+		OutReply = M.Telling >= 0 ? FString::Printf(TEXT("There is not the time: it wants %s, and they have %s"), *GlassHours(FMath::RoundToInt(O.Hours)), *SayHours((M.DeadlineStardate - Stardate()) * 24.0))
+			: bInquest ? FString::Printf(TEXT("There is not the time: it wants %s, and the %s is %s"), *GlassHours(FMath::RoundToInt(O.Hours)), *M.Astern, M.Marks.Contains(TEXT("Here")) ? TEXT("here") : PassHoursLeft(M) < 0.99 ? TEXT("less than one off") : *(GlassHours(FMath::FloorToInt(PassHoursLeft(M) + 0.01)) + TEXT(" off")))
 			: bCourt ? FString(O.Does == FName(TEXT("Rests")) ? TEXT("The next is the last: she is judged by it, whatever she says") : TEXT("There is one sitting left, and it is for a deed"))
 			: bStorm ? FString::Printf(TEXT("There is not the time: it wants %s, and the storm is there in %s"), *GlassHours(FMath::RoundToInt(O.Hours)), PassHoursLeft(M) < 0.99 ? TEXT("less than one") : *GlassHours(FMath::FloorToInt(PassHoursLeft(M) + 0.01)))
 			: bSentry ? FString::Printf(TEXT("There is not the time: it wants %s, and their boat has %s in its cells"), *GlassHours(FMath::RoundToInt(O.Hours)), PassHoursLeft(M) < 0.99 ? TEXT("nothing") : *GlassHours(FMath::FloorToInt(PassHoursLeft(M) + 0.01)))
@@ -5731,7 +5775,7 @@ bool UMissionSubsystem::Act(int32 Id, int32 Option, FMissionOutcome& Out, FStrin
 	const FName Tag = C.bSuccess ? O.SuccessTag : O.FailTag;
 	if (!Tag.IsNone())
 	{
-		FCrewExperience E; E.Tag = Tag; E.Intensity = C.bSuccess ? 0.6f : 0.7f; E.Involved = Party; E.Group = M.Group; E.Place = M.TargetName; E.bCaptainsChoice = true;
+		FCrewExperience E; E.Tag = Tag; E.Intensity = C.bSuccess ? 0.6f : 0.7f; E.Involved = Party; E.Group = O.bApart ? FName() : M.Group; E.Place = M.TargetName; E.bCaptainsChoice = true;
 		E.Text = FString::Printf(TEXT("%s: %s"), *M.Title, *Out.Text);
 		R->Experience(E);
 	}
@@ -5770,7 +5814,9 @@ bool UMissionSubsystem::Act(int32 Id, int32 Option, FMissionOutcome& Out, FStrin
 	}
 	// Onward, or the end.
 	const int32 Next = C.bSuccess ? O.NextOnSuccess : O.NextOnFail;
-	if (Next >= 0 && M.Stages.IsValidIndex(Next)) { if (M.Telling >= 0) { M.Worth *= SlonkEveryday::Share(O, C.bSuccess); } M.Stage = Next; Out.bMissionOver = false; AfterOption(M, O, C.bSuccess, false, true); Out.bMissionOver = !M.IsOpen(); if (!ActSaid.IsEmpty()) { Out.Text += TEXT(" ") + ActSaid; ActSaid.Empty(); } }
+	if (Next >= 0 && M.Stages.IsValidIndex(Next)) { if (M.Telling >= 0) { M.Worth *= SlonkEveryday::Share(O, C.bSuccess); } M.Stage = Next; Out.bMissionOver = false;
+		if (M.Telling >= 0) { M.DeadlineStardate = FMath::Max(M.DeadlineStardate, Stardate() + 6.0 / 24.0); }   // (what was begun in time may be seen through)
+		AfterOption(M, O, C.bSuccess, false, true); Out.bMissionOver = !M.IsOpen(); if (!ActSaid.IsEmpty()) { Out.Text += TEXT(" ") + ActSaid; ActSaid.Empty(); } }
 	else
 	{
 		const bool bSucceeded = C.bSuccess || !O.bFailEndsMission;
@@ -5791,7 +5837,7 @@ bool UMissionSubsystem::Act(int32 Id, int32 Option, FMissionOutcome& Out, FStrin
 			Think(M, By); if (!O.bLetGo) { ++Completed; }
 			PayScience(M, Out.Text);
 			Report(FString::Printf(TEXT("%s: %s. Starfleet's regard%s."), *M.Title, O.bLetGo ? TEXT("left at that") : TEXT("complete"), By == 0 ? TEXT(" stays as it was") : *FString::Printf(TEXT(": %+d"), By)), By < 0 ? FLinearColor(1.f, 0.75f, 0.5f) : FLinearColor(0.6f, 1.f, 0.6f));
-			if (const SlonkEveryday::FLater* L = M.Telling >= 0 ? SlonkEveryday::Later(M) : nullptr) { M.HoursLeft = L->Days * 24.0 * Rng.FRandRange(0.85, 1.15); M.FollowAtHours = Hours() + M.HoursLeft; }
+			ComesLater(M);
 		}
 		else
 		{

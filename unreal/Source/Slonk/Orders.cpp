@@ -1016,7 +1016,7 @@ namespace SlonkOrders
 			if (!M)
 			{
 				// (Several on offer, and none in hand: they are put up, to be told by their numbers.)
-				Reply = None(Sub(K)); if (Sub(K)->Open().Num() > 1) { if (MP* const P = MP::Bring(K.Us)) { P->ShowPage(MP::Board); } Reply += TEXT(" Which one, Captain?"); } return false;
+				Reply = None(Sub(K)); if (Sub(K)->Open().Num() > 1) { if (MP* const P = MP::Bring(K.Us)) { P->PutUpAll(); } Reply += TEXT(" Which one, Captain?"); } return false;
 			}
 			MP* const P = MP::Bring(K.Us); if (!P) { return false; } if (P->GetMission() != M || P->GetPage() != MP::Board || !P->IsOpen()) { P->Open(M->Id); } return P->ReadAloud(Reply);
 		});

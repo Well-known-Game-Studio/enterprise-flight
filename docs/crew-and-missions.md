@@ -157,7 +157,7 @@ distress call, a derelict across the course, an Orion freighter with her transpo
 cannot place, now and then a ship of no known design, the ones with a hull spawning one off the bow; and, rarely, a puzzle
 (below). Something of the kind turns up every four to eight hours or so, and nobody minds if you pass it by, unless it was a call for help.
 
-Each mission points at a real place in the galaxy and runs through one to three situations with two or three options; an option
+Each mission points at a real place in the galaxy and runs through one to three situations, mostly with two to four options; an option
 is a check on the crew (the captain's named party or the department's head, second and best hands), read through
 their skills, mood and biases toward the people concerned, and either way the crew live the outcome as their own
 experience, a failed risky option may wound or kill someone of the party by name, science points pay into the
@@ -167,7 +167,7 @@ The bold choice is worth more and can go wrong however good your people are, bet
 nothing is worth nothing. The board says what each is worth before you choose. What you do is not forgotten:
 
 - **Peoples hear of it.** Deal fairly with the Klingons and their ships are the friendlier for it. Cheat them, and the next one you meet has heard.
-- **Word comes back.** Days later somebody writes: the family of a man you buried, or Starfleet, about the crates that you let go by.
+- **Word comes back.** Days later somebody writes: Starfleet Medical, about the vaccine from a ship of the dead, or Starfleet, about the crates that you let go by.
 - **Starfleet sends you what it trusts you with.** Everybody gets surveys and freight. Patrols, outbreaks and new space, then talks and outposts, and at last
   colonies and starbases come as its regard for the ship rises, and go again if it falls.
 

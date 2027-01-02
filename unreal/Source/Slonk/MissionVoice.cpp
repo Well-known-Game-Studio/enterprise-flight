@@ -156,7 +156,13 @@ bool UMissionPanel::PutChosen(bool bRest, int32 Of, FString& Reply)
 FString UMissionPanel::Concerns(const FMission& M)
 {
 	if (M.Group.IsNone() || M.Group == FName(TEXT("Unknown"))) { return FString(); }
-	return TEXT("the ") + M.Group.ToString() + (SlonkPowers::Called(M.Group) != SlonkPowers::EPower::None ? TEXT("s") : TEXT(""));
+	return TEXT("the ") + M.Group.ToString() + (SlonkPowers::Called(M.Group) > SlonkPowers::EPower::Starfleet ? TEXT("s") : TEXT(""));
+}
+
+void UMissionPanel::PutUpAll()
+{
+	ShowPage(Board); const UMissionSubsystem* Sub = Missions(); if (!Sub) { return; }
+	const int32 First = Rows.IndexOfByPredicate([Sub](int32 Id) { const FMission* M = Sub->Find(Id); return M && M->State == EMissionState::Offered; }); if (First != INDEX_NONE) { Choose(First); }
 }
 
 bool UMissionPanel::AcceptThis(FString& Reply, bool bSeen)
@@ -168,7 +174,8 @@ bool UMissionPanel::AcceptThis(FString& Reply, bool bSeen)
 	const bool bThis = IsOpen() && bSeen; const FMission* M = Show < FleetList ? Subject_() : nullptr; if (M && M->State == EMissionState::Active && (bThis || Waits.Num() == 0)) { Reply = TEXT("We have that one in hand already, Captain."); return false; }
 	if (!M || M->State != EMissionState::Offered || (!bThis && Waits.Num() > 1))
 	{
-		if (Waits.Num() > 1 && (IsOpen() || Show != Board)) { ShowPage(Board); }   // (to be told by their numbers)
+		// (To be told by their numbers, or one after the other from the first of them.)
+		if (Waits.Num() > 1 && (IsOpen() || Show != Board)) { PutUpAll(); }
 		if (Waits.Num() != 1) { Reply = Waits.Num() == 0 ? FString(TEXT("Nothing is on offer, Captain.")) : FString::Printf(TEXT("There are %d on offer. Which one, Captain?"), Waits.Num()); return false; }
 		M = Waits[0];
 	}

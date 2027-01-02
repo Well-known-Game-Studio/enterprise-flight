@@ -13,8 +13,17 @@ namespace SlonkEveryday
 	int32 Tellings(EMissionKind Kind);
 
 	/** What the place is like, for what cannot be told of everywhere. */
-	struct FPlace { bool bStation = false, bAir = true; };
+	struct FPlace
+	{
+		bool bStation = false, bAir = true;
+		/** At home, by Earth; at a starbase, which wants for little; and near a star, for a thing that is met with. */
+		bool bHome = false, bBase = false, bStar = true;
+	};
 	bool Fits(EMissionKind Kind, int32 Telling, const FPlace& At);
+	/** Whether there is any way to tell one there. */
+	bool FitsAny(EMissionKind Kind, const FPlace& At);
+	/** How long a thing that is met with waits for anybody to do something about it: a day, unless it says itself that it cannot. */
+	float HoursFor(EMissionKind Kind, int32 Telling);
 	/** Whose ships or people it could be about, told that way; none where it is about nobody in particular. */
 	TConstArrayView<const TCHAR*> Whom(EMissionKind Kind, int32 Telling);
 
@@ -34,6 +43,8 @@ namespace SlonkEveryday
 		int32 Regard; float Theirs; const TCHAR* Felt;
 		/** It comes of it whether that way went well or badly; else only when it went well. */
 		bool bEither = false;
+		/** What the crew feel about it is not about those people. */
+		bool bApart = false;
 	};
 	/** What a mission has on it when the last thing done in it went badly. */
 	extern const TCHAR* const WentIll;

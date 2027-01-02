@@ -14,7 +14,8 @@ A mission is one of three things, and the game says which it was.
   parleys, outbreaks, patrols, supply runs: the fleet's work, and never the same kind twice running. What is asked of her goes by
   what Starfleet thinks of her (§4). They are *offered*: accept them or let them lapse.
   Letting one lapse costs 2 of Starfleet's regard, and dropping one accepted costs half of what it was worth; the crew notice too. An
-  offer that she could not reach in time any more, at twice the pace that it was given for, goes to another ship (`WarnOfDeadlines`). A ship that has been beaten and can only
+  offer that she could not reach in time any more, at twice the pace that it was given for, goes to another ship (`WarnOfDeadlines`); but a ship
+  that is taken up again at a dock far from where she lay gets the days that it takes from there. A ship that has been beaten and can only
   crawl is sent nothing new, and the days of what she was to travel to wait till she is mended (`KeepDays`).
 - **A starbase's board** fills when the ship comes alongside a station (within resupply range): three postings of three kinds for
   any ship that will take them, whatever Starfleet thinks of her, shorter deadlines, lesser regard, the station's own concerns (supplies for a colony,
@@ -24,15 +25,16 @@ A mission is one of three things, and the game says which it was.
   comes four to eight ship's hours after the last, and looks again in one to three if the ship is busy then. No everyday kind comes again within
   two days, and no rock within four (`RollEvent`), which with five kinds makes it about one in nine hours for a ship that sees to each as it comes
   (half of them within eight). It comes while she is under way at impulse, not alongside, not fighting or with an enemy closing, and not
-  already in the middle of one (a beacon's signal keeps, and holds nothing off). These are *active* at once, with a day or two to deal with them, and the ones with a vessel spawn one a few hundred
+  already in the middle of one (a beacon's signal keeps, and holds nothing off). These are *active* at once, with a day to deal with them (nine hours, where that is all the air they have: then what takes longer is not to be done any more), and the ones with a vessel spawn one a few hundred
   kilometres off the bow (`ASpaceTraffic::SpawnNamedShip`), holding station: the freighter venting, the derelict,
   the stranger. Each hull is named uniquely (the freighters from a list, Orion freighters by name, an unknown contact by
   its number) so range checks and Set Course find the right one; when the mission closes the hull is retired, and
   beyond three retired hulls the oldest leaves the world. If she is destroyed, or goes, the mission is over with her
   (`HullGone`): destroyed by the ship, it is held against her, and a people first met like that is recorded as hostile. An
   inquest's salvager is the exception: her house sends another. There is no accepting. Nobody had ordered it, so to let one
-  go by is no failure and costs nothing with Starfleet. A call for help is the exception: to leave one unanswered, or to drop it, costs a third of what it
-  is worth, and that is said before (`LeftToIt`).
+  go by is no failure, and mostly costs nothing with Starfleet. To leave a call for help unanswered costs a third of what it is worth. Where there is an order that
+  lets a thing go, to drop it comes to the same as giving that order, and the price is said before (`LeftToIt`). To let its day run out is to have given no
+  order, good or bad: it costs nothing then, but the same people think the same of it, and what came of it is heard all the same (`LetBe`).
 
 ## 2. The shape of a mission
 
@@ -47,14 +49,15 @@ science points a success earns.
 Eleven kinds make up the ship's ordinary days: Anomaly, Rescue, Derelict, Smuggler and Contact on the way, and Survey, Delivery,
 Diplomacy, Medical, Patrol and Explore by order. Each is **told in three or four ways** (36 in all), which differ in how things stand and not
 only in the words: a rescue is a freighter with a bad reactor, two hundred pilgrims with nine hours of air, a master who will not leave his ship, or a
-wreck turning over once in eight seconds. All of a kind are told before any is told again, and never the same twice running
-(`SlonkEveryday::Choose`). A telling is a function in `EverydayMissions.cpp`, which reads as a list:
+wreck turning over once in eight seconds. All of a kind are told before any is told again, and never the same twice running,
+of those that can be true where it is (`SlonkEveryday::Choose`, `Fits`): no dead star is found by Earth, no starbase sits in the dark for want of a generator. A telling is a function in `EverydayMissions.cpp`, which reads as a list:
 
     FWay(text, skill, department, difficulty, done, not done).Bold().Pays(1.3f).Sits(0.1f, -0.05f).Or(TEXT("Letters"))
 
 - **Bold** ways can go wrong whoever goes. Over and above the check, luck takes one time in four from those who are only just up to it, and
   one in ten from those who are far beyond it (`UCrewRosterSubsystem::IllLuck`). For a new ship's crew that comes to between one time in eight and one in four,
-  by what it is. Nobody is thought the less of for bad luck. Every situation has a way without luck in it, which a new crew nearly always carries, and which is worth less.
+  by what it is. Nobody is thought the less of for bad luck. Every situation has a way without luck in it, which a new crew nearly always carries, and which is worth less. (At a star to be charted the bold way, a
+  boat to one world of it, is the quick one instead, and is worth less than the whole survey.)
   The difficulties are set from what new crews bring (about 95 to 100 with their help, but 60 in diplomacy), and `Slonk.Missions.EverydayRisk` measures it.
 - **Pays** is the share of the mission's regard that this way is worth, and what is left of it if it goes badly: a third where that is the end of it, six tenths where there is
   more to come, or what is written. The shares multiply from stage to stage (`FMission::Worth`). To steer clear, to report it and go on, or to let a smuggler go
@@ -64,6 +67,7 @@ wreck turning over once in eight seconds. All of a kind are told before any is t
 - **Or** names the way out, for what is heard of it later. 32 of them have a word to come, three to seven days on: from the people who were helped, or from
   Starfleet about what was in those crates. It comes to the inbox and the mission's own log, and may move Starfleet's regard, the people's and the crew's (`Laters`).
   What the text says will be remembered has to be there, or the text may not say it.
+- **Apart** says that what the crew live in it is not about those people: nobody thinks the better of slavers for having freed forty people from them.
 
 The board says what each way is worth on its line, and under it what it is worth if it goes badly and who would think the better or the worse of us.
 
