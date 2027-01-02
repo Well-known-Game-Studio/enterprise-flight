@@ -394,7 +394,8 @@ FLcarsRow UMissionPanel::RowAt(int32 Index) const
 	const FMission* Ms = M->Find(Rows[Index]);
 	if (!Ms) { return R; }
 	R.Color = StateColor(Ms->State); R.Title = Ms->Title;
-	const FString Where = Ms->TargetKind == EMissionTarget::None || Ms->TargetName.IsEmpty() ? FString() : FString::Printf(TEXT(". %s%s"), *M->TargetNameOf(*Ms), Ms->IsOpen() && M->IsAtTarget(*Ms) ? TEXT(", in range") : TEXT(""));
+	FString Place = M->TargetNameOf(*Ms); if (Place.StartsWith(TEXT("a "))) { Place[0] = TEXT('A'); }   // ("A starbase": any of them)
+	const FString Where = Ms->TargetKind == EMissionTarget::None || Ms->TargetName.IsEmpty() ? FString() : FString::Printf(TEXT(". %s%s"), *Place, Ms->IsOpen() && M->IsAtTarget(*Ms) ? TEXT(", in range") : TEXT(""));
 	R.Sub = FString::Printf(TEXT("%s, %s%s"), *UMissionSubsystem::SourceName(Ms->Source), *UMissionSubsystem::StateName(Ms->State).ToLower(), *Where);
 	Due(*Ms, R.Due, R.DueSub);
 	return R;

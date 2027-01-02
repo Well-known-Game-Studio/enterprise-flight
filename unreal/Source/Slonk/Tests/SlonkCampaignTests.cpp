@@ -423,6 +423,19 @@ bool FSlonkMissionWhereTest::RunTest(const FString& Parameters)
 	}
 	AddInfo(FString::Printf(TEXT("%d calls for help, cargoes and talks; %d dropped"), Seen, Dropped));
 	TestTrue(TEXT("enough of them to tell"), Seen > 20 && Dropped > 40); TestTrue(TEXT("and some to a people who have left their world"), ToOthers > 0);
+	// Where nobody on any world that is known has left it, an outbreak is aboard a station, and told as one; and Earth asks a starship for neither doctors nor supplies.
+	for (int32 Peopled = 0; Peopled < 2; ++Peopled)
+	{
+		FVoyage V(13); V.Missions->DevQuiet(); V.Ship.SystemName = TEXT("Vega"); V.Tick(); if (Peopled == 0) { for (TActorIterator<APlanetBody> It(V.World); It; ++It) { It->SetPeople(SlonkCivs::Make(ETechAge::Modern, 0.f, 0.f, false)); } }
+		int32 Aboard = 0, Worlds = 0;
+		for (int32 i = 0; i < 60; ++i)
+		{
+			const int32 Id = V.Missions->DevSpawnAt(i % 3 == 2 ? EMissionKind::Delivery : EMissionKind::Medical, EMissionSource::Starfleet, FString(), FString()); if (!TestTrue(TEXT("there is always somebody"), Id >= 0)) { return false; }
+			const FMission M = V.The(Id); const bool bAboard = M.TargetKind == EMissionTarget::Station; (bAboard ? Aboard : Worlds)++; TestFalse(TEXT("not Earth's star"), M.TargetName.StartsWith(TEXT("Sol ")));
+			if (M.Kind == EMissionKind::Medical) { TestEqual(TEXT("told as what it is"), M.Brief.Contains(TEXT("towns")), !bAboard); TestEqual(TEXT("and called so"), M.Title.Contains(TEXT("aboard")), bAboard); }
+		}
+		TestTrue(FString::Printf(TEXT("%d aboard a station, %d on a world"), Aboard, Worlds), Aboard > 5 && (Peopled == 1 ? Worlds > 5 : Worlds == 0));
+	}
 	// A rock that is left to itself comes all the same, and what that costs is said before.
 	for (int32 Ordered = 0; Ordered < 2; ++Ordered)
 	{

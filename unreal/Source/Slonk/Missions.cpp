@@ -3778,6 +3778,7 @@ bool UMissionSubsystem::PickTarget(FMission& M, FRandomStream& R)
 		for (AStarSystem* S : Systems)
 		{
 			if (S->SystemName == Last.SystemName && Systems.Num() > 1) { continue; }
+			if (S->SystemName == TEXT("Sol") && M.Kind != EMissionKind::Diplomacy) { continue; }   // (Earth sends help and cargo, and asks a starship for neither)
 			for (APlanetBody* P : S->Planets)
 			{
 				if (!P || P->IsMoon() || !P->IsInhabited() || (P->HasNatives() && P->GetPeople().Age < ETechAge::Starfaring)) { continue; }
@@ -3804,7 +3805,7 @@ bool UMissionSubsystem::PickTarget(FMission& M, FRandomStream& R)
 	switch (M.Kind)
 	{
 	case EMissionKind::Survey: return World();
-	case EMissionKind::Medical: return Peopled();
+	case EMissionKind::Medical: return R.FRand() < 0.6f ? Peopled() || Station() : Station() || Peopled();
 	case EMissionKind::Delivery: return R.FRand() < 0.6f ? Station() || Peopled() : Peopled() || Station();
 	case EMissionKind::Diplomacy: return R.FRand() < 0.5f ? Station() || Peopled() : Peopled() || Station();
 	case EMissionKind::Patrol: return System();
@@ -3880,13 +3881,15 @@ FMission UMissionSubsystem::MakeMission(EMissionKind Kind, EMissionSource Source
 	}
 	case EMissionKind::Medical:
 	{
-		M.Title = FString::Printf(TEXT("Outbreak on %s"), *T); M.Standing = 18;
-		M.Brief = FString::Printf(TEXT("%s reports a fever moving through its towns faster than its doctors can answer. The ship's sickbay is the nearest help."), *T);
-		FMissionStage S0 = Stage(TEXT("In orbit"), TEXT("The hospitals are overrun. The ship's doctors want to go down, and might bring it back with them."));
-		S0.Options.Add(Opt(TEXT("Send the medical staff down"), S::Medicine, 55.f, D::Medical, TEXT("Rescue"), TEXT("Loss.Civilians"), TEXT("The fever breaks under the ship's doctors, and the hospitals begin to empty."), TEXT("The fever is ahead of them, and more are buried than should have been."), 1, 1, false, 0.2f));
-		S0.Options.Add(Opt(TEXT("Treat from orbit: supplies and protocols"), S::Medicine, 45.f, D::Medical, TEXT("Rescue"), TEXT("Loss.Civilians"), TEXT("The protocols hold it; slower, but nobody from the ship is exposed."), TEXT("From orbit it is not enough."), 1, 1, false, 0.f));
+		// (Aboard a station as well as on a world: near home hardly anybody lives on any other.)
+		const bool bAboard = M.TargetKind == EMissionTarget::Station; M.Standing = 18;
+		M.Title = (bAboard ? TEXT("Outbreak aboard ") : TEXT("Outbreak on ")) + T;
+		M.Brief = T + (bAboard ? TEXT(" reports a fever on every deck, and more sick than her own doctors can see to.") : TEXT(" reports a fever moving through its towns faster than its doctors can answer.")) + TEXT(" The ship's sickbay is the nearest help.");
+		FMissionStage S0 = Stage(bAboard ? TEXT("The sick") : TEXT("In orbit"), bAboard ? TEXT("Her sickbay is full, and so are the corridors outside it. The ship's doctors want to go across, and might bring it back with them.") : TEXT("The hospitals are overrun. The ship's doctors want to go down, and might bring it back with them."));
+		S0.Options.Add(Opt(bAboard ? TEXT("Send the medical staff across") : TEXT("Send the medical staff down"), S::Medicine, 55.f, D::Medical, TEXT("Rescue"), TEXT("Loss.Civilians"), bAboard ? TEXT("The fever breaks under the ship's doctors, and her sickbay begins to empty.") : TEXT("The fever breaks under the ship's doctors, and the hospitals begin to empty."), TEXT("The fever is ahead of them, and more are lost than should have been."), 1, 1, false, 0.2f));
+		S0.Options.Add(Opt(bAboard ? TEXT("Treat it from the ship: supplies and protocols") : TEXT("Treat it from orbit: supplies and protocols"), S::Medicine, 45.f, D::Medical, TEXT("Rescue"), TEXT("Loss.Civilians"), TEXT("The protocols hold it; slower, but nobody from the ship is exposed."), bAboard ? TEXT("From the ship it is not enough.") : TEXT("From orbit it is not enough."), 1, 1, false, 0.f));
 		FMissionStage S1 = Stage(TEXT("Containment"), TEXT("The fever has a source. Finding it is science's."), false);
-		S1.Options.Add(Opt(TEXT("Trace the source"), S::Science, 50.f, D::Science, TEXT("Discovery"), TEXT(""), TEXT("A contaminated well, and it is capped. It will not come again from there."), TEXT("The source is not found; it will be back."), -1, -1, false, 0.f, 80));
+		S1.Options.Add(Opt(TEXT("Trace the source"), S::Science, 50.f, D::Science, TEXT("Discovery"), TEXT(""), bAboard ? TEXT("A fault in her water plant, and it is put right. It will not come again from there.") : TEXT("A contaminated well, and it is capped. It will not come again from there."), TEXT("The source is not found; it will be back."), -1, -1, false, 0.f, 80));
 		M.Stages = { S0, S1 }; break;
 	}
 	case EMissionKind::Patrol:

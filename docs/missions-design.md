@@ -45,7 +45,7 @@ Outpost, Colony and Starbase (orders and postings, carried in stages that each h
 Station with no name is any starbase alongside) and Impact (an event or an order, a real rock in the world, the
 deadline its landing). Each is a template in `MakeMission`; the target comes from the galaxy's own names (`PickTarget`: a world
 with a surface in another system for a survey; a world that somebody lives on, and who knows that there is anybody else, for an
-outbreak, a cargo or talks; a station other than the one alongside; another system for a patrol), so every
+outbreak, a cargo or talks, or a station for any of the three (Earth asks for neither doctors nor supplies); a station other than the one alongside; another system for a patrol), so every
 mission points at somewhere the ship can actually go, and arrival is simply the target's name turning up in the
 ship's neighbourhood (the same nearby list the crew's ties use) or the ship being in the named system.
 
