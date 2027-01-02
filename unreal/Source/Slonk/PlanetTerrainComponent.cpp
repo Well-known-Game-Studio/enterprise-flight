@@ -3721,16 +3721,7 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 			const int32 k = (j + Margin) * W + (i + Margin);
 			const FPlanetTerrainSample& S = Smp[k];
 			const FVector& D = Dirs[k];
-			FVector N;
-			if (S.bWater)
-			{
-				N = D;
-			}
-			else
-			{
-				const double Exposure = FMath::SmoothStep(0.04, 0.54, (double)S.Wall);
-				N = SlonkSurface::CliffNormal(&Pos[k], W, D, Exposure);
-			}
+			const FVector N = SlonkSurface::VertexNormal(&Pos[k], W, D, S);
 			const float Slope = (float)FMath::Clamp(1.0 - FVector::DotProduct(N, D), 0.0, 1.0);
 			const float HeightN = (float)(S.HeightCm / FMath::Max(S.HeightCm >= 0.0 ? P.ReliefCm : P.OceanDepthCm, 1.0));
 			const FVector3f Nf(N);

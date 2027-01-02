@@ -46,6 +46,20 @@ namespace SlonkSurface
 		return N.IsNearlyZero() ? Up : N;
 	}
 
+	// Use the same stencil for drawing, road exclusion and vegetation.
+	inline FVector VertexNormal(const FVector* P, int32 Row, const FVector& Up, const FPlanetTerrainSample& S)
+	{
+		return S.bWater ? Up : CliffNormal(P, Row, Up, FMath::SmoothStep(0.04, 0.54, (double)S.Wall));
+	}
+
+	// A partially weathered rim exposes a narrower band behind the lip.
+	// Its full strength must meet the outer face even on transitional worlds.
+	inline double CapExposure(double Rim, double Layered)
+	{
+		if (Layered <= 0.) { return Rim > 0. ? 1. : 0.; }
+		return FMath::SmoothStep(-0.38 * Layered, 0., Rim);
+	}
+
 	// In the axes of a single outcrop, cut two oblique joint planes through
 	// the outer arc. A third fracture opens into a cleft on only one end.
 	// All terms are nonnegative so the rock stays inside the original apron.

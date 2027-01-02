@@ -1398,7 +1398,7 @@ namespace SlonkTerrain
 						if (Aridity < 1.) { Cap = FMath::Lerp(MoistCap, Cap, Aridity); }
 					}
 					// The islands' tops are the bare caprock.
-					CapTop = SmoothStep(0.9, 1.0, Cap) * (Rim < 0. ? SmoothStep(-0.38, 0., Rim) * Layered : 1.);
+					CapTop = SmoothStep(0.9, 1.0, Cap) * SlonkSurface::CapExposure(Rim, Layered);
 					// The soft beds bared under the cap near the scarp: badlands, where it is dry enough (the biome below).
 					// Both weighed by the tableland, as the wall is, so they fade with it instead of ending at its contour.
 					const double Province = SmoothStep(0.05, 0.3, Tableland);

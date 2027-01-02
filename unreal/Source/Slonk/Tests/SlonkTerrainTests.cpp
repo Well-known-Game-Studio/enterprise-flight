@@ -749,6 +749,31 @@ bool FSlonkTerrainJointTest::RunTest(const FString& Parameters)
 	// Put a one-cell alternating error in the perpendicular direction.
 	for (FVector& V : P) { V.Z += V.X * (V.Y == 0. ? 2. : -2.); }
 	TestTrue(TEXT("Reject grid-aligned striping without flattening the face"), Normal(1.).Equals(Expected) && !Normal(0.).Equals(Expected));
+
+	SlonkScatter::FChunkGrid Grid;
+	FVector Dirs[9] = {};
+	FPlanetTerrainSample Samples[9];
+	Dirs[4] = FVector::ZAxisVector;
+	Grid.W = 3;
+	Grid.Dirs = Dirs;
+	Grid.Pos = P;
+	Grid.Samples = Samples;
+	const SlonkScatter::FChunkFrame Frame(Grid);
+	for (const float Wall : {0.f, 0.29f, 1.f})
+	{
+		Samples[4].Wall = Wall;
+		const FVector Drawn = Normal(FMath::SmoothStep(0.04, 0.54, (double)Wall));
+		TestTrue(TEXT("Scatter reads the slope drawn on the cliff"), FMath::Abs(Frame.VertexSlope(4) - (1. - Drawn.Z)) < 1.e-9);
+	}
+	Samples[4].bWater = true;
+	TestEqual(TEXT("The water surface is level for scatter too"), Frame.VertexSlope(4), 0.);
+	for (const double Strength : {0.01, 0.25, 0.5, 1.})
+	{
+		TestEqual(TEXT("Cap fades to zero inside the plateau"), SlonkSurface::CapExposure(-0.38 * Strength, Strength), 0.);
+		TestTrue(TEXT("The lip meets the face continuously"), SlonkSurface::CapExposure(-1.e-8, Strength) > 0.999999);
+		TestEqual(TEXT("The face is exposed"), SlonkSurface::CapExposure(0., Strength), 1.);
+	}
+	TestEqual(TEXT("No band behind a wet rim"), SlonkSurface::CapExposure(-1.e-8, 0.), 0.);
 	return true;
 }
 
