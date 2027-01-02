@@ -13,6 +13,11 @@
 #include "../SpaceTraffic.h"
 #include "../SpaceVessel.h"
 #include "../Inquest.h"
+#include "../Impactor.h"
+#include "../StarshipPawn.h"
+#include "../ShipSystemsComponent.h"
+#include "../WarpDriveComponent.h"
+#include "Engine/DamageEvents.h"
 #include "EngineUtils.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -62,7 +67,7 @@ namespace SlonkCampaign
 			Roster = NewObject<UCrewRosterSubsystem>(Outer); Missions = NewObject<UMissionSubsystem>(Outer); Fleet = NewObject<UFleetSubsystem>(Outer);
 			Chart = NewObject<UExplorationSubsystem>(Outer); Frontier = NewObject<UFrontierSubsystem>(Outer);
 			Roster->AddToRoot(); Missions->AddToRoot(); Fleet->AddToRoot(); Chart->AddToRoot(); Frontier->AddToRoot();
-			Roster->InitForTest(Seed); Fleet->InitForTest(Roster, Missions); Missions->InitForTest(Roster, Fleet, Chart, Frontier, Seed);
+			Roster->InitForTest(Seed); Fleet->InitForTest(Roster, Missions, Seed * 7919 + 13); Missions->InitForTest(Roster, Fleet, Chart, Frontier, Seed);
 			Chart->InitForTest(Missions, Frontier); Frontier->InitForTest(Missions, Chart);
 			TArray<FString> Stars; for (const FCatalogueEntry& E : Chart->GetCatalogue()) { Stars.Add(E.Designation); }
 			for (const FString& D : Stars) { Chart->SetWorldsForTest(D, { D + TEXT(" I"), D + TEXT(" II"), D + TEXT(" III") }, { D + TEXT(" II") }); }
@@ -186,7 +191,14 @@ bool FSlonkMissionShipGoneTest::RunTest(const FString& Parameters)
 			AProceduralStarship* Her = nullptr; for (TActorIterator<AProceduralStarship> It(V.World); It; ++It) { if (It->GetDisplayName() == V.The(Id).TargetName) { Her = *It; } }
 			if (!TestNotNull(*(What + TEXT(": she is there")), Her)) { return false; }
 			const int32 Was = V.Missions->GetStanding(), Worth = V.The(Id).Standing;
-			if (How == 0) { Her->FailContainment(); } else if (How == 1) { V.Missions->NoteDestroyed(*Her, true); } else { Her->Destroy(); }
+			// (By us: struck by this ship or by something of hers, and the rest is for the ship that dies to tell.)
+			const auto Struck = [&V, Her](bool bByOurTorpedo)
+			{
+				AStarshipPawn* Us = V.World->SpawnActor<AStarshipPawn>(FVector(0.0, 9.0e9, 0.0), FRotator::ZeroRotator); AActor* By = Us;
+				if (bByOurTorpedo) { By = V.World->SpawnActor<AActor>(); By->SetOwner(Us); }
+				Her->TakeDamage(0.01f, FDamageEvent(), nullptr, By); Her->FailContainment();
+			};
+			if (How == 0) { Her->FailContainment(); } else if (How == 1) { Struck(Kind == EMissionKind::Derelict || Kind == EMissionKind::Rescue); } else { Her->Destroy(); }
 			V.Tick(); V.Missions->AdvanceSeconds(2.f, V.Ship);
 			const FMission& M = V.The(Id); const int32 By = V.Missions->GetStanding() - Was;
 			TestFalse(*(What + TEXT(": over at once, and nothing waits for it")), M.IsOpen() || UMissionSubsystem::IsInHand(M));
@@ -216,6 +228,8 @@ bool FSlonkMissionShipGoneTest::RunTest(const FString& Parameters)
 		V.Missions->RenameTarget(TEXT("Vega"), TEXT("Brightwater"));
 		TestEqual(TEXT("the mission follows the name"), V.The(Id).TargetName, FString(TEXT("Brightwater III")));
 		TestTrue(TEXT("and she is still there"), V.Missions->IsAtTarget(V.The(Id)));
+		V.Ship.SystemName = TEXT("Brightwater"); V.Ship.Nearby = { TEXT("Brightwater III") }; V.Missions->AdvanceSeconds(2.f, V.Ship); V.Missions->AdvanceSeconds(2.f, V.Ship);
+		TestTrue(TEXT("and it goes on"), V.The(Id).State == EMissionState::Active && V.Missions->IsAtTarget(V.The(Id)));
 	}
 	UMissionSubsystem::StandIn = nullptr;
 	return true;
@@ -270,6 +284,58 @@ bool FSlonkMissionDaysTest::RunTest(const FString& Parameters)
 		FVoyage V(5); V.Ship.bUnderFire = true; V.Pass(48); int32 Events = 0; for (const FMission& M : V.Missions->GetMissions()) { Events += M.Source == EMissionSource::Event ? 1 : 0; }
 		TestEqual(TEXT("nothing new in a fight"), Events, 0);
 	}
+	{
+		// (Nor what a new star holds; and that is not lost by it. The second star charted brings a first contact for certain only if one was lost.)
+		for (int32 Lost = 0; Lost < 2; ++Lost)
+		{
+			FVoyage V(8); V.Tick(); const auto Contacts = [&V]() { int32 N = 0; for (const FMission& M : V.Missions->GetMissions()) { N += M.Kind == EMissionKind::FirstContact && M.IsOpen() ? 1 : 0; } return N; };
+			V.Chart->Chart(V.Chart->GetCatalogue()[0].Designation, false);
+			if (Lost == 1) { V.Missions->RaiseEvent(EMissionKind::FirstContact); V.Missions->LoseContacts(); }
+			const FString D = V.Chart->GetCatalogue()[2].Designation; V.Ship.SystemName = D; V.Ship.bUnderFire = true;
+			for (int32 i = 0; i < 6; ++i) { V.Missions->AdvanceSeconds(1.f, V.Ship); V.Chart->AdvanceSeconds(3.f, V.Ship); }
+			TestEqual(TEXT("charted under fire, with nobody coming up"), Contacts(), 0); TestFalse(TEXT("and it is not rolled yet"), V.Chart->Find(D)->bContactRolled);
+			TestEqual(TEXT("who was lost is made up for at the next star"), V.Chart->Find(D)->bContactGuaranteed, Lost == 1);
+			V.Ship.bUnderFire = false; for (int32 i = 0; i < 6; ++i) { V.Missions->AdvanceSeconds(1.f, V.Ship); V.Chart->AdvanceSeconds(3.f, V.Ship); }
+			TestTrue(TEXT("rolled when it is over"), V.Chart->Find(D)->bContactRolled); if (Lost == 1) { TestEqual(TEXT("and there they are"), Contacts(), 1); }
+		}
+	}
+	// One of the fleet's own calls and nobody comes: held against a ship that could have gone, and not against one that could not.
+	{
+		int32 Ends[2] = { 0, 0 };
+		for (int32 Hurt = 0; Hurt < 2; ++Hurt)
+		{
+			for (int32 Seed = 1; Seed <= 24; ++Seed)
+			{
+				FVoyage V(Seed); V.Missions->DevQuiet(); V.Fleet->RegisterShip(TEXT("USS Hood"), TEXT("Excelsior"), TEXT("Starbase 11"), TEXT("Sol")); V.Ship.Nearby = { TEXT("USS Hood") }; V.Tick();
+				FString Said; if (!TestTrue(TEXT("trouble"), V.Fleet->DevTrouble(TEXT("USS Hood"), Seed % 2 == 0 ? EFleetTrouble::Engineering : EFleetTrouble::Medical, Said))) { return false; }
+				V.Tick(); int32 Id = -1; for (const FMission& M : V.Missions->GetMissions()) { if (M.Kind == EMissionKind::Support && M.IsOpen() && M.TargetName == TEXT("USS Hood")) { Id = M.Id; } }
+				if (!TestTrue(TEXT("she calls"), Id >= 0)) { return false; }
+				V.Ship.Nearby.Reset(); V.Ship.SystemName = TEXT("Deneb"); V.Ship.bCrippled = Hurt == 1; V.Tick();
+				const int32 Was = V.Missions->GetStanding(), Failed = V.Missions->GetFailed(), Worth = V.The(Id).Standing; const float Regard = V.Fleet->Find(TEXT("USS Hood"))->Relation;
+				for (int32 h = 0; h < 60 && V.The(Id).IsOpen(); ++h) { V.Pass(1); }
+				const FFleetShip& Hood = *V.Fleet->Find(TEXT("USS Hood")); if (Hood.Failed == 0) { continue; }   // (she got out of it by herself)
+				++Ends[Hurt]; TestFalse(TEXT("it is over"), V.The(Id).IsOpen());
+				TestEqual(Hurt ? TEXT("not held against a beaten ship") : TEXT("held against a sound one"), V.Missions->GetStanding() - Was, Hurt ? 0 : -(Worth / 2));
+				TestEqual(Hurt ? TEXT("nor counted") : TEXT("and counted"), V.Missions->GetFailed() - Failed, Hurt ? 0 : 1);
+				TestTrue(Hurt ? TEXT("and she thinks no worse of us") : TEXT("and she remembers it"), Hurt ? Hood.Relation >= Regard - 0.01f : Hood.Relation < Regard - 0.2f);
+				TestEqual(TEXT("and that is what is said"), V.HeardOf(TEXT("Nobody holds it against us")), Hurt);
+			}
+		}
+		AddInfo(FString::Printf(TEXT("calls that nobody came to: %d by a sound ship, %d by a beaten one"), Ends[0], Ends[1]));
+		TestTrue(TEXT("enough of them to tell"), Ends[0] > 0 && Ends[1] > 0);
+	}
+	// What begins at a starbase and ends at another star is warned of in time for both, and for what has to be built.
+	for (const EMissionKind Kind : { EMissionKind::Outpost, EMissionKind::Colony, EMissionKind::Starbase })
+	{
+		for (int32 Docked = 0; Docked < 2; ++Docked)
+		{
+			FVoyage V(4); V.Missions->DevQuiet(); V.Tick(); const int32 Id = V.Missions->DevSpawnAt(Kind, EMissionSource::Starfleet, TEXT("Mizar III"), FString()); if (Id < 0) { AddInfo(UMissionSubsystem::KindName(Kind) + TEXT(": none to be had here")); continue; }
+			FString Said; V.Missions->Accept(Id, Said); V.Ship.Nearby.Reset(); V.Ship.bAlongside = Docked == 1; if (Docked == 1) { V.Ship.StationName = TEXT("Starbase 11"); V.Ship.Nearby = { TEXT("Starbase 11") }; }
+			FVector Mizar; AStarSystem::FindNamedLocation(V.World, TEXT("Mizar III"), Mizar); const double Least = UWarpDriveComponent::HoursFor(FVector::Dist(V.Ship.Location, Mizar), 7.0) + (Kind == EMissionKind::Starbase ? UFrontierSubsystem::StarbaseWorksHours : 0.0);
+			double At = -1.0; for (int32 h = 0; h < 24 * 40 && V.The(Id).IsOpen() && At < 0.0; ++h) { V.Pass(1); if (V.The(Id).Marks.Contains(TEXT("Warned"))) { At = V.Missions->HoursToDo(V.The(Id)); } }
+			TestTrue(FString::Printf(TEXT("%s%s: warned with %.0f hours left, and it takes %.0f"), *UMissionSubsystem::KindName(Kind), Docked ? TEXT(", alongside") : TEXT(""), At, Least), At >= Least);
+		}
+	}
 	// A first contact lost by nothing but the session ending is made up for, once.
 	{
 		FVoyage V(6); V.Tick(); const int32 Id = V.Missions->RaiseEvent(EMissionKind::FirstContact); if (!TestTrue(TEXT("a contact"), Id >= 0)) { return false; }
@@ -284,10 +350,12 @@ bool FSlonkMissionWhereTest::RunTest(const FString& Parameters)
 {
 	using namespace SlonkCampaign;
 	// Help, cargo and talks go to somebody; and what the captain is told that dropping it costs is what it costs.
-	int32 Seen = 0, Dropped = 0;
+	int32 Seen = 0, Dropped = 0, ToOthers = 0;
 	for (int32 Seed = 1; Seed <= 6; ++Seed)
 	{
 		FVoyage V(Seed * 11);
+		// (Of the worlds that are lived on, one is a people's who have not left it, and one a people's who have.)
+		for (TActorIterator<APlanetBody> It(V.World); It; ++It) { if (It->GetDisplayName() == TEXT("Vega II")) { It->SetPeople(SlonkCivs::Make(ETechAge::Industrial, 0.f, 0.f, false)); } else if (It->GetDisplayName() == TEXT("Altair II")) { It->SetPeople(SlonkCivs::Make(ETechAge::Starfaring, 0.f, 0.f, false)); } }
 		for (int32 Day = 0; Day < 60; ++Day)
 		{
 			V.Ship.bAlongside = Day % 2 == 0; V.Ship.StationName = V.Ship.bAlongside ? TEXT("Starbase 11") : TEXT(""); V.Pass(12);
@@ -298,8 +366,10 @@ bool FSlonkMissionWhereTest::RunTest(const FString& Parameters)
 				if (M.Kind == EMissionKind::Medical || M.Kind == EMissionKind::Delivery || M.Kind == EMissionKind::Diplomacy)
 				{
 					++Seen; if (M.TargetKind == EMissionTarget::World && !APlanetBody::IsNamedWorldInhabited(V.World, M.TargetName)) { AddError(FString::Printf(TEXT("%s: nobody lives on %s"), *M.Title, *M.TargetName)); }
+					if (M.TargetName == TEXT("Vega II")) { AddError(M.Title + TEXT(": they do not know that there is anybody else")); } ToOthers += M.TargetName == TEXT("Altair II") ? 1 : 0;
 				}
 				if (M.State == EMissionState::Offered && Day % 3 == 0) { FString Said; V.Missions->Accept(Id, Said); }
+				if (V.The(Id).Kind == EMissionKind::Impact) { continue; }   // (below)
 				if (!V.The(Id).IsOpen() || !V.Missions->WhyNotDrop(V.The(Id)).IsEmpty() || V.Missions->IsAtTarget(V.The(Id))) { continue; }
 				// (What it says, by the one number in it.)
 				const FString Told = V.Missions->DropText(V.The(Id)); int32 Costs = 0; { int32 A = INDEX_NONE; if (Told.FindChar(TEXT('*'), A)) { Costs = FCString::Atoi(*Told.Mid(A + 1)); } }
@@ -308,7 +378,17 @@ bool FSlonkMissionWhereTest::RunTest(const FString& Parameters)
 		}
 	}
 	AddInfo(FString::Printf(TEXT("%d calls for help, cargoes and talks; %d dropped"), Seen, Dropped));
-	TestTrue(TEXT("enough of them to tell"), Seen > 20 && Dropped > 40);
+	TestTrue(TEXT("enough of them to tell"), Seen > 20 && Dropped > 40); TestTrue(TEXT("and some to a people who have left their world"), ToOthers > 0);
+	// A rock that is left to itself comes all the same, and what that costs is said before.
+	for (int32 Ordered = 0; Ordered < 2; ++Ordered)
+	{
+		FVoyage V(12); V.Missions->DevQuiet(); V.Tick(); V.Missions->AddStanding(200, TEXT("")); const int32 Id = V.Missions->DevSpawnAt(EMissionKind::Impact, Ordered ? EMissionSource::Starfleet : EMissionSource::Event, TEXT("Rigel II"), FString()); if (!TestTrue(TEXT("a rock"), Id >= 0)) { return false; }
+		FString Said; if (Ordered) { V.Missions->Accept(Id, Said); } const FString Rock = V.The(Id).Site, World = V.The(Id).TargetName;
+		TArray<int32> Told; { const FString T = V.Missions->DropText(V.The(Id)); TArray<FString> Bits; T.ParseIntoArray(Bits, TEXT("*")); for (const FString& B : Bits) { if (B.IsNumeric()) { Told.Add(FCString::Atoi(*B)); } } }
+		if (!TestEqual(TEXT("what it says it costs"), Told.Num(), Ordered ? 2 : 1)) { return false; }
+		int32 Was = V.Missions->GetStanding(); TestTrue(TEXT("dropped"), V.Missions->Abandon(Id, Said)); TestEqual(TEXT("now"), Was - V.Missions->GetStanding(), Ordered ? Told[0] : 0);
+		Was = V.Missions->GetStanding(); V.Missions->ImpactOutcome(Rock, World, EImpactOutcome::Struck); TestEqual(TEXT("and when it lands"), Was - V.Missions->GetStanding(), Told.Last());
+	}
 	// What is new is what the board opens on.
 	FVoyage V(2); V.Tick(); const int32 First = V.Missions->RaiseEvent(EMissionKind::Anomaly); TestTrue(TEXT("new"), V.Missions->Unseen() && V.Missions->Unseen()->Id == First);
 	V.Missions->SeeBoard(); TestNull(TEXT("seen"), V.Missions->Unseen()); const int32 Next = V.Missions->RaiseEvent(EMissionKind::Smuggler); TestTrue(TEXT("and the next"), V.Missions->Unseen() && V.Missions->Unseen()->Id == Next);

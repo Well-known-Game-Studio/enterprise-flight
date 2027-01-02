@@ -1904,6 +1904,11 @@ void UMissionSubsystem::Expire()
 			if (M.Kind == EMissionKind::Assist) { if (UFleetSubsystem* F = Fleet()) { F->SetAssistMission(M.TargetName, -1); } }   // her file no longer points at it
 			if (M.Source == EMissionSource::Starfleet) { Think(M, -(M.Standing / 4)); Report(FString::Printf(TEXT("%s: Starfleet's orders went unanswered. Noted at Command."), *M.Title), FLinearColor(1.f, 0.75f, 0.5f), ECrewDepartment::Operations); }
 		}
+		else if (M.Kind == EMissionKind::Support && IsExcused(M.Id))
+		{
+			const FString Her = M.TargetName; TooFarGone(M);
+			if (UFleetSubsystem* F = Fleet()) { F->SupportResolved(Her, false, false, true); }
+		}
 		else if (M.Kind == EMissionKind::Impact)
 		{
 			// The hour came. Where the rock is real it says itself how it ends (held in the beam, or slowed, it may be
@@ -1913,12 +1918,10 @@ void UMissionSubsystem::Expire()
 		}
 		else
 		{
-			// (Nobody holds it against a ship that could not have come: one of ours called, and she can hardly move.)
-			const bool bExcused = Last.bCrippled && M.Source == EMissionSource::Fleet && !IsAtTarget(M);
 			Close(M, EMissionState::Failed, TEXT("the deadline passed"));
-			if (!bExcused) { Think(M, -(M.Standing / 2)); } ++Failed;
+			const int32 Loss = M.Standing / 2; Think(M, -Loss); ++Failed;
 			if (M.Kind == EMissionKind::Support) { if (UFleetSubsystem* F = Fleet()) { F->SupportResolved(M.TargetName, false, true); } }
-			Report(M.Title + (bExcused ? TEXT(": it is too late, Captain. Nobody holds it against us: they know what state she is in.") : M.Source == EMissionSource::Event ? TEXT(": it is too late to do anything about it now, Captain.") : TEXT(": the deadline has passed. Starfleet will want to know why.")), FLinearColor(1.f, 0.6f, 0.5f), ECrewDepartment::Command, EReportGrade::Warning);
+			Report(M.Title + (M.Source == EMissionSource::Event ? TEXT(": it is too late to do anything about it now, Captain.") : TEXT(": the deadline has passed. Starfleet will want to know why.")) + (Loss > 0 ? FString::Printf(TEXT(" Starfleet's regard: %d."), -Loss) : FString()), FLinearColor(1.f, 0.6f, 0.5f), ECrewDepartment::Command, EReportGrade::Warning);
 			if (UCrewRosterSubsystem* R = Roster()) { FCrewExperience E; E.Tag = M.Kind == EMissionKind::Rescue || M.Kind == EMissionKind::Medical ? TEXT("Loss.Civilians") : TEXT("Order.Refused"); E.Intensity = 0.5f; E.Place = M.TargetName; E.Group = M.Group; E.Text = FString::Printf(TEXT("%s left undone"), *M.Title); E.bCaptainsChoice = true; R->Experience(E); }
 		}
 	}
@@ -3777,7 +3780,7 @@ bool UMissionSubsystem::PickTarget(FMission& M, FRandomStream& R)
 			if (S->SystemName == Last.SystemName && Systems.Num() > 1) { continue; }
 			for (APlanetBody* P : S->Planets)
 			{
-				if (!P || P->IsMoon() || !P->IsInhabited()) { continue; }
+				if (!P || P->IsMoon() || !P->IsInhabited() || (P->HasNatives() && P->GetPeople().Age < ETechAge::Starfaring)) { continue; }
 				const FString N = P->GetDisplayName(); const FCatalogueEntry* E = X ? X->EntryForWorld(N) : nullptr;
 				if (!(E && E->PreWarpWorld == N)) { Worlds.AddUnique(N); }
 			}
@@ -3879,11 +3882,11 @@ FMission UMissionSubsystem::MakeMission(EMissionKind Kind, EMissionSource Source
 	{
 		M.Title = FString::Printf(TEXT("Outbreak on %s"), *T); M.Standing = 18;
 		M.Brief = FString::Printf(TEXT("%s reports a fever moving through its towns faster than its doctors can answer. The ship's sickbay is the nearest help."), *T);
-		FMissionStage S0 = Stage(TEXT("The colony"), TEXT("The clinic is overrun. The doctors want to go down; the risk is the ship's."));
-		S0.Options.Add(Opt(TEXT("Send the medical staff down"), S::Medicine, 55.f, D::Medical, TEXT("Rescue"), TEXT("Loss.Civilians"), TEXT("The fever breaks under the ship's doctors; the colony counts its lucky."), TEXT("The fever is ahead of them; the colony buries more than it should have."), 1, 1, false, 0.2f));
+		FMissionStage S0 = Stage(TEXT("In orbit"), TEXT("The hospitals are overrun. The ship's doctors want to go down, and might bring it back with them."));
+		S0.Options.Add(Opt(TEXT("Send the medical staff down"), S::Medicine, 55.f, D::Medical, TEXT("Rescue"), TEXT("Loss.Civilians"), TEXT("The fever breaks under the ship's doctors, and the hospitals begin to empty."), TEXT("The fever is ahead of them, and more are buried than should have been."), 1, 1, false, 0.2f));
 		S0.Options.Add(Opt(TEXT("Treat from orbit: supplies and protocols"), S::Medicine, 45.f, D::Medical, TEXT("Rescue"), TEXT("Loss.Civilians"), TEXT("The protocols hold it; slower, but nobody from the ship is exposed."), TEXT("From orbit it is not enough."), 1, 1, false, 0.f));
 		FMissionStage S1 = Stage(TEXT("Containment"), TEXT("The fever has a source. Finding it is science's."), false);
-		S1.Options.Add(Opt(TEXT("Trace the source"), S::Science, 50.f, D::Science, TEXT("Discovery"), TEXT(""), TEXT("A contaminated well; capped. The colony will not see it again."), TEXT("The source is not found; it will be back."), -1, -1, false, 0.f, 80));
+		S1.Options.Add(Opt(TEXT("Trace the source"), S::Science, 50.f, D::Science, TEXT("Discovery"), TEXT(""), TEXT("A contaminated well, and it is capped. It will not come again from there."), TEXT("The source is not found; it will be back."), -1, -1, false, 0.f, 80));
 		M.Stages = { S0, S1 }; break;
 	}
 	case EMissionKind::Patrol:
@@ -5124,19 +5127,41 @@ void UMissionSubsystem::KeepDays(double Hours, const FMissionShipState& Ship)
 	}
 }
 
+double UMissionSubsystem::DaysNeeded(const FMission& M, bool& bVia) const
+{
+	bVia = false;
+	const FString At = TargetNameOf(M); const EMissionTarget Kind = TargetKindOf(M);
+	FVector From = Last.Location, To; double Days = 0.0;
+	const auto Leg = [&From, &Days](const FVector& Next) { Days += UWarpDriveComponent::HoursFor(FVector::Dist(From, Next), 7.0) / 24.0; From = Next; };
+	if (M.State == EMissionState::Active && IsAtTarget(M)) {}
+	else if (Kind == EMissionTarget::Station && At == TEXT("a starbase"))
+	{
+		double Least = TNumericLimits<double>::Max();
+		if (UWorld* W = GetWorld()) { for (TActorIterator<ASpaceStation> It(W); It; ++It) { const double D = FVector::Dist(It->GetActorLocation(), Last.Location); if (D < Least) { Least = D; To = It->GetActorLocation(); } } }
+		if (Least < TNumericLimits<double>::Max()) { Leg(To); bVia = true; }
+	}
+	else if (At == M.TargetName) { return M.TargetName.IsEmpty() ? 0.0 : TravelDays(M); }
+	else if (AStarSystem::FindNamedLocation(GetWorld(), At, To)) { Leg(To); }
+	// (And on to what it is all about, which is somewhere else for what begins at a starbase; and what is built there takes its time.)
+	if (At != M.TargetName && !M.TargetName.IsEmpty() && (AStarSystem::FindNamedLocation(GetWorld(), M.TargetName, To) || AStarSystem::FindNamedLocation(GetWorld(), StarBy(M.TargetName), To))) { Leg(To); }
+	return Days + (M.Kind == EMissionKind::Starbase && M.Stage < 2 ? UFrontierSubsystem::StarbaseWorksHours / 24.0 : 0.0);
+}
+
 void UMissionSubsystem::WarnOfDeadlines()
 {
+	if (IsHeldInTime()) { return; }   // (nobody could do anything about it)
 	for (FMission& M : Missions)
 	{
 		const bool bOffer = M.State == EMissionState::Offered;
-		if (!M.IsOpen() || Budgeted(M) || (bOffer && M.Source != EMissionSource::Starfleet) || M.Kind == EMissionKind::Impact || M.Kind == EMissionKind::StarStorm || M.Kind == EMissionKind::Ark || M.Kind == EMissionKind::Hand || M.Marks.Contains(TEXT("Warned"))) { continue; }
-		const bool bThere = !bOffer && IsAtTarget(M);
-		const double Left = HoursToDo(M), Way = bThere || M.TargetName.IsEmpty() ? 0.0 : TravelDays(M) * 24.0;
-		if (Left <= 0.0 || Left > Way + 6.0) { continue; }
+		if (!M.IsOpen() || Budgeted(M) || (bOffer && M.Source != EMissionSource::Starfleet) || M.Kind == EMissionKind::Impact || M.Kind == EMissionKind::StarStorm || M.Kind == EMissionKind::Ark || M.Kind == EMissionKind::Hand) { continue; }
+		bool bVia = false; const double Left = HoursToDo(M), Way = DaysNeeded(M, bVia) * 24.0;
+		// (Given more days after it was said, it is said again when those are nearly gone.)
+		if (Left > Way + 18.0 && M.Marks.Remove(TEXT("Warned")) > 0) { Dirty(); }
+		if (Left <= 0.0 || Left > Way + 6.0 || M.Marks.Contains(TEXT("Warned"))) { continue; }
 		M.Marks.Add(TEXT("Warned")); Dirty();
-		const FString Far = Way >= 1.0 ? FString::Printf(TEXT(", and %s is %s from here at warp seven"), *TargetNameOf(M), *SayHours(Way)) : FString();
+		const FString Far = Way < 1.0 ? FString() : bVia ? FString::Printf(TEXT(", and by way of a starbase it takes %s at warp seven"), *SayHours(Way)) : FString::Printf(TEXT(", and %s is %s from here at warp seven"), *TargetNameOf(M), *SayHours(Way));
 		Report(bOffer ? FString::Printf(TEXT("Starfleet is still waiting to hear whether we shall take this on, Captain: %s. In %s it goes to somebody else, and they will note it."), *M.Title, *SayHours(Left))
-			: FString::Printf(TEXT("Captain, %s: there %s %s left%s."), *M.Title, Left >= 1.0 && Left < 2.0 - 0.01 ? TEXT("is") : Left < 1.0 ? TEXT("is") : TEXT("are"), *SayHours(Left), *Far), FLinearColor(1.f, 0.85f, 0.5f), ECrewDepartment::Operations, EReportGrade::Warning);
+			: FString::Printf(TEXT("Captain, %s: %s left%s."), *M.Title, *SayHours(Left), *Far), FLinearColor(1.f, 0.85f, 0.5f), ECrewDepartment::Operations, EReportGrade::Warning);
 	}
 }
 
@@ -5246,12 +5271,19 @@ void UMissionSubsystem::OfferAssists()
 	}
 }
 
+void UMissionSubsystem::TooFarGone(FMission& M)
+{
+	Close(M, EMissionState::Expired, TEXT("no help could come"));
+	Report(M.Title + TEXT(": it is too late, Captain. Nobody holds it against us: they know what state we are in."), FLinearColor(1.f, 0.6f, 0.5f), ECrewDepartment::Command, EReportGrade::Warning);
+}
+
 void UMissionSubsystem::FleetWorkOver(int32 MissionId, bool bTheirSuccess)
 {
 	for (FMission& M : Missions)
 	{
 		if (M.Id != MissionId || !M.IsOpen()) { continue; }
 		if (M.Kind == EMissionKind::Assist) { Close(M, EMissionState::Expired, bTheirSuccess ? TEXT("they finished without us") : TEXT("their work came to nothing before we lent a hand")); }
+		else if (IsExcused(M.Id)) { TooFarGone(M); }
 		else { Close(M, EMissionState::Failed, TEXT("the ship could not wait")); Think(M, -(M.Standing / 2)); ++Failed; Report(FString::Printf(TEXT("%s: too late; she has given up waiting for us."), *M.Title), FLinearColor(1.f, 0.6f, 0.5f)); }
 	}
 }
@@ -5343,8 +5375,20 @@ const FMission* UMissionSubsystem::Unseen() const
 	return New;
 }
 
+bool UMissionSubsystem::IsExcused(int32 Id) const
+{
+	const FMission* M = Last.bCrippled ? Find(Id) : nullptr;
+	return M && M->IsOpen() && M->Source == EMissionSource::Fleet && !IsAtTarget(*M);
+}
+
 FString UMissionSubsystem::DropText(const FMission& M) const
 {
+	if (M.Kind == EMissionKind::Impact)
+	{
+		// (It is on its way whether anybody has it in hand or not.)
+		return FString::Printf(TEXT("The rock comes all the same. %sIf it lands, that costs *%d* of Starfleet's regard, and everybody will know that we left it."), M.State == EMissionState::Active && M.Source != EMissionSource::Event ? *FString::Printf(TEXT("Dropping it costs *%d* of Starfleet's regard now. "), M.Standing / 2) : TEXT(""), M.FailLoss >= 0 ? M.FailLoss : M.Standing / 2);
+	}
+	if (M.Kind == EMissionKind::Support) { return FString::Printf(TEXT("One of the fleet's own asked for us. Leaving her to it costs *%d* of Starfleet's regard, and she will remember it."), M.Standing / 2); }
 	if (M.State == EMissionState::Offered) { return M.Source == EMissionSource::Starfleet ? TEXT("It has not been taken on: saying no now costs nothing. Left unanswered, it is noted.") : TEXT("It has not been taken on: saying no costs nothing."); }
 	if ((M.Kind == EMissionKind::Inquest && InquestBegun(M)) || (M.Kind == EMissionKind::Hand && M.Stage > 0) || (M.Kind == EMissionKind::Ark && M.Stage > 0)) { return TEXT("What has been found is left as it is, and it will be known that we did so."); }
 	if (M.Kind == EMissionKind::Sentry) { return TEXT("There are people under it who called. They are left to it, and it will be known that we did so."); }

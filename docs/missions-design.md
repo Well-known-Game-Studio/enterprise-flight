@@ -20,7 +20,7 @@ A mission is one of three things, and the game says which it was.
 - **What happens in space** happens on its own: a distress call, a dark hull across the course, an Orion freighter
   with her transponder off, a reading the sensors cannot classify, once in a while a ship of no known design. Rolled
   every one to three ship's hours while under way at impulse, not alongside, not fighting or with an enemy closing, and not
-  already in the middle of one (a beacon's signal keeps, and holds nothing off). These are *active* at once, with two days to deal with them, and the ones with a vessel spawn one a few hundred
+  already in the middle of one (a beacon's signal keeps, and holds nothing off). These are *active* at once, with a day or two to deal with them, and the ones with a vessel spawn one a few hundred
   kilometres off the bow (`ASpaceTraffic::SpawnNamedShip`), holding station: the freighter venting, the derelict,
   the stranger. Each hull is named uniquely (the freighters from a list, Orion freighters by name, an unknown contact by
   its number) so range checks and Set Course find the right one; when the mission closes the hull is retired, and

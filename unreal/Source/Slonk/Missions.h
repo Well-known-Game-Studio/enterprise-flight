@@ -433,6 +433,11 @@ public:
 	FString DropText(const FMission& M) const;
 	/** So many hours as they are said: "less than an hour", "19 hours", "2 days 6 hours". */
 	static FString SayHours(double H);
+	/** One of the fleet's own called, and this ship is beaten and could not have gone: nobody holds that against her. */
+	bool IsExcused(int32 Id) const;
+	/** The days it takes to get to where the mission is at, and on from there to where it is all about (a starbase first, for some), with
+	 *  what has to be built there. Via: whether there is a starbase on the way. */
+	double DaysNeeded(const FMission& M, bool& bVia) const;
 	/** How long there is to do it in, in hours. */
 	double HoursToDo(const FMission& M) const;
 	/** Take an option of the current stage; the party is the mission's named one or the department's own. */
@@ -728,6 +733,8 @@ private:
 	void KeepDays(double Hours, const FMissionShipState& Ship);
 	/** What is nearly out of time is said once, while there is still time to go. */
 	void WarnOfDeadlines();
+	/** It is over, and nobody is to blame for it. */
+	void TooFarGone(FMission& M);
 	/** A later word of something closed, in the inbox as well as said. */
 	void Word(const FMission& M, const FString& From, const FString& Text);
 	/** A name no open or closed mission has used. */
