@@ -467,10 +467,12 @@ bool FSlonkCitiesStreetsTest::RunTest(const FString& Parameters)
 			Age == ETechAge::Industrial ? TEXT("industrial") : (Age == ETechAge::Modern ? TEXT("modern") : TEXT("starfaring")), Who.Body, All, Towns, In, -Worst / 100.0, 100.0 * Near / FMath::Max(All, 1), 100.0 * Fullest, Print));
 		TestTrue(TEXT("towns to look at"), All > (Who.Body > 1.f ? 150 : 500));
 #if PLATFORM_WINDOWS
-		// Our own cities stand where they stood, building for building. (Of a change meant to move them, these are the new prints.)
+		// Our own cities stand where they stood, building for building. (Of a change meant to move them, these are the new prints: last
+		// when the ranges came to stand in crags and the slopes in shelves, 2027-01-01, which moved the ground under them and left as
+		// many buildings in each.)
 		if (Who.Body <= 1.f)
 		{
-			const uint32 Stood = Age == ETechAge::Industrial ? 0x90f92193u : (Age == ETechAge::Modern ? 0x2d87b3bau : 0x3dd2722du);
+			const uint32 Stood = Age == ETechAge::Industrial ? 0xde231326u : (Age == ETechAge::Modern ? 0xb565d021u : 0x13db9154u);
 			TestTrue(FString::Printf(TEXT("no building moved (print %08x, it was %08x)"), Print, Stood), Print == Stood);
 		}
 #endif
@@ -1106,13 +1108,72 @@ bool FSlonkCitiesMovesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCitiesOnBadlandsTest, "Slonk.Cities.OnBadlands", SLONK_TEST_FLAGS)
+bool FSlonkCitiesOnBadlandsTest::RunTest(const FString& Parameters)
+{
+	// A dry world's towns where the soft beds are cut into badlands: gullies tens of metres deep and a hundred apart, on ground that
+	// lies level and has no rock in it by its structure. No building there with a corner in the air over one, and next to none with a
+	// place between its corners.
+	const FPlanetTerrainParams P = Deserty();
+	const FCivilization Civ = SlonkCivs::Make(ETechAge::Modern, 0.f, 0.f, true);
+	TArray<FTownSite> Sites;
+	TSet<uint32> Seen;
+	int32 Bad = 0;
+	for (int32 i = 0; i < 60000 && Sites.Num() < 60; ++i)
+	{
+		const FVector Dir = Fib((int32)(((int64)i * 7919LL + 3) % 60000), 60000);
+		const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(P, Dir, 2.0e4);
+		if (A.bWater || A.Badland < 0.2f) { continue; }
+		++Bad;
+		TArray<FTownSite> Near;
+		SlonkCities::EnumerateTowns(P, Civ, Dir * P.RadiusCm, 4.0e5, Near, 4);
+		for (const FTownSite& T : Near) { if (!T.bCliff && !Seen.Contains(T.Seed)) { Seen.Add(T.Seed); Sites.Add(T); } }
+	}
+	FCriticalSection Lock;
+	int32 Num = 0, On = 0, Hang = 0, HangIn = 0;
+	double Most = 0.0;
+	ParallelFor(Sites.Num(), [&](int32 q)
+	{
+		TArray<FTownBuilding> One[(int32)EBuildingKind::Count];
+		// (As many as the game gives a town: with fewer, lots further out take the place of those refused.)
+		SlonkCities::BuildTown(P, Civ, Sites[q], One, SlonkCities::MostInTown);
+		FBuilt Built(P.RadiusCm);
+		Built.Add(One, 0);
+		int32 Mine = 0, Hangs = 0, Between = 0;
+		double Worst = 0.0;
+		for (int32 i = 0; i < Built.All.Num(); ++i)
+		{
+			// (What stands on a footing by the footing, which goes down into the ground for it.)
+			if (Built.OnAnother(i) || SlonkTerrain::SampleStructure(P, Built.All[i].Up, 100.0).Badland <= 0.02f) { continue; }
+			double Low = TNumericLimits<double>::Max(), LowIn = TNumericLimits<double>::Max();
+			for (int32 k = 0; k < 4; ++k) { Low = FMath::Min(Low, SlonkTerrain::Sample(P, Built.Corner(i, k & 1 ? 1.0 : -1.0, k & 2 ? 1.0 : -1.0), 50.0).HeightCm); }
+			for (int32 k = 0; k < 36; ++k) { LowIn = FMath::Min(LowIn, SlonkTerrain::Sample(P, Built.Corner(i, (k % 6 - 2.5) / 3.0, (k / 6 - 2.5) / 3.0), 50.0).HeightCm); }
+			++Mine;
+			Hangs += Built.All[i].Foot - Low > 100.0 ? 1 : 0;
+			Between += Built.All[i].Foot - LowIn > 100.0 ? 1 : 0;
+			Worst = FMath::Max(Worst, Built.All[i].Foot - FMath::Min(Low, LowIn));
+		}
+		FScopeLock Hold(&Lock);
+		Num += Built.All.Num(); On += Mine; Hang += Hangs; HangIn += Between; Most = FMath::Max(Most, Worst);
+	});
+	AddInfo(FString::Printf(TEXT("%d towns by badlands (%d places in them looked at), %d buildings, %d on badlands: %d with a corner over 1 m in the air and %d with a place between, %.1f m at the most"),
+		Sites.Num(), Bad, Num, On, Hang, HangIn, Most / 100.0));
+	TestTrue(TEXT("buildings on badlands to look at"), On >= 5000);
+	TestEqual(TEXT("no corner in the air over a gully"), Hang, 0);
+	// (Five in 18,158: four by the edge of a table, where the slope the lot's own points give misses a drop between them, and a gully
+	// between two points of a lot 40 m across. What finds three of them costs too much, StandsOn says. Unread, they were one in five.)
+	TestTrue(TEXT("nor, but for one in a thousand, any place between their corners"), HangIn * 1000 <= On);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCitiesOnLedgesTest, "Slonk.Cities.OnLedges", SLONK_TEST_FLAGS)
 bool FSlonkCitiesOnLedgesTest::RunTest(const FString& Parameters)
 {
 	// Where a town runs up onto a range's steep rock, which stands in ledges and crags (SlonkTerrain::FLedgeTune): no building
 	// there with a corner in the air over the foot of a ledge, nor one across a cliff. (Placed by the slope at its middle alone, 217
 	// of the first 40,000 on such ground here hung by a metre and more, and 56 stood across a cliff; with the corners' height by the
-	// slope the lot's other points give, 2 of 181,000 and 5.)
+	// slope the lot's other points give, 2 of 181,000 and 5; and read on rock alone, 22 of 195,000 and 22, on the shelves that
+	// cross slopes with less rock in them.)
 	const FPlanetTerrainParams P = Earthish();
 	const TPair<const TCHAR*, FCivilization> Peoples[] = {
 		{ TEXT("iron"), SlonkCivs::Make(ETechAge::Iron, 0.f, 0.f, false) }, { TEXT("modern"), SlonkCivs::Make(ETechAge::Modern, 0.f, 0.f, false) }, { TEXT("grown"), SlonkCivs::Make(ETechAge::Starfaring, 1.f, 0.f, false) } };
