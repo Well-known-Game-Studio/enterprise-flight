@@ -390,11 +390,14 @@ bool FSlonkOrdersAsWrittenTest::RunTest(const FString& Parameters)
 	FHelmStage M(TEXT("SlonkOrdersWritten")); AStarshipPawn& Us = *M.Us; AProceduralStarship* Hood = M.Add(EStarshipClass::Excelsior, TEXT("USS Hood"), FVector(0.0, 20.0, 0.0));
 	Us.Weapons->LockedTarget = Hood;
 	M.Hud->OnChannel = Hood;
-	TSet<FName> Own = { TEXT("company.order"), TEXT("helm.dir") };   // (choices among several, that are pointed at; said in the captain's own words by whoever wants to)
+	// (As with the mission board up, and somebody reading from it.)
+	TGuardValue<uint32> Board(WhenToo, When::All & ~When::Asks);
+	TSet<FName> Own = { TEXT("company.order"), TEXT("helm.dir"), TEXT("mission.show"), TEXT("mission.send"), TEXT("mission.keep"), TEXT("popup.answer") };   // (choices among several, that are pointed at; said in the captain's own words by whoever wants to)
 	for (const FName Id : All())
 	{
 		FOrder O; O.Id = Id;
 		if (Id == TEXT("helm.turn")) { O.B = -20.0; } if (Id == TEXT("helm.to")) { O.A = 213.0; O.B = 15.0; } if (Id == TEXT("helm.impulse")) { O.A = 0.25; } if (Id == TEXT("helm.warp")) { O.A = 6.0; } if (Id == TEXT("helm.range")) { O.A = 5000.0; }
+		if (Id == TEXT("mission.choose") || Id == TEXT("page.open")) { O.A = 2.0; } if (Id == TEXT("mission.page") || Id == TEXT("page.step")) { O.A = 1.0; } if (Id == TEXT("page.scroll")) { O.A = 0.8; }
 		if (Id == TEXT("target.part")) { O.A = O.B = 1.0; } if (Id == TEXT("target.this") || Id == TEXT("target.part") || Id == TEXT("hail.open") || Id == TEXT("scan.this") || Id == TEXT("scan.quiet") || Id == TEXT("scan.match") || Id == TEXT("tractor.on") || Id == TEXT("course.lay") || Id == TEXT("course.go") || Id == TEXT("helm.nose") || Id == TEXT("orbit.hold") || Id == TEXT("hail.say") || Id == TEXT("company.ask") || Id == TEXT("dark.prove") || Id == TEXT("dark.accuse")) { O.Of = Hood; }
 		const FString Said = Say(Us, O); TestFalse(*FString::Printf(TEXT("%s has words"), *Id.ToString()), Said.IsEmpty()); TestFalse(*FString::Printf(TEXT("%s has a short word"), *Id.ToString()), Short(Us, O).IsEmpty());
 		// (What is done with a thing that is on no chart is said of one that is listed: Slonk.Readings.Said has one of each.)

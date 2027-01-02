@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "CrewRecital.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "CrewSpeech.generated.h"
 
@@ -44,6 +45,16 @@ public:
 	// Which of the waiting lines (by weight, oldest first) goes when there is no room for one of weight New:
 	// the oldest of the lightest. INDEX_NONE if all of them matter more.
 	static int32 GiveWay(TConstArrayView<uint8> Waiting, uint8 New);
+	/** One of the crew reads this to the captain, who asked for it. False when nobody can be heard here, or not now. (Gap: how long it is
+	 *  quiet between two pieces. Where the microphone is always open, that is when the captain can be heard.) */
+	bool Recite(const FCrewMember& Reader, const TArray<FString>& Lines, float Gap = .3f);
+	bool CanRecite() const;
+	/** Enough of that; and on from where it was. */
+	void Hush();
+	bool ReadOn();
+	bool IsReciting() const;
+	/** It was stopped before its end. */
+	bool IsHushed() const;
 	// What a worker said last before it ended, which for Python is the error itself.
 	static FString LastWords(const FString& Log);
 	// For the Settings page: whether the voices run here, and why not.

@@ -137,14 +137,10 @@ namespace
 	uint64 StationSpeech(UShipSystemsComponent& Systems, EStation From, const FString& Words,
 		EReportGrade Grade, bool bPredict, FString* Caption, ECrewSpeechAct Act, uint64 ReplyTo = 0)
 	{
-		const FOfficer* O = Systems.OfficerAt(From);
 		auto* R = Systems.GetRoster();
-		if (!O || !R) { return 0; }
-		auto* Voice = UGameInstance::GetSubsystem<UCrewSpeech>(R->GetTypedOuter<UGameInstance>());
-		if (!Voice) { return 0; }
-		const auto* Member = O->OnDuty() ? R->Find(O->RosterId) :
-			R->Second(UCrewRosterSubsystem::DepartmentOf(From));
-		if (!Member || (!O->OnDuty() && Member->Styled() != O->Acting)) { return 0; }
+		auto* Voice = R ? UGameInstance::GetSubsystem<UCrewSpeech>(R->GetTypedOuter<UGameInstance>()) : nullptr;
+		const FCrewMember* Member = Voice ? Systems.SpeakerAt(From) : nullptr;
+		if (!Member) { return 0; }
 		return Voice->Speak(*Member, Words, Grade == EReportGrade::Urgent, bPredict, Caption, false, Act, ReplyTo, Grade == EReportGrade::Warning);
 	}
 
@@ -153,6 +149,13 @@ namespace
 	{
 		StationSpeech(Systems, From, Words, EReportGrade::Routine, true, nullptr, Act);
 	}
+}
+
+const FCrewMember* UShipSystemsComponent::SpeakerAt(EStation At) const
+{
+	const FOfficer* O = OfficerAt(At); const UCrewRosterSubsystem* R = GetRoster(); if (!O || !R) { return nullptr; }
+	const FCrewMember* M = O->OnDuty() ? R->Find(O->RosterId) : R->Second(UCrewRosterSubsystem::DepartmentOf(At));
+	return M && (O->OnDuty() || M->Styled() == O->Acting) ? M : nullptr;
 }
 
 uint64 UShipSystemsComponent::ReportLine(EStation From, const FString& ReportText, const FLinearColor& Color, EReportGrade Grade, uint64 ReplyTo)

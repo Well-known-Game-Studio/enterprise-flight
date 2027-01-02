@@ -95,6 +95,13 @@ void ULcarsBrowser::NativeOnActivated()
 	LastList = TEXT("?"); LastRow = -2; Reread();
 }
 
+void ULcarsBrowser::NativeOnDeactivated()
+{
+	// (Put away, there is nothing more to be read of it.)
+	if (bReads) { StopReading(); Tell({}); }
+	Super::NativeOnDeactivated();
+}
+
 void ULcarsBrowser::SetOpen(bool bYes)
 {
 	if (bYes && ChosenRow() == INDEX_NONE) { return; }
@@ -115,6 +122,7 @@ void ULcarsBrowser::Pressed(int32 Index)
 
 FString ULcarsBrowser::HintText() const
 {
+	if (IsByVoice()) { return bOpen ? TEXT("Say: read it to me      the next one      scroll down      back to the list          Esc: close") : TEXT("Say: open number one      the last one      scroll down          Enter: open      Esc: close"); }
 	return bOpen ? TEXT("Backspace: the whole list      Up, Down: the one before, the next      Left, Right: the buttons      Page Up, Page Down: read on      Esc: close")
 		: TEXT("Up, Down: choose      Enter: open      Left: the buttons      Tab: the next page      Esc: close");
 }
@@ -172,6 +180,7 @@ void ULcarsBrowser::Refresh()
 		Arrive(bNew); FillReading();
 		if (bNew) { ReadScroll->SetScrollOffset(0.f); }
 	}
+	if (bReadSoon) { bReadSoon = false; Tell(Aloud(ReadWhat)); }
 	if (AsideW <= 0.f) { return; }
 	if (const FString Key = AsideKey(); bNew || Key != LastAside)
 	{

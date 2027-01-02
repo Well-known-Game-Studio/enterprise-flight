@@ -8,6 +8,7 @@
 #include "ShipSystemsComponent.h"
 
 class AStarshipPawn;
+class USlonkUIRoot;
 namespace SlonkEar { class FSayings; }
 
 namespace SlonkOrders
@@ -31,6 +32,8 @@ namespace SlonkOrders
 		bool Is(const TCHAR* What) const { return Id == What; }
 	};
 
+	/** The displays of whoever flies this ship, if anybody does who has any. */
+	USlonkUIRoot* Interface(const AStarshipPawn& Us);
 	/** One that cannot be taken back: a shot, the shields down, words to somebody on the channel. */
 	SLONK_API bool IsGrave(const FOrder& Order);
 	/** Several, as one sentence: "Raise shields, and come to 213 mark 15". */
@@ -55,6 +58,13 @@ namespace SlonkOrders
 	SLONK_API bool Read(AStarshipPawn& Us, const FString& Said, FOrder& Out);
 	/** Said on the bridge: made out and given, or asked for again. */
 	SLONK_API bool Hear(AStarshipPawn& Us, const FString& Said);
+	/** What an order is of that can be given only then: a panel with a list and a page is up; it is the board of the missions; lines with a
+	 *  number each stand on it; one of them is chosen; a court sits; the one who reads to the captain has asked something; somebody reads, or
+	 *  was stopped before the end; and a question on the display waits for its answer. */
+	namespace When { enum : uint32 { Always = 0, Page = 1, Board = 2, Lines = 4, Chosen = 8, Court = 16, Put = 32, Reads = 64, Left = 128, Asks = 256, All = 511 }; }
+	uint32 WhenIs(const AStarshipPawn& Us);
+	/** (A test has nobody to read to it: what is to be taken for so as well.) */
+	SLONK_API extern uint32 WhenToo;
 	/** Who and what there is to be spoken of just now, for the ear (VoiceEar.h). */
 	struct SLONK_API FAround
 	{
@@ -68,8 +78,13 @@ namespace SlonkOrders
 		bool bAsked = false;
 		/** Something is listed that is on no chart. */
 		bool bFinds = false;
+		/** What can be ordered now that cannot be always (When). */
+		uint32 Is = 0;
+		/** Who may be sent on what is chosen on the board, and the answers that a question on the display waits for. */
+		TArray<FString> Party, Answers;
 		static FAround Of(AStarshipPawn& Us);
-		bool operator==(const FAround& O) const { return Things == O.Things && Crew == O.Crew && Lines == O.Lines && Hands == O.Hands && bChannel == O.bChannel && bAsked == O.bAsked && bFinds == O.bFinds; }
+		bool operator==(const FAround& O) const { return Things == O.Things && Crew == O.Crew && Lines == O.Lines && Hands == O.Hands && bChannel == O.bChannel && bAsked == O.bAsked && bFinds == O.bFinds
+			&& Is == O.Is && Party == O.Party && Answers == O.Answers; }
 	};
 	/** Everything that may be said of it, made of the same phrases that the words are read with. (On any thread.) */
 	SLONK_API void Speakable(const FAround& Around, SlonkEar::FSayings& Out);

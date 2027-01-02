@@ -347,6 +347,8 @@ public:
 	/** The officer at a station, or null if the post is empty. */
 	const FOfficer* OfficerAt(EStation Station) const;
 	/** An officer speaks: on the screen, and into the bridge log. */
+	/** Whoever stands at that station now, by the roster; nobody, where there is no roster or no one fit for it. */
+	const FCrewMember* SpeakerAt(EStation At) const;
 	void Report(EStation From, const FString& Text, const FLinearColor& Color = FLinearColor(0.75f, 0.9f, 1.f), EReportGrade Grade = EReportGrade::Routine);
 	/** A line from someone without a station of their own (the first officer, the chief of the boat). */
 	void ReportAs(const FString& Speaker, const FString& Text, const FLinearColor& Color = FLinearColor(0.75f, 0.9f, 1.f));

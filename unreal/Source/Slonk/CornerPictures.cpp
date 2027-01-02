@@ -406,13 +406,13 @@ namespace SlonkCorner::PictureDetail
 
 	static void Mission(AStarshipPawn& Us, FCornerReadout& Out)
 	{
-		const UGameInstance* GI = Us.GetGameInstance(); const UMissionSubsystem* All = GI ? GI->GetSubsystem<UMissionSubsystem>() : nullptr; AStarshipHUD* Hud = Us.PlayerHUD(); FCornerReadout Text; Read(Us, ECornerTab::Mission, Text); const FMission* M = All ? All->Objective() : nullptr;
+		const UMissionSubsystem* All = ULcarsPanel::SystemFor<UMissionSubsystem>(Us); AStarshipHUD* Hud = Us.PlayerHUD(); FCornerReadout Text; Read(Us, ECornerTab::Mission, Text); const FMission* M = All ? All->Objective() : nullptr;
 		struct FNow { TWeakObjectPtr<AStarshipPawn> Us; TWeakObjectPtr<AActor> To; FString Title, Said, Where, Far, Time; int32 Stage = 0, Stages = 0; bool bGoal = false, bHere = false, bLaid = false, bNone = false; float High = 0.f; };
 		const TSharedRef<FNow> N = MakeShared<FNow>(); N->Us = &Us; constexpr float Row = 21.f, Space = 3.f; TArray<const FCornerRow*> Under; for (int32 i = M ? 1 : 0; i < Text.Rows.Num(); ++i) { if (!Text.Rows[i].bProse) { Under.Add(&Text.Rows[i]); } else { N->Said = Text.Rows[i].Cells[0].Text; } }
 		float Y = H - 1.f - Under.Num() * (Row + Space); if (!M) { N->bNone = true; const FCornerCell* Board = Under.Num() ? Under.Last()->Cells.FindByPredicate([](const FCornerCell& C) { return C.Order.Is(TEXT("board")); }) : nullptr; const int32 Offers = Board && Board->Value.EndsWith(TEXT(" offered")) ? FCString::Atoi(*Board->Value) : 0; N->Said = Offers == 0 ? FString(TEXT("Nothing is offered us just now")) : Offers == 1 ? FString(TEXT("One is offered us on the board")) : FString::Printf(TEXT("%d are offered us on the board"), Offers); for (int32 i = Under.Num() - 1; i >= 0; --i) { if (!Under[i]->Cells.ContainsByPredicate([](const FCornerCell& C) { return C.IsButton(); })) { Under.RemoveAt(i); Y += Row + Space; } } N->High = Y - 8.f; }
 		else
 		{
-			N->Title = M->Title; N->Stage = M->Stage; N->Stages = M->Stages.Num(); Out.Put(FCornerCell(M->Title, FString(), Gold).Does(FOrder(TEXT("board"), nullptr, 6)), 4.f, 3.f, 252.f, 20.f, ECornerLook::Bare, 11.5f); const FGoal G = GoalOf(Us, *All, *M); N->bGoal = G.bIs; N->Where = First(G.Where); N->To = G.To; N->bHere = G.bHere; N->bLaid = G.bLaid; N->High = Y - 88.f - 4.f;
+			N->Title = M->Title; N->Stage = M->Stage; N->Stages = M->Stages.Num(); Out.Put(FCornerCell(M->Title, FString(), Gold).Does(FOrder(TEXT("mission.show"), nullptr, M->Id)), 4.f, 3.f, 252.f, 20.f, ECornerLook::Bare, 11.5f); const FGoal G = GoalOf(Us, *All, *M); N->bGoal = G.bIs; N->Where = First(G.Where); N->To = G.To; N->bHere = G.bHere; N->bLaid = G.bLaid; N->High = Y - 88.f - 4.f;
 			if (G.To && Hud) { N->Far = Hud->FormatDistance(G.Far); const FString Time = G.bHere ? FString() : WarpTime(Us, G.Far); if (!Time.IsEmpty()) { N->Time = FString::Printf(TEXT("%s at warp %.3g"), *Time, Us.WarpDrive->WarpFactor); } }
 		}
 		for (const FCornerRow* R : Under) { Lay(Out, *R, Y, Row); Y += Row + Space; } Out.HintAt = N->High > 30.f ? FSlateRect(6.f, 90.f, W - 6.f, 104.f) : FSlateRect(0.f, 0.f, 0.f, 0.f);

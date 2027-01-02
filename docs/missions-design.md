@@ -80,7 +80,9 @@ after any change and loaded with the game instance, like the crew.
 open and what is offered), the inbox, the log and the fleet, with the list and a summary of what is chosen in it. Opened, a mission has the
 panel: its situation and its log set to be read, its choices under them, and at the right what the chosen one takes, who
 is to go (press their cards) and the button that carries it out ([ui-design.md](ui-design.md)). Sidebar: Accept, Abandon
-(confirmed), Set Course (nav target on the mission's target), Crew, Main Menu. The HUD shows one MISSION line: the active mission with the nearest deadline, whether its target
+(confirmed), Set Course (nav target on the mission's target), Crew, Main Menu. The choices are numbered, by the order they stand in: the
+number is the key for it and the word for it, and all of the board can be worked by voice ([voice-design.md](voice-design.md#3-the-mission-board-by-voice)). Six
+can be swapped into a party at a time, and *Others* brings the next six. The HUD shows one MISSION line: the active mission with the nearest deadline, whether its target
 is in range, how long there is, how many more are active and what waits on the board. What is nearly out of time is said once,
 while there is still time to go (`WarnOfDeadlines`). The board opens on what has come up since it was last open, and what
 dropping or failing something costs is said before it is done. The bridge log carries the operations officer's

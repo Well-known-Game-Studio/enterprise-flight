@@ -31,6 +31,45 @@ public:
 	/** Carry out what is chosen. */
 	void CarryOut();
 
+	// ---- By the captain's words (MissionVoice.cpp). Each has something to say when it is not done (Reply), and is then false.
+	/** The board, if it is what is up on this ship's display; and the same put up, if it is not. */
+	static UMissionPanel* Up(const AStarshipPawn& Us) { return Cast<UMissionPanel>(ULcarsBrowser::Up(Us)); }
+	static UMissionPanel* Bring(const AStarshipPawn& Us);
+	/** A mission's options in the order of their numbers, as they stand on its page and as the keys have them. */
+	static TArray<int32> Numbered(const FMission& M);
+	/** The mission that is open, or is spoken of in the message that is. */
+	const FMission* GetMission() const { return Subject_(); }
+	bool IsChosen() const { return Option >= 0; }
+	/** Open this one, wherever it is by now: on the board, or in the log. */
+	void Open(int32 Id);
+	bool PickNumber(int32 Number, FString& Reply);
+	bool CarryOutChosen(FString& Reply);
+	/** The deed that is chosen, before the court: heard only, or the judgment to rest on it. */
+	bool PutChosen(bool bRest, FString& Reply);
+	/** Accept the one that is open, or the only one there is on offer. */
+	bool AcceptThis(FString& Reply);
+	/** Ask whether to drop it, and say what that costs. */
+	bool AskToDrop(FString& Reply);
+	/** Who may be sent on what is chosen; one of them sent, or left here; nobody named; and the next six of them shown. */
+	TArray<int32> MayGo() const;
+	bool SendOne(int32 Who, bool bGoes, FString& Reply);
+	bool LeaveToDepartment(FString& Reply);
+	/** The newest message, or the newest that has not been read. */
+	bool OpenNewest(FString& Reply);
+	/** Said no to what one of the crew asked of it: what is chosen is let go. */
+	void NotThat(FString& Reply);
+	FString ChosenText() const;
+	static const TCHAR* PageName(int32 Page);
+	/** What can be ordered of it as it is now (SlonkOrders::When). */
+	uint32 WhenIs() const;
+	bool ShowOthers(FString& Reply);
+	/** A course for where a mission is to be done: what is to be said about it, and whether there is one. */
+	static bool LayCourse(AStarshipPawn& Us, const UMissionSubsystem& All, const FMission& M, FString& Said);
+	/** In a sentence or two, for the captain who asks what the orders are. */
+	static FString InShort(const UMissionSubsystem& All);
+	/** Somebody as they are spoken of: "Lieutenant Rao". */
+	static FString Spoken(const FCrewMember& C);
+
 	virtual FVector2D PanelSize() const override { return FVector2D(1805.0, 994.0); }
 
 protected:
@@ -55,6 +94,7 @@ protected:
 	virtual void FillReading() override;
 	virtual void FillAside() override;
 	virtual float AsideWidth() const override { return 446.f; }
+	virtual TArray<FString> Aloud(EAloud What) const override;
 
 private:
 	UMissionSubsystem* Missions() const;
@@ -92,10 +132,22 @@ private:
 	/** Put a deed before the court: to be heard, or for the judgment. */
 	void PutDeed(bool bRest);
 	void SetCourse();
+	/** Take on an offer, and show what was said to that. */
+	bool TakeOn(int32 Id);
+	/** What an option takes, in sentences; and what it costs and how likely it is to be carried, as it is said. */
+	static FString TakesText(const FMission& M, const FMissionOption& O);
+	FString PriceAloud(const FMission& M, const FMissionOption& O) const;
+	FString DeedAloud(const FMission& M, int32 Deed) const;
+	void TellChoices(const FMission& M, TArray<FString>& Out) const;
+	/** One of the cards pressed: on, or off. */
+	void Swap(int32 Id, int32 Who, bool bOne, const TArray<int32>& On);
 	/** The same for a place by its name: a ship, a station, a star, or a world of one. */
 	void SetCourseTo(const FString& Dest, const FMission* About, bool bWorld);
 	/** The starbase nearest the ship, or empty. */
-	FString NearestStarbase() const;
+	static FString NearestStarbase(const AStarshipPawn* Ship);
+	/** Where a mission is to be done, as it is on the chart; or empty. And a course for a place by its name. */
+	static FString PlaceOf(const AStarshipPawn* Ship, const UMissionSubsystem& All, const FMission& M);
+	static bool LayTo(AStarshipHUD* H, const UMissionSubsystem* M, const FString& Dest, const FMission* About, bool bWorld, FString& Said);
 
 	/** What the list shows: mission ids, places in the inbox, places in ShipNames, or peoples (SlonkPowers::EPower). */
 	TArray<int32> Rows;
@@ -111,7 +163,11 @@ private:
 	/** What came of the last act, over the page until another is done or another mission looked at. */
 	struct FCameOf { int32 Mission = -1; bool bGood = true, bCourse = false; FString Tag, Text, Check; int32 Serial = 0; } CameOf;
 	/** Who might go for the option chosen, in the order they were first shown: the cards do not change places as they are pressed. */
-	TArray<int32> Might; FString MightKey;
+	TArray<int32> Might, MightAll; FString MightKey;
+	/** Which six of them, counted from the likeliest. */
+	int32 MightPage = 0;
+	/** The stage that was last read to the captain, and of which mission. */
+	mutable FIntPoint ToldOf = FIntPoint(-1, -1);
 	/** Who can go and how likely they are to carry it changes with the crew, whom the hours go by for while the page is
 	 *  open: what the column says of them, worked out again when the crew has changed. */
 	mutable FString CrewSays; mutable FString CrewSaysOf;

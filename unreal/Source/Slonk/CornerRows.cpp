@@ -336,11 +336,11 @@ namespace SlonkCorner
 
 	static void Mission(AStarshipPawn& Us, FCornerReadout& Out)
 	{
-		const UGameInstance* GI = Us.GetGameInstance(); const UMissionSubsystem* All = GI ? GI->GetSubsystem<UMissionSubsystem>() : nullptr; AStarshipHUD* H = Us.PlayerHUD(); const FOrder Board(TEXT("board"), nullptr, 6);
+		const UMissionSubsystem* All = ULcarsPanel::SystemFor<UMissionSubsystem>(Us); AStarshipHUD* H = Us.PlayerHUD(); const FOrder Board(TEXT("board"), nullptr, 6);
 		const FMission* M = All ? All->Objective() : nullptr; int32 Others = 0;
 		if (M)
 		{
-			Out.Row().Add(FCornerCell(M->Title, FString(), Gold).Does(Board));
+			Out.Row().Add(FCornerCell(M->Title, FString(), Gold).Does(FOrder(TEXT("mission.show"), nullptr, M->Id)));
 			const FMissionStage* St = M->Stages.IsValidIndex(M->Stage) ? &M->Stages[M->Stage] : nullptr;
 			Out.Prose(3, Flat(St && !St->Text.IsEmpty() ? St->Text : M->Brief), Ink);
 			if (const FGoal G = GoalOf(Us, *All, *M); G.bIs)
@@ -352,12 +352,12 @@ namespace SlonkCorner
 				else if (const FNavObject* Star = StarFor(*H, *All, *M)) { R.Add(FCornerCell(TEXT("Course for ") + Star->Label, TEXT("the star of ") + First(G.Where), Sky).Does(FOrder(TEXT("course.lay"), Star->Actor.Get())).Lit(H->NavTarget == Star->Actor.Get())); }
 				else { R.Add(FCornerCell(First(G.Where), TEXT("off our charts"), Dim)); }
 			}
-			for (const FMission* O : All->Active()) { if (O == M) { continue; } if (Out.Height() >= Rows - 1) { ++Others; } else { Out.Row().Add(FCornerCell(O->Title, All->TargetNameOf(*O), Peach).Does(Board)); } }
+			for (const FMission* O : All->Active()) { if (O == M) { continue; } if (Out.Height() >= Rows - 1) { ++Others; } else { Out.Row().Add(FCornerCell(O->Title, All->TargetNameOf(*O), Peach).Does(FOrder(TEXT("mission.show"), nullptr, O->Id))); } }
 		}
 		else { Out.Row().Add(Line(TEXT("No mission in hand"))); }
 		const int32 Offers = All ? All->Open().Num() - All->Active().Num() : 0, Unread = All ? All->Unread() : 0;
 		FCornerRow& Foot = Out.Row(); Foot.Add(FCornerCell(TEXT("Board"), Others > 0 ? FString::Printf(TEXT("%d more in hand"), Others) : Offers > 0 ? FString::Printf(TEXT("%d offered"), Offers) : FString(), Gold).Does(Board));
-		if (Unread > 0) { Foot.Add(FCornerCell(TEXT("Messages"), FString::Printf(TEXT("%d unread"), Unread), Gold).Does(Board)); }
+		if (Unread > 0) { Foot.Add(FCornerCell(TEXT("Messages"), FString::Printf(TEXT("%d unread"), Unread), Gold).Does(FOrder(TEXT("mission.page"), nullptr, UMissionPanel::Inbox))); }
 	}
 
 	void Read(AStarshipPawn& Us, ECornerTab Tab, FCornerReadout& Out)
