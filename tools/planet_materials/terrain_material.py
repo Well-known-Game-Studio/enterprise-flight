@@ -588,7 +588,14 @@ float crackShade = 0.0;
 {
     // Sample neighbouring beds across each contact. Always meet at a
     // 50/50 mix, even if the projected width spans several pixels.
-    float courseR = clamp(strat + strataRock * (0.32 * weathered + 0.12 * fb0 + 0.06 * dipWave), 0.0, 7.999);
+    // A regional dip carries over to neighbouring mesas. Vary the
+    // thickness of individual beds instead of repeating the same bands
+    // from the top of every tower. Integer wave vectors wrap with foldUV.
+    float tiltR = sin(6.2831853 * (dot(foldUV, float3(-3., 5., 2.)) + 0.71 * cn));
+    float foldR = (0.46 * tiltR + 0.21 * dipWave + 1.42 * (cn - 0.5)) * cfade;
+    float lensR = sin(1.81 * strat + 2.7 * foldR + 0.62 * dipWave);
+    float courseR = clamp(strat + strataRock * (foldR + 0.31 * lensR
+        + 0.52 * weathered + 0.14 * fb0), 0.0, 7.999);
     float gradR = min(0.49, 0.19 + 0.75 * fwidth(courseR));
     float contactR = floor(courseR + 0.5);
     float2 pairR = clamp(float2(contactR - 1.0, contactR), 0.0, 7.0);
@@ -598,7 +605,14 @@ float crackShade = 0.0;
     float3 paleR = float3(0.63, 0.52, 0.40);
     float3 ironR = float3(0.47, 0.255, 0.16);
     float3 bed = lerp(paleR, ironR, smoothstep(0.14, 0.68, pigmentR));
-    bed = lerp(bed, float3(0.35, 0.315, 0.29), smoothstep(0.58, 0.95, pigmentR));
+    // Iron-rich beds grade into pale sand where they have weathered
+    // away. A cool seam survives intermittently on the exposed wall.
+    float oxideR = smoothstep(0.19, 0.78, cn + 0.53 * weathered - 0.18 * dipWave + 0.26 * fb0);
+    float holdR = smoothstep(-0.18, 0.44, 0.24 * tiltR + weathered + 0.23 * lensR - 0.34 * fb0);
+    float3 hostR = lerp(float3(0.58, 0.44, 0.326), float3(0.43, 0.237, 0.146), oxideR);
+    bed = lerp(bed, float3(0.35, 0.315, 0.29), smoothstep(0.58, 0.95, pigmentR)
+        * (1.0 - strataRock * (0.85 - 0.66 * holdR)));
+    bed = lerp(bed, hostR, strataRock * (0.73 - 0.52 * holdR));
     bed = lerp(MountainColor * (0.65 + 0.3 * pigmentR), bed, strataRock);
     // Crossing joint sets are interrupted by softer courses. Integer
     // frequencies give the same phases on both sides of a coordinate wrap.
@@ -1299,7 +1313,17 @@ float nearFade = (1.0 - 0.5 * smoothstep(10000.0, 60000.0, dist)) * (1.0 - smoot
 float footprintSq = max(dot(dpx, dpx), dot(dpy, dpy));
 // Deflect the baked laminae by a few centimetres. Include the warp in the
 // mip footprint and take derivatives before any divergent texture branches.
-float3 driftR = U * (sandstone * (82.0 * fb0 + 21.0 * weathered + 17.0 * dipWave));
+// The interpolated vertex normal can point straight up at the lip of
+// a steep triangle. In that case the top projection stretches over the
+// whole wall. Use the triangle plane for projection only where they
+// diverge, leaving the lighting normal and consistent slopes alone.
+float3 planeR = cross(dpx, dpy);
+planeR *= rsqrt(max(dot(planeR, planeR), 1.e-12));
+planeR *= dot(planeR, Nn) < 0.0 ? -1.0 : 1.0;
+float uprightR = 1.0 - smoothstep(0.37, 0.81, abs(dot(planeR, U)));
+float correctR = uprightR * strataRock * (1.0 - smoothstep(0.49, 0.92, dot(planeR, Nn)));
+float3 projectR = normalize(lerp(Nn, planeR, 0.86 * correctR));
+float3 driftR = U * (sandstone * (24.0 * fb0 + 18.0 * weathered + 13.0 * dipWave));
 float3 driftX = ddx(driftR), driftY = ddy(driftR);
 // Once the five-metre texture repeats span only a few pixels,
 // continue with the coarser procedural color and slope normal.
@@ -1314,6 +1338,7 @@ nearFade = 0.0;
 {
     float rockyT = smoothstep(0.01, 0.94, rocky) * (1.0 - 0.25 * slopeDust);
     float wC = lerp(cliff, smoothstep(0.16, 0.57, slope + ragged), strataRock);
+    wC = max(wC, correctR * (1.0 - sediment));
     float wT = (1.0 - wC) * rockyT * (1.0 - sediment);
     float wS = (1.0 - wC) * (1.0 - rockyT) * saturate(scrubzone * 1.5);
     float wG = max(1.0 - wC - wT - wS, 0.0);
@@ -1323,23 +1348,30 @@ nearFade = 0.0;
     {
         float3 cliffBC, cliffN, cliffOrm;
         SlonkLayer(CliffBC, CliffBCSampler, CliffNR, CliffNRSampler, float3(0.571, 0.528, 0.485),
-            p + driftR, dpx + driftX, dpy + driftY, U, Nn, NoisePeriodCm, nearFade, 1u, cliffBC, cliffN, cliffOrm);
+            p + driftR, dpx + driftX, dpy + driftY, U, projectR, NoisePeriodCm, nearFade, 1u, cliffBC, cliffN, cliffOrm);
         // Keep the joint network in patches of resistant stone. Break up
         // continuous dark seams with a finer, independent grain elsewhere.
         float friable = smoothstep(0.14, 0.83, 0.54 + 1.1 * fb0 - weathered + 0.18 * dipWave);
-        float dust = sandstone * friable * (1.0 - smoothstep(3200.0, 14000.0, dist))
+        // The cliff atlas encodes a continuous crack in colour, height,
+        // occlusion and normal. Interrupt it in all four channels together.
+        float wornR = max(sandstone, correctR);
+        float scouredR = wornR * smoothstep(0.18, 0.54, max(slope, uprightR));
+        float infillR = scouredR * (0.68 + 0.31 * smoothstep(-0.21, 0.18, fb0 + 0.4 * weathered));
+        float dust = max(sandstone * friable, 0.86 * infillR) * (1.0 - smoothstep(3200.0, 14000.0, dist))
             * (1.0 - smoothstep(225.0, 3600.0, footprintSq));
-        cliffBC = lerp(cliffBC, 1.0, sandstone * (0.35 + 0.36 * friable));
-        cliffOrm.r = lerp(cliffOrm.r, 1.0, 0.57 * sandstone);
+        cliffBC = lerp(cliffBC, 1.0, wornR * (0.35 + 0.27 * friable + 0.26 * uprightR));
+        cliffBC = lerp(cliffBC, clamp(cliffBC, 0.945, 1.08), infillR);
+        cliffOrm.r = lerp(cliffOrm.r, 1.0, max(0.57 * sandstone, infillR));
+        cliffOrm.b = lerp(cliffOrm.b, 0.56, infillR);
         // The projected normal carries part of the projection axis. Keep
         // only its tangent component so it can't turn the rock away from the sun.
         float3 detailN = cliffN - Nn * dot(Nn, cliffN);
-        cliffN = lerp(cliffN, detailN * (0.39 - 0.25 * friable), sandstone);
+        cliffN = lerp(cliffN, detailN * (0.39 - 0.25 * friable), wornR) * (1.0 - 0.91 * infillR);
         [branch] if (dust > 0.001)
         {
             float3 dustBC, dustN, dustOrm;
             SlonkLayer(TalusBC, TalusBCSampler, TalusNR, TalusNRSampler, float3(0.462, 0.409, 0.363),
-                p * 5.0, dpx * 5.0, dpy * 5.0, U, Nn, NoisePeriodCm, nearFade, 43u, dustBC, dustN, dustOrm);
+                p * 5.0, dpx * 5.0, dpy * 5.0, U, projectR, NoisePeriodCm, nearFade, 43u, dustBC, dustN, dustOrm);
             cliffBC *= lerp(1.0, clamp(dustBC, 0.58, 1.36), 0.48 * dust);
             cliffN += (dustN - Nn * dot(Nn, dustN)) * (0.18 * dust);
             cliffOrm.g = lerp(cliffOrm.g, dustOrm.g, 0.5 * dust);

@@ -23,6 +23,16 @@ waitterrain 200
 wait 4
 exec shot
 wait 2
+terrain watch dir:0.318472,0.944901,-0.075746 635 4 229 8
+waitterrain 200
+wait 4
+exec shot
+wait 2
+terrain watch dir:0.318472,0.944901,-0.075746 720 4 229 8
+waitterrain 200
+wait 4
+exec shot
+wait 2
 terrain watch dir:0.318472,0.944901,-0.075746 790 3 229 8
 waitterrain 200
 wait 4

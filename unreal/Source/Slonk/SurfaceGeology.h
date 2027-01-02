@@ -64,6 +64,30 @@ namespace SlonkSurface
 		return Radius * ((0.38 + 0.47 * Weakness) * Shoulder + (0.16 + 0.31 * Weakness) * Slot);
 	}
 
+	// Clip the curved outline along two differently spaced joint sets.
+	// Work in the island's own axes. The cuts only remove material, and
+	// taper away at the old foot so a cell cannot grow beyond its bounds.
+	inline double MesaFacet(const FVector& Local, double Radius, double Distance, double Foot, double Wear)
+	{
+		if (Radius <= 0. || Distance >= Foot) { return 0.; }
+		const double Across = FMath::Abs(0.87 * Local.X + 0.48 * Local.Y - 0.12 * Local.Z);
+		const double Along = FMath::Abs(0.36 * Local.X - 0.88 * Local.Y + 0.30 * Local.Z);
+		const double End = FMath::Abs(0.27 * Local.X - 0.15 * Local.Y - 0.95 * Local.Z);
+		const double Plane = FMath::Max3(Across - Radius * (0.76 - 0.17 * Wear),
+			Along - Radius * (0.57 + 0.19 * Wear), End - Radius * 0.71);
+		const double Cut = FMath::Max(0., Plane - FMath::Max(0., Distance - Radius) * 0.81);
+		const double Shoulder = 1. - FMath::SmoothStep(Radius, Foot, Distance);
+		return 0.67 * Shoulder * Cut * FMath::SmoothStep(0., Radius * 0.09, Cut);
+	}
+
+	// Keep buildings clear. Gravel returns close to the boundary while
+	// large blocks collect farther out, over a broken front up to 180 m wide.
+	inline double RubbleReturn(double ClearCm, double Band, bool bLarge, bool bFine)
+	{
+		const double Reach = bLarge ? 18000. : (bFine ? 6200. : 11200.);
+		return FMath::SmoothStep(0., Reach * (1. - 0.39 * Band), ClearCm);
+	}
+
 	// The edge recedes into the old cap and the talus spreads into its existing
 	// footprint. Match slopes at the crown, the apron and the plain, even when
 	// the same wall runs from resistant rock into softer beds.

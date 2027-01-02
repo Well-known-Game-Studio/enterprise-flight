@@ -200,7 +200,12 @@ namespace SlonkScatter
 	 *  any town that is built. */
 	struct FKeepOut
 	{
-		TArray<TPair<FVector, double>> Towns;
+		struct FClearing
+		{
+			FVector Centre;
+			double RadiusCm, RadiusSq;
+		};
+		TArray<FClearing> Towns;
 		TArray<FTownSite> Sites;
 		bool bRoads = false;
 		FPlanetTerrainParams Params;
@@ -217,9 +222,13 @@ namespace SlonkScatter
 		{
 			Params = P;
 			Civ = People.HasTowns() ? People : SlonkCivs::Colonists();
-			SlonkCities::EnumerateTowns(P, Civ, CentreLocalCm, ReachCm + SlonkCities::CityRadiusCm(1.f) + 5000.0, Sites, 128);
+			SlonkCities::EnumerateTowns(P, Civ, CentreLocalCm, ReachCm + SlonkCities::CityRadiusCm(1.f) + 25000.0, Sites, 128);
 			// A cliff town runs its radius along the wall and its profile 300 m across it, either way.
-			for (const FTownSite& T : Sites) { Towns.Add({ T.LocalCm, FMath::Square((T.bCliff ? FMath::Sqrt(FMath::Square(T.RadiusCm) + FMath::Square(30000.0)) : T.RadiusCm) + 2500.0) }); }
+			for (const FTownSite& T : Sites)
+			{
+				const double Radius = (T.bCliff ? FMath::Sqrt(FMath::Square(T.RadiusCm) + FMath::Square(30000.)) : T.RadiusCm) + 2500.;
+				Towns.Add(FClearing{ T.LocalCm, Radius, FMath::Square(Radius) });
+			}
 		}
 		/** In a town's ground; a plant (bPlant) not where it stands well inside one of the town's parks (SlonkCities::WildGrowsIn). */
 		bool Contains(const FVector& Up, double R, bool bPlant = false) const
@@ -227,11 +236,26 @@ namespace SlonkScatter
 			const FVector OnSphere = Up * R;
 			for (int32 i = 0; i < Towns.Num(); ++i)
 			{
-				if (FVector::DistSquared(OnSphere, Towns[i].Key) >= Towns[i].Value) { continue; }
+				if (FVector::DistSquared(OnSphere, Towns[i].Centre) >= Towns[i].RadiusSq) { continue; }
 				if (bPlant && SlonkCities::WildGrowsIn(Params, Civ, Sites[i], Up)) { continue; }
 				return true;
 			}
 			return false;
+		}
+		// Same distance and radius as Contains. Only compute a square
+		// root near a clearing, and use the nearest edge in overlapping towns.
+		double RubbleCover(const FVector& Up, double R, double Band, bool bLarge, bool bFine) const
+		{
+			const FVector OnSphere = Up * R;
+			double ClearCm = 18000.;
+			for (const auto& Town : Towns)
+			{
+				const double D2 = FVector::DistSquared(OnSphere, Town.Centre);
+				if (D2 <= Town.RadiusSq) { return 0.; }
+				const double Radius = Town.RadiusCm;
+				if (D2 < FMath::Square(Radius + ClearCm)) { ClearCm = FMath::Sqrt(D2) - Radius; }
+			}
+			return SlonkSurface::RubbleReturn(ClearCm, Band, bLarge, bFine);
 		}
 		/** On a way the terrain paints, or within a couple of metres of one. */
 		bool OnWay(const FVector& Up) const { return SlonkCities::PaintedWayCm(Params, Civ, Up) < 200.0; }
@@ -1023,7 +1047,7 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 					const bool bLarge = bBedrock || Cl.Kind == EClass::Boulder;
 					// Anchor outcrops on the lip. The largest blocks stop close
 					// to the wall, smaller fragments spread down the apron.
-					const double Fallen = FMath::Clamp(Sp.Scree * 1.65, 0., 1.);
+					const double Fallen = FMath::SmoothStep(0., 0.88, Sp.Scree);
 					if (bBedrock)
 					{
 						Site.Bedding = FMath::Max(Site.Bedding, Sp.Shelf);
@@ -1032,7 +1056,9 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 					else
 					{
 						const double Spread = bLarge ? Fallen * Fallen : (bFine ? FMath::Sqrt(Fallen) : Fallen);
-						Density += Spread * Cover * (0.66 + 0.72 * Band);
+						// Thin the fringe into streaks and leave open sand
+						// between falls even where the scree field is strong.
+						Density += Spread * Cover * (0.21 + 0.83 * Band);
 						Site.Abrasion *= 1. - 0.83 * Fallen;
 					}
 					Density *= 1. - (bFine ? 0.42 : 0.91) * Sp.Runoff;
@@ -1082,6 +1108,13 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 			Density = FMath::Min(Density * S.Density, 0.9);
 			const double Draw = D.Next();
 			if (Draw >= Density) { continue; }
+			if (bRock && S.bDebris && KeepOut.Towns.Num() > 0)
+			{
+				// Apply after the cap so dense patches also have a soft edge.
+				const double Return = KeepOut.RubbleCover(Sp.Up, R, Band, bBedrock || Cl.Kind == EClass::Boulder,
+					bChips || Cl.Kind == EClass::Pebble);
+				if (Draw >= Density * Return) { continue; }
+			}
 			// In a settlement's clearing a tree thins out as the material clears the canopy's colour there, so the two part
 			// at the same edge (the same draw, so a tree outside every clearing stands where it did).
 			if (Cl.Kind == EClass::Tree && S.bCities)

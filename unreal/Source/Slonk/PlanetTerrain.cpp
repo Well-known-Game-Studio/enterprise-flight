@@ -872,14 +872,21 @@ namespace
 					FVector::DotProduct(Dv, FVector::CrossProduct(Axis, Cross)));
 				const double Wear = SmoothStep(-0.12, 1.12, 0.75 * Worn + 0.25 * (1. - Tough) - 4. * Wig);
 				const double Cut = SlonkSurface::MesaRetreat(Local, Rad, Wear);
+				const double Facet = SlonkSurface::MesaFacet(Local, Rad, D, Rad + CliffW + Apron, Wear);
 				const double Limit = 0.55 * (CliffW + Apron);
 				const double Loss = Cut / (1. + Cut / Limit);
 				// Wider shoulders in weak rock. Fade the cut towards the foot so
 				// debris fills the cleft instead of engraving it into the plain.
 				const double Exposed = 1. - SmoothStep(Rad, Rad + CliffW + Apron, D);
 				double WornSide;
-				const double Wall = SlonkSurface::MesaFlank(D + Exposed * Loss, Rad, Wear, WornSide);
-				const double WornHeight = Wall * (1. - (0.10 + 0.22 * Wear) * (1. - SmoothStep(0.05, 0.20, Rad)));
+				const double Wall = SlonkSurface::MesaFlank(D + Exposed * Loss + Facet, Rad, Wear, WornSide);
+				// Broken ledges stop at the joint instead of ringing the
+				// whole tower. Keep the height continuous at the two contacts.
+				const double Contact = 0.38 + 0.31 * Tough;
+				const double Bench = SmoothStep(0.05, 0.63, Wear + 0.25 * Worn - 0.52 * Tough);
+				const double Shelved = Contact * SmoothStep(0., Contact, Wall)
+					+ (1. - Contact) * SmoothStep(Contact, 1., Wall);
+				const double WornHeight = FMath::Lerp(Wall, Shelved, 0.63 * Bench) * (1. - (0.10 + 0.22 * Wear) * (1. - SmoothStep(0.05, 0.20, Rad)));
 				Hgt = FMath::Lerp(Hgt, WornHeight, Layered);
 				Side = FMath::Lerp(Side, WornSide, Layered);
 			}

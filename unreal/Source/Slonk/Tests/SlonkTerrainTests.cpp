@@ -752,6 +752,37 @@ bool FSlonkTerrainJointTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainFacetsTest, "Slonk.Terrain.RocksFacets", SLONK_TEST_FLAGS)
+bool FSlonkTerrainFacetsTest::RunTest(const FString& Parameters)
+{
+	int32 Changed = 0, Intact = 0, Invalid = 0;
+	for (int32 I = 0; I < 256; ++I)
+	{
+		const FVector D = Fibonacci(I, 256);
+		const double Cut = SlonkSurface::MesaFacet(D * 0.2, 0.2, 0.2, 0.405, 0.6);
+		Changed += Cut > 0.02;
+		Intact += Cut == 0.;
+		Invalid += !FMath::IsFinite(Cut) || Cut < 0. || Cut > 0.1;
+		Invalid += SlonkSurface::MesaFacet(D * 0.405, 0.2, 0.405, 0.405, 0.6) != 0.;
+	}
+	TestTrue(TEXT("Fractures truncate some faces and spare others"), Changed > 32 && Intact > 0);
+	TestEqual(TEXT("Faces stay within the original apron"), Invalid, 0);
+	for (const double Band : { 0., 0.5, 1. })
+	{
+		double Last = 0.;
+		for (int32 I = 0; I <= 180; ++I)
+		{
+			const double Large = SlonkSurface::RubbleReturn(I * 100., Band, true, false);
+			const double Small = SlonkSurface::RubbleReturn(I * 100., Band, false, true);
+			Invalid += Large < Last || Large > Small || Large - Last > 0.02 || (I == 0 && Small != 0.);
+			Last = Large;
+		}
+		Invalid += Last != 1.;
+	}
+	TestEqual(TEXT("Clearing fades continuously, with gravel returning before blocks"), Invalid, 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainRockfallTest, "Slonk.Terrain.RocksFoot", SLONK_TEST_FLAGS)
 bool FSlonkTerrainRockfallTest::RunTest(const FString& Parameters)
 {
