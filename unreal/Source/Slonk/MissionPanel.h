@@ -183,6 +183,8 @@ private:
 	struct FCameOf { int32 Mission = -1; bool bGood = true, bCourse = false; FString Tag, Text, Check; int32 Serial = 0; } CameOf;
 	/** Who might go for the option chosen, in the order they were first shown: the cards do not change places as they are pressed. */
 	TArray<int32> MightAll; FString MightKey;
+	/** A question or a notice is up on the display, or was at the last look. */
+	bool bPut = false;
 	/** (And for which option they were read.) */
 	mutable FString MightRead;
 	void Mights(const FMission& M, const FMissionOption& O, int32 Index);

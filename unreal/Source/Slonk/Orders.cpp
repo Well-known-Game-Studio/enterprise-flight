@@ -1050,7 +1050,7 @@ namespace SlonkOrders
 		Add(TEXT("mission.drop"), Ops, TEXT("Abandon it"), T(TEXT("Abandon the mission")), Boarded, [Sub, About, None](const FAsk& K, FString& Reply)
 		{
 			// (It asks on the display first, and says what that costs.)
-			const FMission* M = About(K); if (!M) { Reply = None(Sub(K)); return false; } const int32 Id = M->Id; if (ULcarsPopup::Up(K.Us)) { Reply = TEXT("It's been asked, Captain: yes or no?"); return false; }
+			const FMission* M = About(K); if (!M) { Reply = None(Sub(K)); return false; } const int32 Id = M->Id; if (ULcarsPopup::Up(K.Us)) { Reply = ULcarsPopup::Waits(K.Us); return false; }
 			MP* const P = MP::Bring(K.Us); if (!P) { return false; } if (P->GetMission() != M || P->GetPage() != MP::Board || !P->IsOpen()) { P->Open(Id); } return P->AskToDrop(Reply);
 		});
 		Add(TEXT("page.step"), Ops, TEXT("The next"), [](const FAsk& K) { return FString(K.Order.A < 0.0 ? TEXT("The one before") : TEXT("The next one")); }, Listed, [](const FAsk& K, FString& Reply) { return ULcarsBrowser::Up(K.Us)->Step(K.Order.A < 0.0 ? -1 : 1, Reply); });

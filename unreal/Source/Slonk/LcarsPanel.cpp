@@ -1101,6 +1101,11 @@ ULcarsPopup* ULcarsPopup::Up(const AStarshipPawn& Us)
 	const USlonkUIRoot* UI = SlonkOrders::Interface(Us); return UI ? Cast<ULcarsPopup>(UI->TopPopup()) : nullptr;
 }
 
+FString ULcarsPopup::Waits(const AStarshipPawn& Us)
+{
+	const ULcarsPopup* P = Up(Us); return !P ? FString() : P->Buttons.Num() > 1 ? TEXT("It's been asked, Captain: yes or no?") : TEXT("There's a notice on the display first, Captain.");
+}
+
 void ULcarsPopup::Answer(int32 Index)
 {
 	if (!Buttons.IsValidIndex(Index)) { return; }

@@ -298,6 +298,8 @@ public:
 	void Answer(int32 Index);
 	/** The one that waits for an answer on this ship's display, if one does. */
 	static ULcarsPopup* Up(const AStarshipPawn& Us);
+	/** What is said of anything that has to wait for it: that it is asked, or that it is there to be read. Nothing, if there is none. */
+	static FString Waits(const AStarshipPawn& Us);
 	/** (A test has no display: what is asked is asked in this one.) */
 	static TWeakObjectPtr<ULcarsPopup> StandInUp;
 	virtual FVector2D PanelSize() const override { return FVector2D(820.0, 380.0); }

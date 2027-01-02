@@ -123,7 +123,7 @@ what else waits. "Read me the mission" brings up the board and reads it. "Read m
   which are so, and a line of the phrase table may name the ones that it belongs to.
 - **Who reads** is the communications officer, by the [crew's voices](../tools/crew_speech/README.md). Without those it says that it is on the
   display, and everything else works all the same. What is read is cut into pieces of a breath or two (`CrewRecital.h`), and any
-  other order, another choice, a turn of the page or the board shut ends it. Reports come between two pieces, and before the next one. "That's enough" ends
+  other order, another choice, a turn of the page, a question on the display or its answer, or the board shut ends it. Reports come between two pieces, and before the next one. "That's enough" ends
   it as well, and "go on" takes it up again where it was, for a minute and a half. Where it listens all the time there is a pause between the pieces
   that is long enough to begin to speak in, because nothing is heard while one of the crew speaks.
 - **A mission says its own text** (`MissionVoice.cpp`): what has happened, what there is to do with its number and its price, what came of

@@ -102,10 +102,10 @@ bool UMissionPanel::AskToDrop(FString& Reply)
 	Forget();
 	ULcarsPopup::Show(GetUIRoot(), TEXT("Abandon"), FString::Printf(TEXT("Abandon *%s*? %s"), *Sel->Title, *Missions()->DropText(*Sel)), { TEXT("Abandon"), TEXT("Keep it") }, [this, Id](int32 Choice)
 	{
-		if (Choice != 0) { return; }
+		if (Choice != 0) { Tell({}); return; }
 		if (UMissionSubsystem* M = Missions()) { FString Said; const bool bOk = M->Abandon(Id, Said); Say(Said, bOk); CameOf.Mission = Id; CameOf.bCourse = false; CameOf.bGood = bOk; CameOf.Tag = bOk ? TEXT("Abandoned") : TEXT("Not done"); CameOf.Text = Sentence(Said); CameOf.Check.Reset(); ++CameOf.Serial; Then(EAloud::CameOf); }
 	});
-	if (IsReading()) { Tell({ FString::Printf(TEXT("Abandon %s? %s"), *Sel->Title, *Missions()->DropText(*Sel)), TEXT("Abandon it, or keep it, Captain?") }); }
+	bPut = true; Tell(IsReading() ? TArray<FString>{ FString::Printf(TEXT("Abandon %s? %s"), *Sel->Title, *Missions()->DropText(*Sel)), TEXT("Abandon it, or keep it, Captain?") } : TArray<FString>());   // (what was left off before is not gone on with either)
 	return true;
 }
 
@@ -237,6 +237,8 @@ void UMissionPanel::Refresh()
 {
 	const UMissionSubsystem* M = Missions();
 	if (!M) { return; }
+	// (Once what was asked is answered, whatever was being read is done with: it may end in that question, or in one from before it. What came of it is read after this.)
+	{ const AStarshipPawn* Us = GetShip(); const bool bNow = Us && ULcarsPopup::Up(*Us); if (bPut && !bNow) { Tell({}); } bPut = bNow; }
 	int32 Closed = 0; for (const FMission& Each : M->GetMissions()) { Closed += Each.IsOpen() ? 0 : 1; }
 	SetTabCount(Board, FString::FromInt(M->Open().Num()));
 	SetTabCount(Inbox, M->Unread() > 0 ? FString::Printf(TEXT("%d new"), M->Unread()) : FString::FromInt(M->GetInbox().Num()));
@@ -1024,10 +1026,10 @@ void UMissionPanel::AskFor(const FString& Ship, int32 Notable)
 	Forget(); const FString Who = S->Notables[Notable].Person.FullName(), Ask = FString::Printf(TEXT("Ask the %s for *%s*? Her captain may say no, and likes being asked the less for it."), *Ship, *S->Notables[Notable].Person.Styled());
 	ULcarsPopup::Show(GetUIRoot(), TEXT("Request"), Ask, { TEXT("Ask"), TEXT("Not now") }, [this, Ship, Who](int32 Choice)
 	{
-		if (Choice != 0) { return; }
+		if (Choice != 0) { Tell({}); return; }
 		if (UFleetSubsystem* F = Fleet()) { FString Reply; const bool bOk = F->RequestPerson(Ship, Who, Reply); Say(Reply, bOk); ULcarsPopup::Show(GetUIRoot(), bOk ? TEXT("Granted") : TEXT("Refused"), Sentence(Reply), { TEXT("Very well") }); if (IsReading()) { Tell({ Sentence(Reply) }); } }
 	});
-	if (IsReading()) { Tell({ Ask, TEXT("Do we ask, Captain?") }); }
+	bPut = true; Tell(IsReading() ? TArray<FString>{ Ask, TEXT("Do we ask, Captain?") } : TArray<FString>());
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

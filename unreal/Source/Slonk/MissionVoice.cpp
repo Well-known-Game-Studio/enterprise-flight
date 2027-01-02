@@ -70,7 +70,7 @@ void UMissionPanel::Minds(bool bAsked)
 
 FString UMissionPanel::AskToAccept(int32 Id, const TCHAR* What)
 {
-	if (const AStarshipPawn* Us = GetShip(); Us && ULcarsPopup::Up(*Us)) { return TEXT("It's been asked, Captain: yes or no?"); }
+	if (const AStarshipPawn* Us = GetShip(); Us && ULcarsPopup::Up(*Us)) { return ULcarsPopup::Waits(*Us); }
 	const FMission* M = Show == Board && IsOpen() ? Subject_() : nullptr; if (!M || M->Id != Id) { Open(Id); } Minds(true); return FString(What) + TEXT(", Captain. Do we accept it?");
 }
 
@@ -155,10 +155,11 @@ bool UMissionPanel::PutChosen(bool bRest, int32 Of, FString& Reply)
 bool UMissionPanel::AcceptThis(FString& Reply)
 {
 	const UMissionSubsystem* Sub = Missions(); if (!Sub) { return false; }
+	if (const AStarshipPawn* Us = GetShip(); Us && ULcarsPopup::Up(*Us)) { Reply = ULcarsPopup::Waits(*Us); return false; }
 	TArray<const FMission*> Waits; for (const FMission* Each : Sub->Open()) { if (Each->State == EMissionState::Offered) { Waits.Add(Each); } }
 	// (With the list up it is not said of the one that happens to be lit in it.)
 	const FMission* M = Show < FleetList ? Subject_() : nullptr; if (M && M->State == EMissionState::Active && (IsOpen() || Waits.Num() == 0)) { Reply = TEXT("We have that one in hand already, Captain."); return false; }
-	if (!M || M->State != EMissionState::Offered)
+	if (!M || M->State != EMissionState::Offered || (!IsOpen() && Waits.Num() > 1))
 	{
 		if (Waits.Num() != 1) { Reply = Waits.Num() == 0 ? FString(TEXT("Nothing is on offer, Captain.")) : FString::Printf(TEXT("There are %d on offer. Which one, Captain?"), Waits.Num()); return false; }
 		M = Waits[0];
@@ -312,7 +313,7 @@ TArray<FString> UMissionPanel::Aloud(EAloud What) const
 	const UMissionSubsystem* Sub = Missions(); const UCrewRosterSubsystem* R = Roster(); const FMission* M = Subject_(); TArray<FString> Out;
 	// (Whatever is heard again while a question waits on the display ends with that question, and not with another that a yes would seem to be for.)
 	const AStarshipPawn* const Us = GetShip(); const ULcarsPopup* const Put = Us ? ULcarsPopup::Up(*Us) : nullptr;
-	const auto Asks = [Put](const TCHAR* It) { return Put ? FString::Printf(TEXT("But first, Captain, what was asked: %s?"), *FString::Join(Put->Buttons, TEXT(", or ")).ToLower()) : FString(It); };
+	const auto Asks = [Put, Us](const TCHAR* It) { return Put && Put->Buttons.Num() < 2 ? ULcarsPopup::Waits(*Us) : Put ? FString::Printf(TEXT("But first, Captain, what was asked: %s?"), *FString::Join(Put->Buttons, TEXT(", or ")).ToLower()) : FString(It); };
 	// (The fleet and the peoples are read as they stand on the page; and then who of hers could be asked for.)
 	if (!Sub || Show >= FleetList)
 	{
@@ -374,7 +375,7 @@ TArray<FString> UMissionPanel::Aloud(EAloud What) const
 		if (!M->Group.IsNone() && M->IsOpen()) { Out.Add(FString::Printf(TEXT("It concerns the %s. The crew's feelings about them weigh on it, and what happens will move them."), *M->Group.ToString())); }
 		if (M->State == EMissionState::Offered) { if (M->Standing != 0) { Out.Add(FString::Printf(TEXT("Starfleet's regard for it would be %s."), *Number_(M->Standing))); } Out.Add(Asks(TEXT("Do we accept it, Captain?"))); break; }
 		if (!St) { const TArray<SlonkProse::FEntry> E = SlonkProse::Entries(M->Log); if (E.Num() > 0 && !E.Last().Body.IsEmpty() && E.Last().Body != M->Brief) { Out.Add(Stopped(E.Last().Body)); } break; }
-		Situation(); TellChoices(*M, Out); Out.Add(TEXT("What are your orders, Captain?")); break;
+		Situation(); TellChoices(*M, Out); Out.Add(Asks(TEXT("What are your orders, Captain?"))); break;
 	}
 	return Out;
 }

@@ -1408,15 +1408,21 @@ bool FSlonkVoiceAnswersTest::RunTest(const FString& Parameters)
 	// (One with two things or more that somebody is sent on, so that there is a wrong one.)
 	auto Checked = [](const FMissionOption& O) { return !O.bSure && !O.bNeedsSurvey && !O.bNeedsWorks; }; int32 Hand = -1, Other = -1; for (int32 Id : Made) { const FMission& M = *Ms.Find(Id); int32 N = 0; if (M.Stages.Num() > 0) { for (const FMissionOption& O : M.Stages[0].Options) { N += Checked(O) ? 1 : 0; } } if (N >= 2 && Hand < 0) { Hand = Id; } else if (M.Kind == EMissionKind::Anomaly || M.Kind == EMissionKind::Explore) { Other = Id; } }
 	if (!TestTrue(TEXT("Two on offer"), Hand >= 0 && Other >= 0)) { return false; } auto Is = [&](int32 Id) -> const FMission& { return *Ms.Find(Id); };
-	V.Up(); UMissionPanel& P = *V.P; P.Open(Other); V.S.Frames(0.4f);
+	V.Up(); UMissionPanel& P = *V.P;
+	// Of several on offer and none of them open, it is asked which: the one that is lit in the list was not named.
+	{ FString Which; TestTrue(*(TEXT("It is asked which: ") + Which), !P.IsOpen() && !P.AcceptThis(Which) && Which.Contains(TEXT("Which one")) && Is(Hand).State == EMissionState::Offered && Is(Other).State == EMissionState::Offered); }
+	P.Open(Other); V.S.Frames(0.4f);
 	// An offer that is read is accepted by any word for it, but by none that is of something else.
 	V.Say(TEXT("read it to me"), TEXT("page.read")); Same(TEXT("Make it so"), TEXT("mission.accept")); Same(TEXT("Yes, raise the shields"), TEXT("shields.up")); Same(TEXT("Aye. Yellow alert."), TEXT("alert.yellow")); Same(TEXT("Yes, Mr. Spock"), TEXT("mission.accept"));
 	Same(TEXT("Yes, thank you"), TEXT("mission.accept")); Same(TEXT("Very well, good work"), TEXT("mission.accept"));
 	// Heard again while it is asked whether to abandon it, it ends with that question and no other: a yes would abandon it.
 	V.Say(TEXT("abandon it"), TEXT("mission.drop")); TestTrue(TEXT("It is asked whether to"), ULcarsPopup::Up(*V.M.Us) != nullptr);
 	for (const TCHAR* X : { TEXT("Read me the mission"), TEXT("Set a course for the mission") }) { SlonkOrders::Hear(*V.M.Us, X); V.S.Frames(0.2f); TestTrue(*(FString(X) + TEXT(": ") + V.Out()), ULcarsPopup::Up(*V.M.Us) && !V.Out().Contains(TEXT("accept it")) && V.Out().Contains(TEXT("keep it"))); Same(TEXT("Yes"), TEXT("popup.answer")); }
+	SlonkOrders::Hear(*V.M.Us, TEXT("Accept the mission")); V.S.Frames(0.2f); TestTrue(TEXT("Nor is it accepted behind the question"), Is(Other).State == EMissionState::Offered && ULcarsPopup::Up(*V.M.Us));
 	TestFalse(TEXT("Nor is it asked when something is ordered of it"), P.AskToAccept(Other, TEXT("It's only an offer yet")).Contains(TEXT("accept it")));
-	V.Say(TEXT("keep it"), TEXT("popup.answer")); TestTrue(TEXT("Kept, and nothing is asked"), !ULcarsPopup::Up(*V.M.Us) && Is(Other).State == EMissionState::Offered && V.Read(TEXT("Yes")).Num() == 0);
+	V.Say(TEXT("keep it"), TEXT("popup.answer")); TestTrue(TEXT("Kept, and nothing is asked"), !ULcarsPopup::Up(*V.M.Us) && Is(Other).State == EMissionState::Offered && V.Read(TEXT("Yes")).Num() == 0); V.S.Frames(0.4f); TestTrue(*(TEXT("and there is nothing of it to go on with: ") + V.Out()), V.Out().IsEmpty());
+	// With the captain having had enough before it is asked, what was left off is not gone on with.
+	V.Say(TEXT("read it to me"), TEXT("page.read")); TestFalse(TEXT("It is read"), V.Out().IsEmpty()); P.StopReading(); V.Say(TEXT("abandon it"), TEXT("mission.drop")); TestTrue(*(TEXT("Nothing is left of it: ") + V.Out()), V.Out().IsEmpty() && ULcarsPopup::Up(*V.M.Us)); V.Say(TEXT("keep it"), TEXT("popup.answer"));
 	// (What can only be done once it is accepted asks whether to; and so does a course for it.)
 	for (const TCHAR* X : { TEXT("option one"), TEXT("set a course for the mission") }) { P.StopReading(); P.Forget(); TestTrue(TEXT("Nothing is asked"), V.Read(TEXT("Yes")).Num() == 0); SlonkOrders::Hear(*V.M.Us, X); V.S.Frames(0.2f); Same(TEXT("Yes"), TEXT("mission.accept")); }
 	TestTrue(TEXT("Accepted"), V.Say(TEXT("make it so"), TEXT("mission.accept")) && Is(Other).State == EMissionState::Active); P.Open(Hand); V.S.Frames(0.4f); V.Say(TEXT("accept it"), TEXT("mission.accept"));
@@ -1487,6 +1493,7 @@ bool FSlonkVoiceAnswersTest::RunTest(const FString& Parameters)
 	P.Open(Hand); TestTrue(TEXT("Kept"), V.Say(TEXT("no, keep it"), TEXT("popup.answer")) && !ULcarsPopup::Up(*V.M.Us) && Is(Other).IsOpen());
 	{ const FString There = Ms.TargetNameOf(Is(Other)); V.S.At(There, There); } P.Open(Other); V.S.Frames(0.4f); { int32 n = 0; const TArray<int32> Now = UMissionPanel::Numbered(Is(Other)); while (n < Now.Num() && !Checked(Is(Other).Current()->Options[Now[n]])) { ++n; } const int32 Done = Is(Other).Log.Num();
 		V.Say(TEXT("option ") + FBoardByVoice::Nth(n + 1), TEXT("mission.choose")); TestTrue(TEXT("Something is chosen, and asked about"), P.Chosen() >= 0 && V.Read(TEXT("Yes")).Num() == 1); V.Say(TEXT("abandon it"), TEXT("mission.drop")); TestTrue(TEXT("It is asked again"), ULcarsPopup::Up(*V.M.Us) != nullptr);
+		SlonkOrders::Hear(*V.M.Us, TEXT("Read me the mission")); V.S.Frames(0.4f); TestTrue(*(TEXT("One in hand ends with what waits too: ") + V.Out()), V.Out().EndsWith(TEXT("keep it?")) && !V.Out().Contains(TEXT("your orders")));
 		V.Say(TEXT("keep it"), TEXT("popup.answer")); TestTrue(TEXT("A yes after that is nothing"), !ULcarsPopup::Up(*V.M.Us) && P.Chosen() >= 0 && V.Read(TEXT("Yes")).Num() == 0 && Is(Other).Log.Num() == Done); }
 	P.Open(Other); V.S.Frames(0.4f); V.Say(TEXT("abandon it"), TEXT("mission.drop"));
 	TestTrue(TEXT("Abandoned by its own word"), V.Say(TEXT("abandon it"), TEXT("popup.answer")) && !ULcarsPopup::Up(*V.M.Us) && !Is(Other).IsOpen());
