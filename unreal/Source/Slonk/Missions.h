@@ -217,7 +217,10 @@ struct FMissionShipState
 	bool bAlongside = false;
 	FString StationName;
 	bool bAtWarp = false;
+	/** Shot at a moment ago, or with somebody closing who means her harm: nothing new is put to a captain who is fighting. */
 	bool bUnderFire = false;
+	/** Beaten, and not yet mended at a station: a slow warp is all she has, and she can be somewhere else only in weeks. */
+	bool bCrippled = false;
 	/** In open space: not landed, and not down in a world's air (where nothing kilometres long can follow). */
 	bool bClearSpace = true;
 	/** No world, star or station for thirty thousand kilometres about (where a thing the size of a small moon could
@@ -341,6 +344,14 @@ public:
 	void AddStanding(int32 Delta, const FString& Why);
 	/** A place was named: open missions pointed at it follow. */
 	void RenameTarget(const FString& OldName, const FString& NewName);
+	/** What a load does to what was going on round the ship: a hull is not there any more, and whoever was in it is lost to her. */
+	void LoseContacts();
+	/** A ship of the world has been destroyed (bOurs: by this one, or one of her craft): a mission that is about her hears of it. */
+	void NoteDestroyed(const class ASpaceVessel& Her, bool bOurs);
+	/** Whether a first contact was lost by nothing but the session ending in the middle of it; asked once, and then it is made up for. */
+	bool TakeLostContact();
+	/** Whether the ship is fighting, or about to be. */
+	bool IsInAFight() const { return Last.bUnderFire; }
 	/** The ship is held in a loop in time: no orders reach her and nothing else happens to her until it is broken. */
 	bool IsHeldInTime() const;
 	/** A leviathan lies alongside: its hours are spent by what is done under it, never by the clock, so the clock
@@ -413,6 +424,24 @@ public:
 	// ---- the captain ----
 	bool Accept(int32 Id, FString& OutReply);
 	bool Abandon(int32 Id, FString& OutReply);
+	/** Why the captain cannot simply drop it; empty where that can be done. */
+	FString WhyNotDrop(const FMission& M) const;
+	/** The newest of what has come up since the captain last had the board open; null for nothing. */
+	const FMission* Unseen() const;
+	void SeeBoard() { SeenTo = NextId - 1; }
+	/** What dropping it costs, as the captain is told before it is done. */
+	FString DropText(const FMission& M) const;
+	/** So many hours as they are said: "less than an hour", "19 hours", "2 days 6 hours". */
+	static FString SayHours(double H);
+	/** One of the fleet's own called, and this ship is beaten and could not have gone: nobody holds that against her. */
+	bool IsExcused(int32 Id) const;
+	/** What is still to be flown and built before the last of a mission can be done, in hours at warp seven: to where it is at now, on from
+	 *  there to the star it is all about (some begin at a starbase), and the works there, which once begun (bBuilding) go on
+	 *  while she is away. Nothing, for what can be done from anywhere. */
+	struct FWay { double Here = 0.0, On = 0.0, Works = 0.0; bool bVia = false, bBuilding = false; double Hours() const { return bBuilding ? FMath::Max(Here + On, Works) : Here + On + Works; } };
+	FWay WayOf(const FMission& M) const;
+	/** How long there is to do it in, in hours. */
+	double HoursToDo(const FMission& M) const;
 	/** Take an option of the current stage; the party is the mission's named one or the department's own. */
 	bool Act(int32 Id, int32 Option, FMissionOutcome& Out, FString& OutReply);
 	bool SetParty(int32 Id, const TArray<int32>& Ids, FString& OutReply);
@@ -506,7 +535,7 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Missions") void Reset();
 	/** Tests: wired to these systems directly, no save slot, a fixed seed. */
-	void InitForTest(UCrewRosterSubsystem* InRoster, UFleetSubsystem* InFleet, UExplorationSubsystem* InExploration = nullptr, UFrontierSubsystem* InFrontier = nullptr);
+	void InitForTest(UCrewRosterSubsystem* InRoster, UFleetSubsystem* InFleet, UExplorationSubsystem* InExploration = nullptr, UFrontierSubsystem* InFrontier = nullptr, int32 Seed = 11);
 	void Save();
 
 private:
@@ -698,6 +727,18 @@ private:
 	/** Hulls of closed encounters, oldest first; beyond a few the oldest is removed from the world. */
 	TArray<TWeakObjectPtr<class ASpaceVessel>> RetiredHulls;
 	void RetireHull(int32 MissionId);
+	/** What became of a ship that a mission is about. */
+	enum class EHullGone : uint8 { Left, Destroyed, ByUs };
+	/** She is gone, and nobody is left to deal with: the mission ends with her, and how it ends is by whose hand. */
+	void HullGone(FMission& M, EHullGone How);
+	/** Days that went by while she was too badly hurt to go anywhere are not counted against what she is to travel to. */
+	void KeepDays(double Hours, const FMissionShipState& Ship);
+	/** What is nearly out of time is said once, while there is still time to go. */
+	void WarnOfDeadlines();
+	/** It is over, and nobody is to blame for it. */
+	void TooFarGone(FMission& M);
+	/** A later word of something closed, in the inbox as well as said. */
+	void Word(const FMission& M, const FString& From, const FString& Text);
 	/** A name no open or closed mission has used. */
 	FString UniqueName(FRandomStream& R, TFunction<FString()> Make) const;
 	bool bSaveWanted = false;
@@ -711,6 +752,8 @@ private:
 	float SaveDelaySeconds = 0.f;
 	/** The clock's last reading, to notice it going back (a new complement starts it over). */
 	double LastClockHours = -1.0;
+	/** The newest mission there was when the board was last open (or the ship taken up again). Not saved. */
+	int32 SeenTo = 0;
 	bool bDevQuiet = false;
 	/** What earlier missions left behind them (saved), and the ship's hour a cold core is lit again (saved). */
 	TArray<FName> Legacy;

@@ -71,6 +71,8 @@ struct FFleetMission
 	UPROPERTY(BlueprintReadOnly) bool bAssistOffered = false;
 	/** We told her no help was coming (the support mission abandoned); she carries on alone and remembers it. */
 	UPROPERTY(BlueprintReadOnly) bool bHelpRefused = false;
+	/** We told her that we could not come, and could not. */
+	UPROPERTY(BlueprintReadOnly) bool bHelpCouldNot = false;
 	bool IsActive() const { return Task != EFleetTask::Idle; }
 };
 
@@ -185,9 +187,9 @@ public:
 
 	// ---- the mission system's answers ----
 	/** Our support mission came to an end: the trouble is over (success), or it is not (failure or expiry). */
-	void SupportResolved(const FString& ShipName, bool bSuccess, bool bIgnored);
+	void SupportResolved(const FString& ShipName, bool bSuccess, bool bIgnored, bool bCouldNot = false);   // (bCouldNot: nobody came, and nobody could have)
 	/** The captain abandoned her call: she is told no help is coming and works at it alone, with the day she has left. */
-	void SupportDeclined(const FString& ShipName);
+	void SupportDeclined(const FString& ShipName, bool bCouldNot = false);
 	/** We have fired on her, and her people will not forget it soon. */
 	void NoteFiredOn(const FString& ShipName);
 	/** She leaves what she is at and comes to us; and goes back to it, having fought by us or not, with so much of her hull left (0: she
@@ -224,7 +226,7 @@ public:
 	bool DevWork(const FString& ShipName, FString& OutReply);
 	UFUNCTION(BlueprintCallable, Category = "Fleet") void Reset();
 	/** Tests: wired to these systems directly, no save slot, a fixed seed. */
-	void InitForTest(UCrewRosterSubsystem* InRoster, UMissionSubsystem* InMissions);
+	void InitForTest(UCrewRosterSubsystem* InRoster, UMissionSubsystem* InMissions, int32 Seed = 13);
 	/** A ship by name without a hull (another system, a test). Returns false when the name is taken. */
 	bool RegisterShip(const FString& Name, const FString& ShipClass, const FString& Home, const FString& System);
 	// Reserve before the actor builds, including ships based permanently at a dock.

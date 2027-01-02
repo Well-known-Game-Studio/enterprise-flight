@@ -21,7 +21,7 @@ class SLONK_API UMissionPanel : public ULcarsBrowser
 public:
 	/** The pages, in the order of their tabs. */
 	enum EShow : int32 { Board = 0, Inbox, Log, FleetList, Others };
-	void Select(int32 Id) { SelectedId = Id; }
+	void Select(int32 Id) { SelectedId = Id; bAskedFor = true; }
 	void ShowPage(int32 Page);
 	int32 GetPage() const { return Show; }
 	int32 GetSelected() const { return SelectedId; }
@@ -102,6 +102,8 @@ private:
 	TArray<FString> ShipNames;
 	int32 Show = Board;
 	int32 SelectedId = -1, SelectedMessage = -1;
+	/** Somebody asked for the one that is chosen: it is not put aside for what is new. */
+	bool bAskedFor = false;
 	FString SelectedShip;
 	int32 SelectedPeople = -1;
 	/** The option chosen, and the mission and stage it is of. */

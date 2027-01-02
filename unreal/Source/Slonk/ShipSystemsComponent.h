@@ -322,6 +322,8 @@ public:
 	 *  it came to that, and only what they wanted is gone. */
 	void Beaten(const class ASpaceVessel& By, bool bStruck);
 	bool IsCrippled() const { return bCrippled; }
+	/** Something within hail goes by another name now: who and what is there is looked at again on the next tick. */
+	void LookAround() { NearbyTimer = 0.f; }
 	void RestoreDamage(bool bDisabled, TConstArrayView<float> Values, float Charge = 1.f);
 	/** Something from a ship that has cause to be grateful, for what we did (At: "at Sirius"). */
 	void TakeGift(const class ASpaceVessel& From, const FString& At);

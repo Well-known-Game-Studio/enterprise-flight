@@ -459,8 +459,10 @@ bool UExplorationSubsystem::Chart(const FString& NameOrDesignation, bool bRollEv
 	Reveal(E->Designation);
 	if (AStarSystem* S = SystemOf(*E)) { S->bCharted = true; }
 	UMissionSubsystem* M = Missions();
-	// The first chart of the game carries the first contact, however long the roll waits for her to drop out of warp.
+	// The first chart of the game carries the first contact, however long the roll waits for her to drop out of warp; and so does
+	// the next one, where the ship was laid up in the middle of it.
 	E->bContactGuaranteed = CountCharted() == 0;
+	if (UMissionSubsystem* Board = Missions(); Board && Board->TakeLostContact()) { E->bContactGuaranteed = true; }
 	E->State = EChartState::Charted;
 	E->ChartedStardate = M ? M->Stardate() : 0.0;
 	const FString StarWord = E->Spec.StarClass == EStarClass::M ? TEXT("a red dwarf") : E->Spec.StarClass == EStarClass::K ? TEXT("an orange star") : E->Spec.StarClass == EStarClass::G ? TEXT("a yellow star") : E->Spec.StarClass == EStarClass::F ? TEXT("a yellow-white star") : TEXT("a white star");
@@ -551,7 +553,7 @@ void UExplorationSubsystem::WatchTheStar(const FMissionShipState& Ship)
 void UExplorationSubsystem::RollEvents(FCatalogueEntry& E)
 {
 	UMissionSubsystem* M = Missions();
-	if (!M || M->IsDevQuiet()) { return; }
+	if (!M || M->IsDevQuiet() || M->IsInAFight()) { return; }   // (it keeps till the shooting is over)
 	// One thing at a time: an encounter already open keeps the rest for the next visit.
 	for (const FMission& X : M->GetMissions()) { if (UMissionSubsystem::IsInHand(X)) { return; } }
 	if (M->IsArkBy(E.Name()) || M->IsHandAt(E.Name())) { return; }   // (nor is she who is about to be found here to be found in a crowd)

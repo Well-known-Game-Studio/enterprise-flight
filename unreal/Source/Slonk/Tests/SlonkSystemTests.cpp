@@ -3676,7 +3676,7 @@ bool FSlonkSentryTest::RunTest(const FString& Parameters)
 			const auto Woken = [](const FInquestUnderTest& T) -> const FMission* { for (const FMission& M : T.S.Missions->GetMissions()) { if (M.Kind == EMissionKind::Sentry) { return &M; } } return nullptr; };
 			const auto Wait = [](FInquestUnderTest& T, int32 Hours) -> bool
 			{
-				FCrewShipState Clock; T.S.Roster->DevAdvanceHours(Hours, Clock);
+				T.S.Missions->DevQuiet(); FCrewShipState Clock; T.S.Roster->DevAdvanceHours(Hours, Clock);
 				for (int32 k = 0; k < 4; ++k)
 				{
 					T.Tick(false); if (T.S.Missions->IsHeldInTime()) { return false; }
@@ -3940,7 +3940,8 @@ namespace
 		TArray<FArkStar> Sky() const { return S.Missions->ArkSky(M()); }
 		/** Out of warp at a star; nowhere in particular with none given. */
 		void Tick(const FString& At = TEXT("Sol")) { S.Missions->AdvanceSeconds(1.5f, S.Ship(At)); }
-		void Hours(int32 N, const FString& At = TEXT("Sol")) { FCrewShipState Clock; for (int32 k = 0; k < N; k += 6) { S.Roster->DevAdvanceHours(FMath::Min(6, N - k), Clock); Tick(At); } }
+		// (Weeks go by with nobody to play them: nothing else is to come up in the meantime, and hold her.)
+		void Hours(int32 N, const FString& At = TEXT("Sol")) { S.Missions->DevQuiet(); FCrewShipState Clock; for (int32 k = 0; k < N; k += 6) { S.Roster->DevAdvanceHours(FMath::Min(6, N - k), Clock); Tick(At); } }
 		/** All of them at a time, so that there is room for only one thing to come up in them. */
 		void Leap(int32 N, const FString& At = TEXT("Sol")) { FCrewShipState Clock; S.Roster->DevAdvanceHours(N, Clock); Tick(At); }
 		bool Act(const TCHAR* Does)
@@ -4288,7 +4289,7 @@ bool FSlonkArkTest::RunTest(const FString& Parameters)
 			const auto Find = [](const FInquestUnderTest& T, EMissionKind Kind) -> const FMission* { for (const FMission& M : T.S.Missions->GetMissions()) { if (M.Kind == Kind) { return &M; } } return nullptr; };
 			const auto Wait = [](FInquestUnderTest& T, int32 Hours) -> bool
 			{
-				FCrewShipState Clock; T.S.Roster->DevAdvanceHours(Hours, Clock);
+				T.S.Missions->DevQuiet(); FCrewShipState Clock; T.S.Roster->DevAdvanceHours(Hours, Clock);
 				for (int32 k = 0; k < 4; ++k)
 				{
 					T.Tick(false); if (T.S.Missions->IsHeldInTime()) { return false; }
@@ -4624,7 +4625,7 @@ bool FSlonkHandTest::RunTest(const FString& Parameters)
 		const auto Find = [](const FSystems& S, EMissionKind Kind) -> const FMission* { for (const FMission& M : S.Missions->GetMissions()) { if (M.Kind == Kind) { return &M; } } return nullptr; };
 		const auto Wait = [](FSystems& S, int32 Hours) -> bool
 		{
-			FCrewShipState Clock; FString Reply; S.Roster->DevAdvanceHours(Hours, Clock);
+			S.Missions->DevQuiet(); FCrewShipState Clock; FString Reply; S.Roster->DevAdvanceHours(Hours, Clock);
 			for (int32 k = 0; k < 4; ++k)
 			{
 				S.Missions->AdvanceSeconds(1.5f, S.Ship(TEXT("Sol"))); if (S.Missions->IsHeldInTime()) { return false; }

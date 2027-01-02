@@ -12,18 +12,21 @@ A mission is one of three things, and the game says which it was.
   fewer than two of Starfleet's are open. Each names an admiral, a brief and a deadline in stardates: the leg to the
   target at warp 7 plus two to four days (a board's one and a half to three), so it is reachable at any pace. Surveys,
   parleys, outbreaks, patrols, supply runs: the fleet's work. They are *offered*: accept them or let them lapse.
-  Letting one lapse or dropping one accepted costs standing; the crew notice too.
+  Letting one lapse or dropping one accepted costs standing; the crew notice too. A ship that has been beaten and can only
+  crawl is sent nothing new, and the days of what she was to travel to wait till she is mended (`KeepDays`).
 - **A starbase's board** fills when the ship comes alongside a station (within resupply range): three postings for
   any ship that will take them, shorter deadlines, lesser regard, the station's own concerns (supplies for a colony,
   a survey nobody got to, a dispute, a fever). Posted once per station per ship's day, whatever became of the last batch.
 - **What happens in space** happens on its own: a distress call, a dark hull across the course, an Orion freighter
   with her transponder off, a reading the sensors cannot classify, once in a while a ship of no known design. Rolled
-  every one to three ship's hours while under way at impulse, not alongside, not under fire, and not already in the
-  middle of one (warp encounters are for later). These are *active* at once, with a day to deal with them, and the ones with a vessel spawn one a few hundred
+  every one to three ship's hours while under way at impulse, not alongside, not fighting or with an enemy closing, and not
+  already in the middle of one (a beacon's signal keeps, and holds nothing off). These are *active* at once, with a day or two to deal with them, and the ones with a vessel spawn one a few hundred
   kilometres off the bow (`ASpaceTraffic::SpawnNamedShip`), holding station: the freighter venting, the derelict,
   the stranger. Each hull is named uniquely (the freighters from a list, Orion freighters by name, an unknown contact by
   its number) so range checks and Set Course find the right one; when the mission closes the hull is retired, and
-  beyond three retired hulls the oldest leaves the world. There is no accepting; ignoring one lets it lapse and that
+  beyond three retired hulls the oldest leaves the world. If she is destroyed, or goes, the mission is over with her
+  (`HullGone`): destroyed by the ship, it is held against her, and a people first met like that is recorded as hostile. An
+  inquest's salvager is the exception: her house sends another. There is no accepting; ignoring one lets it lapse and that
   is a choice the crew read too.
 
 ## 2. The shape of a mission
@@ -41,7 +44,8 @@ FirstContact, PreWarp and Beacon, raised as events by the sector itself on arriv
 Outpost, Colony and Starbase (orders and postings, carried in stages that each have a place of their own: a
 Station with no name is any starbase alongside) and Impact (an event or an order, a real rock in the world, the
 deadline its landing). Each is a template in `MakeMission`; the target comes from the galaxy's own names (`PickTarget`: a world
-with a surface in another system, a station other than the one alongside, another system for a patrol), so every
+with a surface in another system for a survey; a world that somebody lives on, and who knows that there is anybody else, for an
+outbreak, a cargo or talks, or a station for any of the three (Earth asks for neither doctors nor supplies); a station other than the one alongside; another system for a patrol), so every
 mission points at somewhere the ship can actually go, and arrival is simply the target's name turning up in the
 ship's neighbourhood (the same nearby list the crew's ties use) or the ship being in the named system.
 
@@ -77,7 +81,9 @@ open and what is offered), the inbox, the log and the fleet, with the list and a
 panel: its situation and its log set to be read, its choices under them, and at the right what the chosen one takes, who
 is to go (press their cards) and the button that carries it out ([ui-design.md](ui-design.md)). Sidebar: Accept, Abandon
 (confirmed), Set Course (nav target on the mission's target), Crew, Main Menu. The HUD shows one MISSION line: the active mission with the nearest deadline, whether its target
-is in range, how many more are active and what waits on the board. The bridge log carries the operations officer's
+is in range, how long there is, how many more are active and what waits on the board. What is nearly out of time is said once,
+while there is still time to go (`WarnOfDeadlines`). The board opens on what has come up since it was last open, and what
+dropping or failing something costs is said before it is done. The bridge log carries the operations officer's
 "subspace message from Starfleet" and the sightings that start an event. Console: `ship mission list | log | inbox
 | read <n> | show <id> | accept <id> | act [<id>] <option> | party <id> <names> | abandon <id> | here | dev <kind>
 [orders|board|event] | reset`.
@@ -121,6 +127,7 @@ last: no crew is held for good, whatever its checks. Each pass wearies the crew 
 ship is held (`IsHeldInTime`) no orders reach her from Starfleet, no call from the fleet, no starbase's board, and
 no other event; the drive is let go the moment it is engaged, and the autopilot with it. The stars' time goes on
 with every hour spent: an hour off every other mission's deadline (a rock already in flight keeps its own time).
+A burned world's call that she was on her way to can still be come to after it, by a ship that goes straight on.
 
 ### The fold
 

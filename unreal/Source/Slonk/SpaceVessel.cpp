@@ -42,6 +42,7 @@
 #include "UDynamicMesh.h"
 #include "StarshipMovementComponent.h"
 #include "StarshipPawn.h"
+#include "Missions.h"
 #include "WarpFlash.h"
 #include "SlonkGameMode.h"
 #include "FloatingOriginComponent.h"
@@ -665,6 +666,14 @@ void ASpaceVessel::BeginDying()
 				UShipConductComponent::RaiseAlarm(*this, Ship);
 			}
 		}
+	}
+	UGameInstance* Game = !bReading && GetWorld() ? GetWorld()->GetGameInstance() : nullptr; UMissionSubsystem* Board = Game ? Game->GetSubsystem<UMissionSubsystem>() : nullptr;
+	if (!Board && !bReading) { Board = UMissionSubsystem::StandIn.Get(); }
+	if (Board)
+	{
+		// Whatever the ship had in hand that was about her is over with her.
+		const AActor* By = LastDamageCauser.Get(); const AActor* Theirs = By ? By->GetOwner() : nullptr;
+		Board->NoteDestroyed(*this, By && (By->IsA<AStarshipPawn>() || (Theirs && Theirs->IsA<AStarshipPawn>())));
 	}
 	DeathFlashTimer = .20f;
 	DeathRng.Initialize(Seed * 13 + 5);
