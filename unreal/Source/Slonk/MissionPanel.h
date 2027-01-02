@@ -47,8 +47,9 @@ public:
 	void Forget() { Mind = FMind(); }
 	/** The captain had heard enough before it was asked: what is chosen is still to be carried out, but a yes is for nothing now. */
 	void Unask() { Mind.bAsked = false; }
-	/** It is asked of the captain whether to accept this one: it is opened, and a yes is for that. */
-	void AskToAccept(int32 Id);
+	/** It is asked of the captain (What) whether to accept this one: it is opened, and a yes is for that. What is said: that, or that something else is
+	 *  being asked already. */
+	FString AskToAccept(int32 Id, const TCHAR* What);
 	/** Open this one, wherever it is by now: on the board, or in the log. */
 	void Open(int32 Id);
 	bool PickNumber(int32 Number, FString& Reply);

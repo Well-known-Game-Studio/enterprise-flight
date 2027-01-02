@@ -1022,7 +1022,7 @@ namespace SlonkOrders
 		auto Lay = [Sub, About, None](const FAsk& K, FString& Reply)
 		{
 			const FMission* M = About(K); if (!M) { Reply = None(Sub(K)); return false; }
-			if (M->State == EMissionState::Offered) { if (MP* const P = MP::Bring(K.Us)) { P->AskToAccept(M->Id); } Reply = TEXT("That's only an offer yet, Captain. Do we accept it?"); return false; }
+			if (M->State == EMissionState::Offered) { MP* const P = MP::Bring(K.Us); Reply = P ? P->AskToAccept(M->Id, TEXT("That's only an offer yet")) : FString(TEXT("That's only an offer yet, Captain.")); return false; }
 			const bool bOk = MP::LayCourse(K.Us, *Sub(K), *M, Reply); Reply += TEXT(", Captain."); if (bOk || Sub(K)->CoursesFor(*M).Num() == 0) { return bOk; }
 			// (It may be any of several, which stand on its page with a number each.)
 			if (MP* const P = MP::Bring(K.Us)) { P->Open(M->Id); Reply = TEXT("It may be any of several, Captain. They're on the board, with a number each."); if (P->IsReading()) { FString No; P->ReadAloud(No, EA::Choices); } } return false;

@@ -1125,7 +1125,7 @@ namespace SlonkOrders
 					if (R.bAlone && !IsAlone(i, End)) { continue; }
 					// ("Number two", with a list up, is of the list. And "number one" is somebody, if anything else is said.)
 					if (R.Id == TEXT("mission.choose") && W[First] == TEXT("number") && !(Ready & When::Lines)) { continue; }
-					if ((R.Id == TEXT("mission.choose") || R.Id == TEXT("page.open")) && Text(First, End) == TEXT("number one") && !IsAlone(i, End)) { continue; }
+					if ((R.Id == TEXT("mission.choose") || R.Id == TEXT("page.open")) && Text(First, End) == TEXT("number one") && Text(0, W.Num()) != TEXT("number one")) { continue; }
 					// ("Stop the fire on deck six" is for those with the water.)
 					if (R.Id == TEXT("weapons.cease")) { bool bBurns = false; for (int32 k = i + 2; k < End; ++k) { bBurns |= W[k] == TEXT("fire") && Among(W[k - 1], TEXT("the|a|that|this")) && W[k - 2] == TEXT("stop"); } if (bBurns) { bBurns = false; for (int32 k = i; k < End; ++k) { bBurns |= Among(W[k], TEXT("deck|decks|section|engineering|sickbay|bay|corridor|galley|quarters|engine|room|hangar|aboard")); } } if (bBurns) { return false; } }
 					if (bHelm && IsTalk(R.Id, First, End)) { continue; }
