@@ -5,6 +5,17 @@
 
 #include "CoreMinimal.h"
 
+/** The captain has spoken into it. What is said next may be of that ("enough", "go on"), for as long as somebody takes to say it. */
+struct FCalledOver
+{
+	double At = -1000.0;
+	bool bIs = false;
+
+	/** Each time the captain begins to speak: a second word within that time is still of the same. */
+	void Calls(bool bReciting, double Now) { bIs = bReciting || Was(Now); if (bIs) { At = Now; } }
+	bool Was(double Now) const { return bIs && Now - At < 6.0; }
+};
+
 struct SLONK_API FCrewRecital
 {
 	TArray<FString> Lines;

@@ -47,6 +47,8 @@ public:
 	void Forget() { Mind = FMind(); }
 	/** The captain had heard enough before it was asked: what is chosen is still to be carried out, but a yes is for nothing now. */
 	void Unask() { Mind.bAsked = false; }
+	/** It is asked of the captain whether to accept this one: it is opened, and a yes is for that. */
+	void AskToAccept(int32 Id);
 	/** Open this one, wherever it is by now: on the board, or in the log. */
 	void Open(int32 Id);
 	bool PickNumber(int32 Number, FString& Reply);
@@ -73,7 +75,8 @@ public:
 	static const TCHAR* PageName(int32 Page);
 	/** What can be ordered of it as it is now (SlonkOrders::When). */
 	uint32 WhenIs() const;
-	bool ShowOthers(FString& Reply);
+	/** (Asked aloud, the first of them are read before the next.) */
+	bool ShowOthers(FString& Reply, bool bAloud = false);
 	/** A course for where a mission is to be done: what is to be said about it, and whether there is one. */
 	static bool LayCourse(AStarshipPawn& Us, const UMissionSubsystem& All, const FMission& M, FString& Said);
 	/** In a sentence or two, for the captain who asks what the orders are. */
@@ -179,6 +182,8 @@ private:
 	struct FCameOf { int32 Mission = -1; bool bGood = true, bCourse = false; FString Tag, Text, Check; int32 Serial = 0; } CameOf;
 	/** Who might go for the option chosen, in the order they were first shown: the cards do not change places as they are pressed. */
 	TArray<int32> MightAll; FString MightKey;
+	/** (And for which option they were read.) */
+	mutable FString MightRead;
 	void Mights(const FMission& M, const FMissionOption& O, int32 Index);
 	/** Which six of them, counted from the likeliest. */
 	int32 MightPage = 0;
@@ -186,6 +191,8 @@ private:
 	 *  stands. (Anybody may say "yes" in the room.) */
 	struct FMind { int32 Mission = -1, Stage = -1, Option = -1; bool bAsked = false; double Till = 0.0; } Mind;
 	bool OnMind() const;
+	/** What is open now, and chosen of it, is what is spoken of for the next half minute. */
+	void Minds(bool bAsked);
 	bool IsThat(int32 Of, bool& bDone, FString& Reply) const;
 	/** What came of an order that stands, which the page does not say again. */
 	FString Ordered;

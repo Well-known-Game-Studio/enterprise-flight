@@ -63,13 +63,23 @@ bool UMissionPanel::OnMind() const
 	return M && Mind.Mission == M->Id && Mind.Stage == M->Stage && Mind.Option == Chosen() && (Mind.Option >= 0 || M->State == EMissionState::Offered) && FApp::GetCurrentTime() < Mind.Till;
 }
 
+void UMissionPanel::Minds(bool bAsked)
+{
+	const FMission* M = Subject_(); Mind = FMind(); if (M) { Mind = { M->Id, M->Stage, Chosen(), bAsked, FApp::GetCurrentTime() + 30.0 }; }
+}
+
+void UMissionPanel::AskToAccept(int32 Id)
+{
+	const FMission* M = Show == Board && IsOpen() ? Subject_() : nullptr; if (!M || M->Id != Id) { Open(Id); } Minds(true);
+}
+
 void UMissionPanel::Told(EAloud What, bool bHeard)
 {
 	const FMission* M = Show < FleetList ? Subject_() : nullptr; const int32 Now = Chosen(); Mind = FMind(); if (!M || What == EAloud::CameOf || What == EAloud::Ordered) { return; }
 	// ("Who goes?", and then "make it so": that is of what is chosen. A plain yes is for what was asked.)
 	const bool bOffer = M->State == EMissionState::Offered && What != EAloud::Who; if (Now < 0 && !bOffer) { return; }
 	const bool bAsks = bOffer || (What == EAloud::Takes && Now >= Deeds(*M) && IsToBeDone(*Missions(), *M, M->Current()->Options[Now]));
-	Mind.Mission = M->Id; Mind.Stage = M->Stage; Mind.Option = Now; Mind.bAsked = bHeard && bAsks; Mind.Till = FApp::GetCurrentTime() + 30.0;
+	Minds(bHeard && bAsks);
 }
 
 void UMissionPanel::Tend(float Dt)
@@ -92,7 +102,7 @@ bool UMissionPanel::PickNumber(int32 Number, FString& Reply)
 		AskFor(SelectedShip, Number - 1); return true;
 	}
 	const FMission* M = Subject_(); if (!M) { Reply = TEXT("There's no mission open, Captain."); return false; }
-	if (M->State == EMissionState::Offered) { Reply = TEXT("It's only an offer yet, Captain. Do we accept it?"); return false; }
+	if (M->State == EMissionState::Offered) { AskToAccept(M->Id); Reply = TEXT("It's only an offer yet, Captain. Do we accept it?"); return false; }
 	const TArray<int32> Its = Numbered(*M); const TArray<UMissionSubsystem::FCourse> To = Ways(*M); if (Number < 0) { Number = Its.Num() > 0 ? Its.Num() : To.Num(); }   // (the last of them)
 	if (To.IsValidIndex(Number - 1 - Its.Num()))
 	{
@@ -104,7 +114,7 @@ bool UMissionPanel::PickNumber(int32 Number, FString& Reply)
 	if (!Its.IsValidIndex(Number - 1)) { Option = -1; Forget(); Reply = Its.Num() == 0 ? FString(TEXT("There's nothing to be chosen in this one, Captain.")) : Its.Num() == 1 ? FString(TEXT("There's only the one option, Captain.")) : FString::Printf(TEXT("There are only %d options, Captain."), Its.Num()); return false; }
 	if (Show != Board || !IsOpen()) { Open(M->Id); M = Subject_(); if (!M) { return false; } }
 	const FMissionStage& St = *M->Current(); const int32 i = Its[Number - 1]; LetGo();
-	if (!UMissionSubsystem::IsStanding(*M, St.Options[i])) { if (Option != i) { ChooseOption(i); } Then(EAloud::Takes); return true; }   // (said again, it stays chosen)
+	if (!UMissionSubsystem::IsStanding(*M, St.Options[i])) { if (Chosen() != i) { Option = -1; ChooseOption(i); } else { Minds(false); } Then(EAloud::Takes); return true; }   // (said again, it stays chosen)
 	// An order that stands is given and taken back by being named.
 	if (St.bAtTarget && !Missions()->IsAtTarget(*M)) { Reply = FString::Printf(TEXT("We're not in range of %s yet, Captain."), *Missions()->TargetNameOf(*M)); return false; }
 	const bool bOk = Do(i), bSays = bOk && !Ordered.IsEmpty(); if (!IsReading()) { Reply = SlonkProse::Plain(bSays ? Ordered : CameOf.Text); } Then(bSays ? EAloud::Ordered : EAloud::CameOf); return bOk;
@@ -181,21 +191,24 @@ bool UMissionPanel::SendOne(int32 Who, bool bGoes, FString& Reply)
 	if (!bGoes && On.Num() == 1)
 	{
 		// (Where it is one person's to do they are let off it if the captain named them, and then it is for whoever comes next.)
-		TArray<int32> Next = M->Party; FString Said; if (bOne && Next.Remove(Who) > 0) { Sub->SetParty(Id, Next, Said); } if (!Going().Contains(Who)) { Then(EAloud::Who); return true; }
+		TArray<int32> Next = M->Party; FString Said; if (bOne && Next.Remove(Who) > 0) { Sub->SetParty(Id, Next, Said); } if (!Going().Contains(Who)) { Minds(false); Then(EAloud::Who); return true; }
 		Reply = FString::Printf(TEXT("There'd be nobody left to go but %s, Captain. Name somebody else first."), *Spoken(*C)); return false;
 	}
-	Swap(Id, Who, bOne, On); Then(EAloud::Who); return true;
+	Swap(Id, Who, bOne, On); Minds(false); Then(EAloud::Who); return true;
 }
 
 bool UMissionPanel::LeaveToDepartment(FString& Reply)
 {
 	const FMission* M = Subject_(); UMissionSubsystem* Sub = Missions(); if (!M || !Sub || M->State != EMissionState::Active) { Reply = TEXT("There's no mission open, Captain."); return false; }
-	FString Said; const bool bOk = Sub->SetParty(M->Id, {}, Said); Then(EAloud::Who); return bOk;
+	FString Said; const bool bOk = Sub->SetParty(M->Id, {}, Said); if (Chosen() >= 0) { Minds(false); } Then(EAloud::Who); return bOk;
 }
 
-bool UMissionPanel::ShowOthers(FString& Reply)
+bool UMissionPanel::ShowOthers(FString& Reply, bool bAloud)
 {
 	const int32 Now = Chosen(); if (Now < 0) { Reply = TEXT("On which of them, Captain?"); return false; } Mights(*Subject_(), Subject_()->Current()->Options[Now], Now);
+	// (Whoever asks for more of them has read the first on the cards, if there are any. To anybody else those are to be read first.)
+	const FMission& M = *Subject_(); const bool bCards = !M.Current()->bAtTarget || Missions()->IsAtTarget(M);
+	if (bAloud && MightAll.Num() > 0 && MightRead != MightKey && (!bCards || CanTell(GetShip()))) { MightPage = 0; return true; }
 	const int32 Pages = FMath::DivideAndRoundUp(MightAll.Num(), 6); if (Pages < 2) { Reply = TEXT("That's everybody who could go, Captain."); return false; }
 	MightPage = (MightPage + 1) % Pages; Then(EAloud::Who); return true;
 }
@@ -337,7 +350,7 @@ TArray<FString> UMissionPanel::Aloud(EAloud What) const
 	case EAloud::Who:
 	{
 		if (!O) { Out.Add(TEXT("On which of them, Captain?")); break; }
-		FString T = Goes(); if (IsChecked(*O)) { T += TEXT(" ") + PriceAloud(*M, *O); } Out.Add(T);
+		MightRead = MightKey; FString T = Goes(); if (IsChecked(*O)) { T += TEXT(" ") + PriceAloud(*M, *O); } Out.Add(T);
 		// (Six at a time, as they stand on the cards.)
 		TArray<FString> Else; const TArray<int32> On = Going(); for (int32 k = MightPage * 6; k < FMath::Min(MightAll.Num(), MightPage * 6 + 6); ++k) { const FCrewMember* C = On.Contains(MightAll[k]) || !R ? nullptr : R->Find(MightAll[k]); if (C) { Else.Add(FString::Printf(TEXT("%s, %.0f"), *Spoken(*C), C->Skill(O->Skill))); } }
 		if (Else.Num() > 0) { Out.Add(FString::Printf(TEXT("By their %s there are also: %s."), *UCrewRosterSubsystem::SkillName(O->Skill).ToLower(), *FString::Join(Else, TEXT("; ")))); }

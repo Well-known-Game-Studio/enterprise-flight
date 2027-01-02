@@ -1022,7 +1022,7 @@ namespace SlonkOrders
 		auto Lay = [Sub, About, None](const FAsk& K, FString& Reply)
 		{
 			const FMission* M = About(K); if (!M) { Reply = None(Sub(K)); return false; }
-			if (M->State == EMissionState::Offered) { Reply = TEXT("That's only an offer yet, Captain. Do we accept it?"); return false; }
+			if (M->State == EMissionState::Offered) { if (MP* const P = MP::Bring(K.Us)) { P->AskToAccept(M->Id); } Reply = TEXT("That's only an offer yet, Captain. Do we accept it?"); return false; }
 			const bool bOk = MP::LayCourse(K.Us, *Sub(K), *M, Reply); Reply += TEXT(", Captain."); if (bOk || Sub(K)->CoursesFor(*M).Num() == 0) { return bOk; }
 			// (It may be any of several, which stand on its page with a number each.)
 			if (MP* const P = MP::Bring(K.Us)) { P->Open(M->Id); Reply = TEXT("It may be any of several, Captain. They're on the board, with a number each."); if (P->IsReading()) { FString No; P->ReadAloud(No, EA::Choices); } } return false;
@@ -1043,7 +1043,7 @@ namespace SlonkOrders
 		Add(TEXT("mission.hear"), Ops, TEXT("Have it heard"), T(TEXT("Let the court hear it")), Shown, [](const FAsk& K, FString& Reply) { return MP::Up(K.Us)->PutChosen(false, (int32)K.Order.A, Reply); });
 		Add(TEXT("mission.rest"), Ops, TEXT("Rest on it"), T(TEXT("Rest our case on it")), Shown, [](const FAsk& K, FString& Reply) { return MP::Up(K.Us)->PutChosen(true, (int32)K.Order.A, Reply); });
 		Add(TEXT("mission.who"), Ops, TEXT("Who goes"), T(TEXT("Who goes?")), Shown, [](const FAsk& K, FString& Reply) { return MP::Up(K.Us)->ReadAloud(Reply, EA::Who); });
-		Add(TEXT("mission.others"), Ops, TEXT("Others"), T(TEXT("Who else is there?")), Shown, [](const FAsk& K, FString& Reply) { MP* const P = MP::Up(K.Us); return P->ShowOthers(Reply) && P->ReadAloud(Reply, EA::Who); });
+		Add(TEXT("mission.others"), Ops, TEXT("Others"), T(TEXT("Who else is there?")), Shown, [](const FAsk& K, FString& Reply) { MP* const P = MP::Up(K.Us); return P->ShowOthers(Reply, true) && P->ReadAloud(Reply, EA::Who); });
 		Add(TEXT("mission.send"), Ops, TEXT("Send"), [Whom_](const FAsk& K) { return TEXT("Send ") + Whom_(K); }, Shown, [](const FAsk& K, FString& Reply) { return MP::Up(K.Us)->SendOne((int32)K.Order.A - 1, true, Reply); });
 		Add(TEXT("mission.keep"), Ops, TEXT("Keep here"), [Whom_](const FAsk& K) { return FString::Printf(TEXT("Keep %s here"), *Whom_(K)); }, Shown, [](const FAsk& K, FString& Reply) { return MP::Up(K.Us)->SendOne((int32)K.Order.A - 1, false, Reply); });
 		Add(TEXT("mission.dept"), Ops, TEXT("Whoever is best"), T(TEXT("Leave it to the department")), Shown, [](const FAsk& K, FString& Reply) { return MP::Up(K.Us)->LeaveToDepartment(Reply); });

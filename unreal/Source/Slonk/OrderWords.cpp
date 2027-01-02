@@ -159,9 +159,9 @@ namespace SlonkOrders
 				TArray<FRule> R;
 				auto Add = [&R](const TCHAR* Id, const TCHAR* Text, double A = 0.0) -> FRule& { return R.Emplace_GetRef(Id, Text, A); };
 				// A question on the display waits, and is answered before anything else is made of a "yes" or a "do it".
-				Add(TEXT("popup.answer"), TEXT("<answer> [it|that|this|mission|that_mission]")).If(When::Asks);
+				Add(TEXT("popup.answer"), TEXT("<answer> [it|that|this|her|him|them|her_captain|mission|that_mission]")).If(When::Asks);
 				Add(TEXT("popup.answer"), TEXT("yes|aye|affirmative|confirmed|yes_do|yes_do_it|do_it|go_ahead|make_it_so|proceed|very_well")).If(When::Asks).Alone();
-				Add(TEXT("popup.answer"), TEXT("no|negative|never_mind|belay_that|cancel|cancel_that|dont|do_not|dont_do_it|do_not_do_it|no_dont"), -1.0).If(When::Asks);
+				Add(TEXT("popup.answer"), TEXT("no|negative|never_mind|not|not_yet|belay_that|cancel|cancel_that|dont|do_not|dont_do_it|do_not_do_it|no_dont"), -1.0).If(When::Asks);
 				// The reading of it, which goes on or is left.
 				Add(TEXT("read.stop"), TEXT("enough [of that]; thats|that_is enough|all [for]; that will do; stop|quit|finish reading|talking; silence|quiet|be_quiet|hush; skip it|this|that|rest; no need to read it|that|on")).If(When::Reads);
 				Add(TEXT("read.on"), TEXT("go_on|continue|carry_on|read_on|keep_reading; continue|resume|go_on_with reading; where were we; whats next")).If(When::Left);
@@ -436,8 +436,8 @@ namespace SlonkOrders
 				for (const auto* To : { &ToStrangers(), &ToFriends() }) { for (const FWordsTo& T : *To) { for (const FPhrase& P : T.Ways) { Take(P); } } }
 				// (And what nobody aboard knows how to do yet, or is only part of the ship.)
 				TArray<FString> More; FString(TEXT("ram|evacuate|abandon|eject|jettison|beam|energize|energise|intercept|pursue|chase|sensors|sensor|engines|nacelles|deflectors|deflector|launchers|tubes|scanners")).ParseIntoArray(More, TEXT("|")); Out.Append(More);
-				// ("Officer, raise the shields" is said to somebody, for all that there is an officer in "show officer trust".)
-				Out.Remove(TEXT("officer")); return Out;
+				// ("Officer, raise the shields" is said to somebody, for all that there is an officer in "show officer trust"; and so it is with a captain, for all that one of hers is asked of "her captain".)
+				Out.Remove(TEXT("officer")); Out.Remove(TEXT("captain")); return Out;
 			}();
 			return All;
 		}
@@ -1069,7 +1069,15 @@ namespace SlonkOrders
 			bool IsFind(int32 i, int32 End) { const int32 From = Skip(i, End); return From < End && Finds && Finds->Find(Thing(From, End)); }
 
 			/** Nothing is said but these words, and to whom, or for the sake of it. */
-			bool IsAlone(int32 i, int32 End) const { for (int32 k = 0; k < W.Num(); ++k) { if ((k < i || k >= End) && (!Idle(k) || Among(W[k], TEXT("no|wait|but")))) { return false; } } return true; }
+			bool IsAlone(int32 i, int32 End) const
+			{
+				for (int32 k = 0; k < W.Num(); ++k)
+				{
+					if (k >= i && k < End) { continue; } if (k + 1 < W.Num() && (k + 1 < i || k >= End) && Among(W[k] + TEXT(" ") + W[k + 1], Praise)) { ++k; continue; }   // ("yes, thank you")
+					if (!Idle(k) || Among(W[k], TEXT("no|wait|but"))) { return false; }
+				}
+				return true;
+			}
 
 			/** What can be ordered of what is up on the display (WhenIs), as it will be when all that has been read so far is done. */
 			uint32 Stand()
@@ -1078,7 +1086,7 @@ namespace SlonkOrders
 				for (const FOrder& O : *Sofar)
 				{
 					// (What is chosen in this breath is chosen. And a question is answered before anything else, or that was no answer.)
-					const FString Id = O.Id.ToString(); N &= ~(uint32)When::Asks; if (O.Is(TEXT("mission.choose"))) { N |= When::Chosen | When::Fresh; }
+					const FString Id = O.Id.ToString(); if (!O.Is(TEXT("popup.answer"))) { N &= ~(uint32)When::Asks; } if (O.Is(TEXT("mission.choose"))) { N |= When::Chosen | When::Fresh; }
 					else if (O.Is(TEXT("mission.course")) || O.Is(TEXT("mission.go")) || !(Id.StartsWith(TEXT("mission.")) || Id.StartsWith(TEXT("page.")) || Id.StartsWith(TEXT("read.")))) { N &= ~(uint32)(When::Fresh | When::Put); }
 				}
 				return N;
@@ -1100,7 +1108,9 @@ namespace SlonkOrders
 				if (Lets(i, End, Out) || Sends(i, End, Out)) { return true; }
 				// ("Tell her people about the wreck" is said to nobody on the channel, and nor is "tell me about the mission".)
 				const int32 To = Skip(i, End); const bool bOfFind = Finds && Finds->HasAny() && To + 1 < End && Among(W[To], TEXT("tell|inform|notify")) && (W[To + 1] == TEXT("starfleet") || (To + 2 < End && W[To + 1] == TEXT("her") && Among(W[To + 2], TEXT("people|owners"))) || (To + 3 < End && W[To + 1] == TEXT("them") && Among(W[To + 2], TEXT("about|of")) && IsFind(To + 3, End)));
-				bool bTold = false; if (!bOfFind && !(To + 1 < End && W[To] == TEXT("tell") && W[To + 1] == TEXT("me")) && Tell(i, End, Out, bTold)) { return true; } if (bTold) { return false; }
+				// (Nor is what stands on a button of what is asked: "ask her".)
+				const uint32 Ready = Stand(); bool bAnswers = false; if (Ready & When::Asks) { for (const FRule& R : Rules()) { if (R.Id == TEXT("popup.answer") && !bAnswers) { FFound F; bAnswers = Whole(R.Ways, i, End, F); } } }
+				bool bTold = false; if (!bOfFind && !bAnswers && !(To + 1 < End && W[To] == TEXT("tell") && W[To + 1] == TEXT("me")) && Tell(i, End, Out, bTold)) { return true; } if (bTold) { return false; }
 				const bool bAtWarp = Us.WarpDrive && Us.WarpDrive->IsWarpEngaged();
 				TGuardValue<bool> Helms(bHelm, false), Follows(bFollows, false), Quiet(bQuiet, false), Hides(bHides, false), Ships(bShips, false), Tunes(bTunes, false), LetsBe(bLets, false); const int32 First = Skip(i, End);
 				for (const FRule& R : Rules())
@@ -1110,11 +1120,11 @@ namespace SlonkOrders
 					// (With nothing listed there is nothing that any of this could be said of.)
 					if (R.Id.ToString().StartsWith(TEXT("reading.")) && !(Finds && Finds->HasAny())) { continue; }
 					// (Nor is anything of a board ordered that is not up.)
-					if (R.When != When::Always && !R.Fits(Stand())) { continue; }
+					if (R.When != When::Always && !R.Fits(Ready)) { continue; }
 					FFound F; if (!Whole(R.Ways, i, End, F)) { continue; }
 					if (R.bAlone && !IsAlone(i, End)) { continue; }
 					// ("Number two", with a list up, is of the list. And "number one" is somebody, if anything else is said.)
-					if (R.Id == TEXT("mission.choose") && W[First] == TEXT("number") && !(Stand() & When::Lines)) { continue; }
+					if (R.Id == TEXT("mission.choose") && W[First] == TEXT("number") && !(Ready & When::Lines)) { continue; }
 					if ((R.Id == TEXT("mission.choose") || R.Id == TEXT("page.open")) && Text(First, End) == TEXT("number one") && !IsAlone(i, End)) { continue; }
 					// ("Stop the fire on deck six" is for those with the water.)
 					if (R.Id == TEXT("weapons.cease")) { bool bBurns = false; for (int32 k = i + 2; k < End; ++k) { bBurns |= W[k] == TEXT("fire") && Among(W[k - 1], TEXT("the|a|that|this")) && W[k - 2] == TEXT("stop"); } if (bBurns) { bBurns = false; for (int32 k = i; k < End; ++k) { bBurns |= Among(W[k], TEXT("deck|decks|section|engineering|sickbay|bay|corridor|galley|quarters|engine|room|hangar|aboard")); } } if (bBurns) { return false; } }
@@ -1132,7 +1142,9 @@ namespace SlonkOrders
 					// (A no is the last answer of however many there are; and where there is but one it does nothing that is not done.)
 					if (Out.Is(TEXT("popup.answer"))) { const ULcarsPopup* Ask = ULcarsPopup::Up(Us); const int32 N = Ask ? Ask->Buttons.Num() : 0; if (Out.A < 0.0) { Out.A = FMath::Max(N - 1, 0); } Out.B = N < 2 ? 1.0 : 0.0; if (N == 0) { return false; }
 						// (A button that says no more than "very well" is not what was meant by "very well, raise the shields".)
-						bool bIdle = true; for (int32 k = i; k < End; ++k) { bIdle &= Idle(k) && W[k] != TEXT("no"); } if (bIdle && !IsAlone(i, End)) { continue; } return true;
+						bool bIdle = true; for (int32 k = i; k < End; ++k) { bIdle &= Idle(k) && W[k] != TEXT("no"); } if (bIdle && !IsAlone(i, End)) { continue; }
+						// (Said twice it is one answer, and two that differ are none: "no, keep it", "no, abandon it".)
+						const FOrder* const Was = Before(TEXT("popup.answer")); return !Was || Was->A == Out.A;
 					}
 					// (Of the number that was said before it, and of no other.)
 					if (Out.Is(TEXT("mission.do")) || Out.Is(TEXT("mission.hear")) || Out.Is(TEXT("mission.rest"))) { if (const FOrder* Of = Before(TEXT("mission.choose"))) { Out.A = Of->A; } }
@@ -1411,7 +1423,7 @@ namespace SlonkOrders
 			}
 			bool Read(TArray<FOrder>& Out)
 			{
-				const bool bRead = ReadIt(Out);
+				const bool bRead = ReadIt(Out); bool bAnswered = false; Out.RemoveAll([&bAnswered](const FOrder& O) { const bool bIs = O.Is(TEXT("popup.answer")), bTwice = bIs && bAnswered; bAnswered |= bIs; return bTwice; });
 				// ("Raise the shields, that's an order": it is, and nothing more. It answers what the helm has asked only when it is said first, and then once; and the same
 				// order given again is the answer by itself.)
 				if (Out.Num() > 1)

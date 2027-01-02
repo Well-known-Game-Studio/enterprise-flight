@@ -1411,7 +1411,23 @@ bool FSlonkVoiceAnswersTest::RunTest(const FString& Parameters)
 	V.Up(); UMissionPanel& P = *V.P; P.Open(Other); V.S.Frames(0.4f);
 	// An offer that is read is accepted by any word for it, but by none that is of something else.
 	V.Say(TEXT("read it to me"), TEXT("page.read")); Same(TEXT("Make it so"), TEXT("mission.accept")); Same(TEXT("Yes, raise the shields"), TEXT("shields.up")); Same(TEXT("Aye. Yellow alert."), TEXT("alert.yellow")); Same(TEXT("Yes, Mr. Spock"), TEXT("mission.accept"));
-	TestTrue(TEXT("Accepted"), V.Say(TEXT("make it so"), TEXT("mission.accept")) && Is(Other).State == EMissionState::Active); P.Open(Hand); V.S.Frames(0.4f); V.Say(TEXT("accept it"), TEXT("mission.accept")); V.S.At(Ms.TargetNameOf(Is(Hand))); V.S.Frames(0.4f);
+	Same(TEXT("Yes, thank you"), TEXT("mission.accept")); Same(TEXT("Very well, good work"), TEXT("mission.accept"));
+	// (What can only be done once it is accepted asks whether to; and so does a course for it.)
+	for (const TCHAR* X : { TEXT("option one"), TEXT("set a course for the mission") }) { P.StopReading(); P.Forget(); TestTrue(TEXT("Nothing is asked"), V.Read(TEXT("Yes")).Num() == 0); SlonkOrders::Hear(*V.M.Us, X); V.S.Frames(0.2f); Same(TEXT("Yes"), TEXT("mission.accept")); }
+	TestTrue(TEXT("Accepted"), V.Say(TEXT("make it so"), TEXT("mission.accept")) && Is(Other).State == EMissionState::Active); P.Open(Hand); V.S.Frames(0.4f); V.Say(TEXT("accept it"), TEXT("mission.accept"));
+	// On the way there it can be said already who is to go: those who are likeliest first, and then the next of them.
+	{
+		FMission& Far = const_cast<FMission&>(Is(Hand)); const FMission Near = Far; Far.TargetKind = EMissionTarget::System; Far.TargetName = TEXT("Vega"); Far.Stages[Far.Stage].bAtTarget = true;
+		P.Open(Hand); V.S.Frames(0.4f); const TArray<int32> All = UMissionPanel::Numbered(Is(Hand)); int32 n = 0; while (n < All.Num() && !Checked(Is(Hand).Current()->Options[All[n]])) { ++n; }
+		if (TestTrue(TEXT("It is not in range"), Is(Hand).Current()->bAtTarget && !Ms.IsAtTarget(Is(Hand)) && All.IsValidIndex(n)))
+		{
+			V.Say(TEXT("option ") + FBoardByVoice::Nth(n + 1), TEXT("mission.choose")); const TArray<int32> May = P.MayGo(), On = P.Going(); const int32* Best = May.FindByPredicate([&On](int32 Id) { return !On.Contains(Id); });
+			V.Say(TEXT("who else is there"), TEXT("mission.others")); const FString First = V.Out(); if (TestNotNull(TEXT("Somebody else"), Best)) { TestTrue(*(TEXT("The likeliest of the others is read first: ") + First), First.Contains(V.S.Roster->Find(*Best)->LastName)); }
+			V.Say(TEXT("who else is there"), TEXT("mission.others")); TestTrue(*(TEXT("and then the next: ") + V.Out()), May.Num() <= 6 || V.Out() != First);
+		}
+		Far.TargetKind = Near.TargetKind; Far.TargetName = Near.TargetName; Far.Stages[Far.Stage].bAtTarget = Near.Stages[Near.Stage].bAtTarget; P.Open(Hand); V.S.Frames(0.4f); V.Say(TEXT("read it to me"), TEXT("page.read"));
+	}
+	V.S.At(Ms.TargetNameOf(Is(Hand))); V.S.Frames(0.4f);
 	const TArray<int32> Its = UMissionPanel::Numbered(Is(Hand)); TArray<int32> Two; for (int32 n = 0; n < Its.Num(); ++n) { if (Checked(Is(Hand).Current()->Options[Its[n]]) && Ms.HasHoursFor(Is(Hand), Is(Hand).Current()->Options[Its[n]])) { Two.Add(n + 1); } } if (!TestTrue(TEXT("Two to choose from"), Two.Num() >= 2)) { return false; }
 	const FString A = TEXT("option ") + FBoardByVoice::Nth(Two[0]), B = TEXT("option ") + FBoardByVoice::Nth(Two[1]);
 	// Chosen just now, and asked.
@@ -1426,6 +1442,9 @@ bool FSlonkVoiceAnswersTest::RunTest(const FString& Parameters)
 	V.Say(A, TEXT("mission.choose")); SlonkOrders::Hear(*V.M.Us, TEXT("Raise the shields")); Same(TEXT("Make it so"), TEXT("course.engage")); TestTrue(TEXT("and a yes is nothing"), V.Read(TEXT("Yes")).Num() == 0); Same(TEXT("Carry it out"), TEXT("mission.do"));
 	// So they are when nothing has been said of it for a while.
 	V.Say(A, TEXT("mission.choose")); Same(TEXT("Proceed"), TEXT("mission.do")); FApp::SetCurrentTime(FApp::GetCurrentTime() + 31.0); Same(TEXT("Proceed"), TEXT("course.engage")); TestTrue(TEXT("nor is a yes anything then"), V.Read(TEXT("Yes")).Num() == 0);
+	// So it is with nothing read aloud: named again, or with somebody sent on it, it is that which was spoken of last.
+	P.StopReading(); V.Say(A, TEXT("mission.choose")); FApp::SetCurrentTime(FApp::GetCurrentTime() + 31.0); Same(TEXT("Make it so"), TEXT("course.engage")); V.Say(A, TEXT("mission.choose")); TestTrue(TEXT("It stays chosen"), P.GetOption() == Its[Two[0] - 1]); Same(TEXT("Make it so"), TEXT("mission.do"));
+	FApp::SetCurrentTime(FApp::GetCurrentTime() + 25.0); V.Say(TEXT("leave it to the department"), TEXT("mission.dept")); FApp::SetCurrentTime(FApp::GetCurrentTime() + 10.0); Same(TEXT("Make it so"), TEXT("mission.do")); V.Say(TEXT("read it to me"), TEXT("page.read"));
 	// Of a number there is none of, or of another mission, nothing is carried out; and what was chosen before is not done in its place.
 	int32 Log = Is(Hand).Log.Num(); V.Say(A, TEXT("mission.choose")); TestTrue(TEXT("Chosen"), P.GetOption() == Its[Two[0] - 1]); SlonkOrders::Hear(*V.M.Us, TEXT("Option twelve. Carry it out.")); V.S.Frames(0.2f); TestTrue(TEXT("There is no twelfth, and nothing is done"), Is(Hand).Log.Num() == Log && P.GetOption() < 0);
 	V.Say(A, TEXT("mission.choose")); { const TArray<SlonkOrders::FOrder> Both = V.Read(B + TEXT(". Carry it out.")); TestTrue(TEXT("It is asked about by what it is"), Both.Num() == 2 && SlonkOrders::Say(*V.M.Us, Both[1]).Contains(SlonkProse::Plain(Is(Hand).Current()->Options[Its[Two[1] - 1]].Text))); }
@@ -1455,7 +1474,12 @@ bool FSlonkVoiceAnswersTest::RunTest(const FString& Parameters)
 	// A question on the display: its own words answer it, and "yes" when that is all that is said. What is ordered besides is done, and answers nothing.
 	P.Open(Other); V.S.Frames(0.4f); V.Say(TEXT("abandon it"), TEXT("mission.drop")); if (!TestTrue(TEXT("It is asked"), ULcarsPopup::Up(*V.M.Us) != nullptr)) { return false; }
 	V.Means(TEXT("abandon it"), TEXT("popup.answer"), 0.0); V.Means(TEXT("keep it"), TEXT("popup.answer"), 1.0); Same(TEXT("Yes, raise the shields"), TEXT("shields.up")); Same(TEXT("Very well. Yellow alert."), TEXT("alert.yellow")); Same(TEXT("Raise the shields. Belay that."), TEXT("")); Same(TEXT("Yes, abandon it"), TEXT("popup.answer"));
+	for (const TCHAR* X : { TEXT("No, keep it"), TEXT("No. Not now."), TEXT("No, no"), TEXT("No, never mind"), TEXT("No, belay that") }) { Same(X, TEXT("popup.answer:1")); } Same(TEXT("Yes, thank you"), TEXT("popup.answer")); TestTrue(TEXT("Two answers are none"), V.Read(TEXT("No. Abandon it.")).Num() == 0);
 	Same(TEXT("Abandon the mission"), TEXT("popup.answer")); TestFalse(TEXT("It is not asked twice"), SlonkOrders::Hear(*V.M.Us, TEXT("Call off the mission"))); TestTrue(TEXT("and it is still asked"), ULcarsPopup::Up(*V.M.Us) && Is(Other).IsOpen());
+	// (Kept, it is not what was asked before that which a yes is for.)
+	P.Open(Hand); TestTrue(TEXT("Kept"), V.Say(TEXT("no, keep it"), TEXT("popup.answer")) && !ULcarsPopup::Up(*V.M.Us) && Is(Other).IsOpen());
+	if (Is(Hand).State == EMissionState::Active) { V.S.Frames(0.4f); const TArray<int32> Now = UMissionPanel::Numbered(Is(Hand)); if (Now.Num() > 0) { V.Say(TEXT("option one"), TEXT("mission.choose")); const bool bMay = P.Chosen() >= 0; FString Said; if (bMay && P.AskToDrop(Said)) { V.S.Frames(0.2f); V.Say(TEXT("keep it"), TEXT("popup.answer")); TestTrue(TEXT("A yes after that is nothing"), V.Read(TEXT("Yes")).Num() == 0); } } }
+	P.Open(Other); V.S.Frames(0.4f); V.Say(TEXT("abandon it"), TEXT("mission.drop"));
 	TestTrue(TEXT("Abandoned by its own word"), V.Say(TEXT("abandon it"), TEXT("popup.answer")) && !ULcarsPopup::Up(*V.M.Us) && !Is(Other).IsOpen());
 	return true;
 }
@@ -1479,20 +1503,22 @@ bool FSlonkVoiceSaidTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(*FString::Printf(TEXT("%d orders that stand"), Stands), Stands > 0);
 	// An order for which nobody has to be sent says so.
+	bool bNobody = false;
 	for (int32 n = 0; n < Its.Num() && Is(Boat).IsOpen(); ++n)
 	{
 		const FMissionOption& O = Is(Boat).Current()->Options[Its[n]]; if (UMissionSubsystem::IsStanding(Is(Boat), O) || !O.bSure || O.Does == FName(TEXT("Officer"))) { continue; }
-		V.Say(TEXT("option ") + FBoardByVoice::Nth(n + 1), TEXT("mission.choose")); V.Say(TEXT("who goes"), TEXT("mission.who")); TestTrue(*V.Out(), V.Out().Contains(TEXT("Nobody has to be sent"))); break;
+		V.Say(TEXT("option ") + FBoardByVoice::Nth(n + 1), TEXT("mission.choose")); V.Say(TEXT("who goes"), TEXT("mission.who")); TestTrue(*V.Out(), V.Out().Contains(TEXT("Nobody has to be sent"))); bNobody = true; break;
 	}
+	TestTrue(TEXT("There was one"), bNobody);
 	// The board shut, nothing of it is left to be read or answered.
 	V.P->DeactivateWidget(); TestTrue(TEXT("Shut, nothing is left of what was read"), V.P->ReadOut.Num() == 0 && !V.P->IsReading()); V.Shut();
 	// An offer: what Starfleet thinks of it is said. And the course for a mission is laid in, and gone by.
 	const int32 Way = Ms.DevSpawn(EMissionKind::Anomaly, EMissionSource::Starfleet); if (!TestNotNull(TEXT("An anomaly"), Ms.Find(Way))) { return false; } V.Up(); V.P->Open(Way); V.S.Frames(0.4f); V.Say(TEXT("read it to me"), TEXT("page.read"));
 	TestTrue(*V.Out(), V.Out().Contains(TEXT("Starfleet's regard")) == (Is(Way).Standing != 0));
 	// (On the list nothing is open: "accept the mission" is of what is on offer, and not of the one that is in hand and happens to be lit.)
-	V.P->Open(Boat); V.S.Frames(0.3f); if (Is(Boat).State == EMissionState::Active) { V.Say(TEXT("back to the list"), TEXT("page.list")); TestTrue(TEXT("The one on offer"), V.Say(TEXT("accept the mission"), TEXT("mission.accept")) && Is(Way).State == EMissionState::Active && V.P->GetSelected() == Way); }
+	V.P->Open(Boat); V.S.Frames(0.3f); if (TestTrue(TEXT("The boat is in hand"), Is(Boat).State == EMissionState::Active)) { V.Say(TEXT("back to the list"), TEXT("page.list")); TestTrue(TEXT("The one on offer"), V.Say(TEXT("accept the mission"), TEXT("mission.accept")) && Is(Way).State == EMissionState::Active && V.P->GetSelected() == Way); }
 	// From the log's page a mission in hand is asked about on its own.
-	V.Say(TEXT("show me the mission log"), TEXT("mission.page")); if (Is(Way).IsOpen()) { V.P->ShowPage(UMissionPanel::Log); V.Say(TEXT("read me the mission"), TEXT("mission.read")); TestTrue(TEXT("Read where it is"), V.P->GetPage() == UMissionPanel::Board && V.P->IsOpen()); }
+	V.Say(TEXT("show me the mission log"), TEXT("mission.page")); if (TestTrue(TEXT("The anomaly is in hand"), Is(Way).IsOpen())) { V.P->ShowPage(UMissionPanel::Log); V.Say(TEXT("read me the mission"), TEXT("mission.read")); TestTrue(TEXT("Read where it is"), V.P->GetPage() == UMissionPanel::Board && V.P->IsOpen()); }
 	// Somebody of another ship's, by the number on her page.
 	{ FFleetPerson Who; Who.Person = V.S.Roster->GetRoster()[3]; FFleetShip Ship; Ship.Name = TEXT("USS Lexington"); Ship.Complement = 430; Ship.Notables = { Who }; const_cast<TArray<FFleetShip>&>(V.S.Fleet->GetShips()).Add(Ship); }
 	V.P->ShowPage(UMissionPanel::FleetList); V.S.Frames(0.3f); bool bAsked = false;
@@ -1501,6 +1527,7 @@ bool FSlonkVoiceSaidTest::RunTest(const FString& Parameters)
 	{
 		FString No; if (!V.P->OpenRow(n, No)) { AddInfo(No); break; } if (!(V.P->WhenIs() & SlonkOrders::When::Lines)) { continue; } V.S.Frames(0.3f);
 		V.Say(TEXT("read it to me"), TEXT("page.read")); TestTrue(*(TEXT("Who could be asked for: ") + V.Out().Right(200)), V.Out().Contains(TEXT("Number one, "))); TestTrue(TEXT("Asked for"), V.Say(TEXT("option one"), TEXT("mission.choose")) && ULcarsPopup::Up(*V.M.Us)); bAsked = true;
+		for (const TCHAR* X : { TEXT("Ask"), TEXT("Yes, ask"), TEXT("Yes, ask her"), TEXT("Ask her captain"), TEXT("Yes") }) { const FString Ids = SlonkVoiceHelpers::Ids(V.Read(X)); TestTrue(*FString::Printf(TEXT("\"%s\" is %s"), X, *Ids), Ids == TEXT("popup.answer")); } V.Means(TEXT("ask her"), TEXT("popup.answer"), 0.0);
 		TestTrue(TEXT("Not now"), V.Say(TEXT("not now"), TEXT("popup.answer")) && !ULcarsPopup::Up(*V.M.Us));
 	}
 	TestTrue(TEXT("Somebody could be asked for"), bAsked);
@@ -1562,6 +1589,8 @@ bool FSlonkVoiceRecitalTest::RunTest(const FString& Parameters)
 	R.Stop(6); TestTrue(TEXT("Stopped in the second, that is left"), R.IsLeft() && R.At == 1 && !R.Wants(0, false)); TestTrue(TEXT("It goes on with it"), R.GoOn() && R.Wants(0, false) && R.At == 1);
 	// (One that cannot be said is done without.)
 	for (int32 i = 0; i < 3; ++i) { R.Gave(0); } TestTrue(TEXT("It is passed over"), R.At == 2); R.Gave(9); TestFalse(TEXT("The last heard, it is over"), R.Wants(9, false)); TestTrue(TEXT("with nothing left"), !R.IsLeft() && !R.GoOn());
+	// The captain speaks into it: for a few seconds what is said may be of that; a second word is still of it, and one a minute later is not.
+	FCalledOver C; C.Calls(false, 10.0); TestFalse(TEXT("Into nothing"), C.Was(10.1)); C.Calls(true, 20.0); TestTrue(TEXT("Into it"), C.Was(25.0) && !C.Was(26.5)); C.Calls(false, 24.0); TestTrue(TEXT("Again at once"), C.Was(29.0)); C.Calls(false, 90.0); TestFalse(TEXT("and long after"), C.Was(90.1));
 	return true;
 }
 

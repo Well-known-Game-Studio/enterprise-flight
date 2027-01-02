@@ -107,7 +107,7 @@ what else waits. "Read me the mission" brings up the board and reads it. "Read m
   likely it is; then it is asked whether to carry it out, and "yes" does. "Option two. Carry it out." does both in one breath.
 - **"Yes" is an answer only to what was asked**, aloud, and for 20 seconds after that. It has to be all that is said: "very well, raise
   the shields" answers nothing. With nothing asked it does nothing. At the court, where there are two things to be done with a deed, it is
-  no answer either.
+  no answer either. A question that the display asks has its own words too: "no, keep it", "yes, ask her". Two answers that differ are none.
 - **"Make it so", "proceed" and "go ahead" are the helm's words**, and are of the board only just after something was chosen on it, or asked:
   for half a minute, or till anything else is ordered. "Carry it out" is of what is chosen, whenever that was.
 - **A number is for what is said with it.** "Option nine. Carry it out.", with no option nine, does nothing, and lets go of what was chosen
@@ -122,7 +122,7 @@ what else waits. "Read me the mission" brings up the board and reads it. "Read m
   which are so, and a line of the phrase table may name the ones that it belongs to.
 - **Who reads** is the communications officer, by the [crew's voices](../tools/crew_speech/README.md). Without those it says that it is on the
   display, and everything else works all the same. What is read is cut into pieces of a breath or two (`CrewRecital.h`), and any
-  other order, a turn of the page or the board shut ends it. Reports come between two pieces, and before the next one. "That's enough" ends
+  other order, another choice, a turn of the page or the board shut ends it. Reports come between two pieces, and before the next one. "That's enough" ends
   it as well, and "go on" takes it up again where it was, for a minute and a half. Where it listens all the time there is a pause between the pieces
   that is long enough to begin to speak in, because nothing is heard while one of the crew speaks.
 - **A mission says its own text** (`MissionVoice.cpp`): what has happened, what there is to do with its number and its price, what came of

@@ -106,8 +106,8 @@ struct FBridgeSpeechState
 	FCrewMember Reciter;
 	float ReciteGap = .3f;
 	TFunction<const FCrewMember*()> ElseReads;
-	double LeftAt = -1000., CutAt = -1000.; // when what was being read was stopped; and when the captain last called over it
-	bool bCut = false;
+	double LeftAt = -1000.; // when what was being read was stopped
+	FCalledOver Over;
 	double RecitedFrom = 0.;
 	bool bReciting = false; // (while a piece of it is being handed over)
 	uint32 ForegroundActor = 0, AsideActor = 0;
@@ -270,13 +270,13 @@ void UCrewSpeech::Hush()
 bool UCrewSpeech::ReadOn()
 {
 	if (!CanRecite() || !State->Recital.GoOn()) { return false; }
-	State->RecitedFrom = FApp::GetCurrentTime(); State->bCut = false;
+	State->RecitedFrom = FApp::GetCurrentTime(); State->Over = FCalledOver();
 	return true;
 }
 
-void UCrewSpeech::Forget() { if (State) { Hush(); State->Recital = FCrewRecital(); State->bCut = false; } }
-void UCrewSpeech::Settled() { if (State) { State->bCut = false; } }
-bool UCrewSpeech::WasCalledOver() const { return State && State->bCut && FApp::GetCurrentTime() - State->CutAt < 6.0; }
+void UCrewSpeech::Forget() { if (State) { Hush(); State->Recital = FCrewRecital(); State->Over = FCalledOver(); } }
+void UCrewSpeech::Settled() { if (State) { State->Over = FCalledOver(); } }
+bool UCrewSpeech::WasCalledOver() const { return State && State->Over.Was(FApp::GetCurrentTime()); }
 
 // (The last piece is heard for a while after there is nothing more to hand over.)
 bool UCrewSpeech::IsReciting() const { return State && (State->Recital.bRuns || (Playing && State->Recital.Last != 0 && State->Recital.Last == State->ForegroundTurn)); }
@@ -758,7 +758,7 @@ bool UCrewSpeech::GateMicrophone(ECaptainTalk Captain)
 	const double Now = FApp::GetCurrentTime();
 	if (Captain == ECaptainTalk::Calls)
 	{
-		S.bCut |= IsReciting(); if (S.bCut) { S.CutAt = Now; }
+		S.Over.Calls(IsReciting(), Now);
 		S.EndRecital(Playing != nullptr);
 		StopVoice();
 		StopAside(0.f);

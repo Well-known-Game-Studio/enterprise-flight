@@ -97,12 +97,13 @@ bool UMissionPanel::AskToDrop(FString& Reply)
 	const FMission* Sel = Subject_();
 	if (!Sel || !Sel->IsOpen()) { Reply = TEXT("Nothing chosen that can be abandoned"); return false; }
 	const int32 Id = Sel->Id;
-	// (What cannot be dropped says so at once, and what can says what that costs.)
+	// (What cannot be dropped says so at once, and what can says what that costs. And whatever was asked before waits for no answer any more.)
 	if (const FString Why = Missions() ? Missions()->WhyNotDrop(*Sel) : FString(); !Why.IsEmpty()) { Reply = Why; return false; }
+	Forget();
 	ULcarsPopup::Show(GetUIRoot(), TEXT("Abandon"), FString::Printf(TEXT("Abandon *%s*? %s"), *Sel->Title, *Missions()->DropText(*Sel)), { TEXT("Abandon"), TEXT("Keep it") }, [this, Id](int32 Choice)
 	{
 		if (Choice != 0) { return; }
-		if (UMissionSubsystem* M = Missions()) { FString Said; const bool bOk = M->Abandon(Id, Said); Say(Said, bOk); CameOf.Mission = Id; CameOf.bGood = bOk; CameOf.Tag = bOk ? TEXT("Abandoned") : TEXT("Not done"); CameOf.Text = Sentence(Said); CameOf.Check.Reset(); ++CameOf.Serial; Then(EAloud::CameOf); }
+		if (UMissionSubsystem* M = Missions()) { FString Said; const bool bOk = M->Abandon(Id, Said); Say(Said, bOk); CameOf.Mission = Id; CameOf.bCourse = false; CameOf.bGood = bOk; CameOf.Tag = bOk ? TEXT("Abandoned") : TEXT("Not done"); CameOf.Text = Sentence(Said); CameOf.Check.Reset(); ++CameOf.Serial; Then(EAloud::CameOf); }
 	});
 	if (IsReading()) { Tell({ FString::Printf(TEXT("Abandon %s? %s"), *Sel->Title, *Missions()->DropText(*Sel)), TEXT("Abandon it, or keep it, Captain?") }); }
 	return true;
@@ -112,7 +113,7 @@ bool UMissionPanel::TakeOn(int32 Id)
 {
 	UMissionSubsystem* Sub = Missions(); if (!Sub) { return false; }
 	FString Reply; const bool bOk = Sub->Accept(Id, Reply); Say(Reply, bOk);
-	CameOf.Mission = Id; CameOf.bGood = bOk; CameOf.Tag = bOk ? TEXT("Accepted") : TEXT("Not done"); CameOf.Text = Sentence(Reply); CameOf.Check.Reset(); ++CameOf.Serial;
+	CameOf.Mission = Id; CameOf.bCourse = false; CameOf.bGood = bOk; CameOf.Tag = bOk ? TEXT("Accepted") : TEXT("Not done"); CameOf.Text = Sentence(Reply); CameOf.Check.Reset(); ++CameOf.Serial;
 	return bOk;
 }
 
@@ -783,6 +784,7 @@ void UMissionPanel::FillChoices(const FMission& M)
 			Put(Aside, MakeChoice(Each.To, Days < 0.0 ? FString() : FString::Printf(TEXT("%d %s"), N, N == 1 ? TEXT("day") : TEXT("days")), Lcars::Sky, false, [this, Id, Name = Each.To, bWorld = Each.bWorld]() { SetCourseTo(Name, Missions() ? Missions()->Find(Id) : nullptr, bWorld); }, true, FString(), Number), 0.f, 6.f);
 		}
 	}
+	if (!bHere && Option >= 0 && Option < SpareOption) { Mights(M, St->Options[Option], Option); }   // (there are no cards for them yet, but they can be read)
 	if (!bHere) { Put(AsideFoot, MakePill(TEXT("Set course"), Sub->TargetNameOf(M), Lcars::Sky, [this]() { SetCourse(); }, Lcars::AllRound(31.f)), 14.f, 0.f); }
 	else if (Option >= 0) { FillFoot(M, Option); }
 	else if (!St->Options.ContainsByPredicate([&M](const FMissionOption& O) { return M.Offers(O); })) { PutPara(TEXT("There is nothing more to be done here. The rest is to go and see."), Lcars::Dim, AsideFoot, 14.f); }
@@ -1019,7 +1021,7 @@ void UMissionPanel::FillShipAside(const FFleetShip& S)
 void UMissionPanel::AskFor(const FString& Ship, int32 Notable)
 {
 	const UFleetSubsystem* Its = Fleet(); const FFleetShip* S = Its ? Its->Find(Ship) : nullptr; if (!S || S->bLost || !S->Notables.IsValidIndex(Notable)) { return; }
-	const FString Who = S->Notables[Notable].Person.FullName(), Ask = FString::Printf(TEXT("Ask the %s for *%s*? Her captain may say no, and likes being asked the less for it."), *Ship, *S->Notables[Notable].Person.Styled());
+	Forget(); const FString Who = S->Notables[Notable].Person.FullName(), Ask = FString::Printf(TEXT("Ask the %s for *%s*? Her captain may say no, and likes being asked the less for it."), *Ship, *S->Notables[Notable].Person.Styled());
 	ULcarsPopup::Show(GetUIRoot(), TEXT("Request"), Ask, { TEXT("Ask"), TEXT("Not now") }, [this, Ship, Who](int32 Choice)
 	{
 		if (Choice != 0) { return; }
@@ -1037,7 +1039,7 @@ void UMissionPanel::ChooseOption(int32 Index)
 	if (!St || !St->Options.IsValidIndex(Index)) { return; }
 	OptionMission = M->Id; OptionStage = M->Stage;
 	Option = Option == Index ? -1 : Index;   // (pressed again, it is let go)
-	Mind = FMind(); if (Option >= 0) { Mind = { M->Id, M->Stage, Option, false, FApp::GetCurrentTime() + 30.0 }; }
+	if (Option >= 0) { Minds(false); } else { Forget(); } Tell({});   // (and what was being read of another is not gone on with)
 	// Chosen by the keys, they go on to what carries it out. (The court's deeds have two ways to be put, and stay held.)
 	const bool bDeed = M->Kind == EMissionKind::Assize && Index < SlonkAssize::Taken(M->Gauges).Deeds.Num();
 	if (Option >= 0 && IsHolding() && !bDeed) { HoldNamed(St->Options[Index].bSure ? TEXT("So order") : TEXT("Carry it out")); }
