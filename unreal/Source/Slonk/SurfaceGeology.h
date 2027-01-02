@@ -122,6 +122,35 @@ namespace SlonkSurface
 		return FMath::Lerp(Distance, Shape, 0.86 * (1. - FMath::SmoothStep(Radius, Foot, Distance)));
 	}
 
+	// A weak bed fails from one exposed end of the cap. Vary the strike,
+	// remaining thickness and length of the lower shoulder independently.
+	// Slice is measured from the planet's intersection with this cell.
+	inline double CapLoss(const FVector& Slice, double Radius, uint32 Cell)
+	{
+		if (Radius <= 0.) { return 0.; }
+		const double Strike = ((Cell >> 18) & 31) * (UE_DOUBLE_TWO_PI / 32.);
+		const double Reach = ((Cell >> 23) & 15) / 15.;
+		const double Depth = (Cell >> 27) / 31.;
+		const double Along = (Slice.X * FMath::Cos(Strike) + Slice.Y * FMath::Sin(Strike)
+			+ Slice.Z * (Reach - 0.5)) / Radius;
+		const double Break = FMath::SmoothStep(-0.57 + 0.76 * Reach, 0.19 + 0.73 * Reach, Along);
+		return Depth * (0.11 + 0.39 * Break);
+	}
+
+	// Projecting ribs and two unequally resistant beds at a tributary
+	// mouth. Even the deepest recess must join the original floor and rim.
+	inline double TributaryExposure(double CosAngle, double Rib, double Strength)
+	{
+		const double Base = 1. - FMath::SmoothStep(0.45, 0.85, CosAngle);
+		if (Strength <= 0. || CosAngle <= 0.21 || CosAngle >= 0.99) { return Base; }
+		const double Shift = FMath::Clamp(0.44 * Rib, -0.20, 0.14);
+		const double Cut = 1. - FMath::SmoothStep(0.41 + Shift, 0.85 + Shift, CosAngle);
+		const double Contact = 0.46 + 0.32 * Shift;
+		const double Bench = Contact * FMath::SmoothStep(0., Contact, Cut)
+			+ (1. - Contact) * FMath::SmoothStep(Contact, 1., Cut);
+		return FMath::Lerp(Base, FMath::Lerp(Cut, Bench, 0.53), Strength);
+	}
+
 	// A resistant bed joins neighbouring towers at their feet. Broad
 	// rises break into benches and pinch out at cross-cutting washes.
 	inline double ValleyBench(double Strike, double Cross, double Wear)

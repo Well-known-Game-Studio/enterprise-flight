@@ -616,26 +616,36 @@ float crackShade = 0.0;
     bed = lerp(MountainColor * (0.65 + 0.3 * pigmentR), bed, strataRock);
     // Crossing joint sets are interrupted by softer courses. Integer
     // frequencies give the same phases on both sides of a coordinate wrap.
-    float2 phaseR = float2(jointPhase * 3.0 + 0.19 * lamina,
-        dot(foldUV, float3(-231., 92., 168.)) + 1.3 * weathered + 0.37 * dipWave + 0.54 * fb0);
+    // Keep the fracture direction independent of the fine grain. Feeding
+    // that grain back into the phase traced closed loops around every bump.
+    float2 phaseR = float2(dot(foldUV, float3(123., 189., -87.)) + 0.24 * dipWave + 0.34 * weathered,
+        dot(foldUV, float3(-231., 92., 168.)) + 0.43 * weathered + 0.23 * tiltR);
     float2 pixelR = clamp(fwidth(phaseR), 0.001, 0.45);
     float2 linesR = (1.0 - smoothstep(0.004, 0.026 + pixelR, abs(frac(phaseR) - 0.5)))
         * (1.0 - smoothstep(0.035, 0.22, pixelR));
-    float cutR = max(linesR.x * smoothstep(0.2, 0.64, bedTone + fb0),
-                     linesR.y * smoothstep(0.16, 0.75, 0.45 + weathered - fb0));
+    float cutR = max(linesR.x * smoothstep(0.38, 0.79, bedTone + fb0 - 0.27 * holdR),
+                     linesR.y * smoothstep(0.34, 0.73, 0.38 + weathered - fb0 + 0.19 * lensR));
     crackShade = onwall * strataRock * face * (1.0 - smoothstep(7.0e4, 3.0e5, dist))
-        * saturate(0.73 * cutR + 0.54 * fissure + 0.36 * bedding);
+        * saturate(0.64 * cutR + 0.23 * fissure + 0.21 * bedding);
     // Iron stains follow discontinuous, dipping beds. Vary their vertical
     // separation in metres using height, independent of the texture tiles.
     float seamHeight = hN * ReliefCm / 1420.0;
     float seamPhase = seamHeight + 0.41 * sin(1.34 * seamHeight + 2.9 * cn)
-        + 0.53 * dipWave + 1.75 * fb0 + 0.52 * weathered;
+        + 0.53 * dipWave + 0.13 * fb0 + 0.43 * weathered;
     float seamWidth = fwidth(seamPhase);
     float seamBand = smoothstep(0.12, 0.63, 0.5 + 0.5 * sin(6.2831853 * seamPhase));
     float stain = (seamBand - 0.5) * (1.0 - smoothstep(0.07, 0.37, seamWidth))
         * smoothstep(0.18, 0.69, 0.49 + weathered + 0.62 * fb0);
     bed *= 0.91 + 0.21 * bedTone + 0.27 * weathered + 0.15 * fb0;
-    bed *= 1.0 + sandstone * stain * float3(0.065, 0.17, 0.21);
+    // Broad, discontinuous bleaching follows the local bedding. Its
+    // thickness and colour vary independently of the narrow iron seams.
+    float washR = 0.21 * seamHeight + 0.24 * foldR + 0.31 * weathered + 0.14 * lensR
+        + 0.23 * sin(0.54 * seamHeight + 3.1 * foldR) + 0.19 * sin(0.31 * seamHeight + 2.8 * cn);
+    float paleBandR = sin(6.2831853 * washR) * (1.0 - smoothstep(0.08, 0.34, fwidth(washR)));
+    float bleachR = smoothstep(-0.2, 0.87, paleBandR + 0.34 * fb0) * holdR
+        * smoothstep(-0.16, 0.39, weathered + 0.37 * lensR - 0.36 * tiltR);
+    bed *= 1.0 + sandstone * (stain * float3(0.059, 0.15, 0.19)
+        + (bleachR - 0.12) * float3(0.082, 0.14, 0.17));
     float3 scree = lerp(bed, debris, 0.58);
     float3 wallc = lerp(scree, bed, smoothstep(0.06, 0.41, slope + ragged));
     rockc = lerp(rockc, wallc, onwall) * (1.0 - 0.23 * crackShade);

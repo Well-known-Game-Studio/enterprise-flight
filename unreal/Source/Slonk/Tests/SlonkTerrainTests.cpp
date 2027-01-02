@@ -752,6 +752,37 @@ bool FSlonkTerrainJointTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainExposureTest, "Slonk.Terrain.RocksExposure", SLONK_TEST_FLAGS)
+bool FSlonkTerrainExposureTest::RunTest(const FString& Parameters)
+{
+	int32 Invalid = 0, Shoulders = 0;
+	for (uint32 I = 0; I < 128; ++I)
+	{
+		const uint32 Cell = I * 2654435761u;
+		const FVector Axis = Fibonacci(I, 128);
+		const double A = SlonkSurface::CapLoss(Axis, 1., Cell);
+		const double B = SlonkSurface::CapLoss(-Axis, 1., Cell);
+		Shoulders += FMath::Abs(A - B) > 0.12;
+		Invalid += !FMath::IsFinite(A) || A < 0. || A > 0.5;
+		const double Rib = I / 63.5 - 1.;
+		double Last = 1.;
+		for (int32 K = 0; K <= 200; ++K)
+		{
+			const double CosAngle = K / 200.;
+			const double Cut = SlonkSurface::TributaryExposure(CosAngle, Rib, 1.);
+			Invalid += !FMath::IsFinite(Cut) || Cut < 0. || Cut > Last + 1.e-10 || Last - Cut > 0.04;
+			Invalid += SlonkSurface::TributaryExposure(CosAngle, Rib, 0.) != 1. - FMath::SmoothStep(0.45, 0.85, CosAngle);
+			Last = Cut;
+		}
+		Invalid += Last != 0.;
+	}
+	TestTrue(TEXT("Uneven crowns coexist with intact ones"), Shoulders > 15 && Shoulders < 100);
+	TestTrue(TEXT("A recess and a spur differ at the same wall angle"),
+		SlonkSurface::TributaryExposure(0.65, 0.3, 1.) - SlonkSurface::TributaryExposure(0.65, -0.3, 1.) > 0.45);
+	TestEqual(TEXT("Bounded cap loss and smooth wall ending at the original ground"), Invalid, 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainBlockTest, "Slonk.Terrain.RocksBlocks", SLONK_TEST_FLAGS)
 bool FSlonkTerrainBlockTest::RunTest(const FString& Parameters)
 {
