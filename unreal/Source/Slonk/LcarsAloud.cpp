@@ -34,7 +34,7 @@ bool ULcarsBrowser::Step(int32 By, FString& Reply)
 	if (RowCount() == 0) { Reply = TEXT("There's nothing in this list, Captain."); return false; }
 	const int32 At = ChosenRow(), To = At < 0 ? 0 : At + By;
 	if (To < 0 || To >= RowCount()) { Reply = By > 0 ? TEXT("That's the last of them, Captain.") : TEXT("That's the first of them, Captain."); return false; }
-	Choose(To); if (GetList()) { GetList()->Show(ChosenRow()); } Then(EAloud::Page); return true;
+	Choose(To); if (OpensOnStep() && !IsOpen()) { SetOpen(true); } if (GetList()) { GetList()->Show(ChosenRow()); } Then(EAloud::Page); return true;
 }
 
 bool ULcarsBrowser::OpenRow(int32 Number, FString& Reply)

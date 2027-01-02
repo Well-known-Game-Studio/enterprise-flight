@@ -33,13 +33,17 @@ FName KeyOf(EPower Power)
 	}
 }
 
+EPower Called(FName Name) { for (int32 p = 1; p < (int32)EPower::Count; ++p) { if (KeyOf((EPower)p) == Name) { return (EPower)p; } } return EPower::None; }
+
+FName KeyOfPeople(int32 Seed) { return Seed != 0 ? FName(*FString::Printf(TEXT("People %d"), Seed)) : NAME_None; }
+
 FName KeyOf(const ASpaceVessel& Ship)
 {
 	const AProceduralStarship* Craft = Cast<AProceduralStarship>(&Ship);
 	// (A station is Starfleet's, but for one a people of a world has built for itself.)
-	if (!Craft) { return Ship.IsA<ASpaceStation>() ? Ship.CivilizationSeed != 0 ? FName(*FString::Printf(TEXT("People %d"), Ship.CivilizationSeed)) : FName(TEXT("Federation")) : NAME_None; }
+	if (!Craft) { return Ship.IsA<ASpaceStation>() ? Ship.CivilizationSeed != 0 ? KeyOfPeople(Ship.CivilizationSeed) : FName(TEXT("Federation")) : NAME_None; }
 	const FName Key = KeyOf(Of(Craft->GetBuiltClass()));
-	return Key.IsNone() && Ship.CivilizationSeed != 0 ? FName(*FString::Printf(TEXT("People %d"), Ship.CivilizationSeed)) : Key;
+	return Key.IsNone() ? KeyOfPeople(Ship.CivilizationSeed) : Key;
 }
 
 bool AreTogether(const ASpaceVessel& A, const ASpaceVessel& B)
@@ -214,9 +218,9 @@ FPowerRegard& UStandingSubsystem::Power(FName Key)
 	return P;
 }
 
-void UStandingSubsystem::Nudge(SlonkPowers::EPower Who, float By)
+void UStandingSubsystem::Nudge(FName Key, float By)
 {
-	const FName Key = SlonkPowers::KeyOf(Who); if (Key.IsNone() || By == 0.f) { return; }
+	if (Key.IsNone() || By == 0.f) { return; }
 	FPowerRegard& P = Power(Key); P.Regard = FMath::Clamp(P.Regard + By, -1.f, 1.f); Save();
 }
 

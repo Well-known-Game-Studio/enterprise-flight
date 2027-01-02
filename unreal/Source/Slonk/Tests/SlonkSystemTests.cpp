@@ -2656,7 +2656,9 @@ bool FSlonkMissionAssizeTruthTest::RunTest(const FString& Parameters)
 	using K = EMissionKind; using From = EMissionSource;
 	static const FDeedDone Deeds[] = {
 		{ K::Rescue, From::Event, TEXT("0+0+"), TEXT("well meant, good came of it, nobody else paid for it, asked of her") },
-		{ K::Rescue, From::Event, TEXT("0-0+"), TEXT("well meant, good came of it, asked of her") },
+		{ K::Rescue, From::Event, TEXT("0-0+"), TEXT("well meant, good came of it, nobody else paid for it, asked of her") },   // (it was ours that were hurt)
+		{ K::Rescue, From::Event, TEXT("1-0+"), TEXT("well meant, good came of it, asked of her") },
+		{ K::Smuggler, From::Event, TEXT("2+"), TEXT("nobody else paid for it") },
 		{ K::Rescue, From::Event, TEXT("0+0-"), TEXT("well meant, asked of her") },
 		{ K::Rescue, From::Event, TEXT("0+!"), TEXT("asked of her") },
 		{ K::Medical, From::Starfleet, TEXT("0-!"), TEXT("asked of her") },
@@ -2672,7 +2674,7 @@ bool FSlonkMissionAssizeTruthTest::RunTest(const FString& Parameters)
 		{ K::Derelict, From::Event, TEXT("0-"), TEXT("well meant, nobody else paid for it") } };
 	for (const FDeedDone& D : Deeds)
 	{
-		FSystems S; const FString Sys = S.ChartedWithWorlds(); S.Frontier->Found(ESettlementKind::Outpost, Sys, Sys + TEXT(" II")); S.Missions->AdvanceSeconds(1.f, S.Ship(Sys));
+		FSystems S; const FString Sys = S.ChartedWithWorlds(); S.Frontier->Found(ESettlementKind::Outpost, Sys, Sys + TEXT(" II")); S.Missions->AdvanceSeconds(1.f, S.Ship(Sys)); S.Missions->DevTell(0);
 		const FString Name = FString::Printf(TEXT("%s %s"), *UMissionSubsystem::KindName(D.Kind), D.Way);
 		// (A plague and a people without the stars want a world of the galaxy's own to be on, and there is none here: a named one.)
 		const bool bNamed = D.Kind == K::Medical || D.Kind == K::PreWarp || D.Kind == K::Starbase;
@@ -4674,9 +4676,14 @@ bool FSlonkMissionDeadlineTest::RunTest(const FString& Parameters)
 	FCrewShipState Clock;
 	S.Roster->DevAdvanceHours(48, Clock);   // two ship's days; an event has one
 	S.Missions->AdvanceSeconds(1.f, S.Ship());
-	TestEqual(TEXT("failed by the deadline"), (int32)S.Missions->Find(Id)->State, (int32)EMissionState::Failed);
-	TestEqual(TEXT("counted"), S.Missions->GetFailed(), 1);
-	TestTrue(TEXT("standing fell"), S.Missions->GetStanding() < 0);
+	// What nobody had ordered is nobody's failure. A call for help that was heard is asked about; and orders taken on are orders.
+	TestEqual(TEXT("over by the deadline"), (int32)S.Missions->Find(Id)->State, (int32)EMissionState::Expired);
+	TestEqual(TEXT("and no failure"), S.Missions->GetFailed(), 0); TestEqual(TEXT("nor held against us"), S.Missions->GetStanding(), 0);
+	const int32 Call = S.Missions->DevSpawn(EMissionKind::Rescue, EMissionSource::Event); const int32 Loss = UMissionSubsystem::LeftToIt(*S.Missions->Find(Call)); S.Roster->DevAdvanceHours(48, Clock); S.Missions->AdvanceSeconds(1.f, S.Ship());
+	TestTrue(TEXT("a call for help"), S.Missions->Find(Call)->State == EMissionState::Expired && Loss > 0); TestEqual(TEXT("costs what was said"), S.Missions->GetStanding(), -Loss);
+	S.ChartedWithWorlds(); const int32 Order = S.Missions->DevSpawn(EMissionKind::Explore, EMissionSource::Starfleet); FString Said; if (!TestTrue(TEXT("orders, taken on"), S.Missions->Accept(Order, Said))) { return false; }
+	const int32 Was = S.Missions->GetStanding(), Half = S.Missions->Find(Order)->Standing / 2; S.Roster->DevAdvanceHours(24 * 60, Clock); S.Missions->AdvanceSeconds(1.f, S.Ship());
+	TestTrue(TEXT("and not carried out"), S.Missions->Find(Order)->State == EMissionState::Failed && S.Missions->GetFailed() == 1); TestTrue(TEXT("cost half"), S.Missions->GetStanding() <= Was - Half);
 	return true;
 }
 

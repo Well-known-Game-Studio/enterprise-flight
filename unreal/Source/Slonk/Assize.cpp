@@ -1,4 +1,5 @@
 #include "Assize.h"
+#include "EverydayMissions.h"
 
 #include "Components/StaticMeshComponent.h"
 #include "Engine/GameInstance.h"
@@ -59,9 +60,13 @@ namespace
 	/** One of them did fail, whatever came of the rest. */
 	bool AssizeOthersHurt(const FMission& M)
 	{
+		// (Nor is it to be seen on the day, always. It comes out.)
+		if (const SlonkEveryday::FLater* L = M.Telling >= 0 && !M.IsOpen() && M.FollowAtHours <= 0.0 ? SlonkEveryday::Later(M) : nullptr) { if (FName(L->Felt) == FName(TEXT("Loss.Civilians")) || FName(L->Felt) == FName(TEXT("World.Lost"))) { return true; } }
 		for (const FMissionStage& St : M.Stages) { for (const FMissionOption& O : St.Options)
 		{
-			if (!AssizeCostsOthers(M.Kind, O)) { continue; }
+			// (Or it was carried, and that was what it cost.)
+			const bool bCarried = O.SuccessTag == FName(TEXT("Loss.Civilians")) && M.Log.ContainsByPredicate([Said = St.Title + TEXT(": ") + O.Text + TEXT(" - carried.")](const FString& L) { return L.Contains(Said); });
+			if (bCarried) { return true; } if (!AssizeCostsOthers(M.Kind, O)) { continue; }
 			const FString Went = St.Title + TEXT(": ") + O.Text + TEXT(" - failed.");
 			if (M.Log.ContainsByPredicate([&Went](const FString& L) { return L.Contains(Went); })) { return true; }
 		} }
@@ -181,11 +186,13 @@ TArray<FAssizeDeed> SlonkAssize::Call(const TArray<FMission>& Record)
 {
 	// The latest first, one of each sort; then as many more as there is room for.
 	TArray<FAssizeDeed> Sorts, More, Out;
+	// (What came up on the way and was let go by is a deed too. What was only asked, and not taken on, is none.)
+	const auto WasLeft = [](const FMission& M) { return M.Source == EMissionSource::Event && M.Log.ContainsByPredicate([](const FString& L) { return L.Contains(SlonkEveryday::LeftAlone); }); };
 	TSet<int32> Heard; for (const FMission& M : Record) { if (M.Kind == EMissionKind::Assize) { for (const FAssizeDeed& D : Taken(M.Gauges).Deeds) { if (D.Lamps >= 0) { Heard.Add(D.Mission); } } } }
 	for (int32 i = Record.Num() - 1; i >= 0; --i)
 	{
 		const FMission& M = Record[i];
-		if (M.IsOpen() || M.State == EMissionState::Expired || M.Kind == EMissionKind::Assize || Heard.Contains(M.Id)) { continue; }
+		if (M.IsOpen() || (M.State == EMissionState::Expired && !WasLeft(M)) || M.Kind == EMissionKind::Assize || Heard.Contains(M.Id)) { continue; }
 		if ((M.FollowAtHours > 0.0 && !M.Marks.Contains(FName(TEXT("Stirring"))) && !M.Marks.Contains(FName(TEXT("Finding"))) && !M.Marks.Contains(FName(TEXT("Drawer")))) || (M.Kind == EMissionKind::Impact && !M.bRockResolved)) { continue; }   // (what came of it is not known yet)
 		FAssizeDeed D; D.Mission = M.Id; D.Facts = FactsOf(M);
 		const int32 Good = White(D.Facts);

@@ -2224,16 +2224,20 @@ TArray<int32> UCrewRosterSubsystem::WhoCan(const TArray<int32>& Ids) const
 	return Party;
 }
 
-float UCrewRosterSubsystem::Chance(ECrewSkill Skill, float Difficulty, const TArray<int32>& Ids, float CaptainBonus, FName Group) const
+float UCrewRosterSubsystem::Even(ECrewSkill Skill, float Difficulty, const TArray<int32>& Ids, float CaptainBonus, FName Group) const
 {
 	float Best = -FLT_MAX, Sum = 0.f; int32 N = 0;
 	for (int32 Id : WhoCan(Ids)) { const float E = Able(*Find(Id), Skill, Group); Best = FMath::Max(Best, E); Sum += E; ++N; }
-	if (N == 0) { return 0.f; }
-	const float Even = Best + (N > 1 ? (Sum - Best) / (N - 1) * 0.25f : 0.f) + CaptainBonus - Difficulty;
-	return FMath::Clamp((Even + CheckRoll) / (2.f * CheckRoll), 0.f, 1.f);
+	return N == 0 ? -FLT_MAX : Best + (N > 1 ? (Sum - Best) / (N - 1) * 0.25f : 0.f) + CaptainBonus - Difficulty;
 }
 
-FCrewCheck UCrewRosterSubsystem::Check(ECrewSkill Skill, float Difficulty, const TArray<int32>& InIds, float CaptainBonus, FName Group)
+float UCrewRosterSubsystem::Chance(ECrewSkill Skill, float Difficulty, const TArray<int32>& Ids, float CaptainBonus, FName Group, bool bBold) const
+{
+	const float By = Even(Skill, Difficulty, Ids, CaptainBonus, Group); if (By == -FLT_MAX) { return 0.f; }
+	return FMath::Clamp((By + CheckRoll) / (2.f * CheckRoll), 0.f, 1.f) * (bBold ? 1.f - IllLuck(By) : 1.f);
+}
+
+FCrewCheck UCrewRosterSubsystem::Check(ECrewSkill Skill, float Difficulty, const TArray<int32>& InIds, float CaptainBonus, FName Group, bool bBold)
 {
 	FCrewCheck Out;
 	TArray<int32> Ids = InIds;
@@ -2262,14 +2266,18 @@ FCrewCheck UCrewRosterSubsystem::Check(ECrewSkill Skill, float Difficulty, const
 	const float Effective = Best + Support + CaptainBonus + Roll;
 	Out.Margin = Effective - Difficulty;
 	Out.bSuccess = Out.Margin >= 0.f;
+	// (A bold way may go wrong though everybody did everything right, and nobody is thought the less of for it.)
+	const bool bLuck = bBold && Out.bSuccess && Rng.FRand() < IllLuck(Out.Margin - Roll); if (bLuck) { Out.bSuccess = false; }
 	const FCrewMember* B = Find(Out.BestId);
 	for (int32 Id : Ids) { if (FCrewMember* M = FindMutable(Id)) { Grow(*M, Skill, Id == Out.BestId ? 8.f : 4.f); ++M->Service.Missions; } }
 	if (FCrewMember* BM = FindMutable(Out.BestId))
 	{
-		Record(*BM, ECrewEventKind::Check, FString::Printf(TEXT("%s the %s problem (difficulty %.0f) with %s."), Out.bSuccess ? TEXT("Carried") : TEXT("Could not crack"), *SkillName(Skill).ToLower(), Difficulty, Out.Margin > 20.f ? TEXT("room to spare") : Out.bSuccess ? TEXT("little to spare") : TEXT("nothing to show")), Out.bSuccess && Out.Margin > 20.f);
-		Remember(*BM, Out.bSuccess ? TEXT("Carried it") : TEXT("Fell short"), Out.bSuccess ? 0.1f : -0.1f);
+		if (bLuck) { Record(*BM, ECrewEventKind::Check, FString::Printf(TEXT("Had the %s problem (difficulty %.0f) in hand, and no luck with it."), *SkillName(Skill).ToLower(), Difficulty), false); }
+		else { Record(*BM, ECrewEventKind::Check, FString::Printf(TEXT("%s the %s problem (difficulty %.0f) with %s."), Out.bSuccess ? TEXT("Carried") : TEXT("Could not crack"), *SkillName(Skill).ToLower(), Difficulty, Out.Margin > 20.f ? TEXT("room to spare") : Out.bSuccess ? TEXT("little to spare") : TEXT("nothing to show")), Out.bSuccess && Out.Margin > 20.f); }
+		Remember(*BM, Out.bSuccess ? TEXT("Carried it") : bLuck ? TEXT("No luck with it") : TEXT("Fell short"), Out.bSuccess ? 0.1f : bLuck ? -0.05f : -0.1f);
 	}
-	Out.Summary = FString::Printf(TEXT("%s: %s led, effective %.0f against %.0f (margin %+.0f)"), Out.bSuccess ? TEXT("Success") : TEXT("Failure"), B ? *B->Styled() : TEXT("nobody"), Effective, Difficulty, Out.Margin);
+	Out.Summary = bLuck ? FString::Printf(TEXT("Failure: %s led, and did it well (%.0f against %.0f). It was luck that was wanting"), B ? *B->Styled() : TEXT("nobody"), Effective, Difficulty)
+		: FString::Printf(TEXT("%s: %s led, effective %.0f against %.0f (margin %+.0f)"), Out.bSuccess ? TEXT("Success") : TEXT("Failure"), B ? *B->Styled() : TEXT("nobody"), Effective, Difficulty, Out.Margin);
 	Dirty(); RequestSave();
 	return Out;
 }

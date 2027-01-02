@@ -3,6 +3,7 @@
 // the disk, in a small galaxy of six stars.
 
 #include "Misc/AutomationTest.h"
+#include "SlonkVoyage.h"
 #include "../CrewRoster.h"
 #include "../Missions.h"
 #include "../Fleet.h"
@@ -28,67 +29,6 @@
 #ifndef SLONK_TEST_FLAGS
 #define SLONK_TEST_FLAGS (EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 #endif
-
-namespace SlonkCampaign
-{
-	/** A game instance is told its world by the engine alone. */
-	struct FWired : UGameInstance { static FWorldContext*& Of(UGameInstance& G) { return G.*(&FWired::WorldContext); } };
-
-	/** One ship's campaign: her crew, missions, fleet, chart and settlements, and where she is. */
-	struct FVoyage
-	{
-		UWorld* World = nullptr;
-		UGameInstance* Outer = nullptr;
-		UCrewRosterSubsystem* Roster = nullptr;
-		UMissionSubsystem* Missions = nullptr;
-		UFleetSubsystem* Fleet = nullptr;
-		UExplorationSubsystem* Chart = nullptr;
-		UFrontierSubsystem* Frontier = nullptr;
-		FMissionShipState Ship;
-		FRandomStream Rs;
-		explicit FVoyage(int32 Seed) : Rs(Seed * 7919 + 1)
-		{
-			Outer = NewObject<UGameInstance>(GetTransientPackage()); Outer->AddToRoot();
-			// Six charted stars some light-years apart with four worlds each, one of them lived on, and two starbases.
-			World = UWorld::CreateWorld(EWorldType::Game, false, *FString::Printf(TEXT("SlonkCampaign%d"), Seed)); World->AddToRoot();
-			FWorldContext& Context = GEngine->CreateNewWorldContext(EWorldType::Game); Context.SetCurrentWorld(World); FWired::Of(*Outer) = &Context;
-			const TCHAR* Names[] = { TEXT("Sol"), TEXT("Vega"), TEXT("Altair"), TEXT("Rigel"), TEXT("Deneb"), TEXT("Mizar") }; const TCHAR* Numbers[] = { TEXT("I"), TEXT("II"), TEXT("III"), TEXT("IV") };
-			for (int32 i = 0; i < UE_ARRAY_COUNT(Names); ++i)
-			{
-				const FVector At = FVector(FMath::Cos(i * 1.1), FMath::Sin(i * 1.1), 0.1 * i) * (i * 2.5 * 9.4607e17);
-				AStarSystem* Star = World->SpawnActor<AStarSystem>(At, FRotator::ZeroRotator); Star->SystemName = Names[i]; Star->bCharted = true;
-				for (int32 k = 0; k < 4; ++k)
-				{
-					APlanetBody* P = World->SpawnActor<APlanetBody>(At + FVector(1.5e13 * (k + 1), 0.0, 0.0), FRotator::ZeroRotator);
-					P->PlanetName = FString(Names[i]) + TEXT(" ") + Numbers[k]; P->ResolvedArchetype = EPlanetArchetype::Terrestrial; P->Style.NightLightIntensity = k == 1 ? 1.f : 0.f; Star->Planets.Add(P);
-				}
-				if (i == 0 || i == 3) { ASpaceStation* Base = World->SpawnActor<ASpaceStation>(At + FVector(2.0e13, 0.0, 0.0), FRotator::ZeroRotator); Base->VesselName = i == 0 ? TEXT("Starbase 11") : TEXT("Starbase 24"); }
-			}
-			Roster = NewObject<UCrewRosterSubsystem>(Outer); Missions = NewObject<UMissionSubsystem>(Outer); Fleet = NewObject<UFleetSubsystem>(Outer);
-			Chart = NewObject<UExplorationSubsystem>(Outer); Frontier = NewObject<UFrontierSubsystem>(Outer);
-			Roster->AddToRoot(); Missions->AddToRoot(); Fleet->AddToRoot(); Chart->AddToRoot(); Frontier->AddToRoot();
-			Roster->InitForTest(Seed); Fleet->InitForTest(Roster, Missions, Seed * 7919 + 13); Missions->InitForTest(Roster, Fleet, Chart, Frontier, Seed);
-			Chart->InitForTest(Missions, Frontier); Frontier->InitForTest(Missions, Chart);
-			TArray<FString> Stars; for (const FCatalogueEntry& E : Chart->GetCatalogue()) { Stars.Add(E.Designation); }
-			for (const FString& D : Stars) { Chart->SetWorldsForTest(D, { D + TEXT(" I"), D + TEXT(" II"), D + TEXT(" III") }, { D + TEXT(" II") }); }
-			Ship.SystemName = TEXT("Sol");
-		}
-		~FVoyage() { FWired::Of(*Outer) = nullptr; GEngine->DestroyWorldContext(World); World->RemoveFromRoot(); World->DestroyWorld(false); for (UObject* O : { (UObject*)Roster, (UObject*)Missions, (UObject*)Fleet, (UObject*)Chart, (UObject*)Frontier, (UObject*)Outer }) { O->RemoveFromRoot(); } }
-		void Pass(int32 Hours)
-		{
-			for (int32 h = 0; h < Hours; ++h) { Roster->LiveHours(1); Tick(); }
-		}
-		void Tick()
-		{
-			Missions->AdvanceSeconds(1.f, Ship); Chart->AdvanceSeconds(1.f, Ship); Frontier->AdvanceSeconds(1.f, Ship);
-			TArray<FCrewReport> Said; Missions->DrainReports(Said); Reports += Said.Num(); for (const FCrewReport& R : Said) { Heard.Add(R.Text); }
-		}
-		/** How many of the things said so far have that in them. */
-		int32 HeardOf(const TCHAR* What) const { int32 N = 0; for (const FString& H : Heard) { N += H.Contains(What) ? 1 : 0; } return N; }
-		const FMission& The(int32 Id) const { return *Missions->Find(Id); }
-		int32 Reports = 0; TArray<FString> Heard;
-	};
-}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkMissionCampaignsTest, "Slonk.Missions.Campaigns", SLONK_TEST_FLAGS)
 bool FSlonkMissionCampaignsTest::RunTest(const FString& Parameters)
@@ -208,6 +148,15 @@ bool FSlonkMissionShipGoneTest::RunTest(const FString& Parameters)
 			else { TestTrue(*(What + TEXT(": it is not held against us as if we had done it")), By == (Kind == EMissionKind::Rescue ? -(Worth / 2) : 0)); }
 			const int32 Before = V.Missions->GetStanding(); V.Missions->NoteDestroyed(*Her, true); TestEqual(*(What + TEXT(": once")), V.Missions->GetStanding(), Before);
 		}
+	}
+	// One that is burned because her dead had asked for it goes up, and it is nothing but what was done.
+	{
+		FVoyage V(44); UMissionSubsystem::StandIn = V.Missions; V.World->SpawnActor<ASpaceTraffic>(); V.Tick(); V.Missions->DevTell(2); const int32 Id = V.Missions->RaiseEvent(EMissionKind::Derelict); V.Missions->DevTell(-1); if (!TestTrue(TEXT("a dead ship"), Id >= 0)) { return false; }
+		AProceduralStarship* Her = nullptr; for (TActorIterator<AProceduralStarship> It(V.World); It; ++It) { if (It->GetDisplayName() == V.The(Id).TargetName) { Her = *It; } } if (!TestNotNull(TEXT("she is there"), Her)) { return false; }
+		FMissionStage& St = const_cast<FMission&>(V.The(Id)).Stages[0]; const int32 Burn = St.Options.IndexOfByPredicate([](const FMissionOption& O) { return O.bEndsHer; }); if (!TestTrue(TEXT("she can be burned"), Burn >= 0)) { return false; } St.Options[Burn].bSure = true;
+		const int32 Was = V.Missions->GetStanding(), Says = UMissionSubsystem::Comes(V.The(Id), St.Options[Burn], true); V.Ship.Nearby.Add(V.The(Id).TargetName); V.Tick(); FMissionOutcome Out; FString Said; TestTrue(*(TEXT("done: ") + Said), V.Missions->Act(Id, Burn, Out, Said));
+		TestTrue(TEXT("she goes up"), Her->IsDying()); TestTrue(TEXT("and it is done"), V.The(Id).State == EMissionState::Completed); TestEqual(TEXT("for what was said"), V.Missions->GetStanding() - Was, Says);
+		const int32 Lines = V.The(Id).Log.Num(); for (int32 i = 0; i < 4; ++i) { V.Tick(); V.Missions->AdvanceSeconds(2.f, V.Ship); } TestTrue(TEXT("and no more is said of it"), V.Missions->GetStanding() - Was == Says && V.The(Id).Log.Num() == Lines && V.The(Id).State == EMissionState::Completed);
 	}
 	// A salvager's claim is her house's: there is another, and as long again till she comes.
 	{
@@ -354,7 +303,7 @@ bool FSlonkMissionDaysTest::RunTest(const FString& Parameters)
 		TestTrue(*(TEXT("asked for an answer, she hears what it takes: ") + (V.Heard.Num() ? V.Heard.Last() : FString())), V.Heard.Num() > 0 && V.Heard.Last().Contains(TEXT("waiting for an answer")) && V.Heard.Last().Contains(TEXT("by way of a starbase it takes")));
 	}
 	{
-		FVoyage V(4); V.Missions->DevQuiet(); V.Tick(); const int32 Id = V.Missions->DevSpawnAt(EMissionKind::Survey, EMissionSource::Starfleet, TEXT("Mizar III"), FString()); FString Said; V.Missions->Accept(Id, Said);
+		FVoyage V(4); V.Missions->DevQuiet(); V.Missions->DevTell(0); V.Tick(); const int32 Id = V.Missions->DevSpawnAt(EMissionKind::Explore, EMissionSource::Starfleet, FString(), FString()); FString Said; V.Missions->Accept(Id, Said);
 		FMission& M = const_cast<FMission&>(V.The(Id)); TestTrue(TEXT("a way to go"), V.Missions->WayOf(M).Hours() > 24.0); M.Stage = 1; TestFalse(TEXT("the report"), M.Current()->bAtTarget); TestEqual(TEXT("none to file it"), V.Missions->WayOf(M).Hours(), 0.0);
 	}
 	// What begins at a starbase and ends at another star is warned of in time for both, and for what has to be built.
@@ -383,7 +332,7 @@ bool FSlonkMissionDaysTest::RunTest(const FString& Parameters)
 	// A first contact lost by nothing but the session ending is made up for, once.
 	{
 		FVoyage V(6); V.Tick(); const int32 Id = V.Missions->RaiseEvent(EMissionKind::FirstContact); if (!TestTrue(TEXT("a contact"), Id >= 0)) { return false; }
-		V.Missions->LoseContacts(); TestFalse(TEXT("lost"), V.The(Id).IsOpen());
+		V.Missions->LoseContacts(); TestFalse(TEXT("lost"), V.The(Id).IsOpen()); TestTrue(TEXT("today, and not some day to come"), V.The(Id).ClosedStardate >= V.The(Id).OfferedStardate && V.The(Id).ClosedStardate <= FMath::Max(V.Roster->GetStardate(), V.The(Id).OfferedStardate));
 		TestTrue(TEXT("and made up for"), V.Missions->TakeLostContact()); TestFalse(TEXT("once"), V.Missions->TakeLostContact());
 	}
 	return true;

@@ -88,6 +88,22 @@ struct FMissionOption
 	 *  glass: GlassAfter; one of the ship's own boats: BoatAfter; the assize: AssizeAfter; a storm: StormAfter; an inquest: InquestAfter; what still runs over a burned
 	 *  world: SentryAfter; those who got away from one: ArkAfter). */
 	UPROPERTY(BlueprintReadOnly) FName Does;
+	/** A bold way: whoever goes, and however good they are, it may go wrong all the same (UCrewRosterSubsystem::IllLuck). */
+	UPROPERTY(BlueprintReadOnly) bool bBold = false;
+	/** The share there is of the mission's regard when it is done this way, and when it goes badly (AThird: a third of that, or more where there
+	 *  is more of the mission to come). Less than nothing is held against her. */
+	static constexpr float AThird = -99.f;
+	UPROPERTY(BlueprintReadOnly) float Pays = 1.f;
+	UPROPERTY(BlueprintReadOnly) float PaysIfNot = AThird;
+	/** How much the more the people it is about think of the ship for it, done or not (FMission::Group; -1 to 1, as their regard is). */
+	UPROPERTY(BlueprintReadOnly) float Theirs = 0.f;
+	UPROPERTY(BlueprintReadOnly) float TheirsIfNot = 0.f;
+	/** To do nothing about it, by the captain's decision. */
+	UPROPERTY(BlueprintReadOnly) bool bLetGo = false;
+	/** The ship that it was about is destroyed in it. */
+	UPROPERTY(BlueprintReadOnly) bool bEndsHer = false;
+	/** What the crew live in it is not about the people that the mission concerns: nobody thinks the better of slavers for freeing those they had. */
+	UPROPERTY(BlueprintReadOnly) bool bApart = false;
 };
 
 USTRUCT(BlueprintType)
@@ -131,6 +147,10 @@ struct FMission
 	/** What it came to, all told, when it was closed and since (NoRegard: not closed, or closed before this was kept). */
 	static constexpr int32 NoRegard = MIN_int32;
 	UPROPERTY(BlueprintReadOnly) int32 Regard = NoRegard;
+	/** An everyday mission: which of the ways that its kind is told in this is (SlonkEveryday; -1: not one of them), and the share of its regard
+	 *  that is left by what has been done so far. */
+	UPROPERTY(BlueprintReadOnly) int32 Telling = -1;
+	UPROPERTY(BlueprintReadOnly) float Worth = 1.f;
 	/** The loss of a failure when it is not half (a breach of the Prime Directive); -1 for half. */
 	UPROPERTY(BlueprintReadOnly) int32 FailLoss = -1;
 	UPROPERTY(BlueprintReadOnly) int32 ScienceEarned = 0;
@@ -176,6 +196,8 @@ struct FMission
 	UPROPERTY() TArray<FString> Places;
 	/** The ship's hour at which what follows from a mission she went away from is known (0: nothing to come). */
 	UPROPERTY() double FollowAtHours = 0.0;
+	/** How many hours away it was at warp 7 when that was last looked at: a ship taken up again lies at a dock, and not where she was left. */
+	UPROPERTY() double WayHours = -1.0;
 	/** Another ship it will come to, if this one goes away from it: the next to meet an hour, or a salvager with a claim. */
 	UPROPERTY() FString Astern;
 	bool Knows(FName Mark) const { return Mark.IsNone() || Marks.Contains(Mark); }
@@ -280,6 +302,11 @@ public:
 	UPROPERTY() double DriveColdUntilHours = 0.0;
 	/** How long that relighting was to take when the core went out (0 in a save from before it was kept: twelve). */
 	UPROPERTY() double DriveColdForHours = 0.0;
+	/** By which rules it was kept (Kept: these), and what the ship was last told that she can expect of Starfleet. */
+	static constexpr int32 Kept = 1;
+	UPROPERTY() int32 Rules = 0;
+	UPROPERTY() int32 TrustTold = -1;
+	UPROPERTY() double TrustAgainHours = 0.0;
 };
 
 /**
@@ -452,6 +479,22 @@ public:
 	/** The chance (0..1) that those who would go carry it off. For one answer of several (IsGuess) it is the chance that it is
 	 *  properly given: whether it is the right one is not in it, and nothing here tells. */
 	float Odds(const FMission& M, const FMissionOption& O) const;
+	/** What it comes to with Starfleet when this option is the last of it, or when the rest goes well. */
+	static int32 Comes(const FMission& M, const FMissionOption& O, bool bSuccess);
+	/** Whether what it comes to is known beforehand, to be said: the everyday ones, and where an option has a share of its own. */
+	static bool IsWorthKnown(const FMission& M, const FMissionOption& O) { return M.Telling >= 0 || O.Pays != 1.f; }
+	/** How far Starfleet trusts the ship by what it thinks of her, 0 to 4, and whether it would ask her for this. */
+	static int32 TrustAt(int32 Regard);
+	/** What it costs to leave orders unanswered; and to leave alone something that was met with: a third of what it is worth for a call for help, what
+	 * it comes to to let it go where there is an order for that, and for the rest nothing. Who only lets its day go by has given no such order, and pays
+	 * for a call for help alone (and hears what came of it, as the others do). */
+	static constexpr int32 Unanswered = 2;
+	static int32 LeftToIt(const FMission& M, bool bDropped = true);
+	/** The order that lets an everyday thing go, if it has one and nothing has been done about it yet. */
+	static const FMissionOption* LettingGo(const FMission& M);
+	/** Nobody is asked to answer for what nobody had ordered: what an older game took for that, which comes to this much, in so many entries. */
+	static int32 GiveBack(TArray<FMission>& Of, int32& OutEntries);
+	static bool IsAskedAt(EMissionKind Kind, int32 Trust);
 	/** A ship met on the way, that there is nothing known of but what can be seen: our sensors can tell those who deal with her what
 	 *  they are going into. Whether she has been scanned, and what it is worth to them. */
 	static constexpr float ScanWorth = 8.f;
@@ -495,6 +538,8 @@ public:
 	void DevTakeUpAgain() { LastClockHours = -1.0; }
 	/** Dev: nothing comes up by itself for the rest of the session, so that one of them can be played or filmed alone. */
 	void DevQuiet() { bDevQuiet = true; }
+	/** The way the next ones of an everyday kind are told, where there is such a one (-1: as it falls). */
+	void DevTell(int32 Telling) { DevTelling = Telling; }
 	bool IsDevQuiet() const { return bDevQuiet; }
 	void DevPutCoreOut(double ForHours) { PutCoreOut(ForHours); }
 	/** The fleet ship's own work ended (done or failed): whatever of ours was on it closes. */
@@ -557,8 +602,22 @@ private:
 	FMission MakeMission(EMissionKind Kind, EMissionSource Source, FRandomStream& R);
 	bool PickTarget(FMission& M, FRandomStream& R);
 	void IssueOrders();
+	/** What the place of a mission is like, for what it can be told about; and an everyday mission made as it is to be told now. */
+	void TellOne(FMission& M, FRandomStream& R) const;
+	/** Word gets to the people a mission is about, and they think the more or the less of us for it. */
+	void HearOf(FMission& M, float By);
+	/** Nothing (more) is done about something met with: dropped, or its day run out. It has come to what letting it go comes to. */
+	void LetBe(FMission& M, EMissionState As, const FString& Why);
+	/** What came of it is heard some days on, where there is anything to be heard. */
+	void ComesLater(FMission& M);
+	/** What came of an everyday mission, days later. */
+	void EverydayFollows(FMission& M);
+	/** What Starfleet will ask of her, when that has changed. */
+	void TellTrust();
+	bool HadLately(EMissionKind Kind, double Days) const;
 	void PostBoard(const FString& StationName);
-	void RollEvent();
+	/** Whether anything came. */
+	bool RollEvent();
 	void SpawnEventVessel(FMission& M, const FString& Name);
 	/** What a mission brings into the world when it is made (an encounter's hull, an impact's rock). */
 	void Place(FMission& M);
@@ -734,6 +793,8 @@ private:
 	/** Days that went by while she was too badly hurt to go anywhere are not counted against what she is to travel to. */
 	void KeepDays(double Hours, const FMissionShipState& Ship);
 	/** What is nearly out of time is said once, while there is still time to go. */
+	/** In some star's system, and not between them. */
+	bool IsByStar() const { return !Last.SystemName.IsEmpty() && Last.SystemName != TEXT("Deep space"); }
 	void WarnOfDeadlines();
 	/** It is over, and nobody is to blame for it. */
 	void TooFarGone(FMission& M);
@@ -755,6 +816,11 @@ private:
 	/** The newest mission there was when the board was last open (or the ship taken up again). Not saved. */
 	int32 SeenTo = 0;
 	bool bDevQuiet = false;
+	int32 DevTelling = -1;
+	/** Whether the ways to where the missions are have been looked at since she was taken up again. */
+	bool bWaysLookedAt = false;
+	int32 TrustTold = -1;
+	double TrustAgainHours = 0.0;
 	/** What earlier missions left behind them (saved), and the ship's hour a cold core is lit again (saved). */
 	TArray<FName> Legacy;
 	double DriveColdUntilHours = 0.0, DriveColdForHours = 0.0;

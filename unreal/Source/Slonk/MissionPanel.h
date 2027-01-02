@@ -57,8 +57,15 @@ public:
 	bool CarryOutChosen(int32 Of, FString& Reply);
 	/** The deed that is chosen, before the court: heard only, or the judgment to rest on it. */
 	bool PutChosen(bool bRest, int32 Of, FString& Reply);
-	/** Accept the one that is open, or the only one there is on offer. */
-	bool AcceptThis(FString& Reply);
+	/** Whose people it is about, as they are spoken of ("the Klingons"); nothing where it is about nobody, or nobody knows. */
+	static FString Concerns(const FMission& M);
+	/** What an option wants, and what it comes to, in sentences. */
+	static FString TakesText(const FMission& M, const FMissionOption& O);
+	/** The whole board, with the first of what is on offer lit, to be told by their numbers or gone through. */
+	void PutUpAll();
+	/** Accept the one that is open, or the only one there is on offer. (Seen: the board was up when it was ordered, so "it" is the one that is
+	 *  open there, if one is.) */
+	bool AcceptThis(FString& Reply, bool bSeen = true);
 	/** Ask whether to drop it, and say what that costs. */
 	bool AskToDrop(FString& Reply);
 	/** Who may be sent on what is chosen; one of them sent, or left here; nobody named; and the next six of them shown. */
@@ -97,6 +104,7 @@ protected:
 
 	virtual void GatherRows() override;
 	virtual int32 RowCount() const override { return Rows.Num(); }
+	virtual bool OpensOnStep() const override { return Show == Board; }
 	virtual FLcarsRow RowAt(int32 Index) const override;
 	virtual int32 ChosenRow() const override;
 	virtual void Choose(int32 Index) override;
@@ -154,7 +162,6 @@ private:
 	/** Take on an offer, and show what was said to that. */
 	bool TakeOn(int32 Id);
 	/** What an option takes, in sentences; and what it costs and how likely it is to be carried, as it is said. */
-	static FString TakesText(const FMission& M, const FMissionOption& O);
 	FString PriceAloud(const FMission& M, const FMissionOption& O) const;
 	FString DeedAloud(const FMission& M, int32 Deed) const;
 	void TellChoices(const FMission& M, TArray<FString>& Out) const;

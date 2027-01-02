@@ -155,13 +155,22 @@ a starbase posts its own board as soon as the ship comes alongside (and both ask
 [exploration](#exploration)); and space brings the rest unasked while under way: a
 distress call, a derelict across the course, an Orion freighter with her transponder dark, a reading the sensors
 cannot place, now and then a ship of no known design, the ones with a hull spawning one off the bow; and, rarely, a puzzle
-(below).
+(below). Something of the kind turns up every eight hours or so, and nobody has ordered you to stop for it. Only a
+call for help is held against a ship that passes it by; but what came of the rest may find its way back to you.
 
-Each mission points at a real place in the galaxy and runs through one to three situations with two or three options; an option
+Each mission points at a real place in the galaxy and runs through one to three situations, mostly with two to four options; an option
 is a check on the crew (the captain's named party or the department's head, second and best hands), read through
 their skills, mood and biases toward the people concerned, and either way the crew live the outcome as their own
 experience, a failed risky option may wound or kill someone of the party by name, science points pay into the
 science log, and Starfleet's regard rises or falls.
+
+The bold choice is worth more and can go wrong however good your people are, between one time in ten and one in four. The careful one is safer and worth less, and to do
+nothing is worth nothing. The board says what each is worth before you choose. What you do is not forgotten:
+
+- **Peoples hear of it.** Deal fairly with the Klingons and their ships are the friendlier for it. Cheat them, and the next one you meet has heard.
+- **Word comes back.** Days later somebody writes: Starfleet Medical, about the vaccine from a ship of the dead, or Starfleet, about the crates that you let go by.
+- **Starfleet sends you what it trusts you with.** Everybody gets surveys and freight. Patrols, outbreaks and new space, then talks and outposts, and at last
+  colonies and starbases come as its regard for the ship rises, and go again if it falls.
 
 `-` opens the board (the open missions, the inbox, the log, the
 selected mission's options as buttons, Set Course to its target); the HUD shows the mission to steer by; `ship

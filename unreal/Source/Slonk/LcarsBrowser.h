@@ -70,6 +70,8 @@ protected:
 	virtual FString EmptyText() const { return FString(); }
 	/** A press on a row opens it; otherwise it is chosen, and a second press opens it. */
 	virtual bool OpensOnPress() const { return true; }
+	/** Whether "the next one" opens its page, so that what is ordered after is about that one. */
+	virtual bool OpensOnStep() const { return false; }
 	/** What the rows are read from: gathered again when it changes. */
 	virtual FString ListKey() const { return FString(); }
 

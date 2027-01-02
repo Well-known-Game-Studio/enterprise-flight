@@ -556,7 +556,7 @@ void UMissionPanel::FillMission(const FMission& M)
 		return;
 	}
 
-	if (!M.Group.IsNone() && M.IsOpen()) { PutPara(FString::Printf(TEXT("It concerns the %s. The crew's feelings about them weigh on every attempt, and what happens here will move them."), *M.Group.ToString()), Lcars::Gold); }
+	if (const FString Whom = Concerns(M); !Whom.IsEmpty() && M.IsOpen()) { PutPara(FString::Printf(TEXT("It concerns %s. The crew's feelings about them weigh on every attempt, and what happens here will move them."), *Whom), Lcars::Gold); }
 	if (M.State == EMissionState::Active)
 	{
 		if (const FMissionStage* St = M.Current())
@@ -719,6 +719,8 @@ FString UMissionPanel::Price(const FMission& M, const FMissionOption& O, FLinear
 	else if (!O.bSure && !O.bNeedsSurvey && !O.bNeedsWorks) { Said.Add(OddsWord(Sub->Odds(M, O))); }
 	if (O.Hours > 0.f) { Said.Add(FString::Printf(TEXT("%.0f h"), O.Hours)); }
 	else if (O.bSure && bRisk) { Said.Add(TEXT("Risk")); }
+	// (What it would come to, where that is known: so that what is bold can be set against what is safe.)
+	if (UMissionSubsystem::IsWorthKnown(M, O)) { if (const int32 By = UMissionSubsystem::Comes(M, O, true); By != 0) { Said.Add(FString::Printf(TEXT("%+d"), By)); } }
 	return FString::Join(Said, TEXT(", "));
 }
 
@@ -810,7 +812,26 @@ FString UMissionPanel::TakesText(const FMission& M, const FMissionOption& O)
 	if (bGuess) { Takes += TEXT(" It is *one answer of several*, and it may be the wrong one, whoever gives it."); }
 	if (O.WrongBlow > 0.f) { Takes += O.Does == FName(TEXT("Fire")) ? TEXT(" It is a blow to the ship, carried or not.") : TEXT(" A wrong one is a blow to the ship."); }
 	if (O.Risk > 0.f) { Takes += TEXT(" If it goes badly somebody may be hurt."); }
-	if (O.bFailEndsMission && bChecked && M.PassHours <= 0.0) { Takes += FString::Printf(TEXT(" If it goes badly, that is the *end* of it, and it costs *%d* of Starfleet's regard."), M.FailLoss >= 0 ? M.FailLoss : M.Standing / 2); }
+	if (O.bBold) { Takes += TEXT(" It is *a bold way*: luck has a part in it, whoever goes."); }
+	const bool bEnds = O.bFailEndsMission && bChecked && M.PassHours <= 0.0;
+	if (UMissionSubsystem::IsWorthKnown(M, O))
+	{
+		const int32 Well = UMissionSubsystem::Comes(M, O, true), Ill = UMissionSubsystem::Comes(M, O, false);
+		if (!bChecked) { Takes += Well > 0 ? FString::Printf(TEXT(" %s *%+d* of Starfleet's regard."), O.NextOnSuccess >= 0 ? TEXT("With the rest done well it comes to") : TEXT("It is worth"), Well) : Well < 0 ? FString::Printf(TEXT(" It costs *%d* of Starfleet's regard."), -Well) : FString(TEXT(" Starfleet will think no more and no less of us for it.")); }
+		else
+		{
+			const FString If = bEnds ? FString() : Ill > 0 ? FString::Printf(TEXT(", and *%+d* if it goes badly"), Ill) : Ill < 0 ? FString::Printf(TEXT(", and it costs *%d* if it goes badly"), -Ill) : FString(TEXT(", and nothing if it goes badly"));
+			Takes += Well < 0 ? FString::Printf(TEXT(" It costs *%d* of Starfleet's regard even if it goes well%s."), -Well, *If) : FString::Printf(TEXT(" %s *%+d* of Starfleet's regard%s."), O.NextOnSuccess >= 0 ? TEXT("With the rest done well it comes to") : TEXT("Done well it is worth"), Well, *If);
+		}
+		// (And what those it is about would make of it.)
+		if (SlonkPowers::Called(M.Group) != SlonkPowers::EPower::None)
+		{
+			const FString Who = M.Group.ToString() + TEXT("s");
+			if (O.Theirs != 0.f) { Takes += FString::Printf(TEXT(" The %s would think *%s* of us for it%s."), *Who, O.Theirs > 0.f ? TEXT("the better") : TEXT("the worse"), bChecked && O.TheirsIfNot < 0.f && O.Theirs > 0.f ? TEXT(", and the worse if it goes badly") : TEXT("")); }
+			else if (bChecked && O.TheirsIfNot < 0.f) { Takes += FString::Printf(TEXT(" The %s would think *the worse* of us if it goes badly."), *Who); }
+		}
+	}
+	if (bEnds) { Takes += FString::Printf(TEXT(" If it goes badly, that is the *end* of it, and it costs *%d* of Starfleet's regard."), M.FailLoss >= 0 ? M.FailLoss : M.Standing / 2); }
 	if (O.Science > 0) { Takes += TEXT(" There is science in it."); }
 	return Takes;
 }
@@ -949,7 +970,7 @@ void UMissionPanel::FillOutcome(const FMission& M)
 	Put(AsideTop, Lcars::MakeText(WidgetTree, TEXT("What came of it"), 15.f, Lcars::Peach, false, true), 4.f, 0.f);
 	if (M.Regard != FMission::NoRegard) { PutFact(TEXT("Starfleet's regard"), FString::Printf(TEXT("%+d"), M.Regard), true, M.Regard < 0 ? Lcars::Alarm : Lcars::Peach); }
 	if (M.ScienceEarned > 0) { PutFact(TEXT("Science"), FString::Printf(TEXT("%d points"), M.ScienceEarned)); }
-	if (const double Days = M.ClosedStardate - M.OfferedStardate; Days > 0.0) { PutFact(TEXT("From first to last"), Days >= 1.95 ? FString::Printf(TEXT("%.0f days"), Days) : FString::Printf(TEXT("%.0f hours"), FMath::Max(Days * 24.0, 1.0))); }
+	if (const double Days = M.ClosedStardate - M.OfferedStardate; Days > 0.0) { PutFact(TEXT("From first to last"), Days >= 1.95 ? FString::Printf(TEXT("%.0f days"), Days) : Days * 24.0 < 1.5 ? FString(TEXT("An hour")) : FString::Printf(TEXT("%.0f hours"), Days * 24.0)); }
 	const TArray<SlonkProse::FEntry> E = SlonkProse::Entries(M.Log);
 	int32 Carried = 0, Failed = 0; for (const SlonkProse::FEntry& Each : E) { Carried += Each.Tag == TEXT("Carried") ? 1 : 0; Failed += Each.Tag == TEXT("Failed") ? 1 : 0; }
 	if (Carried + Failed > 0) { PutFact(TEXT("Attempts"), FString::Printf(TEXT("%d carried, %d failed"), Carried, Failed)); }

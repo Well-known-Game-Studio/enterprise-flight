@@ -31,6 +31,10 @@ namespace SlonkPowers
 	/** What her people go by in the records: "Klingon"; a people of their own, "People 4711"; NAME_None with nobody behind her. */
 	SLONK_API FName KeyOf(const ASpaceVessel& Ship);
 	SLONK_API FName KeyOf(EPower Power);
+	/** The power that goes by this name; None for any other. */
+	SLONK_API EPower Called(FName Name);
+	/** What a people with no power behind them go by: those whose ships are made by this number (ASpaceVessel::CivilizationSeed). */
+	SLONK_API FName KeyOfPeople(int32 Seed);
 	/** Two ships of one side: what is done to the one the other takes to heart. */
 	SLONK_API bool AreTogether(const ASpaceVessel& A, const ASpaceVessel& B);
 	/** What they think of a Starfleet ship they know nothing of, -1 to 1. */
@@ -116,7 +120,9 @@ public:
 	/** Something has passed between us. Where is the system's name. */
 	void Note(EShipDeed Deed, const ASpaceVessel& Ship, const FString& Where);
 	/** A people has heard of something that we did, and thinks so much the more of us for it, or the less. */
-	void Nudge(SlonkPowers::EPower Power, float By);
+	void Nudge(SlonkPowers::EPower Power, float By) { Nudge(SlonkPowers::KeyOf(Power), By); }
+	/** The same of any people, by what they go by in the records (KeyOf). */
+	void Nudge(FName Power, float By);
 	void SpokenOf(const FString& Name);
 	const TArray<FShipMemory>& GetShips() const { return Ships; }
 	const TMap<FName, FPowerRegard>& GetPowers() const { return Powers; }
