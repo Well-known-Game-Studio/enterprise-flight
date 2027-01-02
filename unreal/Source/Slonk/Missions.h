@@ -436,8 +436,9 @@ public:
 	/** One of the fleet's own called, and this ship is beaten and could not have gone: nobody holds that against her. */
 	bool IsExcused(int32 Id) const;
 	/** What is still to be flown and built before the last of a mission can be done, in hours at warp seven: to where it is at now, on from
-	 *  there to the star it is all about (some begin at a starbase), and the works there. Nothing, for what can be done from anywhere. */
-	struct FWay { double Here = 0.0, On = 0.0, Works = 0.0; bool bVia = false; double Hours() const { return Here + On + Works; } };
+	 *  there to the star it is all about (some begin at a starbase), and the works there, which once begun (bBuilding) go on
+	 *  while she is away. Nothing, for what can be done from anywhere. */
+	struct FWay { double Here = 0.0, On = 0.0, Works = 0.0; bool bVia = false, bBuilding = false; double Hours() const { return bBuilding ? FMath::Max(Here + On, Works) : Here + On + Works; } };
 	FWay WayOf(const FMission& M) const;
 	/** How long there is to do it in, in hours. */
 	double HoursToDo(const FMission& M) const;

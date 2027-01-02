@@ -1698,12 +1698,13 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 
 	// ---- what a sample by a river costs, against one there without its water: before the other checks begin, whose threads
 	// would be at the same memory (twenty rounds of 600 samples each way, taken in turn, and each way's best round: a stall in
-	// one round does not count) ----
+	// one round does not count; and where it looks too dear it is measured for longer, up to fifteen times as long, for the other
+	// editors of a full run can have the memory for all of the twenty: what is dear by itself stays so) ----
 	double NearT = 1.0e9, FarT = 1.0e9;
 	{
 		TArray<FVector> Pts;
 		for (int64 Kc = 0; Kc < NC && Pts.Num() < 600; ++Kc) { const int32 C = Scatter(Kc); if (M->IsRiver(C)) { Pts.Add(M->RiverPoint(C, 0.5)); } }
-		for (int32 Round = 0; Round < 20; ++Round)
+		for (int32 Round = 0; Round < 20 || (Round < 300 && NearT > 3.0 * FarT); ++Round)
 		{
 			for (int32 Way = 0; Way < 2; ++Way)
 			{
