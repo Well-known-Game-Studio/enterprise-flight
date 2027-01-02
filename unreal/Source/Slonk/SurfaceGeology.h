@@ -93,8 +93,44 @@ namespace SlonkSurface
 			* FMath::SmoothStep(-0.20, 0.70, Q.X + 0.45 * Q.Z);
 		const double B = (1. - FMath::SmoothStep(0.018, 0.15, FMath::Abs(Second)))
 			* FMath::SmoothStep(0.08, 0.77, -Q.X - 0.27 * Q.Y);
-		const double Exposed = 1. - FMath::SmoothStep(0.86 * Radius, Foot, Distance);
+		const double Exposed = 1. - FMath::SmoothStep(Radius, Foot, Distance);
 		return Radius * Exposed * FMath::Max(0.36 * A, 0.25 * B);
+	}
+
+	// The intersection of a cell with the surface need not pass through
+	// the cell centre. Measure the joints from the centre of that slice.
+	// Carry the same cut all the way to the lip instead of letting the far
+	// end of a tilted plane carve a closed depression in the cap.
+	inline double CrownCut(const FVector& Tangent, double Radius, double Distance, double Foot, double Seed)
+	{
+		const double Run = Tangent.Size();
+		if (Radius <= 0. || Run <= 0.24 * Radius || Distance >= Foot) { return 0.; }
+		const FVector Edge = Tangent * (Radius / Run);
+		return MesaCleft(Edge, Radius, Distance, Foot, Seed) * FMath::SmoothStep(0.24 * Radius, 0.91 * Radius, Run);
+	}
+
+	// Flat faces meet on oblique planes. Keep a small radial component at
+	// the corners and return to the original footprint under the talus.
+	inline double BlockDistance(const FVector& Local, double Radius, double Distance, double Foot, double Wear)
+	{
+		if (Radius <= 0. || Distance >= Foot) { return Distance; }
+		const double A = FMath::Abs(Local.X + 0.23 * Local.Y - 0.09 * Local.Z);
+		const double B = FMath::Abs(Local.Y - 0.16 * Local.X + 0.28 * Local.Z);
+		const double C = FMath::Abs(Local.Z - 0.24 * Local.Y + 0.12 * Local.X);
+		const double Planes = FMath::Max3(A * (1.04 + 0.12 * Wear), B * 1.14, C * (1.14 - 0.09 * Wear));
+		const double Shape = FMath::Max(0.86 * Local.Size(), Planes);
+		return FMath::Lerp(Distance, Shape, 0.86 * (1. - FMath::SmoothStep(Radius, Foot, Distance)));
+	}
+
+	// A resistant bed joins neighbouring towers at their feet. Broad
+	// rises break into benches and pinch out at cross-cutting washes.
+	inline double ValleyBench(double Strike, double Cross, double Wear)
+	{
+		const double Ridge = 1. - FMath::SmoothStep(0.06, 0.41, FMath::Abs(Strike));
+		const double Spur = FMath::SmoothStep(0.025, 0.23, FMath::Abs(Cross));
+		const double Lift = Ridge * Spur * FMath::SmoothStep(-0.29, 0.32, Wear);
+		return 0.42 * Lift + 0.32 * FMath::SmoothStep(0.18, 0.37, Lift)
+			+ 0.26 * FMath::SmoothStep(0.63, 0.77, Lift);
 	}
 
 	// BuildCliffTown searches a strip along the wall, up to 300 m either

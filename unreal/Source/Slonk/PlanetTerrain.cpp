@@ -825,7 +825,7 @@ namespace
 	 * cliff, falling down the apron to 0 at its foot; where the tallest island changes it blends from one to the
 	 * other, so a flank never turns into a top at a line.
 	 */
-	double Outlier(const FVector& X, double Retreat, double Reach, double Fill, double Wig, double& OutSide, double Layered = 0.)
+	double Outlier(const FVector& X, const FVector& Up, double Retreat, double Reach, double Fill, double Wig, double& OutSide, double Layered = 0.)
 	{
 		double Best = 0.0;
 		OutSide = 0.0;
@@ -879,10 +879,13 @@ namespace
 				// debris fills the cleft instead of engraving it into the plain.
 				const double Exposed = 1. - SmoothStep(Rad, Rad + CliffW + Apron, D);
 				double WornSide;
-				// On the upper wall the broadest joint planes dominate the
-				// rounded perimeter. Preserve the original apron at the foot.
-				const double Slot = SlonkSurface::MesaCleft(Local, Rad, D, Rad + CliffW + Apron, Tough);
-				const double Block = D + Exposed * (0.74 * Loss - 0.42 * Wig) + 1.34 * Facet + Slot;
+				const double Foot = Rad + CliffW + Apron;
+				const FVector Flat = Dv - Up * FVector::DotProduct(Up, Dv);
+				const FVector Slice(FVector::DotProduct(Flat, Axis) / Stretch, FVector::DotProduct(Flat, Cross),
+					FVector::DotProduct(Flat, FVector::CrossProduct(Axis, Cross)));
+				const double Slot = SlonkSurface::CrownCut(Slice, Rad, D, Foot, Tough);
+				const double Block = SlonkSurface::BlockDistance(Local, Rad, D, Foot, Wear)
+					+ 0.46 * Exposed * Loss + 0.95 * Facet + Slot;
 				const double Wall = SlonkSurface::MesaFlank(Block, Rad, 0.67 * Wear, WornSide);
 				// Broken ledges stop at the joint instead of ringing the
 				// whole tower. Keep the height continuous at the two contacts.
@@ -1242,7 +1245,7 @@ namespace SlonkTerrain
 		const FLinearColor RimCrust = SlonkSurface::Regime(P);
 		const double Layered = P.Canyons > 0.f ? FMath::Clamp(RimTune.Amount * RimTune.Formations, 0., 1.)
 			* SmoothStep(0.2, 0.65, P.Strata) * (1. - RimCrust.R) * (1. - RimCrust.G) * (1. - RimCrust.B) : 0.;
-		double Cap = 1.0, CapSide = 0.0, CapTop = 0.0;
+		double Cap = 1.0, CapSide = 0.0, CapTop = 0.0, Foreland = 0.;
 		if (P.Canyons > 0.f && Tableland > Least)
 		{
 			const double TablePerCm = 0.5 * 1.1 * CS * (GTable - Dir * FVector::DotProduct(GTable, Dir)).Size() / R;
@@ -1288,7 +1291,9 @@ namespace SlonkTerrain
 						const double Strength = SmoothStep(-0.36, 0.32, Fbm(BedPos * 1.8, 3));
 						const double Joint = Fbm(BedPos * 4.7 + FVector(11., 23., 7.), 2);
 						const double Cleft = (1. - SmoothStep(0.012, 0.19, FMath::Abs(Joint))) * (1. - 0.63 * Strength);
-						const double Crest = -0.055 - 0.16 * (1. - Strength) - 0.15 * Cleft;
+						// A weak seam erodes at the exposed rim. Keep it shallow
+						// behind the lip, where it would otherwise drill into the top.
+						const double Crest = -0.035 - 0.095 * (1. - Strength) - 0.06 * Cleft;
 						// A buttress projects furthest at its foot. Cutting back the
 						// crest and pushing out the toe are independent of the bed above.
 						const double Rib = SmoothStep(-0.24, 0.35, Joint + 0.32 * Strength);
@@ -1299,7 +1304,12 @@ namespace SlonkTerrain
 						// narrowing toward the top and filling out at the toe.
 						const double Recess = Cleft * (1. - SmoothStep(0.18, 0.86, Rim))
 							* SmoothStep(-0.38, -0.05, Rim);
-						const double WornCap = SlonkSurface::CliffProfile(Rim + 0.105 * Recess, Crest, Toe, 1., Fill, ApronSide);
+						// Displace the middle of the cliff even where a hard bed has
+						// resisted the cut at its lip. Keep the join to the plain fixed.
+						const double Face = SmoothStep(-0.37, -0.03, Rim) * (1. - SmoothStep(0.32, 0.99, Rim));
+						const double Break = (0.055 * (0.45 - Rib) + 0.045 * Cleft) * Face
+							* (1. - SmoothStep(0.04 * ScarpCm, 0.21 * ScarpCm, MinWavelengthCm));
+						const double WornCap = SlonkSurface::CliffProfile(Rim + 0.083 * Recess + Break, Crest, Toe, 1., Fill, ApronSide);
 						Cap = FMath::Lerp(Cap, WornCap, Layered);
 						CapSide = FMath::Lerp(CapSide, ApronSide, Layered);
 					}
@@ -1313,13 +1323,13 @@ namespace SlonkTerrain
 							// The outline lobed by a noise a third of the cell across, a tenth of a cell deep.
 							const double Wig = 0.1 * FbmN(Dir * (R / (0.3 * MesaCellCm)) + P.Seed * 1.3, OctavesFor(0.3 * MesaCellCm, MinWavelengthCm, 3), 2.0, 0.5);
 							// Faded in over the octave of detail they appear at, so a chunk that splits does not raise them whole.
-							const double M = Outlier(Dir * (R / MesaCellCm) + P.Seed * 1.7, Retreat, 0.7, 0.45, Wig, Side, Layered) * SmoothStep(0.5 * MesaCellCm, 0.25 * MesaCellCm, MinWavelengthCm);
+							const double M = Outlier(Dir * (R / MesaCellCm) + P.Seed * 1.7, Dir, Retreat, 0.7, 0.45, Wig, Side, Layered) * SmoothStep(0.5 * MesaCellCm, 0.25 * MesaCellCm, MinWavelengthCm);
 							if (M > Cap) { CapSide = FMath::Lerp(CapSide, Side, SmoothStep(0.0, 0.05, M - Cap)); Cap = M; }
 						}
 						if (MinWavelengthCm < ButteCellCm * 0.5)
 						{
 							const double Wig = 0.14 * FbmN(Dir * (R / (0.3 * ButteCellCm)) + P.Seed * 2.9, OctavesFor(0.3 * ButteCellCm, MinWavelengthCm, 3), 2.0, 0.5);
-							const double B = Outlier(Dir * (R / ButteCellCm) + P.Seed * 2.3, Retreat, 1.0, 0.25, Wig, Side, Layered) * SmoothStep(0.5 * ButteCellCm, 0.25 * ButteCellCm, MinWavelengthCm);
+							const double B = Outlier(Dir * (R / ButteCellCm) + P.Seed * 2.3, Dir, Retreat, 1.0, 0.25, Wig, Side, Layered) * SmoothStep(0.5 * ButteCellCm, 0.25 * ButteCellCm, MinWavelengthCm);
 							if (B > Cap) { CapSide = FMath::Lerp(CapSide, Side, SmoothStep(0.0, 0.05, B - Cap)); Cap = B; }
 						}
 					}
@@ -1354,6 +1364,8 @@ namespace SlonkTerrain
 							+ 0.55 * Upper;
 						const double Exposure = SmoothStep(-0.34, 0.29, Bedding + 0.8 * Split);
 						Cap = FMath::Lerp(Cap, Profile, Layered * (0.32 + 0.43 * Exposure) * (1. - 0.65 * Alcove));
+						// Soften shallow enclosed hollows, retaining the deeper slots.
+						Cap += Layered * 0.82 * (1. - Cap) * SmoothStep(0.69, 0.96, Cap);
 					}
 					// The islands' tops are the bare caprock.
 					CapTop = SmoothStep(0.9, 1.0, Cap) * (Rim < 0. ? SmoothStep(-0.38, 0., Rim) * Layered : 1.);
@@ -1361,6 +1373,7 @@ namespace SlonkTerrain
 					// Both weighed by the tableland, as the wall is, so they fade with it instead of ending at its contour.
 					const double Province = SmoothStep(0.05, 0.3, Tableland);
 					CapTop *= Province;
+					Foreland = (1. - SmoothStep(0.44, 1., Retreat)) * Province;
 					BadZone = (1.0 - SmoothStep(0.05, 0.3, Retreat)) * (1.0 - Cap) * Province;
 				}
 			}
@@ -1450,7 +1463,19 @@ namespace SlonkTerrain
 					if (Tt >= 1.) { StratumOut = 0.999f; return 1.; }
 					double Span[8], Sum = 0.;
 					const double Bend = 4. * Tt * (1. - Tt);
-					const double Retreat = FMath::Clamp(Tt + Beds * Bend * (0.039 * Sh2 + 0.026 * Flute), 0., 1.);
+					// Alternate projecting ribs and recesses along the same wall.
+					// Bend pins the river floor and the rim at their original heights.
+					const double OffsetCm = FMath::Clamp(0.041 * WidthCm, 35000., 115000.);
+					const double Show = Layered * (1. - SmoothStep(0.16 * OffsetCm, OffsetCm, MinWavelengthCm));
+					double Recess = 0.;
+					if (Show > 0.)
+					{
+						const FVector Face = Dir * (R / OffsetCm) + P.Seed * 3.2;
+						const double Joint = Perlin(Face) + 0.21 * Perlin(Face * 2.7 + FVector(7., 1., 32.));
+						const double Rib = SmoothStep(0.03, 0.38, FMath::Abs(Joint + 0.17 * Sh2));
+						Recess = Show * (0.026 * (Rib - 0.54) + 0.018 * Joint);
+					}
+					const double Retreat = FMath::Clamp(Tt + Beds * Bend * (0.039 * Sh2 + 0.026 * Flute + Recess), 0., 1.);
 					for (int32 L = 0; L < Layers; ++L)
 					{
 						const uint32 Hs = Hash3(5 * L + 7, 43, 63);
@@ -1513,7 +1538,7 @@ namespace SlonkTerrain
 					const double Erosion = FMath::Clamp(Beds, 0., 1.);
 					const double TempleOffset = Erosion * 0.085 * FbmN(Dir * (R / (0.3 * MesaCellCm)) + P.Seed * 2.4,
 						OctavesFor(0.3 * MesaCellCm, MinWavelengthCm, 3), 2., 0.5);
-					const double Temple = Outlier(Dir * (R / MesaCellCm) + P.Seed * 3.9, FMath::Max(Retreat, 0.0), 0.9, 0.5, TempleOffset, Side, Erosion)
+					const double Temple = Outlier(Dir * (R / MesaCellCm) + P.Seed * 3.9, Dir, FMath::Max(Retreat, 0.0), 0.9, 0.5, TempleOffset, Side, Erosion)
 						* SmoothStep(-0.25, 0.0, Retreat) * SmoothStep(0.5 * MesaCellCm, 0.25 * MesaCellCm, MinWavelengthCm);
 					const double Raised = 1.0 - 0.8 * Temple;
 					// The bed on a temple's flank is the one the canyon's wall shows at that height.
@@ -2115,14 +2140,37 @@ namespace SlonkTerrain
 		// between the mesa feet. These forms must survive farther away than
 		// the 200 m refinement. Keep the drainage model and shore profiles intact.
 		double Alluvium = 0.;
-		if (Layered > 0. && P.bRained && !P.bAirless && P.bSmallValleys && BadZone > 0.
+		if (Layered > 0. && P.bRained && !P.bAirless && P.bSmallValleys && Foreland > 0.
 			&& P.Moisture < 0.42f && !LandWater.bWater && HeightCm > 0.)
 		{
-			const double Floor = Layered * BadZone * (1. - SmoothStep(0.12, 0.42, P.Moisture))
+			const double Open = Layered * (1. - SmoothStep(0.12, 0.42, P.Moisture))
 				* (1. - SmoothStep(0.04, 0.56, Cap)) * (1. - SmoothStep(0., 0.18, Carve))
 				* (1. - SmoothStep(0., 0.16, FMath::Max3(Banks, BedW, (double)LandWater.Fan)))
 				* (1. - SmoothStep(0., 0.05, LandWater.Lake)) * (1. - SmoothStep(0., 0.38, LandWater.ShoreW))
 				* (1. - Shaped) * (1. - Out.Salt) * SmoothStep(0., 2.e4, HeightCm);
+			// Keep the regional beds visible beyond the local sediment belt.
+			// Both masks vanish at the cap, so the high rims keep their shape.
+			const double ReachCm = 1.65 * MesaCellCm;
+			if (Open > 0. && MinWavelengthCm < ReachCm)
+			{
+				const FVector Bed = Dir * (R / ReachCm) + P.Seed * 4.17;
+				const double Broad = 1. - SmoothStep(0.23 * ReachCm, ReachCm, MinWavelengthCm);
+				const double Fine = 1. - SmoothStep(0.04 * ReachCm, 0.26 * ReachCm, MinWavelengthCm);
+				const double Fold = Perlin(Bed + FVector(6., 19., 2.));
+				const double Tributary = Perlin(Bed * 2.17 + FVector(23., 0., 11.));
+				// A long fold has short offsets and fractured shoulders.
+				// Lose the offsets in the distance before they become stair steps.
+				const double Fray = Fbm(Bed * 4.31 + FVector(4., 1., 9.), 3);
+				const double Strike = Fold + Fine * (0.36 * Fray + 0.095 * Tributary);
+				const double Wear = Perlin(Bed * 0.83 + FVector(2., 17., 43.));
+				const double Bench = SlonkSurface::ValleyBench(Strike, Tributary + Fine * 0.14 * Fray, Wear);
+				const double Rock = SmoothStep(-0.15, 0.48, Wear - 0.38 * Tributary + 0.65 * Fine * Fray);
+				const double Lift = 0.13 * (1. + Fold) + (0.23 + 0.31 * Rock) * Bench
+					+ 0.23 * (1. - SmoothStep(0., 0.5, FMath::Abs(Strike))) * Rock;
+				HeightCm += FMath::Min(0.029 * ReachCm, 0.024 * P.ReliefCm)
+					* Open * Foreland * Broad * Lift;
+			}
+			const double Floor = Open * BadZone;
 			const double BasinCm = FMath::Clamp(WidthCm * 0.18, 105000., 390000.);
 			if (Floor > 0. && MinWavelengthCm < BasinCm)
 			{
@@ -2658,7 +2706,7 @@ namespace SlonkTerrain
 				// A narrower secondary cut crosses the bank and runs out on
 				// the flat. Retain its depth even where the fine rills fade.
 				const double Tributary = 1. - SmoothStep(0.015, 0.23, FMath::Abs(Bank + 0.26 * Drain));
-				const double Worn = (0.145 + 0.65 * Divide) * Rills + 0.34 * (Divide - 0.5)
+				const double Worn = (0.145 + 0.81 * Divide) * Rills + 0.34 * (Divide - 0.5)
 					+ (0.13 + 0.26 * Divide) * Bank - (0.14 + 0.14 * Divide) * (Tributary - 0.38);
 				Relief = FMath::Lerp(Rills, Worn, Weathered);
 			}

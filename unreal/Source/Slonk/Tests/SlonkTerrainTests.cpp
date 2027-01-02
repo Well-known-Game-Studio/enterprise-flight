@@ -752,6 +752,38 @@ bool FSlonkTerrainJointTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainBlockTest, "Slonk.Terrain.RocksBlocks", SLONK_TEST_FLAGS)
+bool FSlonkTerrainBlockTest::RunTest(const FString& Parameters)
+{
+	constexpr double R = 0.23, Foot = R + 0.115 + 0.45 * R;
+	int32 Open = 0, Invalid = 0, Broad = 0, Narrow = 0;
+	for (int32 I = 0; I < 512; ++I)
+	{
+		const FVector Dir = Fibonacci(I, 512);
+		double Last = 0.;
+		for (int32 K = 0; K <= 20; ++K)
+		{
+			const double Run = R * K / 20.;
+			const double Cut = SlonkSurface::CrownCut(Dir * Run, R, Run, Foot, 0.44);
+			Invalid += !FMath::IsFinite(Cut) || Cut + 1.e-10 < Last || (K <= 4 && Cut > 0.);
+			Last = Cut;
+		}
+		Open += Last > 0.01;
+		const double D = SlonkSurface::BlockDistance(Dir * R, R, R, Foot, 0.46);
+		Broad += D < R * 0.95;
+		Narrow += D > R * 1.05;
+		Invalid += SlonkSurface::BlockDistance(Dir * Foot, R, Foot, Foot, 0.46) != Foot;
+		Invalid += SlonkSurface::CrownCut(Dir * R, R, Foot, Foot, 0.44) != 0.;
+	}
+	TestTrue(TEXT("Clefts open outward and leave intact faces"), Open > 10 && Open < 256);
+	TestTrue(TEXT("The plane cuts and broad shoulders both affect the silhouette"), Broad > 15 && Narrow > 15);
+	TestEqual(TEXT("No inward cut returns to the crest or crosses the foot"), Invalid, 0);
+	TestEqual(TEXT("Crossing wash breaches the saddle"), SlonkSurface::ValleyBench(0., 0., 0.4), 0.);
+	TestEqual(TEXT("An intact bed stands between washes"), SlonkSurface::ValleyBench(0., 0.4, 0.4), 1.);
+	TestEqual(TEXT("The bench runs out beyond the ridge"), SlonkSurface::ValleyBench(0.5, 0.4, 0.4), 0.);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainMesaValleyTest, "Slonk.Terrain.RocksValley", SLONK_TEST_FLAGS)
 bool FSlonkTerrainMesaValleyTest::RunTest(const FString& Parameters)
 {
