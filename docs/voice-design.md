@@ -27,6 +27,8 @@ In an open reaction file, “Hear them out” or “Listen to their concerns” 
 once. [Hearing the watch out](crew-and-missions.md#hearing-the-watch-out) explains the follow-up.
 
 “Show command history” or “Show officer trust” opens the [longer-term record](crew-and-missions.md#trust-across-missions).
+**Missions** can be played from the first word to the last without touching anything: [the board by voice](#3-the-mission-board-by-voice).
+
 An order and a report can sound similar. “Power report” only checks supply. “Transfer power from sensors
 to phasers” changes it.
 
@@ -85,7 +87,50 @@ shuttle is one) it is not asked any more. A "yes" that is said has to be as clea
 When it listens all the time, talk in the room is passed over without a word. Now and then somebody will say an order without
 meaning one; that is why the button is there, and why holding a key is the better choice in company.
 
-## 3. How well it does
+## 3. The mission board by voice
+
+"What are our orders?" is answered from anywhere, in a sentence or two: what we are at, where it is to be done, how long there is, and
+what else waits. "Read me the mission" brings up the board and reads it. "Read me the messages" does that with the newest message.
+
+| What is up | What can be said |
+|---|---|
+| anything | what are our orders, read me the mission, read me the messages, show me the mission log, set a course for the mission, take us to the mission (warp six), accept the mission, abandon the mission |
+| a list, or something out of one | open number two, the next one, go back one, the last one, back to the list, scroll down, read it to me |
+| an offer | accept it, no |
+| a mission in hand | what are our options, option two (or "the second one"), carry it out, who goes, who else is there, send Hale (or "let Hale do it"), keep Rao here, leave it to the department |
+| another ship's page | option one: one of hers, for whom her captain can be asked |
+| the court | option three, let the court hear it, rest our case on it |
+| a question on the display | the words on its buttons, or yes and no |
+| somebody reading | that's enough, go on |
+
+- **The lines have numbers**, the same that are on the keys. "Option two" chooses it, and says what it takes, who would go and how
+  likely it is; then it is asked whether to carry it out, and "yes" does. "Option two. Carry it out." does both in one breath.
+- **"Yes" is an answer only to what was asked**, aloud, and for 20 seconds after that. It has to be all that is said: "very well, raise
+  the shields" answers nothing. With nothing asked it does nothing. At the court, where there are two things to be done with a deed, it is
+  no answer either. A question that the display asks has its own words too: "no, keep it", "yes, ask her". Two answers that differ are none.
+  While it waits, nothing else is asked: a mission that is read again ends with that question.
+- **"Make it so", "proceed" and "go ahead" are the helm's words**, and are of the board only just after something was chosen on it, or asked:
+  for half a minute, or till anything else is ordered. "Carry it out" is of what is chosen, whenever that was.
+- **A number is for what is said with it.** "Option nine. Carry it out.", with no option nine, does nothing, and lets go of what was chosen
+  before; so does a number in the list that opens another mission. Places that a course can be laid in for, where nobody knows which of them
+  it is, have the numbers after the options.
+- **"Number one"** is somebody, unless nothing else is said.
+- **Of two people with one name** it is the one who can go, of the rank that was said, and who is not going yet; or, to be kept here, who is.
+- **What cannot be taken back** is heard as strictly as a shot: to carry an option out, to rest a case, to say yes to a question on
+  the display. To drop a mission is asked about first.
+- **The ear only listens for what can be said there.** Without the board "the second one" and "carry it out" are not among the phrases, so
+  they can be taken for nothing, and take nothing from the other orders. `When` (Orders.h) is the list of these states, `WhenIs` says
+  which are so, and a line of the phrase table may name the ones that it belongs to.
+- **Who reads** is the communications officer, by the [crew's voices](../tools/crew_speech/README.md). Without those it says that it is on the
+  display, and everything else works all the same. What is read is cut into pieces of a breath or two (`CrewRecital.h`), and any
+  other order, another choice, a turn of the page, a question on the display or its answer, or the board shut ends it. Reports come between two pieces, and before the next one. "That's enough" ends
+  it as well, and "go on" takes it up again where it was, for a minute and a half. Where it listens all the time there is a pause between the pieces
+  that is long enough to begin to speak in, because nothing is heard while one of the crew speaks.
+- **A mission says its own text** (`MissionVoice.cpp`): what has happened, what there is to do with its number and its price, what came of
+  it. The other pages are read as they stand.
+- On the hint line of the board are the words instead of the keys, where orders by voice are on.
+
+## 4. How well it does
 
 The recordings of the trial are 67 orders and 20 lines of talk in two of Windows' own voices, also made harder. What would be
 done with them, of 132 orders (each at the limits above):
@@ -111,18 +156,20 @@ changed, and those are the ones that matter. What was made of them can be had in
 the console: `"raise shields", off by 1.2: done`. Without that the log has only the orders that were carried out and what the
 bridge answered, as it has with those that are clicked or typed.
 
-## 4. Trying it
+## 5. Trying it
 
 - `Slonk.Voice.*`: the sound against numbers from the net's makers, the search, sentences of every kind heard and read, the
   cutting of turns in quiet and loud rooms, what is done with each answer, when a microphone is open and what comes of one that
   is pulled out (with a stand-in), the strip in windows of five shapes. No test opens a real one.
+- `Slonk.Voice.Board`, `.Fold` and `.Court`: everything on the board, a whole fold in time and a whole sitting of the court, each
+  order both read as it is written and heard from the sound that the net would make of it.
 - `ship voice off | held | always`, and `ship voice play <file.wav>`: a recording, as if it had just been said.
 - `SLONK_VOICE_TRIAL=<folder>` before the tests: `Slonk.Voice.Net` then hears every recording in it that is named in its
   `trial.txt` (`file.wav|what is said`, or nothing after the bar for talk that is no order) and writes `heard.txt` beside them.
   Without it no test puts a real voice through the net: run it after any change to the net, its list or the bands.
 - `-NoMicrophone` on the command line keeps it shut, whatever the settings say.
 
-## 5. The net
+## 6. The net
 
 `unreal/Content/Slonk/Voice/orders.onnx` (46 MB) and `orders.txt`, its list of pieces. It is `stt_en_conformer_ctc_small` by
 NVIDIA, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), converted to ONNX and quantized to 8 bits by the
@@ -133,7 +180,7 @@ Only Windows has been tried. On a Mac a program has to say in its Info.plist why
 (`NSMicrophoneUsageDescription`): the engine's editor does, and a packaged game would have to be given a line of its own. For
 Linux the engine has no microphone at all.
 
-## 6. Still to come
+## 7. Still to come
 
 - Real voices, and what they show.
 - Learning a player's own way of saying a phrase, from a few examples of it.

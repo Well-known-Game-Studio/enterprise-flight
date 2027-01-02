@@ -131,7 +131,7 @@ void UCaptainsVoice::TickComponent(float Dt, ELevelTick TickType, FActorComponen
 	bNoNet |= Net->HasFailed(); if (!Net->IsReady()) { return; }
 	if (bHeld && FPlatformTime::Seconds() - HeldSince > 20.0) { Release(); }
 	if (!bHeld && Turns.Mode() != FTurns::EMode::Once) { Settle(); }
-	if (Asked.Num() > 0 && FPlatformTime::Seconds() > ShownTill) { Asked.Reset(); NextLook = 0.0; }
+	if (Asked.Num() > 0 && FPlatformTime::Seconds() > ShownTill) { Asked.Reset(); LapsedAt = FPlatformTime::Seconds(); NextLook = 0.0; }
 	Listen(Dt); Know(); Next();
 }
 
@@ -218,7 +218,10 @@ static bool AnyGrave(const TArray<SlonkOrders::FOrder>& All) { for (const SlonkO
 void UCaptainsVoice::Made(const FHeard& H, bool bCalled, double Began)
 {
 	AStarshipPawn* Us = Ship(); if (!Us || !Same() || How() == EVoiceOrders::Off) { return; }
-	FString Words = H.Text(); if (Asked.Num() > 0 && (Words == TEXT("do it") || Words == TEXT("yes do it"))) { Words = TEXT("yes"); }   // (to her own question, and not to one of the helm's)
+	// (To her own question, and not to one of the helm's or of the board's. One that lapsed while it was being answered is not answered by anything else.)
+	FString Words = H.Text(); const bool bLate = Asked.Num() == 0 && Began < LapsedAt;
+	if (Asked.Num() > 0 || bLate) { for (const TCHAR* X : { TEXT("do it"), TEXT("yes do it"), TEXT("make it so"), TEXT("yes make it so"), TEXT("go ahead"), TEXT("yes go ahead"), TEXT("proceed"), TEXT("execute"), TEXT("very well"), TEXT("yes very well"), TEXT("carry it out"), TEXT("yes carry it out") }) { if (Words == X) { Words = TEXT("yes"); break; } } }
+	if (bLate && Words == TEXT("yes")) { LapsedAt = 0.0; Show(EIs::Again, TEXT("Say again, Captain?"), 3.f); return; }
 	if (Asked.Num() > 0 && (Words == TEXT("yes") || Words == TEXT("no")))
 	{
 		// (A yes has to be as sure as the order would have had to be, and to have been said since it was asked. A no costs nothing.)

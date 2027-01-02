@@ -23,6 +23,8 @@
 #include "StarshipWeaponsComponent.h"
 #include "WarpDriveComponent.h"
 #include "VoiceEar.h"
+#include "CrewSpeech.h"
+#include "MissionPanel.h"
 #include "Engine/GameInstance.h"
 
 namespace SlonkOrders
@@ -132,11 +134,23 @@ namespace SlonkOrders
 		/** An order, and all the ways that there are of giving it. */
 		struct FRule
 		{
-			FName Id; TArray<FPhrase> Ways; double A = 0.0; bool bHer = false;
+			FName Id; TArray<FPhrase> Ways; double A = 0.0; bool bHer = false, bAlone = false; uint32 When = When::Always;
 			FRule(const TCHAR* InId, const TCHAR* Text, double InA = 0.0) : Id(InId), Ways(Phrases(Text)), A(InA) {}
 			/** Of whomever we are about, when nobody is named. */
 			FRule&& Her() { bHer = true; return MoveTemp(*this); }
+			/** Only when this can be ordered at all. */
+			FRule& If(uint32 Is) { When = Is; return *this; }
+			/** And only when nothing else is said but to whom, or for the sake of it: "yes, raise the shields" is no answer to anything. */
+			void Alone() { bAlone = true; }
+			bool Fits(uint32 Is) const { return (When & Is) == When; }
 		};
+
+		/** Where one stands in a list: the last of it first. */
+		static const TCHAR* const Ordinals[] = { TEXT("last"), TEXT("first|1st"), TEXT("second|2nd"), TEXT("third|3rd"), TEXT("fourth|4th"), TEXT("fifth|5th"), TEXT("sixth|6th"), TEXT("seventh|7th"), TEXT("eighth|8th"), TEXT("ninth|9th"), TEXT("tenth|10th"), TEXT("eleventh|11th"), TEXT("twelfth|12th") };
+		/** The pages of the mission board, in the order of their tabs. */
+		static const TCHAR* const MissionPages[] = { TEXT("mission list|open missions"), TEXT("messages|inbox|starfleet messages"), TEXT("mission log|old missions|past missions|closed missions"), TEXT("fleet|fleet list|starfleet ships"), TEXT("peoples|other peoples|standings") };
+		/** The words on a button as they are compared: small letters, no stops, and nothing of what is only manners. */
+		static FString Plain(const FString& Of) { FString S; for (const TCHAR C : Of) { if (FChar::IsAlnum(C)) { S += FChar::ToLower(C); } else if (C == TEXT(' ') || C == TEXT('-')) { S += TEXT(' '); } } TArray<FString> All; S.ParseIntoArrayWS(All); All.RemoveAll([](const FString& X) { return Among(X, Filler); }); return FString::Join(All, TEXT(" ")); }
 
 		static const TArray<FRule>& Rules()
 		{
@@ -144,6 +158,52 @@ namespace SlonkOrders
 			{
 				TArray<FRule> R;
 				auto Add = [&R](const TCHAR* Id, const TCHAR* Text, double A = 0.0) -> FRule& { return R.Emplace_GetRef(Id, Text, A); };
+				// A question on the display waits, and is answered before anything else is made of a "yes" or a "do it".
+				Add(TEXT("popup.answer"), TEXT("<answer> [it|that|this|her|him|them|her_captain|mission|that_mission]")).If(When::Asks);
+				Add(TEXT("popup.answer"), TEXT("yes|aye|affirmative|confirmed|yes_do|yes_do_it|do_it|go_ahead|make_it_so|proceed|very_well")).If(When::Asks).Alone();
+				Add(TEXT("popup.answer"), TEXT("no|negative|never_mind|not|not_yet|belay_that|cancel|cancel_that|dont|do_not|dont_do_it|do_not_do_it|no_dont"), -1.0).If(When::Asks);
+				// The reading of it, which goes on or is left.
+				Add(TEXT("read.stop"), TEXT("enough [of that]; thats|that_is enough|all [for]; that will do; stop|quit|finish reading|talking; silence|quiet|be_quiet|hush; skip it|this|that|rest; no need to read it|that|on")).If(When::Reads);
+				Add(TEXT("read.on"), TEXT("go_on|continue|carry_on|read_on|keep_reading; continue|resume|go_on_with reading; where were we; whats next")).If(When::Left);
+				// What is open on the mission board: its options by their numbers, who goes, and the word to carry it out.
+				Add(TEXT("mission.do"), TEXT("yes|aye|affirmative|yes_do|yes_do_it|yes_carry_it_out|very_well")).If(When::Put | When::Chosen).Alone();
+				Add(TEXT("mission.accept"), TEXT("yes|aye|affirmative|yes_we_do|yes_we_accept|we_do|very_well")).If(When::Put).Alone();
+				Add(TEXT("mission.no"), TEXT("no|negative|not_yet|never_mind|not_that|not_that_one|no_not_that|no_we_dont")).If(When::Put);
+				Add(TEXT("mission.do"), TEXT("do it|that; make it so; execute; proceed; go ahead [with it|that]; get on with it; see to it; get it done; lets do it|that")).If(When::Chosen | When::Fresh);
+				Add(TEXT("mission.accept"), TEXT("do it; make it so; proceed; go ahead; by all means")).If(When::Put);
+				Add(TEXT("mission.do"), TEXT("carry|carry_out it|that|this|them [out]; carry_out option|choice|plan|order|orders")).If(When::Board);
+				Add(TEXT("mission.hear"), TEXT("let|have court|them|judges|her hear it|that|this|deed; put it|that|this|deed to|before court|them|judges; put it|that|this|deed forward; [only] hear it|that|this|deed; have it|that|this|deed heard; it|that is to_be heard; only heard; heard only; submit|present|offer it|that|this|deed [to|before] [court|them]")).If(When::Court);
+				Add(TEXT("mission.rest"), TEXT("[we|i] rest [case|defence|defense] [on it|that|this|deed|that_deed]; let judgment|judgement rest on it|that|this|deed; judge [her] on|by it|that|this|deed")).If(When::Court);
+				Add(TEXT("mission.who"), TEXT("who is|are going|named; who goes|would_go|will_go|should_go|can_go|could_go [with_them|on_it]; whos going; who do we have|send; who can|could|should|will|would we|i|you send; who do you suggest|recommend")).If(When::Chosen);
+				Add(TEXT("mission.others"), TEXT("who else [is_there|can_go|could_go|do_we_have]; who else can|could|should we|i send; show|give|tell|read [me] others|rest_of_them|more_names|next_six; others; anyone|anybody|someone|somebody else")).If(When::Chosen);
+				Add(TEXT("mission.send"), TEXT("send|take|assign|add|include|choose|pick|bring|name <crewman> [as_well|too|along|with_them]; put|have <crewman> on it|that|this|team|party|list; have|let <crewman> go|do_it|lead [it]; <crewman> goes|will_go|is_to_go|should_go [too|as_well]; send|tell|ask|order <crewman> to do_it|go|lead [it]")).If(When::Chosen);
+				Add(TEXT("mission.keep"), TEXT("keep|leave <crewman> here|back|aboard|behind|home|out [of it|that]; hold back <crewman>; take|leave|strike <crewman> off [it|that|this|team|party|list]; drop|remove <crewman> [from|off] [it|that|this|team|party|list]; <crewman> stays|is_to_stay|will_stay [here|aboard|behind|back]; not <crewman>; without <crewman>")).If(When::Chosen);
+				Add(TEXT("mission.dept"), TEXT("leave it|that|this|choice to department|them|you|head; let department|them|head choose|decide|pick; send|take|pick|choose|use whoever|whomever is best|you_like|they_like; send|take|pick|choose|use best people|team|officer; whoever is best; your|their choice; you choose|decide|pick")).If(When::Chosen);
+				Add(TEXT("mission.choose"), TEXT("option|choice|number <nth>; choose|pick|select|take|try|do option|choice|number <nth>; choose|pick|select|try <nth>; go|lets_go with|for [option|number] <nth>; lets try [option|number] <nth>; [choose|pick|select|take|try|do] <ord> option|choice")).If(When::Board);
+				Add(TEXT("mission.choose"), TEXT("[choose|pick|select|take|try|do] <ord> one; go|lets_go with|for <ord> one; choose|pick|select|try <ord>")).If(When::Lines);
+				Add(TEXT("mission.options"), TEXT("what_are|whats|what_is|read|list|give|tell|hear|show|repeat [me] [my] options|choices [again]; options|choices; what can|could|should we do [here|about_it|about_this|about_that]; what is there to do [here]; what else can|could we do")).If(When::Board);
+				Add(TEXT("mission.accept"), TEXT("accept [it|that|this|that_one|this_one]; [we] accept [it|that|this|that_one|this_one]; well|we_will take [it|that|this|that_one|this_one]; take it on")).If(When::Board);
+				Add(TEXT("mission.drop"), TEXT("abandon|drop|give_up|give_up_on|abort it|that|this|that_one|this_one")).If(When::Board);
+				// A panel with a list and a page, whichever it is.
+				Add(TEXT("page.step"), TEXT("[go|move|skip|on] [on] [to] next [one|mission|message|entry|item]; go forward one"), 1.0).If(When::Page);
+				Add(TEXT("page.step"), TEXT("[go|move|back] [back] [to] previous|prior [one|mission|message|entry|item]; [go] back one; one before"), -1.0).If(When::Page);
+				Add(TEXT("page.open"), TEXT("open|show|read|select|choose [me] mission|message|entry|item|number|line <nth>; mission|message|entry|item|number|line <nth>; open|show|read|select|choose [me] <ord> [one|mission|message|entry|item]; <ord> one|mission|message|entry|item")).If(When::Page);
+				Add(TEXT("page.list"), TEXT("[go] back [to [whole|full] list|board]; [show] [me] whole|full list|board; show [me] list|all_of_them|everything; go back")).If(When::Page);
+				Add(TEXT("page.scroll"), TEXT("scroll [down|on]; page|further|farther|lower down; go|move [further|farther] down; next page; further|farther on"), 0.8).If(When::Page);
+				Add(TEXT("page.scroll"), TEXT("scroll|page|further|farther|higher up; go|move [further|farther] up; previous page"), -0.8).If(When::Page);
+				Add(TEXT("page.scroll"), TEXT("[scroll|go|back] [back] to top|beginning|start"), -100.0).If(When::Page);
+				Add(TEXT("page.scroll"), TEXT("[scroll|go] to bottom|end"), 100.0).If(When::Page);
+				Add(TEXT("page.read"), TEXT("read|repeat it|this|that|page|everything|all_of_it|rest [to me] [aloud|out|out_loud|again]; read [it] to me; read aloud|out_loud; say|read it|that again; what does it|that|this say")).If(When::Page);
+				// The missions, whatever is up. ("Set a course for the mission" is no place of that name.)
+				Add(TEXT("mission.brief"), TEXT("what_are|what_is|whats [my] orders|mission|objective|assignment|instructions; [give me] mission status|summary; status of mission; remind me of|what [my] orders|mission|objective|assignment [are|is]; how_long|how_much_time do we have [left]; what does starfleet want [from|of|done|to_do]; what are we doing here; what are we here for|to_do; where do we stand with mission"));
+				Add(TEXT("mission.read"), TEXT("read [me] [out] [my] mission|orders|briefing|assignment [to me] [aloud|out|out_loud|again]; brief me [on mission|assignment|it]; mission|orders briefing; tell me about mission|assignment"));
+				Add(TEXT("mission.messages"), TEXT("read|hear|check|get|play [me] [my] [new|latest|last] message|messages|mail [from starfleet] [to me] [aloud|out|out_loud|again]; [are_there|is_there|have_we|do_we_have] any [new] message|messages|mail|word|orders [from starfleet]; what is|does message|messages [say]"));
+				Add(TEXT("mission.go"), TEXT("take|bring|fly [her|ship] to mission|objective|assignment|this_mission|that_mission|this_assignment|that_assignment [[at] warp [factor] <n>]; go|head|fly|proceed|get to mission|objective|assignment|this_mission|that_mission|this_assignment|that_assignment [[at] warp [factor] <n>]; make|set_out|head for mission|objective|assignment|this_mission|that_mission|this_assignment|that_assignment [[at] warp [factor] <n>]; go|take [her|ship] where we_are|were needed [[at] warp [factor] <n>]"));
+				Add(TEXT("mission.course"), TEXT("[set|lay|plot|lay_in|plot_in] [in] [new] course for|to mission|objective|assignment|this_mission|that_mission|this_assignment|that_assignment; set|lay|plot [in] mission|assignment course"));
+				Add(TEXT("mission.page"), TEXT("open|show|display [me] <page>; bring|call|put|pull up <page>"));
+				Add(TEXT("mission.accept"), TEXT("accept|take|take_on|undertake mission|objective|assignment|this_mission|that_mission|this_assignment|that_assignment|new_mission|offer|new_orders; accept orders; we_accept|well_take|we_will_take mission|assignment|offer"));
+				Add(TEXT("mission.drop"), TEXT("abandon|drop|abort|scrub|give_up|give_up_on|cancel|withdraw_from mission|assignment|this_mission|that_mission; call off mission|assignment"));
+
 				Add(TEXT("helm.belay"), TEXT("disengage|cancel|stop autopilot; autopilot off; stop|quit following|chasing|circling|shadowing|tailing [her|them|him|it]; stop|quit following|chasing|circling|shadowing|tailing <thing>; stop following ground|surface|terrain|canyon; break off pursuit|chase"));
 				// (The 1 says to the reader that what was said just before is not to be done, whatever it was; it goes no further.)
 				Add(TEXT("helm.belay"), TEXT("belay [that|it|my_last|last] [order]; as you were; cancel that|it|my_last|last [order]"), 1.0);
@@ -376,8 +436,8 @@ namespace SlonkOrders
 				for (const auto* To : { &ToStrangers(), &ToFriends() }) { for (const FWordsTo& T : *To) { for (const FPhrase& P : T.Ways) { Take(P); } } }
 				// (And what nobody aboard knows how to do yet, or is only part of the ship.)
 				TArray<FString> More; FString(TEXT("ram|evacuate|abandon|eject|jettison|beam|energize|energise|intercept|pursue|chase|sensors|sensor|engines|nacelles|deflectors|deflector|launchers|tubes|scanners")).ParseIntoArray(More, TEXT("|")); Out.Append(More);
-				// ("Officer, raise the shields" is said to somebody, for all that there is an officer in "show officer trust".)
-				Out.Remove(TEXT("officer")); return Out;
+				// ("Officer, raise the shields" is said to somebody, for all that there is an officer in "show officer trust"; and so it is with a captain, for all that one of hers is asked of "her captain".)
+				Out.Remove(TEXT("officer")); Out.Remove(TEXT("captain")); return Out;
 			}();
 			return All;
 		}
@@ -455,6 +515,10 @@ namespace SlonkOrders
 			FString Unknown;
 			/** What is being tried is for the helm; it is to follow somebody; and what we do not know in it is not taken for a name ("stay on course"); and something is to be let be. */
 			bool bHelm = false, bFollows = false, bQuiet = false, bHides = false, bShips = false, bTunes = false, bLets = false;
+			/** What can be ordered now and not always, once that has been asked. */
+			bool bKnowsWhen = false; uint32 IsNow = 0;
+			/** Who can go on what is chosen on the board, and who would; and whether it is somebody to be kept here who is spoken of. */
+			bool bKnowsParty = false, bStays = false; TArray<int32> MayGo, Going;
 			struct FCalled { FString Its; AActor* A; double Off; };
 			TArray<FCalled> Names; bool bNamed = false;
 
@@ -800,6 +864,30 @@ namespace SlonkOrders
 					return false;
 				};
 				if (Slot == TEXT("side")) { return Listed(4, [](int32 k, const FString& S) { return Among(S, Sides[k]); }); }
+				// One of a number: the second word is where it stands ("the second one"), the last of them is -1.
+				if (Slot == TEXT("nth")) { const int32 k = Digit(W[i]) >= 0 ? Digit(W[i]) : Teen(W[i]) >= 0 ? Teen(W[i]) : W[i].IsNumeric() ? FCString::Atoi(*W[i]) : -1; if (k < 1 || k > 99) { return false; } G.A = k; G.bA = true; return Then(i + 1, G); }
+				if (Slot == TEXT("ord")) { for (int32 k = 0; k < UE_ARRAY_COUNT(Ordinals); ++k) { if (Among(W[i], Ordinals[k])) { G.A = k == 0 ? -1 : k; G.bA = true; return Then(i + 1, G); } } return false; }
+				if (Slot == TEXT("page")) { return Listed(UE_ARRAY_COUNT(MissionPages), [](int32 k, const FString& S) { return Among(S, MissionPages[k]); }); }
+				if (Slot == TEXT("answer"))
+				{
+					const ULcarsPopup* Ask = ULcarsPopup::Up(Us); if (!Ask) { return false; }
+					for (int32 To = End; To > i; --To) { for (int32 k = 0; k < Ask->Buttons.Num(); ++k) { if (Text(i, To) == Plain(Ask->Buttons[k])) { G.A = k; G.bA = true; if (Then(To, G)) { return true; } } } } return false;
+				}
+				// One of the crew, for what is chosen on the board: those who can be sent before anybody else of the name.
+				if (Slot == TEXT("crewman"))
+				{
+					const UCrewRosterSubsystem* R = ULcarsPanel::SystemFor<UCrewRosterSubsystem>(Us); if (!R) { return false; }
+					int32 From = i; while (From < End && Among(W[From], Titles)) { ++From; } if (!bKnowsParty) { bKnowsParty = true; if (const UMissionPanel* Panel = UMissionPanel::Up(Us)) { MayGo = Panel->MayGo(); Going = Panel->Going(); } }
+					// (Of two who have the name: who can go, of the rank that was said, and who is not going yet; or to be kept here who is.)
+					auto Fits = [&](const FCrewMember& C) { bool bRank = From > i; for (int32 k = i; k < From; ++k) { const FString& X = W[k]; bRank &= Among(X, TEXT("mister|mr|miss|ms|mrs")) || (Among(X, TEXT("doctor|dr")) ? C.Department == ECrewDepartment::Medical : UCrewRosterSubsystem::RankName(C.Rank).ToLower().Contains(X == TEXT("lt") ? FString(TEXT("lieutenant")) : X)); } return (MayGo.Contains(C.Id) ? 4 : 0) + (bRank ? 2 : 0) + (Going.Contains(C.Id) == bStays ? 1 : 0); };
+					auto Is = [this](const FCrewMember& C, int32 At, int32 To) { const FString S = Text(At, To); if (S.IsEmpty()) { return false; } const FString Last = C.LastName.ToLower(), One = C.FirstName.ToLower(); return SlonkPowers::IsSameName(C.LastName, S) || (!One.IsEmpty() && (SlonkPowers::IsSameName(C.FirstName, S) || S == One + TEXT(" ") + Last)); };
+					for (int32 To = FMath::Min(End, From + 3); To > From; --To)
+					{
+						const FCrewMember* M = nullptr; int32 Best = -1; for (const FCrewMember& C : R->GetRoster()) { if (C.IsAboard() && Is(C, From, To)) { if (const int32 How = Fits(C); How > Best) { Best = How; M = &C; } } }
+						if (M) { G.A = M->Id + 1.0; G.bA = true; if (Then(To, G)) { return true; } }
+					}
+					return false;
+				}
 				if (Slot == TEXT("tab")) { return Listed((int32)ECornerTab::Count, [](int32 k, const FString& S) { return Among(S, SlonkCorner::TabWords((ECornerTab)k)); }); }
 				if (Slot == TEXT("panel")) { return Listed((int32)EBridgePanel::Count, [](int32 k, const FString& S) { return Among(S, SlonkPanels::Words((EBridgePanel)k)); }); }
 				if (Slot == TEXT("half")) { return Listed(2, [](int32 k, const FString& S) { return Among(S, k == 0 ? TEXT("port|left") : TEXT("starboard|right")); }); }
@@ -980,14 +1068,49 @@ namespace SlonkOrders
 			/** One of what was on no chart, by what it is listed as or what it is. */
 			bool IsFind(int32 i, int32 End) { const int32 From = Skip(i, End); return From < End && Finds && Finds->Find(Thing(From, End)); }
 
+			/** Nothing is said but these words, and to whom, or for the sake of it. */
+			bool IsAlone(int32 i, int32 End) const
+			{
+				for (int32 k = 0; k < W.Num(); ++k)
+				{
+					if (k >= i && k < End) { continue; } if (k + 1 < W.Num() && (k + 1 < i || k >= End) && Among(W[k] + TEXT(" ") + W[k + 1], Praise)) { ++k; continue; }   // ("yes, thank you")
+					if (!Idle(k) || Among(W[k], TEXT("no|wait|but"))) { return false; }
+				}
+				return true;
+			}
+
+			/** What can be ordered of what is up on the display (WhenIs), as it will be when all that has been read so far is done. */
+			uint32 Stand()
+			{
+				if (!bKnowsWhen) { bKnowsWhen = true; IsNow = WhenIs(Us); } uint32 N = IsNow; if (!Sofar) { return N; }
+				for (const FOrder& O : *Sofar)
+				{
+					// (What is chosen in this breath is chosen. And a question is answered before anything else, or that was no answer.)
+					const FString Id = O.Id.ToString(); if (!O.Is(TEXT("popup.answer"))) { N &= ~(uint32)When::Asks; } if (O.Is(TEXT("mission.choose"))) { N |= When::Chosen | When::Fresh; }
+					else if (O.Is(TEXT("mission.course")) || O.Is(TEXT("mission.go")) || !(Id.StartsWith(TEXT("mission.")) || Id.StartsWith(TEXT("page.")) || Id.StartsWith(TEXT("read.")))) { N &= ~(uint32)(When::Fresh | When::Put); }
+				}
+				return N;
+			}
+
+			/** "Let Hale do it", with something chosen on the board: that is who goes, and not an order to Hale. */
+			bool Sends(int32 i, int32 End, FOrder& Out)
+			{
+				if (!(Stand() & When::Chosen)) { return false; }
+				static const TArray<const FRule*> Its = [] { TArray<const FRule*> A; for (const FRule& R : Rules()) { if (R.Id == TEXT("mission.send") || R.Id == TEXT("mission.keep") || R.Id == TEXT("mission.dept")) { A.Add(&R); } } return A; }();
+				for (const FRule* R : Its) { TGuardValue<bool> Stays(bStays, R->Id == TEXT("mission.keep")); FFound F; if (Whole(R->Ways, i, End, F)) { Out = FOrder(); Out.Id = R->Id; Out.A = F.bA ? F.A : R->A; return true; } }
+				return false;
+			}
+
 			bool One(int32 i, int32 End, FOrder& Out)
 			{
 				// (No order goes on past the end of a sentence.)
 				for (int32 k = i; k < End - 1; ++k) { if (Ends[k]) { return false; } }
-				if (Lets(i, End, Out)) { return true; }
-				// ("Tell her people about the wreck" is said to nobody on the channel.)
+				if (Lets(i, End, Out) || Sends(i, End, Out)) { return true; }
+				// ("Tell her people about the wreck" is said to nobody on the channel, and nor is "tell me about the mission".)
 				const int32 To = Skip(i, End); const bool bOfFind = Finds && Finds->HasAny() && To + 1 < End && Among(W[To], TEXT("tell|inform|notify")) && (W[To + 1] == TEXT("starfleet") || (To + 2 < End && W[To + 1] == TEXT("her") && Among(W[To + 2], TEXT("people|owners"))) || (To + 3 < End && W[To + 1] == TEXT("them") && Among(W[To + 2], TEXT("about|of")) && IsFind(To + 3, End)));
-				bool bTold = false; if (!bOfFind && Tell(i, End, Out, bTold)) { return true; } if (bTold) { return false; }
+				// (Nor is what stands on a button of what is asked: "ask her".)
+				const uint32 Ready = Stand(); bool bAnswers = false; if (Ready & When::Asks) { for (const FRule& R : Rules()) { if (R.Id == TEXT("popup.answer") && !bAnswers) { FFound F; bAnswers = Whole(R.Ways, i, End, F); } } }
+				bool bTold = false; if (!bOfFind && !bAnswers && !(To + 1 < End && W[To] == TEXT("tell") && W[To + 1] == TEXT("me")) && Tell(i, End, Out, bTold)) { return true; } if (bTold) { return false; }
 				const bool bAtWarp = Us.WarpDrive && Us.WarpDrive->IsWarpEngaged();
 				TGuardValue<bool> Helms(bHelm, false), Follows(bFollows, false), Quiet(bQuiet, false), Hides(bHides, false), Ships(bShips, false), Tunes(bTunes, false), LetsBe(bLets, false); const int32 First = Skip(i, End);
 				for (const FRule& R : Rules())
@@ -996,7 +1119,13 @@ namespace SlonkOrders
 					bQuiet = bHelm && First < End && Among(W[First], TEXT("stay|keep|stick|hold|put|dont|do"));
 					// (With nothing listed there is nothing that any of this could be said of.)
 					if (R.Id.ToString().StartsWith(TEXT("reading.")) && !(Finds && Finds->HasAny())) { continue; }
+					// (Nor is anything of a board ordered that is not up.)
+					if (R.When != When::Always && !R.Fits(Ready)) { continue; }
 					FFound F; if (!Whole(R.Ways, i, End, F)) { continue; }
+					if (R.bAlone && !IsAlone(i, End)) { continue; }
+					// ("Number two", with a list up, is of the list. And "number one" is somebody, if anything else is said.)
+					if (R.Id == TEXT("mission.choose") && W[First] == TEXT("number") && !(Ready & When::Lines)) { continue; }
+					if ((R.Id == TEXT("mission.choose") || R.Id == TEXT("page.open")) && Text(First, End) == TEXT("number one") && Text(0, W.Num()) != TEXT("number one")) { continue; }
 					// ("Stop the fire on deck six" is for those with the water.)
 					if (R.Id == TEXT("weapons.cease")) { bool bBurns = false; for (int32 k = i + 2; k < End; ++k) { bBurns |= W[k] == TEXT("fire") && Among(W[k - 1], TEXT("the|a|that|this")) && W[k - 2] == TEXT("stop"); } if (bBurns) { bBurns = false; for (int32 k = i; k < End; ++k) { bBurns |= Among(W[k], TEXT("deck|decks|section|engineering|sickbay|bay|corridor|galley|quarters|engine|room|hangar|aboard")); } } if (bBurns) { return false; } }
 					if (bHelm && IsTalk(R.Id, First, End)) { continue; }
@@ -1010,6 +1139,15 @@ namespace SlonkOrders
 					const bool bByHer = Us.GetPlace().Kind != AStarshipPawn::EHelmPlace::None; const double Up = Us.Movement ? Us.Movement->AltitudeAGLCm : -1.0;
 					if (Out.Is(TEXT("helm.range")) && !F.bOf && (Us.KeepsHeight() || (!bByHer && Up >= 0.0 && Up < AStarshipPawn::MostHeightCm)) && First + 1 < End && Among(W[First], TEXT("hold|keep|stay")) && W[First + 1] == TEXT("at")) { Out.Id = TEXT("helm.height"); return true; }
 					if (Out.Is(TEXT("helm.height")) && F.bA && bByHer && (Up < 0.0 || Up >= AStarshipPawn::MostHeightCm) && First + 1 < End && Among(W[First], TEXT("come|go")) && W[First + 1] == TEXT("to")) { Out.Id = TEXT("helm.range"); Out.Of = Us.GetNoseOn(); return true; }
+					// (A no is the last answer of however many there are; and where there is but one it does nothing that is not done.)
+					if (Out.Is(TEXT("popup.answer"))) { const ULcarsPopup* Ask = ULcarsPopup::Up(Us); const int32 N = Ask ? Ask->Buttons.Num() : 0; if (Out.A < 0.0) { Out.A = FMath::Max(N - 1, 0); } Out.B = N < 2 ? 1.0 : 0.0; if (N == 0) { return false; }
+						// (A button that says no more than "very well" is not what was meant by "very well, raise the shields".)
+						bool bIdle = true; for (int32 k = i; k < End; ++k) { bIdle &= Idle(k) && W[k] != TEXT("no"); } if (bIdle && !IsAlone(i, End)) { continue; }
+						// (Said twice it is one answer, and two that differ are none: "no, keep it", "no, abandon it".)
+						const FOrder* const Was = Before(TEXT("popup.answer")); return !Was || Was->A == Out.A;
+					}
+					// (Of the number that was said before it, and of no other.)
+					if (Out.Is(TEXT("mission.do")) || Out.Is(TEXT("mission.hear")) || Out.Is(TEXT("mission.rest"))) { if (const FOrder* Of = Before(TEXT("mission.choose"))) { Out.A = Of->A; } }
 					if (R.bHer && !F.bOf && bLost) { bWhich = true; return false; }
 					if (R.bHer && !F.bOf) { const bool bScan = Out.Is(TEXT("scan.this")); Out.Of = bScan && Us.Movement && Us.Movement->bLanded ? nullptr : bScan || Out.Is(TEXT("scan.quiet")) ? HerToScan(!bScan, true) : Her(true); }
 					// (Hiding behind a world, it is from that world that we keep a distance, if it is not said from whom. But nobody closes in to what he hides behind: that is to her.)
@@ -1059,7 +1197,7 @@ namespace SlonkOrders
 			{
 				if (Among(X, Departments) || Among(X, Famous)) { return true; }
 				if (Us.Systems) { for (const FOfficer& O : Us.Systems->GetOfficers()) { TArray<FString> Its; O.Name.ParseIntoArrayWS(Its); if (Its.ContainsByPredicate([&X](const FString& N) { return SlonkPowers::IsSameName(N, X); })) { return true; } } }
-				const UGameInstance* GI = Us.GetGameInstance(); const UCrewRosterSubsystem* Crew = GI ? GI->GetSubsystem<UCrewRosterSubsystem>() : nullptr;
+				const UCrewRosterSubsystem* Crew = ULcarsPanel::SystemFor<UCrewRosterSubsystem>(Us);
 				return Crew && Crew->GetRoster().ContainsByPredicate([&X](const FCrewMember& M) { return SlonkPowers::IsSameName(M.LastName, X) || SlonkPowers::IsSameName(M.FirstName, X); });
 			}
 			/** How it stands before a word: in the middle of something; where one of ours may be called; or there, but after an "and". */
@@ -1285,7 +1423,7 @@ namespace SlonkOrders
 			}
 			bool Read(TArray<FOrder>& Out)
 			{
-				const bool bRead = ReadIt(Out);
+				const bool bRead = ReadIt(Out); bool bAnswered = false; Out.RemoveAll([&bAnswered](const FOrder& O) { const bool bIs = O.Is(TEXT("popup.answer")), bTwice = bIs && bAnswered; bAnswered |= bIs; return bTwice; });
 				// ("Raise the shields, that's an order": it is, and nothing more. It answers what the helm has asked only when it is said first, and then once; and the same
 				// order given again is the answer by itself.)
 				if (Out.Num() > 1)
@@ -1317,6 +1455,12 @@ namespace SlonkOrders
 					}
 					Out.Reset(); if (Text(From, W.Num()) == TEXT("stand down")) { return false; }
 					bGuarded = Line != nullptr;
+				}
+				// "What are our orders?" is asked of the board, and "who goes?": the only questions that it answers.
+				if (bQuestion && bShort && From == 0)
+				{
+					int32 i = 0; while (i < W.Num() - 1 && (IsOneOfUs(i) || Among(W[i], Filler) || Among(W[i], Interjections))) { ++i; } FOrder O;
+					if (One(i, W.Num(), O)) { for (const TCHAR* X : { TEXT("mission.brief"), TEXT("mission.options"), TEXT("mission.who"), TEXT("mission.others"), TEXT("mission.messages") }) { if (O.Is(X)) { Out.Add(O); return true; } } }
 				}
 				if (!bQuestion && bShort)
 				{
@@ -1445,6 +1589,15 @@ namespace SlonkOrders
 			else if (Is(TEXT("tab"))) { for (int32 k = 0; k < (int32)ECornerTab::Count; ++k) { Any(F, T, SlonkCorner::TabWords((ECornerTab)k)); } }
 			else if (Is(TEXT("panel"))) { for (int32 k = 0; k < (int32)EBridgePanel::Count; ++k) { Any(F, T, SlonkPanels::Words((EBridgePanel)k)); } }
 			else if (Is(TEXT("half"))) { Any(F, T, TEXT("port|starboard|left|right")); }
+			else if (Is(TEXT("nth"))) { Any(F, T, TEXT("one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve")); }
+			else if (Is(TEXT("ord"))) { Any(F, T, TEXT("last|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth")); }
+			else if (Is(TEXT("page"))) { for (const TCHAR* X : Heard::MissionPages) { Any(F, T, X); } }
+			else if (Is(TEXT("answer"))) { for (const FString& X : Around.Answers) { S.Say(F, T, X.ToLower()); } }
+			else if (Is(TEXT("crewman")))
+			{
+				const int32 By = S.State(); S.Pass(F, By); Any(F, By, TEXT("mister|miss|lieutenant|commander|ensign|doctor|chief|crewman"));
+				for (const FString& N : Around.Party.Num() > 0 ? Around.Party : Around.Crew) { const FString As = Aloud(N); S.Say(By, T, As, N); if (As.Contains(TEXT("'"))) { S.Say(By, T, As.Replace(TEXT("'"), TEXT("")), N); } }
+			}
 			else if (Is(TEXT("board"))) { for (int32 k = 0; k < NumBoards(); ++k) { Any(F, T, BoardWords(k)); } }
 			// (Till when, or what else will happen. It may be anything, and these are what the ear knows of it.)
 			else if (Is(TEXT("all"))) { Any(F, T, TEXT("i say so|i say otherwise|i give the word|i give the order|further orders|further notice|my mark|my order|my signal|my command|they fire|she fires|they fire first|she fires first|they shoot|we are clear|we know more|we will fire|we open fire|we will destroy you|be destroyed|else")); }
@@ -1494,7 +1647,10 @@ namespace SlonkOrders
 			Calls(Top, Top); Calls(Done, Done); Any(Top, Top, TEXT("right|all right|very well|good|yes|aye|okay|very good|excellent|understood|thank you|good work|well done")); Any(Done, Done, TEXT("please|now|immediately|at once|right away|quickly|thank you"));
 			for (const TCHAR* Asks : { TEXT("could you"), TEXT("can you"), TEXT("would you"), TEXT("will you"), TEXT("i want you to") }) { S.Say(Top, Order, Asks, FString(Asks) + TEXT("~")); }
 			// (With nothing of the kind listed, nobody says what can be done with it.)
-			for (const Heard::FRule& R : Heard::Rules()) { if (Around.bFinds || !R.Id.ToString().StartsWith(TEXT("reading."))) { All(R.Ways, Order, Done); } }
+			// (Nor is anything listened for that is of a board, or of somebody reading, when there is none. What goes with an option may be said in
+			// the same breath with it.)
+			const uint32 Is = Around.Is | (Around.Is & When::Board ? (uint32)(When::Chosen | When::Fresh) : 0u);
+			for (const Heard::FRule& R : Heard::Rules()) { if (R.Fits(Is) && (Around.bFinds || !R.Id.ToString().StartsWith(TEXT("reading.")))) { All(R.Ways, Order, Done); } }
 			Turns(Order, Done); static const TArray<FPhrase> Both = Heard::Phrases(TEXT("fire phasers torpedoes [at|on <foe>]; fire phasers torpedoes at|on [<hers>] <part>")); All(Both, Order, Done);
 			// Somebody is told something, or is to do something.
 			const int32 Told = S.State(), Whom = S.State(), What = S.State(); Any(Order, Told, TEXT("tell|ask|order|signal|inform|warn|advise|instruct")); Manners(Told); { const int32 It = S.State(); S.Pass(Told, It); Any(Told, It, TEXT("the|our")); Things(It, Whom); } Any(Told, Whom, TEXT("klingons|romulans|orions|their captain|her captain")); S.Pass(Whom, What); Any(Whom, What, TEXT("to|that"));
@@ -1514,6 +1670,19 @@ namespace SlonkOrders
 		}
 	};
 
+	uint32 WhenToo = 0;
+
+	uint32 WhenIs(const AStarshipPawn& Us)
+	{
+		const UGameInstance* GI = Us.GetGameInstance(); const UCrewSpeech* V = GI ? GI->GetSubsystem<UCrewSpeech>() : nullptr; const bool bLeft = V && V->IsHushed(), bCut = V && V->WasCalledOver();
+		uint32 N = (V && V->IsReciting()) || bCut ? When::Reads : 0u; if (bLeft) { N |= When::Left; }
+		// (A question on the display is over whatever else is on it.)
+		if (ULcarsPopup::Up(Us)) { return N | WhenToo | When::Asks; }
+		const ULcarsBrowser* B = ULcarsBrowser::Up(Us); if (!B) { return N | WhenToo; } const UMissionPanel* M = Cast<UMissionPanel>(B); N |= When::Page | (M ? M->WhenIs() : 0);
+		// (Cut short by an alarm, or a report, it has not been asked yet. The captain who cuts in may be answering.)
+		if (bLeft && !bCut) { N &= ~(uint32)When::Put; } return N | WhenToo;
+	}
+
 	FAround FAround::Of(AStarshipPawn& Us)
 	{
 		const UReadingsComponent* const Finds = UReadingsComponent::Of(&Us); FAround A; TSet<FString> Had; auto Add = [&Had](TArray<FString>& To, const FString& X) { bool bHad = false; if (X.Len() > 1) { Had.Add(X, &bHad); if (!bHad) { To.Add(X); } } };
@@ -1531,6 +1700,11 @@ namespace SlonkOrders
 		const UGameInstance* GI = Us.GetGameInstance(); if (const UCrewRosterSubsystem* Crew = GI ? GI->GetSubsystem<UCrewRosterSubsystem>() : nullptr) { for (const FCrewMember& M : Crew->GetRoster()) { if (A.Crew.Num() < 60) { Add(A.Crew, M.LastName); } } }
 		// (As it stands in the dock's list, and with a rank or without one.)
 		if (const FCrewMember* M = Us.DockPilot && Us.DockPilot->IsInside() && !Us.DockPilot->IsBusy() ? Us.DockPilot->Junior() : nullptr) { const FString Name = M->LastName.IsEmpty() ? M->FirstName : M->LastName; A.Hands = { FString::Printf(TEXT("Let %s take her out"), *Name), FString::Printf(TEXT("Let %s %s take her out"), M->Rank >= ECrewRank::LieutenantJG ? TEXT("Lieutenant") : TEXT("Ensign"), *Name) }; }
+		// What is up on the display, and what goes with it.
+		A.Is = WhenIs(Us); if (const ULcarsPopup* Ask = ULcarsPopup::Up(Us)) { A.Answers = Ask->Buttons; }
+		if (const UMissionPanel* Panel = A.Is & When::Chosen ? UMissionPanel::Up(Us) : nullptr) { if (const UCrewRosterSubsystem* R = ULcarsPanel::SystemFor<UCrewRosterSubsystem>(Us)) { for (int32 Id : Panel->MayGo()) { if (const FCrewMember* M = R->Find(Id)) { A.Party.AddUnique(M->LastName.IsEmpty() ? M->FirstName : M->LastName);
+			// (Of two with one name, the first name tells which.)
+			for (const FCrewMember& C : R->GetRoster()) { if (C.Id != Id && C.IsAboard() && !M->FirstName.IsEmpty() && C.LastName == M->LastName) { A.Party.AddUnique(M->FirstName + TEXT(" ") + M->LastName); break; } } } } A.Party.Sort(); } }
 		if (UShipConductComponent* Line = SlonkCorner::Channel(Us)) { A.bChannel = true; for (int32 h = 0; h < (int32)SlonkMind::EHail::Count; ++h) { A.Lines.Add(SlonkMind::HailText((SlonkMind::EHail)h, Line->GetMind().GetMood())); } }
 		return A;
 	}

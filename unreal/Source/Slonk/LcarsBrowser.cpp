@@ -95,6 +95,13 @@ void ULcarsBrowser::NativeOnActivated()
 	LastList = TEXT("?"); LastRow = -2; Reread();
 }
 
+void ULcarsBrowser::NativeOnDeactivated()
+{
+	// (Put away, there is nothing more to be read of it.)
+	StopReading(); if (ReadOut.Num() > 0) { Tell({}); }
+	Super::NativeOnDeactivated();
+}
+
 void ULcarsBrowser::SetOpen(bool bYes)
 {
 	if (bYes && ChosenRow() == INDEX_NONE) { return; }
@@ -115,6 +122,7 @@ void ULcarsBrowser::Pressed(int32 Index)
 
 FString ULcarsBrowser::HintText() const
 {
+	if (IsByVoice()) { return bOpen ? TEXT("Say: read it to me      the next one      scroll down      back to the list          Esc: close") : TEXT("Say: open number one      the last one      scroll down          Enter: open      Esc: close"); }
 	return bOpen ? TEXT("Backspace: the whole list      Up, Down: the one before, the next      Left, Right: the buttons      Page Up, Page Down: read on      Esc: close")
 		: TEXT("Up, Down: choose      Enter: open      Left: the buttons      Tab: the next page      Esc: close");
 }
@@ -162,9 +170,12 @@ void ULcarsBrowser::Refresh()
 	if (const int32 Row = ChosenRow(); Row != LastRow) { const bool bNewList = LastRow == -2; LastRow = Row; List->Renew(); List->Show(bNewList ? FMath::Max(Row, 0) : Row); }
 	if (bOpen && ChosenRow() == INDEX_NONE) { SetOpen(false); }   // (what was open has gone)
 	if (const FString Is = ListTitle().ToUpper(); !ListHead->GetText().ToString().Equals(Is, ESearchCase::CaseSensitive)) { ListHead->SetText(FText::FromString(Is)); }
+	if (bReadSoon && !bOpen && ChosenRow() != INDEX_NONE) { SetOpen(true); }   // (what is read is opened: what may be said about it is said of a page)
 	const FString About = Subject() + (bOpen ? TEXT("|open") : TEXT("|list"));
 	const bool bNew = About != LastSubject;
 	LastSubject = About;
+	// (Another page was turned to: the one that was being read is over.)
+	if (bNew && !bReadSoon && ReadOut.Num() > 0) { Tell({}); }
 	if (const FString Key = PageKey(); bNew || Key != LastPage)
 	{
 		LastPage = Key;
@@ -172,15 +183,17 @@ void ULcarsBrowser::Refresh()
 		Arrive(bNew); FillReading();
 		if (bNew) { ReadScroll->SetScrollOffset(0.f); }
 	}
-	if (AsideW <= 0.f) { return; }
-	if (const FString Key = AsideKey(); bNew || Key != LastAside)
+	if (const FString Key = AsideW > 0.f ? AsideKey() : LastAside; AsideW > 0.f && (bNew || Key != LastAside))
 	{
 		LastAside = Key;
-		if (!bOpen) { return; }   // (it keeps what it had while it is drawn in)
-		for (UVerticalBox* Box : { AsideTop.Get(), Aside.Get(), AsideFoot.Get() }) { UnbindIn(Box); Box->ClearChildren(); }
-		Arrive(bNew); FillAside();
-		if (bNew) { AsideScroll->SetScrollOffset(0.f); }
+		if (bOpen)   // (it keeps what it had while it is drawn in)
+		{
+			for (UVerticalBox* Box : { AsideTop.Get(), Aside.Get(), AsideFoot.Get() }) { UnbindIn(Box); Box->ClearChildren(); }
+			Arrive(bNew); FillAside();
+			if (bNew) { AsideScroll->SetScrollOffset(0.f); }
+		}
 	}
+	if (bReadSoon) { bReadSoon = false; Told(ReadWhat, Tell(Aloud(ReadWhat))); }
 }
 
 void ULcarsBrowser::SetWidths()

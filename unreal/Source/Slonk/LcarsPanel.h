@@ -116,6 +116,9 @@ public:
 	 *  read the player's saves, and write them.) */
 	template <typename T> T* System() const { return Cast<T>(SystemOf(T::StaticClass())); }
 	UGameInstanceSubsystem* SystemOf(UClass* Class) const;
+	/** The same for a ship, with no panel up: of the game that she is in. */
+	template <typename T> static T* SystemFor(const AStarshipPawn& Us) { return Cast<T>(SystemFor(Us, T::StaticClass())); }
+	static UGameInstanceSubsystem* SystemFor(const AStarshipPawn& Us, UClass* Class);
 	static TArray<TWeakObjectPtr<UGameInstanceSubsystem>> StandIns;
 	/** (And a ship of its own, with no player to fly her.) */
 	static TWeakObjectPtr<AStarshipPawn> StandInShip;
@@ -125,6 +128,17 @@ public:
 	USlonkUIRoot* GetUIRoot() const;
 	/** What came of an order given here: on the hint line, and on the flight display while it still stands. */
 	void Say(const FString& Text, bool bGood = true, float Seconds = 10.f) const;
+	/** Read to the captain by one of the crew; false when nobody can be heard. (ReadOut: the last that was to be.) */
+	bool Tell(const TArray<FString>& Said);
+	TArray<FString> ReadOut;
+	/** Whether the crew's voices are there to read anything. */
+	static bool CanTell(const AStarshipPawn* Us);
+	/** Whether the captain is being read to just now. */
+	bool IsTelling() const;
+	/** (A test has nobody to read: what would be read counts as heard.) */
+	static bool bStandInTold;
+	/** Whether the captain is listened to, by the settings: what can be said is then named on the hint line. */
+	bool IsByVoice() const;
 
 	virtual FVector2D PanelSize() const { return FVector2D(1805.0, 994.0); }
 	/** More of everything than there is room for (slonk.UI.Crowd): how much more, or 0. */
@@ -186,7 +200,9 @@ protected:
 	 *  if it is not to fill what it is put in, a width. The widget to put; OutButton is the button in it. */
 	UWidget* MakePill(const FString& Label, const FString& Small, const FLinearColor& Color, TFunction<void()> OnClick, const FVector4& Radii, float Height = 62.f, float Width = 0.f, ULcarsButton** OutButton = nullptr);
 	/** A line to choose: a bar of its colour, what it is, and what it costs in a word or two; it takes the lines it needs. */
-	UWidget* MakeChoice(const FString& Text, const FString& Price, const FLinearColor& Color, bool bOn, TFunction<void()> OnClick, bool bEnabled = true, const FString& Name = FString());
+	UWidget* MakeChoice(const FString& Text, const FString& Price, const FLinearColor& Color, bool bOn, TFunction<void()> OnClick, bool bEnabled = true, const FString& Name = FString(), int32 Number = 0);
+	/** The bar at the left of a line, with the number that the line goes by, if it has one: the key for it, and what the captain says. */
+	UWidget* MakeNumber(int32 Number, const FLinearColor& Color, float Width);
 	/** A small card to put on or take off: who, and what they are. */
 	UWidget* MakeChip(const FString& Text, const FString& Sub, bool bOn, TFunction<void()> OnClick, const FString& Name = FString());
 	/** A widget held to a size (0: its own). */
@@ -278,6 +294,14 @@ public:
 	TArray<FString> Buttons;
 	TFunction<void(int32)> OnChoice;
 	void Populate();
+	/** As if its button had been pressed. */
+	void Answer(int32 Index);
+	/** The one that waits for an answer on this ship's display, if one does. */
+	static ULcarsPopup* Up(const AStarshipPawn& Us);
+	/** What is said of anything that has to wait for it: that it is asked, or that it is there to be read. Nothing, if there is none. */
+	static FString Waits(const AStarshipPawn& Us);
+	/** (A test has no display: what is asked is asked in this one.) */
+	static TWeakObjectPtr<ULcarsPopup> StandInUp;
 	virtual FVector2D PanelSize() const override { return FVector2D(820.0, 380.0); }
 
 protected:

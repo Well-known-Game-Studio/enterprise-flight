@@ -107,6 +107,12 @@ which, "beam it aboard" is about the one that it can be done to. "Leave it be" n
 one of them. "Tell them about the wreck" is not said to whoever is on the channel. A scan, a quiet one, a course and a probe are ordered
 of it as of anything else.
 
+**The mission board** has orders of its own as well (`mission.*`, and `page.*` for any panel that is a list; `popup.answer` for a question on the
+display). Most of them are words only while that is up: "the second one", "carry it out", "yes". A line of the phrase table says so by
+the state that it belongs to (`When`), and both the reader and the ear leave it out in any other. "What are our orders?" is one of the few
+questions that are an order. "Show me the missions" opens the board, and said again it stays open.
+[The board by voice](voice-design.md#3-the-mission-board-by-voice) has the list.
+
 A ship can be named by what sort she is, once that has been made out: "the freighter", "that cruiser", "the bird of prey". Of several
 it is the one we are about or locked on, then one that is at us, then the one everybody calls so, then the nearest. For the sensors a
 world is "it" and "her" is a ship, if there is one within their reach: "scan her" with a course laid for a world is not about the

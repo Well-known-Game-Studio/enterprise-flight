@@ -108,7 +108,7 @@ private:
 	TArray<FSaid> Waiting;
 	/** What was asked about, till it is answered or forgotten. */
 	TArray<SlonkOrders::FOrder> Asked;
-	double AskedAt = 0.0;
+	double AskedAt = 0.0, LapsedAt = 0.0;
 	FVoiceReadout::EIs Shown = FVoiceReadout::EIs::Rests;
 	FString ShownWords;
 	double ShownTill = 0.0, ShownAt = 0.0;

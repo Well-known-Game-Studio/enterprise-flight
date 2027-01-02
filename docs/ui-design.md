@@ -67,7 +67,7 @@ for. The arrows go from button to button by where they stand on the panel, and t
 on is lit, and scrolls into sight. Enter (or the space bar) presses it. Tab goes round the panel's views, Page Up and
 Page Down read on, Esc closes. On a gamepad these are the pad or the left stick, A, the shoulders, the right stick, B.
 In a panel that is a list Up and Down choose from it, Left goes to the column of buttons and Right to what can be done
-about what is open. On the star chart and the systems display Page Up and Page Down (the right stick) go through the
+about what is open. The lines of a mission have their numbers on them, which are the keys for them too. On the star chart and the systems display Page Up and Page Down (the right stick) go through the
 bodies and the compartments. A key held down goes on through a list or a page and does nothing else twice. A dialog
 begins on the answer that changes nothing. A press of the mouse lets go.
 

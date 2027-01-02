@@ -230,7 +230,7 @@ is shape, at every scale of the screen.
 sentences of every kind heard and read, turns cut out of quiet and loud rooms, what is done, asked or left with each answer, when
 the microphone is open (a stand-in: no test opens a real one), and the strip in windows of five shapes. With `SLONK_VOICE_TRIAL=<folder>[;<folder>]` set, `Slonk.Voice.Net`
 hears every recording named in the folder's `trial.txt` and writes `heard.txt` beside them, and `Slonk.Voice.Bridge` gives one of
-them to the bridge ([orders by voice](voice-design.md#4-trying-it)).
+them to the bridge ([orders by voice](voice-design.md#5-trying-it)).
 
 `Slonk.UI.*` (Tests/SlonkUITests.cpp) cover the panels and the flight display. A panel is made in a window that is
 nowhere, with stand-ins for the subsystems that keep the player's saves, and laid out and painted as a real one is.

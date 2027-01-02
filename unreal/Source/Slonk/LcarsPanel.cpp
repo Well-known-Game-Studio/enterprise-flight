@@ -7,6 +7,11 @@
 #include "PersonPawn.h"
 #include "StarshipHUD.h"
 #include "StarshipPlayerController.h"
+#include "CrewSpeech.h"
+#include "LcarsProse.h"
+#include "Orders.h"
+#include "ShipSystemsComponent.h"
+#include "SlonkSettings.h"
 #include "CrewRoster.h"
 #include "Misc/App.h"
 #include "Blueprint/WidgetTree.h"
@@ -441,6 +446,12 @@ UGameInstanceSubsystem* ULcarsPanel::SystemOf(UClass* Class) const
 	return G ? G->GetSubsystemBase(Class) : nullptr;
 }
 
+UGameInstanceSubsystem* ULcarsPanel::SystemFor(const AStarshipPawn& Us, UClass* Class)
+{
+	for (const TWeakObjectPtr<UGameInstanceSubsystem>& S : StandIns) { if (S.IsValid() && S->IsA(Class)) { return S.Get(); } }
+	const UGameInstance* GI = Us.GetGameInstance(); return GI ? GI->GetSubsystemBase(Class) : nullptr;
+}
+
 AStarshipPawn* ULcarsPanel::GetShip() const
 {
 	APawn* P = GetOwningPlayerPawn();
@@ -479,6 +490,27 @@ FString ULcarsPanel::HintNow() const { return HintLabel ? HintLabel->GetText().T
 void ULcarsPanel::Say(const FString& Text, bool bGood, float Seconds) const
 {
 	if (AStarshipPawn* S = GetShip()) { S->ScreenMessage(Text, bGood ? FColor::Cyan : FColor::Orange, Seconds); }
+}
+
+static UCrewSpeech* VoicesOf(const AStarshipPawn* Us) { const UGameInstance* GI = Us ? Us->GetGameInstance() : nullptr; return GI ? GI->GetSubsystem<UCrewSpeech>() : nullptr; }
+
+bool ULcarsPanel::bStandInTold = false;
+
+bool ULcarsPanel::IsTelling() const { const UCrewSpeech* V = VoicesOf(GetShip()); return V && V->IsReciting(); }
+
+bool ULcarsPanel::CanTell(const AStarshipPawn* Us) { const UCrewSpeech* V = VoicesOf(Us); return V && V->CanRecite() && Us->Systems && !Us->IsShuttle() && Us->Systems->SpeakerAt(EStation::Operations); }
+
+bool ULcarsPanel::IsByVoice() const { const AStarshipPawn* Us = GetShip(); const USlonkSettingsSubsystem* Set = Us ? SystemFor<USlonkSettingsSubsystem>(*Us) : nullptr; return Set && Set->GetVoice() != EVoiceOrders::Off; }
+
+bool ULcarsPanel::Tell(const TArray<FString>& Said)
+{
+	ReadOut.Reset(); if (Said.Num() == 0) { if (UCrewSpeech* V = VoicesOf(GetShip())) { V->Forget(); } return false; }   // (whoever it was that read, and whether or not anybody could now)
+	for (const FString& S : Said) { ReadOut.Append(FCrewRecital::Pieces(SlonkProse::Plain(S))); }
+	const AStarshipPawn* Us = GetShip(); if (!CanTell(Us)) { return bStandInTold; }
+	// (Where the microphone is always open nothing is heard while one of the crew speaks: it is between two pieces that the captain can be.)
+	const USlonkSettingsSubsystem* Set = Us->GetGameInstance()->GetSubsystem<USlonkSettingsSubsystem>();
+	return VoicesOf(Us)->Recite(*Us->Systems->SpeakerAt(EStation::Operations), ReadOut, Set && Set->GetVoice() == EVoiceOrders::Always ? 1.2f : 0.3f,
+		[Who = TWeakObjectPtr<const AStarshipPawn>(Us)]() { return Who.IsValid() && Who->Systems ? Who->Systems->SpeakerAt(EStation::Operations) : nullptr; });
 }
 
 FString ULcarsPanel::StatusText() const
@@ -753,14 +785,22 @@ UWidget* ULcarsPanel::MakePill(const FString& Label, const FString& Small, const
 	return Sized(B, Width, Height);
 }
 
-UWidget* ULcarsPanel::MakeChoice(const FString& Text, const FString& Price, const FLinearColor& Color, bool bOn, TFunction<void()> OnClick, bool bEnabled, const FString& Name)
+UWidget* ULcarsPanel::MakeNumber(int32 Number, const FLinearColor& Color, float Width)
+{
+	UBorder* Bar = Lcars::MakeBlock(WidgetTree, Color, Lcars::NoRadii); if (Number <= 0) { return Sized(Bar, Width); }
+	UTextBlock* T = Lcars::MakeText(WidgetTree, FString::FromInt(Number), 15.f, FLinearColor::Black, false, true); T->SetJustification(ETextJustify::Right);
+	Bar->AddChild(T); if (UBorderSlot* S = Cast<UBorderSlot>(T->Slot)) { S->SetPadding(FMargin(0.f, 0.f, 6.f, 2.f)); S->SetHorizontalAlignment(HAlign_Right); S->SetVerticalAlignment(VAlign_Bottom); }
+	return Sized(Bar, Width + 22.f);
+}
+
+UWidget* ULcarsPanel::MakeChoice(const FString& Text, const FString& Price, const FLinearColor& Color, bool bOn, TFunction<void()> OnClick, bool bEnabled, const FString& Name, int32 Number)
 {
 	using namespace Lcars;
 	const FVector4 Square(0.f, 0.f, 0.f, 0.f);
 	ULcarsButton* B = WidgetTree->ConstructWidget<ULcarsButton>(ULcarsButton::StaticClass());
 	B->Wear(FLinearColor::Transparent, Square);
 	UHorizontalBox* Face = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
-	if (UHorizontalBoxSlot* S = Face->AddChildToHorizontalBox(Sized(MakeBlock(WidgetTree, Color, Square), bOn ? 16.f : 10.f))) { S->SetVerticalAlignment(VAlign_Fill); }
+	if (UHorizontalBoxSlot* S = Face->AddChildToHorizontalBox(MakeNumber(Number, Color, bOn ? 16.f : 10.f))) { S->SetVerticalAlignment(VAlign_Fill); }
 	UBorder* Body = MakeBlock(WidgetTree, Well, Square);
 	UHorizontalBox* Line = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
 	UTextBlock* T = MakeText(WidgetTree, Text, 14.5f, Ink, false, false); T->SetAutoWrapText(true);
@@ -1041,15 +1081,36 @@ void ULcarsPanel::PlayOpening()
 
 ULcarsPopup* ULcarsPopup::Show(USlonkUIRoot* UI, const FString& InTitle, const FString& InMessage, const TArray<FString>& InButtons, TFunction<void(int32)> InOnChoice)
 {
-	if (!UI) { return nullptr; }
-	return UI->PushPopup<ULcarsPopup>([&](ULcarsPopup& P)
+	auto Ask = [&](ULcarsPopup& P)
 	{
 		P.Title = InTitle;
 		P.Message = InMessage;
 		P.Buttons = InButtons;
 		P.OnChoice = MoveTemp(InOnChoice);
 		P.Populate();
-	});
+	};
+	if (!UI) { if (StandInUp.IsValid()) { Ask(*StandInUp); } return StandInUp.Get(); }
+	return UI->PushPopup<ULcarsPopup>(Ask);
+}
+
+TWeakObjectPtr<ULcarsPopup> ULcarsPopup::StandInUp;
+
+ULcarsPopup* ULcarsPopup::Up(const AStarshipPawn& Us)
+{
+	if (StandInUp.IsValid()) { return StandInUp->Buttons.Num() > 0 ? StandInUp.Get() : nullptr; }
+	const USlonkUIRoot* UI = SlonkOrders::Interface(Us); return UI ? Cast<ULcarsPopup>(UI->TopPopup()) : nullptr;
+}
+
+FString ULcarsPopup::Waits(const AStarshipPawn& Us)
+{
+	const ULcarsPopup* P = Up(Us); return !P ? FString() : P->Buttons.Num() > 1 ? TEXT("It's been asked, Captain: yes or no?") : TEXT("There's a notice on the display first, Captain.");
+}
+
+void ULcarsPopup::Answer(int32 Index)
+{
+	if (!Buttons.IsValidIndex(Index)) { return; }
+	TFunction<void(int32)> Cb = OnChoice; if (StandInUp == this) { Buttons.Reset(); OnChoice = nullptr; } else { Close(); }
+	if (Cb) { Cb(Index); }
 }
 
 void ULcarsPopup::Populate()
@@ -1077,7 +1138,7 @@ void ULcarsPopup::Populate()
 		Box->AddChild(B);
 		if (UHorizontalBoxSlot* S = Row->AddChildToHorizontalBox(Box)) { S->SetPadding(FMargin(Lcars::Gap, 0.f, 0.f, 0.f)); }
 		const int32 Index = i;
-		Bind(B, [this, Index]() { TFunction<void(int32)> Cb = OnChoice; Close(); if (Cb) { Cb(Index); } }, Buttons[i]);
+		Bind(B, [this, Index]() { Answer(Index); }, Buttons[i]);
 		// (The keys are on the last from the start: every dialog has the answer that does nothing there.)
 		if (i == Buttons.Num() - 1) { Hold(B); LastAnswer = B; }
 	}
