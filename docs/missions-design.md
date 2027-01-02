@@ -2,7 +2,7 @@
 
 How missions come to the ship, how they run, and what they leave behind. The crew's side of this (checks, parties,
 experiences) is in `crew-design.md` §4 and §8; this is the mission side. Code: `unreal/Source/Slonk/Missions.h/.cpp`,
-`MissionPanel.h/.cpp`.
+`MissionPanel.h/.cpp`; the texts and figures of the everyday ones are in `EverydayMissions.h/.cpp`.
 
 ## 1. Three sources
 
@@ -11,23 +11,28 @@ A mission is one of three things, and the game says which it was.
 - **Starfleet's orders** arrive over subspace as messages in the inbox, every six to fourteen ship's hours while
   fewer than two of Starfleet's are open. Each names an admiral, a brief and a deadline in stardates: the leg to the
   target at warp 7 plus two to four days (a board's one and a half to three), so it is reachable at any pace. Surveys,
-  parleys, outbreaks, patrols, supply runs: the fleet's work. They are *offered*: accept them or let them lapse.
-  Letting one lapse or dropping one accepted costs standing; the crew notice too. A ship that has been beaten and can only
+  parleys, outbreaks, patrols, supply runs: the fleet's work, and never the same kind twice running. What is asked of her goes by
+  what Starfleet thinks of her (§4). They are *offered*: accept them or let them lapse.
+  Letting one lapse costs 2 of Starfleet's regard, and dropping one accepted costs half of what it was worth; the crew notice too. An
+  offer that she could not reach in time any more, at twice the pace that it was given for, goes to another ship (`WarnOfDeadlines`). A ship that has been beaten and can only
   crawl is sent nothing new, and the days of what she was to travel to wait till she is mended (`KeepDays`).
-- **A starbase's board** fills when the ship comes alongside a station (within resupply range): three postings for
-  any ship that will take them, shorter deadlines, lesser regard, the station's own concerns (supplies for a colony,
+- **A starbase's board** fills when the ship comes alongside a station (within resupply range): three postings of three kinds for
+  any ship that will take them, whatever Starfleet thinks of her, shorter deadlines, lesser regard, the station's own concerns (supplies for a colony,
   a survey nobody got to, a dispute, a fever). Posted once per station per ship's day, whatever became of the last batch.
 - **What happens in space** happens on its own: a distress call, a dark hull across the course, an Orion freighter
-  with her transponder off, a reading the sensors cannot classify, once in a while a ship of no known design. Rolled
-  every one to three ship's hours while under way at impulse, not alongside, not fighting or with an enemy closing, and not
+  with her transponder off, a reading the sensors cannot classify, once in a while a ship of no known design. The next
+  comes four to eight ship's hours after the last, and looks again in one to three if the ship is busy then. No everyday kind comes again within
+  two days, and no rock within four (`RollEvent`), which with five kinds makes it about one in nine hours for a ship that sees to each as it comes
+  (half of them within eight). It comes while she is under way at impulse, not alongside, not fighting or with an enemy closing, and not
   already in the middle of one (a beacon's signal keeps, and holds nothing off). These are *active* at once, with a day or two to deal with them, and the ones with a vessel spawn one a few hundred
   kilometres off the bow (`ASpaceTraffic::SpawnNamedShip`), holding station: the freighter venting, the derelict,
   the stranger. Each hull is named uniquely (the freighters from a list, Orion freighters by name, an unknown contact by
   its number) so range checks and Set Course find the right one; when the mission closes the hull is retired, and
   beyond three retired hulls the oldest leaves the world. If she is destroyed, or goes, the mission is over with her
   (`HullGone`): destroyed by the ship, it is held against her, and a people first met like that is recorded as hostile. An
-  inquest's salvager is the exception: her house sends another. There is no accepting; ignoring one lets it lapse and that
-  is a choice the crew read too.
+  inquest's salvager is the exception: her house sends another. There is no accepting. Nobody had ordered it, so to let one
+  go by is no failure and costs nothing with Starfleet. A call for help is the exception: to leave one unanswered, or to drop it, costs a third of what it
+  is worth, and that is said before (`LeftToIt`).
 
 ## 2. The shape of a mission
 
@@ -37,7 +42,32 @@ whose people lead the attempt, the experience tag each outcome gives the crew, t
 each outcome leads (the next stage, or the end), a risk (the chance that a failure hurts someone of the party) and
 science points a success earns.
 
-The ten kinds this round: Survey, Rescue, Diplomacy, Delivery, Anomaly, Medical, Patrol, Contact, Derelict,
+### The everyday ones
+
+Eleven kinds make up the ship's ordinary days: Anomaly, Rescue, Derelict, Smuggler and Contact on the way, and Survey, Delivery,
+Diplomacy, Medical, Patrol and Explore by order. Each is **told in three or four ways** (36 in all), which differ in how things stand and not
+only in the words: a rescue is a freighter with a bad reactor, two hundred pilgrims with nine hours of air, a master who will not leave his ship, or a
+wreck turning over once in eight seconds. All of a kind are told before any is told again, and never the same twice running
+(`SlonkEveryday::Choose`). A telling is a function in `EverydayMissions.cpp`, which reads as a list:
+
+    FWay(text, skill, department, difficulty, done, not done).Bold().Pays(1.3f).Sits(0.1f, -0.05f).Or(TEXT("Letters"))
+
+- **Bold** ways can go wrong whoever goes. Over and above the check, luck takes one time in four from those who are only just up to it, and
+  one in ten from those who are far beyond it (`UCrewRosterSubsystem::IllLuck`). For a new ship's crew that comes to between one time in eight and one in four,
+  by what it is. Nobody is thought the less of for bad luck. Every situation has a way without luck in it, which a new crew nearly always carries, and which is worth less.
+  The difficulties are set from what new crews bring (about 95 to 100 with their help, but 60 in diplomacy), and `Slonk.Missions.EverydayRisk` measures it.
+- **Pays** is the share of the mission's regard that this way is worth, and what is left of it if it goes badly: a third where that is the end of it, six tenths where there is
+  more to come, or what is written. The shares multiply from stage to stage (`FMission::Worth`). To steer clear, to report it and go on, or to let a smuggler go
+  is worth nothing or next to it, and counts as having left it (`bLetGo`). Less than nothing is held against her: to let a man go with forty people in his hold, for one.
+- **Sits** is how the people it is about take it, done or not. Their regard (`UStandingSubsystem`) moves by that much at once, and their ships treat the
+  Enterprise by it from then on: who hails, who keeps off, who shoots first. The same goes for the first meeting with a people, by how that went.
+- **Or** names the way out, for what is heard of it later. 32 of them have a word to come, three to seven days on: from the people who were helped, or from
+  Starfleet about what was in those crates. It comes to the inbox and the mission's own log, and may move Starfleet's regard, the people's and the crew's (`Laters`).
+  What the text says will be remembered has to be there, or the text may not say it.
+
+The board says what each way is worth on its line, and under it what it is worth if it goes badly and who would think the better or the worse of us.
+
+The ten kinds of the first round: Survey, Rescue, Diplomacy, Delivery, Anomaly, Medical, Patrol, Contact, Derelict,
 Smuggler; the fleet added Support and Assist; exploration (`exploration-design.md`) added Explore (an order), and
 FirstContact, PreWarp and Beacon, raised as events by the sector itself on arrival in a catalogue system
 (`RaiseEvent`), with a vessel event's hull in a stranger's colours; the frontier (`frontier-design.md`) added
@@ -65,12 +95,27 @@ it slip. Then:
   the medical counts and the roster move together and the next reconciliation agrees;
 - science points accrue to the mission and are paid into the science log as one record when it completes;
 - the mission moves to the next stage or closes: Completed (the full regard, or a third of it when the last option
-  failed but did not end the mission), or Failed (half the regard lost).
+  failed but did not end the mission; the everyday ones by their shares, above), or Failed (half the regard lost). `Comes` is the one place that
+  says what an option comes to, for the board and for the mission itself. To make contact with a people who have not left their world breaks the Prime Directive, and costs more than such a
+  mission is worth even when it goes well.
 
 ## 4. Standing and the log
 
 Starfleet's regard is one number, saved, with a title from "facing a board of inquiry" to "the fleet's finest";
-it is the campaign's score for now and later gates what Starfleet asks and offers. The mission log keeps every
+it is the campaign's score, and it decides what Starfleet asks of her (`TrustAt`, `IsAskedAt`):
+
+| Starfleet's regard | What she is sent |
+|---|---|
+| anything | surveys and supply runs; and a rock on its way to people is anybody's |
+| −40 and up | patrols as well |
+| −10 and up, where a new ship starts | outbreaks, and charts of new space |
+| 20 and up | talks, and outposts |
+| 60 and up | colonies and starbases |
+
+When that changes Starfleet Command writes to say so, at most once in a ship's day. A game saved before these rules is put right once when it is loaded: what was held
+against the ship for things that nobody had ordered, or for orders that she never answered, is given back but for what it costs now (`GiveBack`), and a message says so.
+
+The mission log keeps every
 closed mission with its stage-by-stage lines. All of it is in the "Missions" save slot, written a couple of seconds
 after any change and loaded with the game instance, like the crew.
 
@@ -88,7 +133,7 @@ while there is still time to go (`WarnOfDeadlines`). The board opens on what has
 dropping or failing something costs is said before it is done. The bridge log carries the operations officer's
 "subspace message from Starfleet" and the sightings that start an event. Console: `ship mission list | log | inbox
 | read <n> | show <id> | accept <id> | act [<id>] <option> | party <id> <names> | abandon <id> | here | dev <kind>
-[orders|board|event] | reset`.
+[orders|board|event] [<telling>] | reset`.
 
 ## 6. Puzzles in text: the fold in time
 
@@ -801,7 +846,6 @@ is what it comes to if nothing is done.
 Options that need a real away party in the field (the shuttle down, people on foot: the crew figures and the
 interiors first), events between systems and at warp, missions that chain (a smuggler's manifest leads to a
 starbase's investigation), a starbase's board that remembers what the ship turned down, rewards in stores and
-recruits, Starfleet's regard gating offers and the admirals' tone, factions tracking the group outcomes beyond the
-crew's own biases, time pressure that bites (a rescue's survivors dwindling by the hour), and a mission's stages
+recruits, the admirals' tone by Starfleet's regard, time pressure that bites (a rescue's survivors dwindling by the hour), and a mission's stages
 tied to real events (the freighter actually towed, the derelict actually boarded) once the ship's interiors and
 the crew's figures exist to show them.
