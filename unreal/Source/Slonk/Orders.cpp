@@ -1012,7 +1012,12 @@ namespace SlonkOrders
 		Add(TEXT("mission.brief"), Ops, TEXT("Our orders"), T(TEXT("What are our orders?")), [Sub](const FAsk& K) { return Sub(K) ? FString() : FString(TEXT("There's no board here.")); }, [Sub](const FAsk& K, FString& Reply) { Reply = MP::InShort(*Sub(K)); return true; });
 		Add(TEXT("mission.read"), Ops, TEXT("Read it"), T(TEXT("Read me the mission")), Boarded, [Sub, About, None](const FAsk& K, FString& Reply)
 		{
-			const FMission* M = About(K); if (!M) { Reply = None(Sub(K)); return false; }
+			const FMission* M = About(K);
+			if (!M)
+			{
+				// (Several on offer, and none in hand: they are put up, to be told by their numbers.)
+				Reply = None(Sub(K)); if (Sub(K)->Open().Num() > 1) { if (MP* const P = MP::Bring(K.Us)) { P->ShowPage(MP::Board); } Reply += TEXT(" Which one, Captain?"); } return false;
+			}
 			MP* const P = MP::Bring(K.Us); if (!P) { return false; } if (P->GetMission() != M || P->GetPage() != MP::Board || !P->IsOpen()) { P->Open(M->Id); } return P->ReadAloud(Reply);
 		});
 		Add(TEXT("mission.messages"), Ops, TEXT("Messages"), T(TEXT("Read me the messages")), Boarded, [](const FAsk& K, FString& Reply) { MP* const P = MP::Bring(K.Us); return P && P->OpenNewest(Reply) && P->ReadAloud(Reply); });
@@ -1035,7 +1040,7 @@ namespace SlonkOrders
 			if (!Lay(K, Reply)) { return false; } const FOrder Go(TEXT("course.engage"), nullptr, K.Order.A); if (const FString No = Why(K.Us, Go); !No.IsEmpty()) { Reply = No; return false; }
 			Reply.ReplaceInline(TEXT(". Ready to engage"), TEXT("")); return Give(K.Us, Go, false);
 		});
-		Add(TEXT("mission.accept"), Ops, TEXT("Accept it"), T(TEXT("Accept the mission")), Boarded, [](const FAsk& K, FString& Reply) { MP* const P = MP::Bring(K.Us); return P && P->AcceptThis(Reply); });
+		Add(TEXT("mission.accept"), Ops, TEXT("Accept it"), T(TEXT("Accept the mission")), Boarded, [](const FAsk& K, FString& Reply) { const bool bUp = MP::Up(K.Us) != nullptr; MP* const P = MP::Bring(K.Us); return P && P->AcceptThis(Reply, bUp); });
 		Add(TEXT("mission.no"), Ops, TEXT("No"), T(TEXT("Not that")), Shown, [](const FAsk& K, FString& Reply) { MP::Up(K.Us)->NotThat(Reply); return true; });
 		Add(TEXT("mission.options"), Ops, TEXT("The options"), T(TEXT("What are our options?")), Shown, [](const FAsk& K, FString& Reply) { MP* const P = MP::Up(K.Us); if (!P->GetMission()) { Reply = TEXT("Which mission, Captain?"); return false; } return P->ReadAloud(Reply, EA::Choices); });
 		Add(TEXT("mission.choose"), Ops, TEXT("Choose it"), [Nth](const FAsk& K) { return K.Order.A < 0.0 ? FString(TEXT("The last option")) : TEXT("Option ") + Nth(K.Order.A); }, Shown, [](const FAsk& K, FString& Reply) { return MP::Up(K.Us)->PickNumber((int32)K.Order.A, Reply); });

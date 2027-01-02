@@ -1533,6 +1533,14 @@ bool FSlonkVoiceSaidTest::RunTest(const FString& Parameters)
 	TestTrue(*V.Out(), V.Out().Contains(TEXT("Starfleet's regard")) == (Is(Way).Standing != 0));
 	// (On the list nothing is open: "accept the mission" is of what is on offer, and not of the one that is in hand and happens to be lit.)
 	V.P->Open(Boat); V.S.Frames(0.3f); if (TestTrue(TEXT("The boat is in hand"), Is(Boat).State == EMissionState::Active)) { V.Say(TEXT("back to the list"), TEXT("page.list")); TestTrue(TEXT("The one on offer"), V.Say(TEXT("accept the mission"), TEXT("mission.accept")) && Is(Way).State == EMissionState::Active && V.P->GetSelected() == Way); }
+	// Several on offer, and the board not up: it is asked which, though the newest would open with it; and the one that is next is the one that is meant.
+	{
+		const int32 More[] = { Ms.DevSpawn(EMissionKind::Anomaly, EMissionSource::Starfleet), Ms.DevSpawn(EMissionKind::Anomaly, EMissionSource::Starfleet), Ms.DevSpawn(EMissionKind::Anomaly, EMissionSource::Starfleet) }; V.P->Open(More[2]); V.S.Frames(0.3f); FString Which;
+		TestTrue(TEXT("Not taken on unseen"), !V.P->AcceptThis(Which, false) && Is(More[2]).State == EMissionState::Offered); TestTrue(*Which, Which.Contains(TEXT("Which one"))); TestTrue(TEXT("and they are all there to be told apart"), V.P->GetPage() == UMissionPanel::Board && !V.P->IsOpen());
+		const int32 Lit = V.P->GetSelected(); V.Say(TEXT("the next one"), TEXT("page.step")); V.S.Frames(0.3f); const int32 Next = V.P->GetSelected(); TestTrue(TEXT("The next one is opened"), Next != Lit && V.P->IsOpen());
+		if (Is(Next).State == EMissionState::Offered) { TestTrue(TEXT("and it is that one that is taken on"), V.Say(TEXT("accept it"), TEXT("mission.accept")) && Is(Next).State == EMissionState::Active); } else { TestFalse(TEXT("which is in hand already"), V.Say(TEXT("accept it"), TEXT("mission.accept"))); }
+		for (const int32 Id : More) { const_cast<FMission&>(Is(Id)).State = EMissionState::Expired; } V.P->Open(Way); V.S.Frames(0.3f);
+	}
 	// From the log's page a mission in hand is asked about on its own.
 	V.Say(TEXT("show me the mission log"), TEXT("mission.page")); if (TestTrue(TEXT("The anomaly is in hand"), Is(Way).IsOpen())) { V.P->ShowPage(UMissionPanel::Log); V.Say(TEXT("read me the mission"), TEXT("mission.read")); TestTrue(TEXT("Read where it is"), V.P->GetPage() == UMissionPanel::Board && V.P->IsOpen()); }
 	// Somebody of another ship's, by the number on her page.

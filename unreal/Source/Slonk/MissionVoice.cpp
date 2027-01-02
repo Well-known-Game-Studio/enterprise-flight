@@ -8,6 +8,7 @@
 #include "LcarsProse.h"
 #include "Orders.h"
 #include "SlonkUIRoot.h"
+#include "Standing.h"
 #include "StarshipHUD.h"
 #include "StarshipPawn.h"
 
@@ -152,15 +153,22 @@ bool UMissionPanel::PutChosen(bool bRest, int32 Of, FString& Reply)
 	const int32 Was = CameOf.Serial; PutDeed(bRest); if (!IsReading()) { Reply = SlonkProse::Plain(CameOf.Text); } Then(EAloud::CameOf); return CameOf.Serial != Was && CameOf.bGood;
 }
 
-bool UMissionPanel::AcceptThis(FString& Reply)
+FString UMissionPanel::Concerns(const FMission& M)
+{
+	if (M.Group.IsNone() || M.Group == FName(TEXT("Unknown"))) { return FString(); }
+	return TEXT("the ") + M.Group.ToString() + (SlonkPowers::Called(M.Group) != SlonkPowers::EPower::None ? TEXT("s") : TEXT(""));
+}
+
+bool UMissionPanel::AcceptThis(FString& Reply, bool bSeen)
 {
 	const UMissionSubsystem* Sub = Missions(); if (!Sub) { return false; }
 	if (const AStarshipPawn* Us = GetShip(); Us && ULcarsPopup::Up(*Us)) { Reply = ULcarsPopup::Waits(*Us); return false; }
 	TArray<const FMission*> Waits; for (const FMission* Each : Sub->Open()) { if (Each->State == EMissionState::Offered) { Waits.Add(Each); } }
 	// (With the list up it is not said of the one that happens to be lit in it.)
-	const FMission* M = Show < FleetList ? Subject_() : nullptr; if (M && M->State == EMissionState::Active && (IsOpen() || Waits.Num() == 0)) { Reply = TEXT("We have that one in hand already, Captain."); return false; }
-	if (!M || M->State != EMissionState::Offered || (!IsOpen() && Waits.Num() > 1))
+	const bool bThis = IsOpen() && bSeen; const FMission* M = Show < FleetList ? Subject_() : nullptr; if (M && M->State == EMissionState::Active && (bThis || Waits.Num() == 0)) { Reply = TEXT("We have that one in hand already, Captain."); return false; }
+	if (!M || M->State != EMissionState::Offered || (!bThis && Waits.Num() > 1))
 	{
+		if (Waits.Num() > 1 && (IsOpen() || Show != Board)) { ShowPage(Board); }   // (to be told by their numbers)
 		if (Waits.Num() != 1) { Reply = Waits.Num() == 0 ? FString(TEXT("Nothing is on offer, Captain.")) : FString::Printf(TEXT("There are %d on offer. Which one, Captain?"), Waits.Num()); return false; }
 		M = Waits[0];
 	}
@@ -283,6 +291,7 @@ FString UMissionPanel::PriceAloud(const FMission& M, const FMissionOption& O) co
 	else if (IsChecked(O)) { const float Odds = Sub->Odds(M, O); Is.Add(Odds >= 0.95f ? TEXT("near certain") : Odds >= 0.7f ? TEXT("likely to work") : Odds >= 0.4f ? TEXT("even odds") : Odds >= 0.1f ? TEXT("long odds") : TEXT("next to no chance")); }
 	if (O.Hours > 0.f) { Is.Add(M.Kind == EMissionKind::Assize ? FString(TEXT("a sitting")) : Hours_(O.Hours)); }
 	if (O.Risk > 0.f || O.WrongBlow > 0.f) { Is.Add(TEXT("with a risk in it")); }
+	if (UMissionSubsystem::IsWorthKnown(M, O)) { if (const int32 By = UMissionSubsystem::Comes(M, O, true); By != 0) { Is.Add((By > 0 ? TEXT("worth ") : TEXT("at a cost of ")) + Number_(FMath::Abs(By)) + TEXT(" with Starfleet")); } }
 	return Is.Num() > 0 ? Stopped(FString::Join(Is, TEXT(", "))) : FString();
 }
 
@@ -372,7 +381,7 @@ TArray<FString> UMissionPanel::Aloud(EAloud What) const
 		break;
 	default:
 		Out.Add(FString::Printf(TEXT("%s %s"), *Stopped(M->Title), *Stopped(M->IsOpen() ? DueText(*M) : UMissionSubsystem::StateName(M->State)))); Out.Add(M->Brief);
-		if (!M->Group.IsNone() && M->IsOpen()) { Out.Add(FString::Printf(TEXT("It concerns the %s. The crew's feelings about them weigh on it, and what happens will move them."), *M->Group.ToString())); }
+		if (const FString Whom = Concerns(*M); !Whom.IsEmpty() && M->IsOpen()) { Out.Add(FString::Printf(TEXT("It concerns %s. The crew's feelings about them weigh on it, and what happens will move them."), *Whom)); }
 		if (M->State == EMissionState::Offered) { if (M->Standing != 0) { Out.Add(FString::Printf(TEXT("Starfleet's regard for it would be %s."), *Number_(M->Standing))); } Out.Add(Asks(TEXT("Do we accept it, Captain?"))); break; }
 		if (!St) { const TArray<SlonkProse::FEntry> E = SlonkProse::Entries(M->Log); if (E.Num() > 0 && !E.Last().Body.IsEmpty() && E.Last().Body != M->Brief) { Out.Add(Stopped(E.Last().Body)); } break; }
 		Situation(); TellChoices(*M, Out); Out.Add(Asks(TEXT("What are your orders, Captain?"))); break;

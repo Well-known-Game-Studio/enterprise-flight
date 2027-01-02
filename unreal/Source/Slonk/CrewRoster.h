@@ -511,9 +511,16 @@ public:
 	FString Memorial();
 	/** A check against some of the crew (an empty list: the department's head and second). A group named makes
 	 *  the party's dispositions toward it count: a prejudiced negotiator does worse, a sympathetic one better. */
-	FCrewCheck Check(ECrewSkill Skill, float Difficulty, const TArray<int32>& Ids, float CaptainBonus = 0.f, FName Group = NAME_None);
+	FCrewCheck Check(ECrewSkill Skill, float Difficulty, const TArray<int32>& Ids, float CaptainBonus = 0.f, FName Group = NAME_None, bool bBold = false);
 	/** The chance (0..1) that Check would carry it with these, as they are now; nothing is rolled and nobody lives it. */
-	float Chance(ECrewSkill Skill, float Difficulty, const TArray<int32>& Ids, float CaptainBonus = 0.f, FName Group = NAME_None) const;
+	float Chance(ECrewSkill Skill, float Difficulty, const TArray<int32>& Ids, float CaptainBonus = 0.f, FName Group = NAME_None, bool bBold = false) const;
+	/** By how much these are up to it, or are not, before anything is rolled. */
+	float Even(ECrewSkill Skill, float Difficulty, const TArray<int32>& Ids, float CaptainBonus = 0.f, FName Group = NAME_None) const;
+	/** What a bold way can go wrong by, whoever goes: one time in four for those who are only just up to it, one in ten for those who are far
+	 *  beyond it. */
+	static float IllLuck(float Even) { return FMath::GetMappedRangeValueClamped(FVector2f(LuckFrom, LuckTo), FVector2f(0.25f, 0.10f), Even); }
+	static constexpr float LuckFrom = 10.f;
+	static constexpr float LuckTo = 35.f;
 	/** What one of them brings to such an attempt: the skill, and the state they are in to use it. */
 	static float Able(const FCrewMember& M, ECrewSkill Skill, FName Group = NAME_None);
 	/** Of these, each once, those who can make an attempt. */

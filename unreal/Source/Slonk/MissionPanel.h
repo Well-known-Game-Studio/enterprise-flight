@@ -58,7 +58,10 @@ public:
 	/** The deed that is chosen, before the court: heard only, or the judgment to rest on it. */
 	bool PutChosen(bool bRest, int32 Of, FString& Reply);
 	/** Accept the one that is open, or the only one there is on offer. */
-	bool AcceptThis(FString& Reply);
+	/** Whose people it is about, as they are spoken of ("the Klingons"); nothing where it is about nobody, or nobody knows. */
+	static FString Concerns(const FMission& M);
+	/** (Seen: the board was up when it was ordered, so "it" is the one that is open there, if one is.) */
+	bool AcceptThis(FString& Reply, bool bSeen = true);
 	/** Ask whether to drop it, and say what that costs. */
 	bool AskToDrop(FString& Reply);
 	/** Who may be sent on what is chosen; one of them sent, or left here; nobody named; and the next six of them shown. */
@@ -97,6 +100,7 @@ protected:
 
 	virtual void GatherRows() override;
 	virtual int32 RowCount() const override { return Rows.Num(); }
+	virtual bool OpensOnStep() const override { return Show == Board; }
 	virtual FLcarsRow RowAt(int32 Index) const override;
 	virtual int32 ChosenRow() const override;
 	virtual void Choose(int32 Index) override;
