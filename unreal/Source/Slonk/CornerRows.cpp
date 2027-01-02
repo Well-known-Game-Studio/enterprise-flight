@@ -327,6 +327,13 @@ namespace SlonkCorner
 		G.Far = G.To ? Least : 0.0; G.bLaid = G.To && H->NavTarget == G.To; return G;
 	}
 
+	/** The star of a world that is on nobody's chart yet, where the star is. */
+	static const FNavObject* StarFor(AStarshipHUD& H, const UMissionSubsystem& All, const FMission& M)
+	{
+		const FString Star = All.TargetKindOf(M) == EMissionTarget::World ? All.StarBy(All.TargetNameOf(M)) : FString(); if (Star.IsEmpty()) { return nullptr; }
+		return H.GetNavObjects().FindByPredicate([&Star](const FNavObject& O) { return O.Actor && O.Label.Equals(Star, ESearchCase::IgnoreCase); });
+	}
+
 	static void Mission(AStarshipPawn& Us, FCornerReadout& Out)
 	{
 		const UGameInstance* GI = Us.GetGameInstance(); const UMissionSubsystem* All = GI ? GI->GetSubsystem<UMissionSubsystem>() : nullptr; AStarshipHUD* H = Us.PlayerHUD(); const FOrder Board(TEXT("board"), nullptr, 6);
@@ -342,6 +349,7 @@ namespace SlonkCorner
 				FCornerRow& R = Out.Row();
 				if (G.bHere) { R.Add(FCornerCell(First(G.Where), TEXT("in range"), Green)); if (G.To) { R.Add(Rest(G.To)); } }
 				else if (G.To) { R.Add(FCornerCell((G.bLaid ? TEXT("On course for ") : TEXT("Course for ")) + G.Where, H->FormatDistance(G.Far), Sky).Does(FOrder(TEXT("course.lay"), G.To)).Lit(G.bLaid)); R.Add(Rest(G.To)); }
+				else if (const FNavObject* Star = StarFor(*H, *All, *M)) { R.Add(FCornerCell(TEXT("Course for ") + Star->Label, TEXT("the star of ") + First(G.Where), Sky).Does(FOrder(TEXT("course.lay"), Star->Actor.Get())).Lit(H->NavTarget == Star->Actor.Get())); }
 				else { R.Add(FCornerCell(First(G.Where), TEXT("off our charts"), Dim)); }
 			}
 			for (const FMission* O : All->Active()) { if (O == M) { continue; } if (Out.Height() >= Rows - 1) { ++Others; } else { Out.Row().Add(FCornerCell(O->Title, All->TargetNameOf(*O), Peach).Does(Board)); } }

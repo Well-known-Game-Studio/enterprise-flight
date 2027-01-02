@@ -393,7 +393,8 @@ static FString MissionStands(const UMissionSubsystem& Mis, const FMission& M)
 	case EMissionKind::Ark: { const int32 Days = FMath::FloorToInt32(M.ComeDays + 0.01); return M.Stage == 0 ? FString::Printf(TEXT("%d %s gone"), Days, Days == 1 ? TEXT("day") : TEXT("days")) : M.Marks.Contains(TEXT("Come")) ? FString(TEXT("the old ship is here")) : FString(); }
 	case EMissionKind::Hand: { const int32 Days = FMath::Max(FMath::CeilToInt32(M.ComeDays - 0.01), 0); return FString::Printf(TEXT("%d %s to the sale"), Days, Days == 1 ? TEXT("day") : TEXT("days")); }
 	case EMissionKind::Assize: return FString::Printf(TEXT("held, %.0f %s"), Left, Left < 1.5 ? TEXT("sitting") : TEXT("sittings"));
-	default: return FString();
+	case EMissionKind::Impact: return FString();   // (the rock says that itself)
+	default: return M.DeadlineStardate > 0.0 ? TEXT("due in ") + UMissionSubsystem::SayHours(Mis.HoursToDo(M)) : FString();
 	}
 }
 

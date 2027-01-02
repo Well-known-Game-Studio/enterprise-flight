@@ -855,6 +855,7 @@ bool FSlonkUIMissionsTest::RunTest(const FString& Parameters)
 	for (const int32 Crowd : { 0, 25 })
 	{
 		FUIStage S(9, Crowd);
+		S.Missions->DevQuiet();   // (hours go by in this, and what is on the page is to be all that comes up)
 		UMissionPanel* P = S.Open<UMissionPanel>();
 		for (int32 k = 0; k < (int32)EMissionKind::Count; ++k)
 		{

@@ -88,7 +88,9 @@ void UMissionPanel::BuildContent()
 		const FMission* Sel = Subject_();
 		if (!Sel || !Sel->IsOpen()) { Say(TEXT("Nothing chosen that can be abandoned"), false); return; }
 		const int32 Id = Sel->Id;
-		ULcarsPopup::Show(GetUIRoot(), TEXT("Abandon"), FString::Printf(TEXT("Abandon *%s*? Starfleet notes a mission dropped, and the crew will know."), *Sel->Title), { TEXT("Abandon"), TEXT("Keep it") }, [this, Id](int32 Choice)
+		// (What cannot be dropped says so at once, and what can says what that costs.)
+		if (const FString Why = Missions() ? Missions()->WhyNotDrop(*Sel) : FString(); !Why.IsEmpty()) { Say(Why, false); return; }
+		ULcarsPopup::Show(GetUIRoot(), TEXT("Abandon"), FString::Printf(TEXT("Abandon *%s*? %s"), *Sel->Title, *Missions()->DropText(*Sel)), { TEXT("Abandon"), TEXT("Keep it") }, [this, Id](int32 Choice)
 		{
 			if (Choice != 0) { return; }
 			if (UMissionSubsystem* M = Missions()) { FString Reply; const bool bOk = M->Abandon(Id, Reply); Say(Reply, bOk); CameOf.Mission = Id; CameOf.bGood = bOk; CameOf.Tag = bOk ? TEXT("Abandoned") : TEXT("Not done"); CameOf.Text = Sentence(Reply); CameOf.Check.Reset(); ++CameOf.Serial; }
@@ -107,7 +109,12 @@ void UMissionPanel::NativeOnActivated()
 	Super::NativeOnActivated();
 	Option = -1;   // (nothing is chosen from the last time it was open)
 	if (CameOf.bCourse) { CameOf = FCameOf(); }   // (nor is a course laid in then any news: she may be there by now)
-	// On the mission to steer by, when nothing is chosen.
+	// On what has come up since she was last here; else on the mission to steer by, when nothing is chosen.
+	if (UMissionSubsystem* Sub = Missions())
+	{
+		if (const FMission* New = bAskedFor ? nullptr : Sub->Unseen()) { SelectedId = New->Id; if (Show != Board) { Show = Board; SetTab(Show); } }
+		Sub->SeeBoard(); bAskedFor = false;
+	}
 	if (const UMissionSubsystem* M = Missions()) { if (!M->Find(SelectedId)) { if (const FMission* O = M->Objective()) { SelectedId = O->Id; } else if (M->Open().Num() > 0) { SelectedId = M->Open()[0]->Id; } } }
 }
 
@@ -297,7 +304,10 @@ void UMissionPanel::Due(const FMission& M, FString& Figure, FString& Word) const
 		Word = Left < 0.5 ? TEXT("") : M.Kind == EMissionKind::Assize ? (N == 1 ? TEXT("sitting") : TEXT("sittings")) : N == 1 ? TEXT("hour") : TEXT("hours");
 		return;
 	}
-	Figure = FString::Printf(TEXT("%.1f"), M.DeadlineStardate); Word = TEXT("due");
+	// (What is left of it, in hours till there are two days of them.)
+	const double Hours = Sub ? Sub->HoursToDo(M) : 0.0; const int32 N = FMath::FloorToInt32(Hours + 0.01), Days = N / 24;
+	if (N < 48) { Figure = N < 1 ? FString(TEXT("<1")) : FString::FromInt(N); Word = N <= 1 ? TEXT("hour left") : TEXT("hours left"); }
+	else { Figure = FString::FromInt(Days); Word = TEXT("days left"); }
 }
 
 /** What an offer that no starbase posted is, and what leaving it means. */
@@ -344,7 +354,8 @@ FString UMissionPanel::DueText(const FMission& M) const
 		default: break;
 		}
 	}
-	return FString::Printf(TEXT("Due by stardate %.1f"), M.DeadlineStardate);
+	if (!Sub) { return FString::Printf(TEXT("Due by stardate %.1f"), M.DeadlineStardate); }
+	return FString::Printf(TEXT("Due in %s, by stardate %.1f"), *UMissionSubsystem::SayHours(Sub->HoursToDo(M)), M.DeadlineStardate);
 }
 
 FLcarsRow UMissionPanel::RowAt(int32 Index) const
@@ -763,6 +774,7 @@ void UMissionPanel::FillFoot(const FMission& M, int32 Index)
 	if (bGuess) { Takes += TEXT(" It is *one answer of several*, and it may be the wrong one, whoever gives it."); }
 	if (O.WrongBlow > 0.f) { Takes += O.Does == FName(TEXT("Fire")) ? TEXT(" It is a blow to the ship, carried or not.") : TEXT(" A wrong one is a blow to the ship."); }
 	if (O.Risk > 0.f) { Takes += TEXT(" If it goes badly somebody may be hurt."); }
+	if (O.bFailEndsMission && bChecked && M.PassHours <= 0.0) { Takes += FString::Printf(TEXT(" If it goes badly, that is the *end* of it, and it costs *%d* of Starfleet's regard."), M.FailLoss >= 0 ? M.FailLoss : M.Standing / 2); }
 	if (O.Science > 0) { Takes += TEXT(" There is science in it."); }
 	Put(AsideFoot, Lcars::Prose(WidgetTree, SlonkProse::Marked(Takes), 14.f), 0.f, 6.f);
 

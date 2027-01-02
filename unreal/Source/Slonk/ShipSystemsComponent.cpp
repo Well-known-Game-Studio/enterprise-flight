@@ -354,7 +354,8 @@ void UShipSystemsComponent::TickMissions(float DeltaTime, const TArray<FString>&
 	St.Nearby = Nearby;
 	St.bAlongside = bAlongside; St.StationName = StationName;
 	St.bAtWarp = S->WarpDrive && S->WarpDrive->IsWarpEngaged();
-	St.bUnderFire = IsUnderFire();
+	St.bUnderFire = IsUnderFire() || (S->Watch && S->Watch->IsThreatened());
+	St.bCrippled = bCrippled;
 	// (Open space, as the clock tells it: not landed, and not down in a world's air.)
 	St.bClearSpace = !(S->Movement && (S->Movement->bLanded || S->Movement->IsLow()));
 	St.bDeepSpace = bDeepSpace;
