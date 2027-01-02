@@ -200,7 +200,14 @@ namespace SlonkScatter
 	 *  any town that is built. */
 	struct FKeepOut
 	{
-		TArray<TPair<FVector, double>> Towns;
+		struct FClearing
+		{
+			FVector Centre;
+			double RadiusCm, RadiusSq;
+			FVector Face, Strike;
+			double HalfLength;
+		};
+		TArray<FClearing> Towns;
 		TArray<FTownSite> Sites;
 		bool bRoads = false;
 		FPlanetTerrainParams Params;
@@ -217,9 +224,14 @@ namespace SlonkScatter
 		{
 			Params = P;
 			Civ = People.HasTowns() ? People : SlonkCivs::Colonists();
-			SlonkCities::EnumerateTowns(P, Civ, CentreLocalCm, ReachCm + SlonkCities::CityRadiusCm(1.f) + 5000.0, Sites, 128);
+			SlonkCities::EnumerateTowns(P, Civ, CentreLocalCm, ReachCm + SlonkCities::CityRadiusCm(1.f) + 35000.0, Sites, 128);
 			// A cliff town runs its radius along the wall and its profile 300 m across it, either way.
-			for (const FTownSite& T : Sites) { Towns.Add({ T.LocalCm, FMath::Square((T.bCliff ? FMath::Sqrt(FMath::Square(T.RadiusCm) + FMath::Square(30000.0)) : T.RadiusCm) + 2500.0) }); }
+			for (const FTownSite& T : Sites)
+			{
+				const double Radius = (T.bCliff ? FMath::Sqrt(FMath::Square(T.RadiusCm) + FMath::Square(30000.)) : T.RadiusCm) + 2500.;
+				const FVector Face = T.bCliff ? (T.Face - T.Dir * FVector::DotProduct(T.Face, T.Dir)).GetSafeNormal() : FVector::ZeroVector;
+				Towns.Add(FClearing{ T.LocalCm, Radius, FMath::Square(Radius), Face, FVector::CrossProduct(T.Dir, Face), T.RadiusCm });
+			}
 		}
 		/** In a town's ground; a plant (bPlant) not where it stands well inside one of the town's parks (SlonkCities::WildGrowsIn). */
 		bool Contains(const FVector& Up, double R, bool bPlant = false) const
@@ -227,11 +239,42 @@ namespace SlonkScatter
 			const FVector OnSphere = Up * R;
 			for (int32 i = 0; i < Towns.Num(); ++i)
 			{
-				if (FVector::DistSquared(OnSphere, Towns[i].Key) >= Towns[i].Value) { continue; }
+				if (FVector::DistSquared(OnSphere, Towns[i].Centre) >= Towns[i].RadiusSq) { continue; }
 				if (bPlant && SlonkCities::WildGrowsIn(Params, Civ, Sites[i], Up)) { continue; }
 				return true;
 			}
 			return false;
+		}
+		// Follow the actual ledge strip for cliff buildings. A circle
+		// around the ends can leave a kilometre of bare valley floor.
+		// Keep the circular exclusion for ordinary towns and vegetation.
+		double RubbleCover(const FVector& Up, double R, double Band, bool bLarge, bool bFine) const
+		{
+			const FVector OnSphere = Up * R;
+			double ClearCm = 18000.;
+			for (const auto& Town : Towns)
+			{
+				const FVector Offset = OnSphere - Town.Centre;
+				const double D2 = Offset.SizeSquared();
+				if (D2 >= FMath::Square(Town.RadiusCm + ClearCm + 12000.)) { continue; }
+				if (Town.Face.IsZero())
+				{
+					if (D2 <= Town.RadiusSq) { return 0.; }
+					ClearCm = FMath::Min(ClearCm, FMath::Sqrt(D2) - Town.RadiusCm);
+					continue;
+				}
+				const double Gap = SlonkSurface::CliffClearanceCm(FVector::DotProduct(Offset, Town.Strike),
+					FVector::DotProduct(Offset, Town.Face), Town.HalfLength);
+				if (Gap <= 0.) { return 0.; }
+				if (Gap < ClearCm + 9000.)
+				{
+					// Scoured fingers follow the rough ground. Only remove
+					// debris outside the buffer, never expose a foundation.
+					const double Break = SlonkTerrain::Fbm(OnSphere / 26800. + Params.Seed * 3.75, 3);
+					ClearCm = FMath::Min(ClearCm, Gap - 9000. * SmoothStep(-0.35, 0.34, Break - 0.22 * Band));
+				}
+			}
+			return SlonkSurface::RubbleReturn(ClearCm, Band, bLarge, bFine);
 		}
 		/** On a way the terrain paints, or within a couple of metres of one. */
 		bool OnWay(const FVector& Up) const { return SlonkCities::PaintedWayCm(Params, Civ, Up) < 200.0; }
@@ -1023,7 +1066,7 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 					const bool bLarge = bBedrock || Cl.Kind == EClass::Boulder;
 					// Anchor outcrops on the lip. The largest blocks stop close
 					// to the wall, smaller fragments spread down the apron.
-					const double Fallen = FMath::Clamp(Sp.Scree * 1.65, 0., 1.);
+					const double Fallen = FMath::SmoothStep(0., 0.88, Sp.Scree);
 					if (bBedrock)
 					{
 						Site.Bedding = FMath::Max(Site.Bedding, Sp.Shelf);
@@ -1032,7 +1075,9 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 					else
 					{
 						const double Spread = bLarge ? Fallen * Fallen : (bFine ? FMath::Sqrt(Fallen) : Fallen);
-						Density += Spread * Cover * (0.66 + 0.72 * Band);
+						// Thin the fringe into streaks and leave open sand
+						// between falls even where the scree field is strong.
+						Density += Spread * Cover * (0.21 + 0.83 * Band);
 						Site.Abrasion *= 1. - 0.83 * Fallen;
 					}
 					Density *= 1. - (bFine ? 0.42 : 0.91) * Sp.Runoff;
@@ -1082,6 +1127,15 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 			Density = FMath::Min(Density * S.Density, 0.9);
 			const double Draw = D.Next();
 			if (Draw >= Density) { continue; }
+			const double WayCm = bBedrock ? Cl.MaxCm * 0.6 : 200.;
+			if (bRock && S.bDebris && KeepOut.Towns.Num() > 0)
+			{
+				// Apply after the cap so dense patches also have a soft edge.
+				const double Return = KeepOut.RubbleCover(Sp.Up, R, Band, bBedrock || Cl.Kind == EClass::Boulder,
+					bChips || Cl.Kind == EClass::Pebble);
+				if (Draw >= Density * Return || KeepOut.WayWithin(Sp.Up, WayCm)) { continue; }
+			}
+			else if (KeepOut.Keeps(F, Sp, R, !bRock, WayCm)) { continue; }
 			// In a settlement's clearing a tree thins out as the material clears the canopy's colour there, so the two part
 			// at the same edge (the same draw, so a tree outside every clearing stands where it did).
 			if (Cl.Kind == EClass::Tree && S.bCities)
@@ -1089,7 +1143,6 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 				const double Suits = ClearedFor(F.DrawnSlopeAt(Sp), Sp.HeightCm);
 				if (Suits > 0.0 && Draw >= Density * (1.0 - Suits * SlonkCities::ClearingAt(P, ClearCiv, Sp.Up))) { continue; }
 			}
-			if (KeepOut.Keeps(F, Sp, R, !bRock, bBedrock ? Cl.MaxCm * 0.6 : 200.0)) { continue; }
 			if (Hot.Basins.Num() > 0 && Hot.Bare(Sp.Up, R, !bRock)) { continue; }
 			// Nothing grows or lies in a giant's foot.
 			if (Feet.Num() > 0 && InGiantFoot(Sp.Up)) { continue; }
