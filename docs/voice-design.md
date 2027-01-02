@@ -108,6 +108,7 @@ what else waits. "Read me the mission" brings up the board and reads it. "Read m
 - **"Yes" is an answer only to what was asked**, aloud, and for 20 seconds after that. It has to be all that is said: "very well, raise
   the shields" answers nothing. With nothing asked it does nothing. At the court, where there are two things to be done with a deed, it is
   no answer either. A question that the display asks has its own words too: "no, keep it", "yes, ask her". Two answers that differ are none.
+  While it waits, nothing else is asked: a mission that is read again ends with that question.
 - **"Make it so", "proceed" and "go ahead" are the helm's words**, and are of the board only just after something was chosen on it, or asked:
   for half a minute, or till anything else is ordered. "Carry it out" is of what is chosen, whenever that was.
 - **A number is for what is said with it.** "Option nine. Carry it out.", with no option nine, does nothing, and lets go of what was chosen

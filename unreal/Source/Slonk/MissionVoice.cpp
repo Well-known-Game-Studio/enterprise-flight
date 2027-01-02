@@ -77,6 +77,7 @@ FString UMissionPanel::AskToAccept(int32 Id, const TCHAR* What)
 void UMissionPanel::Told(EAloud What, bool bHeard)
 {
 	const FMission* M = Show < FleetList ? Subject_() : nullptr; const int32 Now = Chosen(); Mind = FMind(); if (!M || What == EAloud::CameOf || What == EAloud::Ordered) { return; }
+	if (const AStarshipPawn* Us = GetShip(); Us && ULcarsPopup::Up(*Us)) { return; }   // (something else is asked, and a yes is for that)
 	// ("Who goes?", and then "make it so": that is of what is chosen. A plain yes is for what was asked.)
 	const bool bOffer = M->State == EMissionState::Offered && What != EAloud::Who; if (Now < 0 && !bOffer) { return; }
 	const bool bAsks = bOffer || (What == EAloud::Takes && Now >= Deeds(*M) && IsToBeDone(*Missions(), *M, M->Current()->Options[Now]));
@@ -309,6 +310,9 @@ void UMissionPanel::TellChoices(const FMission& M, TArray<FString>& Out) const
 TArray<FString> UMissionPanel::Aloud(EAloud What) const
 {
 	const UMissionSubsystem* Sub = Missions(); const UCrewRosterSubsystem* R = Roster(); const FMission* M = Subject_(); TArray<FString> Out;
+	// (Whatever is heard again while a question waits on the display ends with that question, and not with another that a yes would seem to be for.)
+	const AStarshipPawn* const Us = GetShip(); const ULcarsPopup* const Put = Us ? ULcarsPopup::Up(*Us) : nullptr;
+	const auto Asks = [Put](const TCHAR* It) { return Put ? FString::Printf(TEXT("But first, Captain, what was asked: %s?"), *FString::Join(Put->Buttons, TEXT(", or ")).ToLower()) : FString(It); };
 	// (The fleet and the peoples are read as they stand on the page; and then who of hers could be asked for.)
 	if (!Sub || Show >= FleetList)
 	{
@@ -319,7 +323,7 @@ TArray<FString> UMissionPanel::Aloud(EAloud What) const
 	{
 		if (!Sub->GetInbox().IsValidIndex(SelectedMessage)) { return { Sub->GetInbox().Num() == 0 ? TEXT("There are no messages, Captain.") : TEXT("Which message, Captain?") }; }
 		const FStarfleetMessage& Msg = Sub->GetInbox()[SelectedMessage]; Out = { FString::Printf(TEXT("From %s. %s"), *Msg.From, *Stopped(Msg.Subject)), Msg.Text };
-		if (M) { Out.Add(M->State == EMissionState::Offered ? FString(TEXT("The mission is on offer. Do we accept it, Captain?")) : FString::Printf(TEXT("The mission is %s."), *UMissionSubsystem::StateName(M->State).ToLower())); }
+		if (M) { Out.Add(M->State == EMissionState::Offered ? TEXT("The mission is on offer. ") + Asks(TEXT("Do we accept it, Captain?")) : FString::Printf(TEXT("The mission is %s."), *UMissionSubsystem::StateName(M->State).ToLower())); }
 		return Out;
 	}
 	if (!M) { return { Rows.Num() == 0 ? TEXT("The board is empty, Captain.") : TEXT("Which mission, Captain?") }; }
@@ -346,7 +350,7 @@ TArray<FString> UMissionPanel::Aloud(EAloud What) const
 		if (Option < Deeds(*M)) { Out.Add(TEXT("Shall the court only hear it, or do we rest our case on it?")); break; }
 		Out.Add(TakesText(*M, *O)); if (IsChecked(*O) || IsOne(*O)) { Out.Add(Goes()); }
 		// (What can't be done yet is not asked about.)
-		Out.Add(IsToBeDone(*Sub, *M, *O) ? FString(TEXT("Carry it out, Captain?")) : Sub->HasHoursFor(*M, *O) ? FString::Printf(TEXT("But we're not in range of %s yet."), *Sub->TargetNameOf(*M)) : FString(TEXT("But there's no longer the time for it."))); break;
+		Out.Add(IsToBeDone(*Sub, *M, *O) ? Asks(TEXT("Carry it out, Captain?")) : Sub->HasHoursFor(*M, *O) ? FString::Printf(TEXT("But we're not in range of %s yet."), *Sub->TargetNameOf(*M)) : FString(TEXT("But there's no longer the time for it."))); break;
 	case EAloud::Ordered: if (!Ordered.IsEmpty()) { Out.Add(Stopped(SlonkProse::Plain(Ordered))); } break;
 	case EAloud::Who:
 	{
@@ -357,7 +361,7 @@ TArray<FString> UMissionPanel::Aloud(EAloud What) const
 		if (Else.Num() > 0) { Out.Add(FString::Printf(TEXT("By their %s there are also: %s."), *UCrewRosterSubsystem::SkillName(O->Skill).ToLower(), *FString::Join(Else, TEXT("; ")))); }
 		break;
 	}
-	case EAloud::Choices: TellChoices(*M, Out); if (!St) { Out.Add(M->State == EMissionState::Offered ? TEXT("It's only an offer yet. Do we accept it, Captain?") : TEXT("That one is closed, Captain.")); } break;
+	case EAloud::Choices: TellChoices(*M, Out); if (!St) { Out.Add(M->State == EMissionState::Offered ? TEXT("It's only an offer yet. ") + Asks(TEXT("Do we accept it, Captain?")) : FString(TEXT("That one is closed, Captain."))); } break;
 	case EAloud::CameOf:
 		if (CameOf.Mission == M->Id && !CameOf.Text.IsEmpty()) { Out.Add(Stopped(CameOf.Text)); } if (CameOf.Mission == M->Id && CameOf.bCourse) { break; }
 		if (!M->IsOpen()) { Out.Add(FString::Printf(TEXT("That is the end of it: %s.%s"), *UMissionSubsystem::StateName(M->State).ToLower(), M->Regard == FMission::NoRegard || M->Regard == 0 ? TEXT("") : *FString::Printf(TEXT(" Starfleet's regard for us is %s by %d."), M->Regard > 0 ? TEXT("up") : TEXT("down"), FMath::Abs(M->Regard)))); break; }
@@ -368,7 +372,7 @@ TArray<FString> UMissionPanel::Aloud(EAloud What) const
 	default:
 		Out.Add(FString::Printf(TEXT("%s %s"), *Stopped(M->Title), *Stopped(M->IsOpen() ? DueText(*M) : UMissionSubsystem::StateName(M->State)))); Out.Add(M->Brief);
 		if (!M->Group.IsNone() && M->IsOpen()) { Out.Add(FString::Printf(TEXT("It concerns the %s. The crew's feelings about them weigh on it, and what happens will move them."), *M->Group.ToString())); }
-		if (M->State == EMissionState::Offered) { if (M->Standing != 0) { Out.Add(FString::Printf(TEXT("Starfleet's regard for it would be %s."), *Number_(M->Standing))); } Out.Add(TEXT("Do we accept it, Captain?")); break; }
+		if (M->State == EMissionState::Offered) { if (M->Standing != 0) { Out.Add(FString::Printf(TEXT("Starfleet's regard for it would be %s."), *Number_(M->Standing))); } Out.Add(Asks(TEXT("Do we accept it, Captain?"))); break; }
 		if (!St) { const TArray<SlonkProse::FEntry> E = SlonkProse::Entries(M->Log); if (E.Num() > 0 && !E.Last().Body.IsEmpty() && E.Last().Body != M->Brief) { Out.Add(Stopped(E.Last().Body)); } break; }
 		Situation(); TellChoices(*M, Out); Out.Add(TEXT("What are your orders, Captain?")); break;
 	}

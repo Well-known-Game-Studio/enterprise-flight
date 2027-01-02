@@ -1412,6 +1412,11 @@ bool FSlonkVoiceAnswersTest::RunTest(const FString& Parameters)
 	// An offer that is read is accepted by any word for it, but by none that is of something else.
 	V.Say(TEXT("read it to me"), TEXT("page.read")); Same(TEXT("Make it so"), TEXT("mission.accept")); Same(TEXT("Yes, raise the shields"), TEXT("shields.up")); Same(TEXT("Aye. Yellow alert."), TEXT("alert.yellow")); Same(TEXT("Yes, Mr. Spock"), TEXT("mission.accept"));
 	Same(TEXT("Yes, thank you"), TEXT("mission.accept")); Same(TEXT("Very well, good work"), TEXT("mission.accept"));
+	// Heard again while it is asked whether to abandon it, it ends with that question and no other: a yes would abandon it.
+	V.Say(TEXT("abandon it"), TEXT("mission.drop")); TestTrue(TEXT("It is asked whether to"), ULcarsPopup::Up(*V.M.Us) != nullptr);
+	for (const TCHAR* X : { TEXT("Read me the mission"), TEXT("Set a course for the mission") }) { SlonkOrders::Hear(*V.M.Us, X); V.S.Frames(0.2f); TestTrue(*(FString(X) + TEXT(": ") + V.Out()), ULcarsPopup::Up(*V.M.Us) && !V.Out().Contains(TEXT("accept it")) && V.Out().Contains(TEXT("keep it"))); Same(TEXT("Yes"), TEXT("popup.answer")); }
+	TestFalse(TEXT("Nor is it asked when something is ordered of it"), P.AskToAccept(Other, TEXT("It's only an offer yet")).Contains(TEXT("accept it")));
+	V.Say(TEXT("keep it"), TEXT("popup.answer")); TestTrue(TEXT("Kept, and nothing is asked"), !ULcarsPopup::Up(*V.M.Us) && Is(Other).State == EMissionState::Offered && V.Read(TEXT("Yes")).Num() == 0);
 	// (What can only be done once it is accepted asks whether to; and so does a course for it.)
 	for (const TCHAR* X : { TEXT("option one"), TEXT("set a course for the mission") }) { P.StopReading(); P.Forget(); TestTrue(TEXT("Nothing is asked"), V.Read(TEXT("Yes")).Num() == 0); SlonkOrders::Hear(*V.M.Us, X); V.S.Frames(0.2f); Same(TEXT("Yes"), TEXT("mission.accept")); }
 	TestTrue(TEXT("Accepted"), V.Say(TEXT("make it so"), TEXT("mission.accept")) && Is(Other).State == EMissionState::Active); P.Open(Hand); V.S.Frames(0.4f); V.Say(TEXT("accept it"), TEXT("mission.accept"));
