@@ -879,14 +879,22 @@ namespace
 				// debris fills the cleft instead of engraving it into the plain.
 				const double Exposed = 1. - SmoothStep(Rad, Rad + CliffW + Apron, D);
 				double WornSide;
-				const double Wall = SlonkSurface::MesaFlank(D + Exposed * Loss + Facet, Rad, Wear, WornSide);
+				// On the upper wall the broadest joint planes dominate the
+				// rounded perimeter. Preserve the original apron at the foot.
+				const double Slot = SlonkSurface::MesaCleft(Local, Rad, D, Rad + CliffW + Apron, Tough);
+				const double Block = D + Exposed * (0.74 * Loss - 0.42 * Wig) + 1.34 * Facet + Slot;
+				const double Wall = SlonkSurface::MesaFlank(Block, Rad, 0.67 * Wear, WornSide);
 				// Broken ledges stop at the joint instead of ringing the
 				// whole tower. Keep the height continuous at the two contacts.
 				const double Contact = 0.38 + 0.31 * Tough;
 				const double Bench = SmoothStep(0.05, 0.63, Wear + 0.25 * Worn - 0.52 * Tough);
 				const double Shelved = Contact * SmoothStep(0., Contact, Wall)
 					+ (1. - Contact) * SmoothStep(Contact, 1., Wall);
-				const double WornHeight = FMath::Lerp(Wall, Shelved, 0.63 * Bench) * (1. - (0.10 + 0.22 * Wear) * (1. - SmoothStep(0.05, 0.20, Rad)));
+				// Collapse unsupported tips while leaving a broader, flatter
+				// crown on the larger remnants.
+				const double Crown = SmoothStep(0.54, 0.94, Wall);
+				const double Mass = FMath::Lerp(Wall, Shelved, 0.72 * Bench);
+				const double WornHeight = FMath::Lerp(Mass, Crown, 0.28 * Wall) * (1. - (0.10 + 0.22 * Wear) * (1. - SmoothStep(0.05, 0.20, Rad)));
 				Hgt = FMath::Lerp(Hgt, WornHeight, Layered);
 				Side = FMath::Lerp(Side, WornSide, Layered);
 			}
@@ -1287,7 +1295,11 @@ namespace SlonkTerrain
 						const double Toe = 0.235 + 0.09 * (1. - Strength) + 0.115 * Rib;
 						const double Fill = 0.28 + 0.11 * Strength;
 						double ApronSide;
-						const double WornCap = SlonkSurface::CliffProfile(Rim, Crest, Toe, 1., Fill, ApronSide);
+						// Continue the same fracture down through the resistant beds,
+						// narrowing toward the top and filling out at the toe.
+						const double Recess = Cleft * (1. - SmoothStep(0.18, 0.86, Rim))
+							* SmoothStep(-0.38, -0.05, Rim);
+						const double WornCap = SlonkSurface::CliffProfile(Rim + 0.105 * Recess, Crest, Toe, 1., Fill, ApronSide);
 						Cap = FMath::Lerp(Cap, WornCap, Layered);
 						CapSide = FMath::Lerp(CapSide, ApronSide, Layered);
 					}
@@ -2099,6 +2111,39 @@ namespace SlonkTerrain
 				HeightCm = FMath::Max(HeightCm + Dissect, FMath::Min(HeightCm, 50.0));
 			}
 		}
+		// On the dry foreland, leave broad interfluves and aprons of fines
+		// between the mesa feet. These forms must survive farther away than
+		// the 200 m refinement. Keep the drainage model and shore profiles intact.
+		double Alluvium = 0.;
+		if (Layered > 0. && P.bRained && !P.bAirless && P.bSmallValleys && BadZone > 0.
+			&& P.Moisture < 0.42f && !LandWater.bWater && HeightCm > 0.)
+		{
+			const double Floor = Layered * BadZone * (1. - SmoothStep(0.12, 0.42, P.Moisture))
+				* (1. - SmoothStep(0.04, 0.56, Cap)) * (1. - SmoothStep(0., 0.18, Carve))
+				* (1. - SmoothStep(0., 0.16, FMath::Max3(Banks, BedW, (double)LandWater.Fan)))
+				* (1. - SmoothStep(0., 0.05, LandWater.Lake)) * (1. - SmoothStep(0., 0.38, LandWater.ShoreW))
+				* (1. - Shaped) * (1. - Out.Salt) * SmoothStep(0., 2.e4, HeightCm);
+			const double BasinCm = FMath::Clamp(WidthCm * 0.18, 105000., 390000.);
+			if (Floor > 0. && MinWavelengthCm < BasinCm)
+			{
+				const FVector Plain = Dir * (R / BasinCm) + P.Seed * 6.81;
+				const double Coarse = Floor * (1. - SmoothStep(0.4 * BasinCm, BasinCm, MinWavelengthCm));
+				const double Fine = 1. - SmoothStep(0.055 * BasinCm, 0.24 * BasinCm, MinWavelengthCm);
+				const double Sweep = Perlin(Plain + FVector(4., 1., 7.));
+				const double Branch = Perlin(Plain * 2.8 + FVector(17., 3., 6.));
+				const double Trunk = FMath::Abs(Sweep + 0.19 * Fine * Branch);
+				const double Divide = SmoothStep(0.04, 0.46, Trunk);
+				const double Spur = SmoothStep(0.02, 0.42, FMath::Abs(Branch + 0.43 * Sweep));
+				const double Fan = SmoothStep(-0.26, 0.32, Perlin(Plain * 1.35 + FVector(5., 19., 23.)));
+				Alluvium = Coarse * (1. - Divide) * (0.37 + 0.63 * Fan);
+				const double Rise = Coarse * (Divide * (0.58 + 0.42 * Fan) - 0.29
+					+ Fine * (0.16 + 0.41 * Divide) * (Spur - 0.53));
+				const double Delta = FMath::Min(0.036 * BasinCm, 0.012 * P.ReliefCm) * Rise;
+				const double Limited = FMath::Max(Delta, -0.35 * HeightCm);
+				HeightCm += Limited < 0. && P.Land.IsValid() && P.Land->HasWater()
+					? P.Land->LakeHeldCut(Dir, HeightCm, Limited) : Limited;
+			}
+		}
 		// ---- dunes: over whatever dry, low, level ground there is about the equator, and none by its water. (Not on the copies the land
 		// model reads, as the ranges' gullies are not: no river goes by a dune.) ----
 		double Sand = 0.0;
@@ -2321,7 +2366,10 @@ namespace SlonkTerrain
 		if (BadZone > 0.001 && !P.bAirless && P.bRained)
 		{
 			const double Patch = SmoothStep(0.35, 0.55, FbmN(Dir * (R / (1.5 * WidthCm)) + P.Seed * 0.7, 3, 2.0, 0.5) * 0.5 + 0.5);
-			Out.Badland = (float)FMath::Clamp(BadZone * (1.0 - SmoothStep(0.3, 0.6, Wet)) * Patch, 0.0, 1.0);
+			// Cover the fine rills and exposed rock where the wider wash
+			// slows and deposits sediment. Leave ridges strongly dissected.
+			Out.Badland = (float)FMath::Clamp(BadZone * (1.0 - SmoothStep(0.3, 0.6, Wet)) * Patch * (1. - 0.71 * Alluvium), 0.0, 1.0);
+			Out.Rock *= (float)(1. - 0.68 * Alluvium);
 		}
 		// ---- a strange world's own geology: where it takes the ground ----
 		if (P.Geology != EGeology::None && !Out.bWater)

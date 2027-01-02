@@ -80,6 +80,33 @@ namespace SlonkSurface
 		return 0.67 * Shoulder * Cut * FMath::SmoothStep(0., Radius * 0.09, Cut);
 	}
 
+	// Two intersecting faults run through the cap and open at opposite
+	// ends of the same island. Use absolute distance to each joint plane,
+	// so the slots stay aligned down the face. Their debris buries the base.
+	inline double MesaCleft(const FVector& Local, double Radius, double Distance, double Foot, double Seed)
+	{
+		if (Radius <= 0. || Distance >= Foot) { return 0.; }
+		const FVector Q = Local / Radius;
+		const double First = Q.Y - 0.24 * Q.X + 0.43 * Q.Z - (Seed - 0.5) * 0.81;
+		const double Second = Q.Z + 0.57 * Q.X + 0.21 * Q.Y + 0.42 - 0.36 * Seed;
+		const double A = (1. - FMath::SmoothStep(0.026, 0.21, FMath::Abs(First)))
+			* FMath::SmoothStep(-0.20, 0.70, Q.X + 0.45 * Q.Z);
+		const double B = (1. - FMath::SmoothStep(0.018, 0.15, FMath::Abs(Second)))
+			* FMath::SmoothStep(0.08, 0.77, -Q.X - 0.27 * Q.Y);
+		const double Exposed = 1. - FMath::SmoothStep(0.86 * Radius, Foot, Distance);
+		return Radius * Exposed * FMath::Max(0.36 * A, 0.25 * B);
+	}
+
+	// BuildCliffTown searches a strip along the wall, up to 300 m either
+	// side. Allow for jitter along the wall, the largest scaled half-width,
+	// projecting foundations and an outcrop's footprint. Round the corners.
+	inline double CliffClearanceCm(double Along, double Across, double HalfLength)
+	{
+		const double X = FMath::Max(0., FMath::Abs(Along) - HalfLength);
+		const double Y = FMath::Max(0., FMath::Abs(Across) - 30000.);
+		return FMath::Max(0., FMath::Sqrt(X * X + Y * Y) - 5200.);
+	}
+
 	// Keep buildings clear. Gravel returns close to the boundary while
 	// large blocks collect farther out, over a broken front up to 180 m wide.
 	inline double RubbleReturn(double ClearCm, double Band, bool bLarge, bool bFine)

@@ -752,6 +752,53 @@ bool FSlonkTerrainJointTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainMesaValleyTest, "Slonk.Terrain.RocksValley", SLONK_TEST_FLAGS)
+bool FSlonkTerrainMesaValleyTest::RunTest(const FString& Parameters)
+{
+	int32 Slots = 0, Solid = 0, Invalid = 0;
+	for (int32 I = 0; I < 512; ++I)
+	{
+		const FVector D = Fibonacci(I, 512);
+		const double Cut = SlonkSurface::MesaCleft(D * 0.2, 0.2, 0.2, 0.405, 0.44);
+		Slots += Cut > 0.012;
+		Solid += Cut == 0.;
+		Invalid += !FMath::IsFinite(Cut) || Cut < 0. || Cut > 0.0721;
+		Invalid += SlonkSurface::MesaCleft(D * 0.405, 0.2, 0.405, 0.405, 0.44) != 0.;
+	}
+	TestTrue(TEXT("Deep slots leave substantial intact faces"), Slots > 10 && Solid > 256);
+	TestEqual(TEXT("Slots stop above the apron"), Invalid, 0);
+
+	// A 1.6 scale glass facade reaches 28 m either side of its centre,
+	// which can jitter 12.8 m along the ledge. Check both ends and faces.
+	for (double Sign : { -1., 1. })
+	{
+		TestEqual(TEXT("Corner of a projecting building remains clear"),
+			SlonkSurface::CliffClearanceCm(Sign * 104080., 32500., 100000.), 0.);
+		TestEqual(TEXT("Valley below a long town can carry loose rock"),
+			SlonkSurface::CliffClearanceCm(0., Sign * 50000., 100000.), 14800.);
+	}
+
+	const FPlanetTerrainParams P = DesertLike(6371.);
+	FPlanetTerrainParams Bare = P;
+	Bare.bSmallValleys = false;
+	int32 Visited = 0, Changed = 0, Buried = 0;
+	for (int32 I = 0; I < 40000 && Visited < 64; ++I)
+	{
+		const FVector D = Fibonacci(I, 40000);
+		const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(Bare, D, 20000.);
+		if (A.bWater || A.Badland < 0.25f || A.Wall > 0.06f) { continue; }
+		const FPlanetTerrainSample B = SlonkTerrain::SampleStructure(P, D, 20000.);
+		++Visited;
+		Changed += FMath::Abs(A.HeightCm - B.HeightCm) > 500.;
+		Buried += A.Badland - B.Badland > 0.08f;
+		Invalid += !FMath::IsFinite(B.HeightCm) || B.bWater;
+	}
+	AddInfo(FString::Printf(TEXT("%d dry valley samples, %d moved over five metres, %d with buried rills"), Visited, Changed, Buried));
+	TestTrue(TEXT("Relief and sediment remain at 200 m detail"), Changed > 0 && Buried > 0);
+	TestEqual(TEXT("Dry floors remain above water"), Invalid, 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainFacetsTest, "Slonk.Terrain.RocksFacets", SLONK_TEST_FLAGS)
 bool FSlonkTerrainFacetsTest::RunTest(const FString& Parameters)
 {
