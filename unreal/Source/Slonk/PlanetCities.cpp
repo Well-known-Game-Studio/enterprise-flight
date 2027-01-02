@@ -378,14 +378,14 @@ namespace
 	/**
 	 * Whether the ground under the whole of a building will take it, W along Facing and D across, and the lowest of that ground
 	 * (OutLowCm). Read only where the ground may stand in ledges and crags (SlonkTerrain::FLedgeTune): on rock, and on any slope the
-	 * regional shelves cross (LedgeReliefCm), with little rock in it or none, and where badlands' gullies or a strange world's columns
-	 * are cut into it, level or not (one building in five on a desert's badlands had a corner over a gully). There the slope at its middle
+	 * regional shelves cross (LedgeReliefCm), with little rock in it or none, and where badlands' gullies are
+	 * cut into it, level or not (one building in five on a desert's badlands had a corner over a gully). There the slope at its middle
 	 * says nothing of its corners, which hung up to 7 m over the foot of a ledge, by a lot whose middle lay level as by any other.
 	 * Its corners and the middles of its sides are read, and points between them under a lot of 15 m and more, and it does not
 	 * stand where any lies further under its middle, or over it, than on the steepest hillside it is built on: across a cliff, or
 	 * buried under one. Anywhere else the slope is the ground's, and says how far down its corners are (PlaceOnGround).
 	 * (Hill: the hillside at its middle. Where that is too gentle for ledges under the whole of the lot, which its corners alone show,
-	 * no more is read: on land shaped by its water one lot in five on rock on an Earth-like world and three on a desert, on land that is not four in five. And the slope the
+	 * and no gullies are cut, no more is read: on land shaped by its water one lot in five on rock on an Earth-like world and three on a desert, on land that is not four in five. And the slope the
 	 * rest are read by is had from the points themselves. Each point sampled whole, four times the work, for every lot on rock, a city
 	 * by the ranges took twelve times as long to lay out, and stood there up to 50 s after one came.)
 	 */
@@ -453,6 +453,7 @@ namespace
 		}
 		// Its corners again as the ground is drawn there, each by its own slope: the lot's points all lie to one side of a corner, and
 		// where a ledge falls away under it the slope they give had its foot up to 5 m over the ground, once in 90,000 lots on such rock.
+		// (The points between them as well, wherever the ground is uneven, took a city twice as long to lay out, for seven lots in 153,000.)
 		for (const int32 k : { 0, 2 * Half, 2 * Half * Num, Num * Num - 1 })
 		{
 			const double Corner = SlonkTerrain::Sample(P, At[k], 100.0).HeightCm;
