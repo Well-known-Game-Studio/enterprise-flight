@@ -1023,7 +1023,9 @@ namespace SlonkOrders
 		{
 			const FMission* M = About(K); if (!M) { Reply = None(Sub(K)); return false; }
 			if (M->State == EMissionState::Offered) { Reply = TEXT("That's only an offer yet, Captain. Do we accept it?"); return false; }
-			const bool bOk = MP::LayCourse(K.Us, *Sub(K), *M, Reply); Reply += TEXT(", Captain."); return bOk;
+			const bool bOk = MP::LayCourse(K.Us, *Sub(K), *M, Reply); Reply += TEXT(", Captain."); if (bOk || Sub(K)->CoursesFor(*M).Num() == 0) { return bOk; }
+			// (It may be any of several, which stand on its page with a number each.)
+			if (MP* const P = MP::Bring(K.Us)) { P->Open(M->Id); Reply = TEXT("It may be any of several, Captain. They're on the board, with a number each."); if (P->IsReading()) { FString No; P->ReadAloud(No, EA::Choices); } } return false;
 		};
 		const FSay Flies = [Sub](const FAsk& K) { return !Sub(K) ? FString(TEXT("There's no board here.")) : K.Us.IsShuttle() ? FString(TEXT("Not from here, Captain. That's for the ship.")) : FString(); };
 		Add(TEXT("mission.course"), Helm, TEXT("Lay in a course"), T(TEXT("Lay in a course for the mission")), Flies, Lay);
@@ -1037,9 +1039,9 @@ namespace SlonkOrders
 		Add(TEXT("mission.no"), Ops, TEXT("No"), T(TEXT("Not that")), Shown, [](const FAsk& K, FString& Reply) { MP::Up(K.Us)->NotThat(Reply); return true; });
 		Add(TEXT("mission.options"), Ops, TEXT("The options"), T(TEXT("What are our options?")), Shown, [](const FAsk& K, FString& Reply) { MP* const P = MP::Up(K.Us); if (!P->GetMission()) { Reply = TEXT("Which mission, Captain?"); return false; } return P->ReadAloud(Reply, EA::Choices); });
 		Add(TEXT("mission.choose"), Ops, TEXT("Choose it"), [Nth](const FAsk& K) { return K.Order.A < 0.0 ? FString(TEXT("The last option")) : TEXT("Option ") + Nth(K.Order.A); }, Shown, [](const FAsk& K, FString& Reply) { return MP::Up(K.Us)->PickNumber((int32)K.Order.A, Reply); });
-		Add(TEXT("mission.do"), Ops, TEXT("Carry it out"), [](const FAsk& K) { const MP* P = MP::Up(K.Us); const FString Its = P ? P->ChosenText() : FString(); return Its.IsEmpty() ? FString(TEXT("Carry it out")) : TEXT("Carry it out: ") + Its; }, Shown, [](const FAsk& K, FString& Reply) { return MP::Up(K.Us)->CarryOutChosen(Reply); });
-		Add(TEXT("mission.hear"), Ops, TEXT("Have it heard"), T(TEXT("Let the court hear it")), Shown, [](const FAsk& K, FString& Reply) { return MP::Up(K.Us)->PutChosen(false, Reply); });
-		Add(TEXT("mission.rest"), Ops, TEXT("Rest on it"), T(TEXT("Rest our case on it")), Shown, [](const FAsk& K, FString& Reply) { return MP::Up(K.Us)->PutChosen(true, Reply); });
+		Add(TEXT("mission.do"), Ops, TEXT("Carry it out"), [](const FAsk& K) { const MP* P = MP::Up(K.Us); const FString Its = P ? P->ChosenText((int32)K.Order.A) : FString(); return Its.IsEmpty() ? FString(TEXT("Carry it out")) : TEXT("Carry it out: ") + Its; }, Shown, [](const FAsk& K, FString& Reply) { return MP::Up(K.Us)->CarryOutChosen((int32)K.Order.A, Reply); });
+		Add(TEXT("mission.hear"), Ops, TEXT("Have it heard"), T(TEXT("Let the court hear it")), Shown, [](const FAsk& K, FString& Reply) { return MP::Up(K.Us)->PutChosen(false, (int32)K.Order.A, Reply); });
+		Add(TEXT("mission.rest"), Ops, TEXT("Rest on it"), T(TEXT("Rest our case on it")), Shown, [](const FAsk& K, FString& Reply) { return MP::Up(K.Us)->PutChosen(true, (int32)K.Order.A, Reply); });
 		Add(TEXT("mission.who"), Ops, TEXT("Who goes"), T(TEXT("Who goes?")), Shown, [](const FAsk& K, FString& Reply) { return MP::Up(K.Us)->ReadAloud(Reply, EA::Who); });
 		Add(TEXT("mission.others"), Ops, TEXT("Others"), T(TEXT("Who else is there?")), Shown, [](const FAsk& K, FString& Reply) { MP* const P = MP::Up(K.Us); return P->ShowOthers(Reply) && P->ReadAloud(Reply, EA::Who); });
 		Add(TEXT("mission.send"), Ops, TEXT("Send"), [Whom_](const FAsk& K) { return TEXT("Send ") + Whom_(K); }, Shown, [](const FAsk& K, FString& Reply) { return MP::Up(K.Us)->SendOne((int32)K.Order.A - 1, true, Reply); });
@@ -1048,8 +1050,8 @@ namespace SlonkOrders
 		Add(TEXT("mission.drop"), Ops, TEXT("Abandon it"), T(TEXT("Abandon the mission")), Boarded, [Sub, About, None](const FAsk& K, FString& Reply)
 		{
 			// (It asks on the display first, and says what that costs.)
-			const FMission* M = About(K); if (!M) { Reply = None(Sub(K)); return false; } const int32 Id = M->Id; const bool bUp = MP::Up(K.Us) != nullptr;
-			MP* const P = MP::Bring(K.Us); if (!P) { return false; } if (!bUp) { P->Open(Id); } return P->AskToDrop(Reply);
+			const FMission* M = About(K); if (!M) { Reply = None(Sub(K)); return false; } const int32 Id = M->Id; if (ULcarsPopup::Up(K.Us)) { Reply = TEXT("It's been asked, Captain: yes or no?"); return false; }
+			MP* const P = MP::Bring(K.Us); if (!P) { return false; } if (P->GetMission() != M || P->GetPage() != MP::Board || !P->IsOpen()) { P->Open(Id); } return P->AskToDrop(Reply);
 		});
 		Add(TEXT("page.step"), Ops, TEXT("The next"), [](const FAsk& K) { return FString(K.Order.A < 0.0 ? TEXT("The one before") : TEXT("The next one")); }, Listed, [](const FAsk& K, FString& Reply) { return ULcarsBrowser::Up(K.Us)->Step(K.Order.A < 0.0 ? -1 : 1, Reply); });
 		Add(TEXT("page.open"), Ops, TEXT("Open it"), [Nth](const FAsk& K) { return K.Order.A < 0.0 ? FString(TEXT("Open the last one")) : TEXT("Open number ") + Nth(K.Order.A); }, Listed, [](const FAsk& K, FString& Reply) { return ULcarsBrowser::Up(K.Us)->OpenRow((int32)K.Order.A, Reply); });
@@ -1058,8 +1060,8 @@ namespace SlonkOrders
 			[](const FAsk& K, FString& Reply) { if (ULcarsBrowser::Up(K.Us)->ScrollBy((float)K.Order.A)) { return true; } Reply = K.Order.A < 0.0 ? TEXT("That's the top of it, Captain.") : TEXT("That's the end of it, Captain."); return false; });
 		Add(TEXT("page.read"), Ops, TEXT("Read it"), T(TEXT("Read it to me")), Listed, [](const FAsk& K, FString& Reply) { return ULcarsBrowser::Up(K.Us)->ReadAloud(Reply); });
 		auto Voices = [](const FAsk& K) { const UGameInstance* GI = K.Us.GetGameInstance(); return GI ? GI->GetSubsystem<UCrewSpeech>() : nullptr; };
-		Add(TEXT("read.stop"), Ops, TEXT("Enough"), T(TEXT("That's enough")), Free, [Voices](const FAsk& K, FString&) { if (UCrewSpeech* V = Voices(K)) { V->Hush(); } if (ULcarsBrowser* B = ULcarsBrowser::Up(K.Us)) { B->StopReading(); } return true; });
-		Add(TEXT("read.on"), Ops, TEXT("Go on"), T(TEXT("Go on")), [Voices](const FAsk& K) { const UCrewSpeech* V = Voices(K); return V && V->IsHushed() ? FString() : FString(TEXT("There's no more to read, Captain.")); }, [Voices](const FAsk& K, FString&) { return Voices(K)->ReadOn(); });
+		Add(TEXT("read.stop"), Ops, TEXT("Enough"), T(TEXT("That's enough")), Free, [Voices](const FAsk& K, FString&) { if (UCrewSpeech* V = Voices(K)) { V->Hush(); } if (ULcarsBrowser* B = ULcarsBrowser::Up(K.Us)) { B->StopReading(); } if (MP* P = MP::Up(K.Us)) { P->Unask(); } return true; });
+		Add(TEXT("read.on"), Ops, TEXT("Go on"), T(TEXT("Go on")), [Voices](const FAsk& K) { const UCrewSpeech* V = Voices(K); return V && V->IsHushed() ? FString() : FString(TEXT("There's no more to read, Captain.")); }, [Voices](const FAsk& K, FString&) { if (!Voices(K)->ReadOn()) { return false; } if (ULcarsBrowser* B = ULcarsBrowser::Up(K.Us)) { B->KeepReading(); } return true; });
 		Add(TEXT("popup.answer"), Ops, TEXT("Answer"), [](const FAsk& K) { const ULcarsPopup* P = ULcarsPopup::Up(K.Us); return P && P->Buttons.IsValidIndex((int32)K.Order.A) ? P->Buttons[(int32)K.Order.A] : FString(TEXT("Answer")); },
 			[](const FAsk& K) { return ULcarsPopup::Up(K.Us) ? FString() : FString(TEXT("Nothing was asked, Captain.")); }, [](const FAsk& K, FString&) { ULcarsPopup::Up(K.Us)->Answer((int32)K.Order.A); return true; });
 		return All;
@@ -1123,7 +1125,8 @@ namespace SlonkOrders
 		if (UReadingsComponent* Finds = O.Of.IsValid() ? UReadingsComponent::Of(&Us) : nullptr) { Finds->Speak(Finds->Find(O.Of.Get()) ? O.Of.Get() : nullptr); }
 		// (Whoever reads to the captain stops for any other order, and can be told to go on.)
 		bool bBoards = false; for (const TCHAR* Of : { TEXT("page."), TEXT("read."), TEXT("popup."), TEXT("mission.") }) { bBoards |= O.Id.ToString().StartsWith(Of); }
-		if (const UGameInstance* GI = bBoards && K->To != EStation::Helm ? nullptr : Us.GetGameInstance()) { if (UCrewSpeech* V = GI->GetSubsystem<UCrewSpeech>(); V && V->IsReciting()) { V->Hush(); } }
+		bBoards &= K->To != EStation::Helm; if (UMissionPanel* P = bBoards ? nullptr : UMissionPanel::Up(Us)) { P->Forget(); }   // (and "make it so" is of this, from now on)
+		if (const UGameInstance* GI = Us.GetGameInstance()) { if (UCrewSpeech* V = GI->GetSubsystem<UCrewSpeech>()) { if (!bBoards && V->IsReciting()) { V->Hush(); } V->Settled(); } }
 		FString Reply; const bool bDone = K->Do(Asked(Us, O), Reply);
 		// (A scan says so itself, when it begins.)
 		if (bDone)

@@ -60,8 +60,9 @@ namespace SlonkOrders
 	SLONK_API bool Hear(AStarshipPawn& Us, const FString& Said);
 	/** What an order is of that can be given only then: a panel with a list and a page is up; it is the board of the missions; lines with a
 	 *  number each stand on it; one of them is chosen; a court sits; the one who reads to the captain has asked something; somebody reads, or
-	 *  was stopped before the end; and a question on the display waits for its answer. */
-	namespace When { enum : uint32 { Always = 0, Page = 1, Board = 2, Lines = 4, Chosen = 8, Court = 16, Put = 32, Reads = 64, Left = 128, Asks = 256, All = 511 }; }
+	 *  was called over just now; somebody was stopped before the end; a question on the display waits for its answer; and what is chosen, or was
+	 *  asked, was so just now, with nothing else ordered since. */
+	namespace When { enum : uint32 { Always = 0, Page = 1, Board = 2, Lines = 4, Chosen = 8, Court = 16, Put = 32, Reads = 64, Left = 128, Asks = 256, Fresh = 512, All = 1023 }; }
 	uint32 WhenIs(const AStarshipPawn& Us);
 	/** (A test has nobody to read to it: what is to be taken for so as well.) */
 	SLONK_API extern uint32 WhenToo;

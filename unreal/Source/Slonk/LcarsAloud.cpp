@@ -24,7 +24,8 @@ ULcarsBrowser* ULcarsBrowser::Up(const AStarshipPawn& Us)
 bool ULcarsBrowser::ReadAloud(FString& Reply, EAloud What)
 {
 	bReads = bReadSoon = true; ReadWhat = What;
-	if (!CanTell(GetShip())) { Reply = TEXT("It's on your display, Captain. The crew's voices are off, so nobody can read it to you."); }
+	if (const AStarshipPawn* Us = GetShip(); Us && Us->IsShuttle()) { Reply = TEXT("It's on your display, Captain. There's nobody aboard here to read it to you."); }
+	else if (!CanTell(Us)) { Reply = TEXT("It's on your display, Captain. The crew's voices are off, so nobody can read it to you."); }
 	return true;
 }
 

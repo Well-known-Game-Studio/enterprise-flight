@@ -97,15 +97,24 @@ what else waits. "Read me the mission" brings up the board and reads it. "Read m
 | anything | what are our orders, read me the mission, read me the messages, show me the mission log, set a course for the mission, take us to the mission (warp six), accept the mission, abandon the mission |
 | a list, or something out of one | open number two, the next one, go back one, the last one, back to the list, scroll down, read it to me |
 | an offer | accept it, no |
-| a mission in hand | what are our options, option two (or "the second one"), carry it out, who goes, who else is there, send Hale, keep Rao here, leave it to the department |
+| a mission in hand | what are our options, option two (or "the second one"), carry it out, who goes, who else is there, send Hale (or "let Hale do it"), keep Rao here, leave it to the department |
+| another ship's page | option one: one of hers, for whom her captain can be asked |
 | the court | option three, let the court hear it, rest our case on it |
 | a question on the display | the words on its buttons, or yes and no |
 | somebody reading | that's enough, go on |
 
 - **The lines have numbers**, the same that are on the keys. "Option two" chooses it, and says what it takes, who would go and how
   likely it is; then it is asked whether to carry it out, and "yes" does. "Option two. Carry it out." does both in one breath.
-- **"Yes" is an answer only to what was asked.** With nothing asked it does nothing. At the court, where there are two things to be
-  done with a deed, it is no answer either.
+- **"Yes" is an answer only to what was asked**, aloud, and for 20 seconds after that. It has to be all that is said: "very well, raise
+  the shields" answers nothing. With nothing asked it does nothing. At the court, where there are two things to be done with a deed, it is
+  no answer either.
+- **"Make it so", "proceed" and "go ahead" are the helm's words**, and are of the board only just after something was chosen on it, or asked:
+  for half a minute, or till anything else is ordered. "Carry it out" is of what is chosen, whenever that was.
+- **A number is for what is said with it.** "Option nine. Carry it out.", with no option nine, does nothing, and lets go of what was chosen
+  before; so does a number in the list that opens another mission. Places that a course can be laid in for, where nobody knows which of them
+  it is, have the numbers after the options.
+- **"Number one"** is somebody, unless nothing else is said.
+- **Of two people with one name** it is the one who can go, of the rank that was said, and who is not going yet; or, to be kept here, who is.
 - **What cannot be taken back** is heard as strictly as a shot: to carry an option out, to rest a case, to say yes to a question on
   the display. To drop a mission is asked about first.
 - **The ear only listens for what can be said there.** Without the board "the second one" and "carry it out" are not among the phrases, so
@@ -113,7 +122,8 @@ what else waits. "Read me the mission" brings up the board and reads it. "Read m
   which are so, and a line of the phrase table may name the ones that it belongs to.
 - **Who reads** is the communications officer, by the [crew's voices](../tools/crew_speech/README.md). Without those it says that it is on the
   display, and everything else works all the same. What is read is cut into pieces of a breath or two (`CrewRecital.h`), and any
-  other order, a turn of the page or the board shut ends it. Where it listens all the time there is a pause between the pieces
+  other order, a turn of the page or the board shut ends it. Reports come between two pieces, and before the next one. "That's enough" ends
+  it as well, and "go on" takes it up again where it was, for a minute and a half. Where it listens all the time there is a pause between the pieces
   that is long enough to begin to speak in, because nothing is heard while one of the crew speaks.
 - **A mission says its own text** (`MissionVoice.cpp`): what has happened, what there is to do with its number and its price, what came of
   it. The other pages are read as they stand.

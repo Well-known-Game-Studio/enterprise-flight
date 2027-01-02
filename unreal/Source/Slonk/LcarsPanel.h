@@ -133,6 +133,10 @@ public:
 	TArray<FString> ReadOut;
 	/** Whether the crew's voices are there to read anything. */
 	static bool CanTell(const AStarshipPawn* Us);
+	/** Whether the captain is being read to just now. */
+	bool IsTelling() const;
+	/** (A test has nobody to read: what would be read counts as heard.) */
+	static bool bStandInTold;
 	/** Whether the captain is listened to, by the settings: what can be said is then named on the hint line. */
 	bool IsByVoice() const;
 

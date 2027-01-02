@@ -85,10 +85,16 @@ bool FSlonkOrdersWordsTest::RunTest(const FString& Parameters)
 		{ TEXT("Move tactical to the main viewer"), TEXT("panel.viewer"), (double)EBridgePanel::Tactical, 0, nullptr }, { TEXT("Send the map to the main viewer"), TEXT("panel.viewer"), (double)EBridgePanel::Map, 0, nullptr }, { TEXT("Put tactical on the port half"), TEXT("panel.viewer"), (double)EBridgePanel::Tactical, 1, nullptr }, { TEXT("Power on the right hand side of the main viewer"), TEXT("panel.viewer"), (double)EBridgePanel::Power, 2, nullptr }, { TEXT("Put my display on tactical"), TEXT("panel.mine"), (double)EBridgePanel::Tactical, 0, nullptr }, { TEXT("Open weapons on my display"), TEXT("panel.mine"), (double)EBridgePanel::Weapons, 0, nullptr },
 		{ TEXT("Take the map off the main viewer"), TEXT("panel.off"), (double)EBridgePanel::Map, 0, nullptr }, { TEXT("Take tactical off the screen"), TEXT("panel.off"), (double)EBridgePanel::Tactical, 0, nullptr }, { TEXT("Remove the sensors display from the main viewer"), TEXT("panel.off"), (double)EBridgePanel::Sensors, 0, nullptr }, { TEXT("Close the main viewer"), TEXT("viewer.clear"), 0, 0, nullptr }, { TEXT("Put up the map on the port half"), TEXT("panel.viewer"), (double)EBridgePanel::Map, 1, nullptr }, { TEXT("Take down the map from the port side of the main viewer"), TEXT("panel.off"), (double)EBridgePanel::Map, 1, nullptr }, { TEXT("Remove that from the main viewer"), TEXT("viewer.clear"), 0, 0, nullptr }, { TEXT("Clear the main viewer on the right hand side"), TEXT("viewer.clear"), 0, 2, nullptr },
 	};
+	// (With the mission board up, something chosen on it a while ago and something being read, all of it is as it was: but for what stops the reading.)
+	auto OnBoard = [&](const TCHAR* Said, const TArray<FOrder>& Was)
+	{
+		TGuardValue<uint32> Board(WhenToo, When::All & ~(When::Asks | When::Fresh | When::Put)); TArray<FOrder> All; ReadAll(Us, Said, All); auto Names = [](const TArray<FOrder>& Of) { FString S; for (const FOrder& X : Of) { S += X.Id.ToString() + FString::Printf(TEXT(":%.4g "), X.A); } return S; };
+		const FString One = Names(Was), Two = Names(All); TestTrue(*FString::Printf(TEXT("\"%s\", with the board up, is %s, and was %s"), Said, *Two, *One), One == Two);
+	};
 	for (const FCase& C : Cases)
 	{
 		FOrder O; const bool bRead = Read(Us, C.Said, O);
-		if (!TestTrue(*FString::Printf(TEXT("\"%s\": made out"), C.Said), bRead)) { continue; }
+		if (!TestTrue(*FString::Printf(TEXT("\"%s\": made out"), C.Said), bRead)) { continue; } { TArray<FOrder> All; ReadAll(Us, C.Said, All); OnBoard(C.Said, All); }
 		TestEqual(*FString::Printf(TEXT("\"%s\""), C.Said), O.Id.ToString(), FString(C.Id)); TestEqual(*FString::Printf(TEXT("\"%s\": how much"), C.Said), O.A, C.A, 1.0e-6); TestEqual(*FString::Printf(TEXT("\"%s\": and the other"), C.Said), O.B, C.B, 1.0e-6);
 		TestTrue(*FString::Printf(TEXT("\"%s\": of whom (%s)"), C.Said, O.Of.IsValid() ? *Named(Us, O.Of.Get()) : TEXT("nobody")), O.Of.Get() == C.Of);
 	}
@@ -309,7 +315,7 @@ bool FSlonkOrdersWordsTest::RunTest(const FString& Parameters)
 			FMany{ TEXT("Take us to the Slow and Steady"), TEXT("course.go"), Slow }, FMany{ TEXT("Hail A Port in a Storm"), TEXT("hail.open"), Ballast }, FMany{ TEXT("Put our nose on the Slow and Steady and go to yellow alert"), TEXT("helm.nose alert.yellow"), Slow } })
 		{
 			TArray<FOrder> All; ReadAll(Us, C.Said, All); FString Is; for (const FOrder& X : All) { Is += (Is.IsEmpty() ? TEXT("") : TEXT(" ")) + X.Id.ToString() + (X.A != 0.0 ? FString::Printf(TEXT(":%.4g"), X.A) : FString()); }
-			TestEqual(*FString::Printf(TEXT("\"%s\""), C.Said), Is, FString(C.Ids)); if (C.Of) { TestTrue(*FString::Printf(TEXT("\"%s\": of whom"), C.Said), All.Num() > 0 && !All.ContainsByPredicate([&](const FOrder& X) { return X.Of.Get() != C.Of && !X.Is(TEXT("alert.yellow")); })); }
+			TestEqual(*FString::Printf(TEXT("\"%s\""), C.Said), Is, FString(C.Ids)); OnBoard(C.Said, All); if (C.Of) { TestTrue(*FString::Printf(TEXT("\"%s\": of whom"), C.Said), All.Num() > 0 && !All.ContainsByPredicate([&](const FOrder& X) { return X.Of.Get() != C.Of && !X.Is(TEXT("alert.yellow")); })); }
 		}
 		TArray<FOrder> All; TestTrue(TEXT("Below the plane it counts down from 360"), ReadAll(Us, TEXT("213 mark -15"), All) && All[0].B == 345.0);
 	}

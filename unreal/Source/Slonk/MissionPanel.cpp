@@ -119,7 +119,8 @@ bool UMissionPanel::TakeOn(int32 Id)
 void UMissionPanel::Open(int32 Id)
 {
 	const FMission* M = Missions() ? Missions()->Find(Id) : nullptr; if (!M) { return; }
-	SelectedId = Id; bAskedFor = true; ShowPage(M->IsOpen() ? Board : Log); SelectedId = Id; SetOpen(true);
+	// (Asked for while it is up, it is open; what is new since then is still to be shown the next time.)
+	SelectedId = Id; bAskedFor |= !IsActivated(); ShowPage(M->IsOpen() ? Board : Log); SelectedId = Id; SetOpen(true);
 }
 
 void UMissionPanel::NativeOnActivated()
@@ -220,7 +221,7 @@ bool UMissionPanel::OnKey(const FKey& Key, bool bShift)
 		for (int32 k = 0; k < UE_ARRAY_COUNT(Digits); ++k)
 		{
 			if (Key != Digits[k]) { continue; }
-			const TArray<int32> Its = Numbered(*M); if (!Its.IsValidIndex(k)) { return true; }
+			const TArray<int32> Its = Numbered(*M); if (!Its.IsValidIndex(k)) { FString Reply; if (Ways(*M).IsValidIndex(k - Its.Num())) { PickNumber(k + 1, Reply); } return true; }
 			LetGo();   // (Enter is for this one now)
 			// (An order that stands is given and taken back at a press, and has nothing to carry out.)
 			if (const int32 i = Its[k]; !UMissionSubsystem::IsStanding(*M, St->Options[i])) { ChooseOption(i); } else if (!St->bAtTarget || Missions()->IsAtTarget(*M)) { Do(i); }
@@ -597,7 +598,7 @@ void UMissionPanel::FillCourt(const FMission& M, const FMissionStage& St)
 		ULcarsButton* B = WidgetTree->ConstructWidget<ULcarsButton>(ULcarsButton::StaticClass());
 		B->Wear(FLinearColor::Transparent, Lcars::NoRadii);
 		UHorizontalBox* Face = Across();
-		if (UHorizontalBoxSlot* Sl = Face->AddChildToHorizontalBox(MakeNumber(Its.IndexOfByKey(k) + 1, bOn ? Sky : bHeard ? Rule : Lilac, 8.f))) { Sl->SetVerticalAlignment(VAlign_Fill); }
+		if (UHorizontalBoxSlot* Sl = Face->AddChildToHorizontalBox(MakeNumber(Its.IndexOfByKey(k) + 1, bOn ? Sky : bHeard ? Rule : Lilac, Its.Contains(k) ? 8.f : 30.f))) { Sl->SetVerticalAlignment(VAlign_Fill); }
 		UBorder* Body = MakeBlock(WidgetTree, Well, Lcars::NoRadii);
 		UHorizontalBox* Line = Across();
 		UTextBlock* Name = MakeText(WidgetTree, Sub->AssizeDeedText(M, k), 14.5f, bHeard ? Dim : Ink, false, false); Cut(Name);
@@ -770,14 +771,16 @@ void UMissionPanel::FillChoices(const FMission& M)
 		Put(Aside, MakeChoice(FString::Printf(TEXT("A spare choice, number %d, that says rather more about itself than there is room for on the one line"), i + 1), TEXT("Even, 2 h"), Lcars::Lilac, Option == SpareOption + i, [this, i]() { Option = SpareOption + i; }), 0.f, 6.f);
 	}
 	// (A ship that is at one star or another, and nobody knows which: a course for any of them is laid in from here.)
-	const TArray<UMissionSubsystem::FCourse> Courses = M.State == EMissionState::Active ? Sub->CoursesFor(M) : TArray<UMissionSubsystem::FCourse>();
+	const TArray<UMissionSubsystem::FCourse> Courses = Ways(M);
 	if (Courses.Num() > 0)
 	{
 		Put(Aside, Lcars::MakeText(WidgetTree, TEXT("Set course, at warp 7"), 15.f, Lcars::Peach, false, true), 12.f, 8.f);
+		int32 Number = Its.Num();
 		for (const UMissionSubsystem::FCourse& Each : Courses)
 		{
+			++Number;
 			const double Days = Each.Days; const int32 N = FMath::Max(FMath::RoundToInt32(Days), 1);
-			Put(Aside, MakeChoice(Each.To, Days < 0.0 ? FString() : FString::Printf(TEXT("%d %s"), N, N == 1 ? TEXT("day") : TEXT("days")), Lcars::Sky, false, [this, Id, Name = Each.To, bWorld = Each.bWorld]() { SetCourseTo(Name, Missions() ? Missions()->Find(Id) : nullptr, bWorld); }), 0.f, 6.f);
+			Put(Aside, MakeChoice(Each.To, Days < 0.0 ? FString() : FString::Printf(TEXT("%d %s"), N, N == 1 ? TEXT("day") : TEXT("days")), Lcars::Sky, false, [this, Id, Name = Each.To, bWorld = Each.bWorld]() { SetCourseTo(Name, Missions() ? Missions()->Find(Id) : nullptr, bWorld); }, true, FString(), Number), 0.f, 6.f);
 		}
 	}
 	if (!bHere) { Put(AsideFoot, MakePill(TEXT("Set course"), Sub->TargetNameOf(M), Lcars::Sky, [this]() { SetCourse(); }, Lcars::AllRound(31.f)), 14.f, 0.f); }
@@ -822,6 +825,16 @@ void UMissionPanel::Swap(int32 Id, int32 Who, bool bOne, const TArray<int32>& On
 	FString Reply; Sub->SetParty(Id, Next, Reply);
 }
 
+void UMissionPanel::Mights(const FMission& M, const FMissionOption& O, int32 Index)
+{
+	const UMissionSubsystem* Sub = Missions(); const UCrewRosterSubsystem* R = Roster(); if (!Sub || !R) { return; }
+	const bool bSpare = Index >= SpareOption; const TArray<int32> Now = bSpare ? Sub->WhoMight(M, O, 6) : MayGo(), On = bSpare ? TArray<int32>() : Going();
+	const FString Key = FString::Printf(TEXT("%d|%d|%d"), M.Id, M.Stage, Index); if (Key != MightKey) { MightKey = Key; MightPage = 0; MightAll = On; }
+	// (Who goes as it stands before those who might. After that the same cards stay in the same places, but for those who can go no longer.)
+	MightAll.RemoveAll([R](int32 Id) { const FCrewMember* C = R->Find(Id); return !C || !C->IsFit() || !C->IsAboard(); }); for (int32 Each : On) { MightAll.AddUnique(Each); } for (int32 Each : Now) { if (MightAll.Num() < 24) { MightAll.AddUnique(Each); } }
+	MightPage = FMath::Clamp(MightPage, 0, FMath::Max(FMath::DivideAndRoundUp(MightAll.Num(), 6) - 1, 0));
+}
+
 void UMissionPanel::FillFoot(const FMission& M, int32 Index)
 {
 	const UMissionSubsystem* Sub = Missions(); const UCrewRosterSubsystem* R = Roster();
@@ -837,21 +850,10 @@ void UMissionPanel::FillFoot(const FMission& M, int32 Index)
 	// Who goes: the cards put them on and take them off.
 	if (bChecked || bOne)
 	{
-		const FString Key = FString::Printf(TEXT("%d|%d|%d"), M.Id, M.Stage, Index);
-		if (Key != MightKey) { MightKey = Key; MightPage = 0; Might = Sub->WhoMight(M, O, 6); MightAll = bSpare ? TArray<int32>() : MayGo(); }
-		// (Further down the list: the six after the first six, and so on, as they stood when the list was made.)
-		else if (MightPage > 0) { Might.Reset(); for (int32 k = MightPage * 6; k < FMath::Min(MightAll.Num(), MightPage * 6 + 6); ++k) { Might.Add(MightAll[k]); } }
-		else
-		{
-			// (The same cards in the same places, but for those who can go no longer; others then come after them.)
-			Might.RemoveAll([R](int32 Id) { const FCrewMember* C = R->Find(Id); return !C || !C->IsFit() || !C->IsAboard(); });
-			for (int32 Each : Sub->WhoMight(M, O, 6)) { if (Might.Num() < 6) { Might.AddUnique(Each); } }
-		}
-		TArray<int32> On = Sub->WhoGoes(M, O);
-		if (O.Does == FName(TEXT("Judge"))) { On.Reset(); if (const int32 J = Sub->AssizeJudge(M); J >= 0) { On.Add(J); } Might.RemoveAll([R](int32 Id) { const FCrewMember* C = R->Find(Id); return !C || C->bHead; }); for (int32 Id : On) { Might.AddUnique(Id); } }
-		TArray<FString> Else; for (int32 Id : On) { if (Might.Contains(Id)) { continue; } if (MightPage == 0) { Might.Insert(Id, 0); } else if (const FCrewMember* C = R->Find(Id)) { Else.Add(C->Styled()); } }
-		// (A card is for one who goes before it is for one who might.)
-		for (int32 k = 6; k < Might.Num(); ++k) { if (!On.Contains(Might[k])) { continue; } int32 To = 5; while (To >= 0 && On.Contains(Might[To])) { --To; } if (To >= 0) { Might.Swap(k, To); } }
+		// (Six at a time, as they stood when the list was made. Who goes and stands on another six is named under them.)
+		Mights(M, O, Index); TArray<int32> Might; for (int32 k = MightPage * 6; k < FMath::Min(MightAll.Num(), MightPage * 6 + 6); ++k) { Might.Add(MightAll[k]); }
+		const TArray<int32> On = bSpare ? Sub->WhoGoes(M, O) : Going();
+		TArray<FString> Else; for (int32 Id : On) { if (const FCrewMember* C = Might.Contains(Id) ? nullptr : R->Find(Id)) { Else.Add(C->Styled()); } }
 		UHorizontalBox* Head = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
 		if (UHorizontalBoxSlot* S = Head->AddChildToHorizontalBox(Lcars::MakeText(WidgetTree, bOne ? TEXT("Who it would be") : TEXT("Who goes"), 15.f, Lcars::Peach, false, true))) { S->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); S->SetVerticalAlignment(VAlign_Bottom); }
 		if (bChecked) { const float Odds = Sub->Odds(M, O); Head->AddChildToHorizontalBox(Lcars::MakeText(WidgetTree, OddsWord(Odds), 18.f, Odds >= 0.4f ? Lcars::Sky : Lcars::Alarm, false, true)); }
@@ -1010,19 +1012,20 @@ void UMissionPanel::FillShipAside(const FFleetShip& S)
 	PutFact(TEXT("Missions done, and failed"), FString::Printf(TEXT("%d, %d"), S.Done, S.Failed));
 	if (S.Notables.Num() == 0 || S.bLost) { return; }
 	Put(Aside, Lcars::MakeText(WidgetTree, TEXT("Ask her captain for"), 15.f, Lcars::Peach, false, true), 22.f, 8.f);
-	const FString Ship = S.Name;
-	for (const FFleetPerson& P : S.Notables)
+	const FString Ship = S.Name; int32 k = 0;
+	for (const FFleetPerson& P : S.Notables) { Put(Aside, MakeChoice(P.Person.Styled(), TEXT("Request"), Lcars::Sky, false, [this, Ship, k]() { AskFor(Ship, k); }, true, FString(), k + 1), 0.f, 6.f); ++k; }
+}
+
+void UMissionPanel::AskFor(const FString& Ship, int32 Notable)
+{
+	const UFleetSubsystem* Its = Fleet(); const FFleetShip* S = Its ? Its->Find(Ship) : nullptr; if (!S || S->bLost || !S->Notables.IsValidIndex(Notable)) { return; }
+	const FString Who = S->Notables[Notable].Person.FullName(), Ask = FString::Printf(TEXT("Ask the %s for *%s*? Her captain may say no, and likes being asked the less for it."), *Ship, *S->Notables[Notable].Person.Styled());
+	ULcarsPopup::Show(GetUIRoot(), TEXT("Request"), Ask, { TEXT("Ask"), TEXT("Not now") }, [this, Ship, Who](int32 Choice)
 	{
-		const FString Who = P.Person.FullName(), Styled = P.Person.Styled();
-		Put(Aside, MakeChoice(Styled, TEXT("Request"), Lcars::Sky, false, [this, Ship, Who, Styled]()
-		{
-			ULcarsPopup::Show(GetUIRoot(), TEXT("Request"), FString::Printf(TEXT("Ask the %s for *%s*? Her captain may say no, and likes being asked the less for it."), *Ship, *Styled), { TEXT("Ask"), TEXT("Not now") }, [this, Ship, Who](int32 Choice)
-			{
-				if (Choice != 0) { return; }
-				if (UFleetSubsystem* F = Fleet()) { FString Reply; const bool bOk = F->RequestPerson(Ship, Who, Reply); Say(Reply, bOk); ULcarsPopup::Show(GetUIRoot(), bOk ? TEXT("Granted") : TEXT("Refused"), Sentence(Reply), { TEXT("Very well") }); }
-			});
-		}), 0.f, 6.f);
-	}
+		if (Choice != 0) { return; }
+		if (UFleetSubsystem* F = Fleet()) { FString Reply; const bool bOk = F->RequestPerson(Ship, Who, Reply); Say(Reply, bOk); ULcarsPopup::Show(GetUIRoot(), bOk ? TEXT("Granted") : TEXT("Refused"), Sentence(Reply), { TEXT("Very well") }); if (IsReading()) { Tell({ Sentence(Reply) }); } }
+	});
+	if (IsReading()) { Tell({ Ask, TEXT("Do we ask, Captain?") }); }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1034,6 +1037,7 @@ void UMissionPanel::ChooseOption(int32 Index)
 	if (!St || !St->Options.IsValidIndex(Index)) { return; }
 	OptionMission = M->Id; OptionStage = M->Stage;
 	Option = Option == Index ? -1 : Index;   // (pressed again, it is let go)
+	Mind = FMind(); if (Option >= 0) { Mind = { M->Id, M->Stage, Option, false, FApp::GetCurrentTime() + 30.0 }; }
 	// Chosen by the keys, they go on to what carries it out. (The court's deeds have two ways to be put, and stay held.)
 	const bool bDeed = M->Kind == EMissionKind::Assize && Index < SlonkAssize::Taken(M->Gauges).Deeds.Num();
 	if (Option >= 0 && IsHolding() && !bDeed) { HoldNamed(St->Options[Index].bSure ? TEXT("So order") : TEXT("Carry it out")); }
@@ -1057,12 +1061,12 @@ bool UMissionPanel::Do(int32 Index)
 	// An order given at a press, and taken back at another, is a switch thrown: the page says how things stand now, where it
 	// was, and is not begun again. What came of the last thing really done stays at the head of it.
 	const bool bThrown = St && St->Options.IsValidIndex(Index) && UMissionSubsystem::IsStanding(*M, St->Options[Index]);
-	FMissionOutcome Out; FString Reply;
+	FMissionOutcome Out; FString Reply; Ordered.Reset(); Mind = FMind();
 	const bool bOk = Sub->Act(Id, Index, Out, Reply);
 	const FMission* Then = Sub->Find(Id);
 	if (bOk && bThrown && Then && Then->IsOpen() && Then->Stage == Stage)
 	{
-		Say(Out.Text, Out.bSuccess, 8.f);
+		Say(Out.Text, Out.bSuccess, 8.f); Ordered = Out.Text;
 		// (But a refusal does not stay: what it was refused for may be what has just been changed.)
 		if (CameOf.Tag == TEXT("Not done")) { CameOf.Mission = -1; }
 		// (The line it was given by reads the other way about now, and the keys stay on it.)

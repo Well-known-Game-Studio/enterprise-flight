@@ -28,11 +28,13 @@ public:
 	static ULcarsBrowser* Up(const AStarshipPawn& Us);
 	static TWeakObjectPtr<ULcarsBrowser> StandInUp;
 	/** What of it is read to the captain. */
-	enum class EAloud : uint8 { Page, CameOf, Choices, Takes, Who };
+	enum class EAloud : uint8 { Page, CameOf, Choices, Takes, Who, Ordered };
 	/** Have it read, as soon as the page is as it is to be; and from then on what comes of each thing that is done by voice as well. */
 	bool ReadAloud(FString& Reply, EAloud What = EAloud::Page);
 	/** From now on nothing is read till it is asked for. */
 	void StopReading() { bReads = bReadSoon = false; }
+	/** (It was told to go on.) */
+	void KeepReading() { bReads = true; Told(ReadWhat, true); }
 	bool IsReading() const { return bReads; }
 	/** The one after this, or before it; the one of this number in the list; and the whole list again. */
 	bool Step(int32 By, FString& Reply);
@@ -79,6 +81,8 @@ protected:
 	virtual FString AsideKey() const { return PageKey(); }
 	/** The same in words, to be read to the captain: what stands on it, unless a panel knows better. */
 	virtual TArray<FString> Aloud(EAloud What) const;
+	/** It was read, or begun to be. */
+	virtual void Told(EAloud What, bool bHeard) {}
 	/** Something was done by voice: this is read of it, if the captain is having things read. */
 	void Then(EAloud What) { if (bReads) { bReadSoon = true; ReadWhat = What; } }
 	/** Fill Reading: a summary while the list is wide, the whole of it when it is open. */

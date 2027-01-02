@@ -46,15 +46,21 @@ public:
 	// the oldest of the lightest. INDEX_NONE if all of them matter more.
 	static int32 GiveWay(TConstArrayView<uint8> Waiting, uint8 New);
 	/** One of the crew reads this to the captain, who asked for it. False when nobody can be heard here, or not now. (Gap: how long it is
-	 *  quiet between two pieces. Where the microphone is always open, that is when the captain can be heard.) */
-	bool Recite(const FCrewMember& Reader, const TArray<FString>& Lines, float Gap = .3f);
+	 *  quiet between two pieces. Where the microphone is always open, that is when the captain can be heard.)
+	 *  (Else: who goes on with it, if the one who began can not.) */
+	bool Recite(const FCrewMember& Reader, const TArray<FString>& Lines, float Gap = .3f, TFunction<const FCrewMember*()> Else = nullptr);
 	bool CanRecite() const;
 	/** Enough of that; and on from where it was. */
 	void Hush();
 	bool ReadOn();
 	bool IsReciting() const;
-	/** It was stopped before its end. */
+	/** It was stopped before its end, and not long ago. */
 	bool IsHushed() const;
+	/** The captain called, and it was stopped for that: what they say next may be about it. And it has been done, whatever it was. */
+	bool WasCalledOver() const;
+	void Settled();
+	/** There is no more of it, and nothing to go on with. */
+	void Forget();
 	// What a worker said last before it ended, which for Python is the error itself.
 	static FString LastWords(const FString& Log);
 	// For the Settings page: whether the voices run here, and why not.

@@ -37,28 +37,39 @@ public:
 	static UMissionPanel* Bring(const AStarshipPawn& Us);
 	/** A mission's options in the order of their numbers, as they stand on its page and as the keys have them. */
 	static TArray<int32> Numbered(const FMission& M);
+	/** What stands after them with the next numbers: the places that a course can be laid in for, where nobody knows which of them it is. */
+	TArray<UMissionSubsystem::FCourse> Ways(const FMission& M) const;
 	/** The mission that is open, or is spoken of in the message that is. */
 	const FMission* GetMission() const { return Subject_(); }
-	bool IsChosen() const { return Option >= 0; }
+	/** The option that is chosen of the mission and the stage that is open now, by its place in the stage; or -1. */
+	int32 Chosen() const;
+	/** Something else was ordered: what was asked of the captain here waits for no answer any more. */
+	void Forget() { Mind = FMind(); }
+	/** The captain had heard enough before it was asked: what is chosen is still to be carried out, but a yes is for nothing now. */
+	void Unask() { Mind.bAsked = false; }
 	/** Open this one, wherever it is by now: on the board, or in the log. */
 	void Open(int32 Id);
 	bool PickNumber(int32 Number, FString& Reply);
-	bool CarryOutChosen(FString& Reply);
+	/** (Of: the number that was said in the same breath, -1 for the last; 0 when none was. If that is not what is chosen nothing is done.) */
+	bool CarryOutChosen(int32 Of, FString& Reply);
 	/** The deed that is chosen, before the court: heard only, or the judgment to rest on it. */
-	bool PutChosen(bool bRest, FString& Reply);
+	bool PutChosen(bool bRest, int32 Of, FString& Reply);
 	/** Accept the one that is open, or the only one there is on offer. */
 	bool AcceptThis(FString& Reply);
 	/** Ask whether to drop it, and say what that costs. */
 	bool AskToDrop(FString& Reply);
 	/** Who may be sent on what is chosen; one of them sent, or left here; nobody named; and the next six of them shown. */
 	TArray<int32> MayGo() const;
+	/** And who would go on it as it stands. */
+	TArray<int32> Going() const;
 	bool SendOne(int32 Who, bool bGoes, FString& Reply);
 	bool LeaveToDepartment(FString& Reply);
 	/** The newest message, or the newest that has not been read. */
 	bool OpenNewest(FString& Reply);
 	/** Said no to what one of the crew asked of it: what is chosen is let go. */
 	void NotThat(FString& Reply);
-	FString ChosenText() const;
+	/** What is chosen, in its own words; or what has this number. */
+	FString ChosenText(int32 Of = 0) const;
 	static const TCHAR* PageName(int32 Page);
 	/** What can be ordered of it as it is now (SlonkOrders::When). */
 	uint32 WhenIs() const;
@@ -95,6 +106,8 @@ protected:
 	virtual void FillAside() override;
 	virtual float AsideWidth() const override { return 446.f; }
 	virtual TArray<FString> Aloud(EAloud What) const override;
+	virtual void Told(EAloud What, bool bHeard) override;
+	virtual void Tend(float Dt) override;
 
 private:
 	UMissionSubsystem* Missions() const;
@@ -124,6 +137,8 @@ private:
 	void FillCourtAside(const FMission& M);
 	void FillOutcome(const FMission& M);
 	void FillShipAside(const FFleetShip& S);
+	/** Ask another ship's captain for one of theirs, by the place in the list; the captain is asked first. */
+	void AskFor(const FString& Ship, int32 Notable);
 	void FillPeopleAside(int32 Power);
 	/** Under the choices: what the chosen one takes, who goes, and the button that carries it out. */
 	void FillFoot(const FMission& M, int32 Index);
@@ -163,9 +178,17 @@ private:
 	/** What came of the last act, over the page until another is done or another mission looked at. */
 	struct FCameOf { int32 Mission = -1; bool bGood = true, bCourse = false; FString Tag, Text, Check; int32 Serial = 0; } CameOf;
 	/** Who might go for the option chosen, in the order they were first shown: the cards do not change places as they are pressed. */
-	TArray<int32> Might, MightAll; FString MightKey;
+	TArray<int32> MightAll; FString MightKey;
+	void Mights(const FMission& M, const FMissionOption& O, int32 Index);
 	/** Which six of them, counted from the likeliest. */
 	int32 MightPage = 0;
+	/** What the captain has before them to say yes or no to: what was chosen last, or an offer; whether it was asked aloud; and till when that
+	 *  stands. (Anybody may say "yes" in the room.) */
+	struct FMind { int32 Mission = -1, Stage = -1, Option = -1; bool bAsked = false; double Till = 0.0; } Mind;
+	bool OnMind() const;
+	bool IsThat(int32 Of, bool& bDone, FString& Reply) const;
+	/** What came of an order that stands, which the page does not say again. */
+	FString Ordered;
 	/** The stage that was last read to the captain, and of which mission. */
 	mutable FIntPoint ToldOf = FIntPoint(-1, -1);
 	/** Who can go and how likely they are to carry it changes with the crew, whom the hours go by for while the page is

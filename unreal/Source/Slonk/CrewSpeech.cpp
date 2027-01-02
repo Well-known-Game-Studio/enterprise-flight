@@ -105,6 +105,9 @@ struct FBridgeSpeechState
 	FCrewRecital Recital;
 	FCrewMember Reciter;
 	float ReciteGap = .3f;
+	TFunction<const FCrewMember*()> ElseReads;
+	double LeftAt = -1000., CutAt = -1000.; // when what was being read was stopped; and when the captain last called over it
+	bool bCut = false;
 	double RecitedFrom = 0.;
 	bool bReciting = false; // (while a piece of it is being handed over)
 	uint32 ForegroundActor = 0, AsideActor = 0;
@@ -205,7 +208,7 @@ struct FBridgeSpeechState
 	// What waits of it goes. (What is heard of it just now is for the caller to stop.)
 	void EndRecital(bool bHeard)
 	{
-		if (Recital.bRuns || (bHeard && Recital.Last != 0 && Recital.Last == ForegroundTurn)) { Recital.Stop(bHeard ? ForegroundTurn : 0); }
+		if (Recital.bRuns || (bHeard && Recital.Last != 0 && Recital.Last == ForegroundTurn)) { Recital.Stop(bHeard ? ForegroundTurn : 0); LeftAt = FApp::GetCurrentTime(); }
 		for (int32 I = Pending.Num() - 1; I >= 0; --I) { if (Pending[I].bKept) { Cancel(I); } }
 	}
 };
@@ -248,11 +251,11 @@ bool UCrewSpeech::CanRecite() const
 	return State && !State->bLaunchFailed && (!Prefs || USlonkSettingsSubsystem::AllowsSpeech(Prefs->GetReports(), false, false));
 }
 
-bool UCrewSpeech::Recite(const FCrewMember& Reader, const TArray<FString>& Lines, float Gap)
+bool UCrewSpeech::Recite(const FCrewMember& Reader, const TArray<FString>& Lines, float Gap, TFunction<const FCrewMember*()> Else)
 {
-	Hush();
+	Forget();
 	if (!CanRecite() || !Reader.IsFit() || Lines.Num() == 0) { return false; }
-	State->Reciter = Reader; State->ReciteGap = Gap; State->RecitedFrom = FApp::GetCurrentTime(); State->Recital.Begin(Lines);
+	State->Reciter = Reader; State->ElseReads = MoveTemp(Else); State->ReciteGap = Gap; State->RecitedFrom = FApp::GetCurrentTime(); State->Recital.Begin(Lines);
 	return true;
 }
 
@@ -267,13 +270,17 @@ void UCrewSpeech::Hush()
 bool UCrewSpeech::ReadOn()
 {
 	if (!CanRecite() || !State->Recital.GoOn()) { return false; }
-	State->RecitedFrom = FApp::GetCurrentTime();
+	State->RecitedFrom = FApp::GetCurrentTime(); State->bCut = false;
 	return true;
 }
 
+void UCrewSpeech::Forget() { if (State) { Hush(); State->Recital = FCrewRecital(); State->bCut = false; } }
+void UCrewSpeech::Settled() { if (State) { State->bCut = false; } }
+bool UCrewSpeech::WasCalledOver() const { return State && State->bCut && FApp::GetCurrentTime() - State->CutAt < 6.0; }
+
 // (The last piece is heard for a while after there is nothing more to hand over.)
 bool UCrewSpeech::IsReciting() const { return State && (State->Recital.bRuns || (Playing && State->Recital.Last != 0 && State->Recital.Last == State->ForegroundTurn)); }
-bool UCrewSpeech::IsHushed() const { return State && State->Recital.IsLeft(); }
+bool UCrewSpeech::IsHushed() const { return State && State->Recital.IsLeft() && FApp::GetCurrentTime() - State->LeftAt < 90.0; }
 
 // Response gaps are measured from the end of the previous line, including any
 // breathing already in its audio. A warning never waits for a conversational pause.
@@ -608,7 +615,7 @@ uint64 UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool b
 		StartBridgeMixTest(GetWorld());
 	}
 #endif
-	if (!bWarm && Id == S.LastLine && Now - S.LastAt < 1.2) { return 0; }
+	if (!bWarm && !S.bReciting && Id == S.LastLine && Now - S.LastAt < 1.2) { return 0; }
 	if (!bWarm && S.NextTake.Num() >= 256) { S.NextTake.Reset(); }
 	const int32 Take = S.NextTake.FindRef(Id);
 	if (!bEmergency && Phrase == Text)
@@ -632,9 +639,9 @@ uint64 UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool b
 	if (ReplyTo)
 	{
 		// Only the immediately preceding direct turn can invite an answer.
-		const bool bQueued = !S.Pending.IsEmpty();
-		const uint64 Parent = bQueued ? S.Pending.Last().Turn : S.ForegroundTurn;
-		const uint32 Speaker = bQueued ? S.Pending.Last().Actor : S.ForegroundActor;
+		const int32 Before = S.Pending.FindLastByPredicate([](const auto& Each) { return !Each.bKept; }); const bool bQueued = Before != INDEX_NONE;
+		const uint64 Parent = bQueued ? S.Pending[Before].Turn : S.ForegroundTurn;
+		const uint32 Speaker = bQueued ? S.Pending[Before].Actor : S.ForegroundActor;
 		if (ReplyTo != Parent || Speaker == Line.Actor || S.Pending.Num() >= 3) { return 0; }
 	}
 	Line.bAside = bAside && !bEmergency;
@@ -731,13 +738,16 @@ uint64 UCrewSpeech::Speak(const FCrewMember& Member, const FString& Text, bool b
 	{
 		const int32 Out = S.GiveWay(Line.Weight);
 		UE_LOG(LogTemp, Log, TEXT("CrewSpeech dropped %s for a later report"), *S.Pending[Out].Label);
+		if (S.Pending[Out].bKept) { S.Recital.Turn = 0; }   // (that piece is asked for again, as often as that takes)
 		S.Cancel(Out);
 	}
 	S.LastLine = Id;
 	S.LastAt = Now;
 	if (!bEmergency) { S.NextTake.Add(Id, (Take + 1) % 4); }
 	const uint64 Turn = Line.Turn;
-	S.Pending.Add(MoveTemp(Line));
+	// (Whatever there is to be reported goes before the next piece of what is being read.)
+	const int32 Kept = Line.bKept ? INDEX_NONE : S.Pending.IndexOfByPredicate([](const auto& Each) { return Each.bKept; });
+	S.Pending.Insert(MoveTemp(Line), Kept == INDEX_NONE ? S.Pending.Num() : Kept);
 	return Turn;
 }
 
@@ -748,6 +758,7 @@ bool UCrewSpeech::GateMicrophone(ECaptainTalk Captain)
 	const double Now = FApp::GetCurrentTime();
 	if (Captain == ECaptainTalk::Calls)
 	{
+		S.bCut |= IsReciting(); if (S.bCut) { S.CutAt = Now; }
 		S.EndRecital(Playing != nullptr);
 		StopVoice();
 		StopAside(0.f);
@@ -947,8 +958,15 @@ bool UCrewSpeech::Pump(float DeltaTime)
 	}
 	if (S.Recital.Wants(S.ForegroundTurn, S.Recital.Turn != 0 && S.Pending.ContainsByPredicate([&S](const auto& Line) { return Line.Turn == S.Recital.Turn; })) && S.Pending.Num() < 3)
 	{
-		TGuardValue<bool> Hands(S.bReciting, true);
-		const FString Piece = S.Recital.Lines[S.Recital.At]; S.Recital.Gave(Speak(S.Reciter, Piece, false, false, nullptr, false, ECrewSpeechAct::Readout));
+		// (Who began to read may be hurt by now, or gone. Then somebody else goes on with it, or it is left.)
+		const UGameInstance* GI = GetGameInstance(); const UCrewRosterSubsystem* R = GI ? GI->GetSubsystem<UCrewRosterSubsystem>() : nullptr; const FCrewMember* Is = R ? R->Find(S.Reciter.Id) : nullptr;
+		const bool bCan = !R || (Is && Is->IsFit() && Is->IsAboard()); const FCrewMember* const Else = bCan || !S.ElseReads ? nullptr : S.ElseReads(); if (Else) { S.Reciter = *Else; }
+		if (bCan || Else)
+		{
+			TGuardValue<bool> Hands(S.bReciting, true);
+			const FString Piece = S.Recital.Lines[S.Recital.At]; S.Recital.Gave(Speak(S.Reciter, Piece, false, false, nullptr, false, ECrewSpeechAct::Readout));
+		}
+		else { S.EndRecital(Playing != nullptr); }
 	}
 	if (Now < S.Resume || S.Pending.IsEmpty() || !MayBegin(S.Pending[0].bEmergency, Now < S.HeldTill ? Now - S.HeldFrom : -1.)) { return true; }
 	const auto& Line = S.Pending[0];

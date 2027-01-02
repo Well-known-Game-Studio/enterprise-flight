@@ -494,17 +494,23 @@ void ULcarsPanel::Say(const FString& Text, bool bGood, float Seconds) const
 
 static UCrewSpeech* VoicesOf(const AStarshipPawn* Us) { const UGameInstance* GI = Us ? Us->GetGameInstance() : nullptr; return GI ? GI->GetSubsystem<UCrewSpeech>() : nullptr; }
 
+bool ULcarsPanel::bStandInTold = false;
+
+bool ULcarsPanel::IsTelling() const { const UCrewSpeech* V = VoicesOf(GetShip()); return V && V->IsReciting(); }
+
 bool ULcarsPanel::CanTell(const AStarshipPawn* Us) { const UCrewSpeech* V = VoicesOf(Us); return V && V->CanRecite() && Us->Systems && !Us->IsShuttle() && Us->Systems->SpeakerAt(EStation::Operations); }
 
 bool ULcarsPanel::IsByVoice() const { const AStarshipPawn* Us = GetShip(); const USlonkSettingsSubsystem* Set = Us ? SystemFor<USlonkSettingsSubsystem>(*Us) : nullptr; return Set && Set->GetVoice() != EVoiceOrders::Off; }
 
 bool ULcarsPanel::Tell(const TArray<FString>& Said)
 {
-	ReadOut.Reset(); for (const FString& S : Said) { ReadOut.Append(FCrewRecital::Pieces(SlonkProse::Plain(S))); }
-	const AStarshipPawn* Us = GetShip(); if (!CanTell(Us)) { return false; }
+	ReadOut.Reset(); if (Said.Num() == 0) { if (UCrewSpeech* V = VoicesOf(GetShip())) { V->Forget(); } return false; }   // (whoever it was that read, and whether or not anybody could now)
+	for (const FString& S : Said) { ReadOut.Append(FCrewRecital::Pieces(SlonkProse::Plain(S))); }
+	const AStarshipPawn* Us = GetShip(); if (!CanTell(Us)) { return bStandInTold; }
 	// (Where the microphone is always open nothing is heard while one of the crew speaks: it is between two pieces that the captain can be.)
 	const USlonkSettingsSubsystem* Set = Us->GetGameInstance()->GetSubsystem<USlonkSettingsSubsystem>();
-	return VoicesOf(Us)->Recite(*Us->Systems->SpeakerAt(EStation::Operations), ReadOut, Set && Set->GetVoice() == EVoiceOrders::Always ? 1.2f : 0.3f);
+	return VoicesOf(Us)->Recite(*Us->Systems->SpeakerAt(EStation::Operations), ReadOut, Set && Set->GetVoice() == EVoiceOrders::Always ? 1.2f : 0.3f,
+		[Who = TWeakObjectPtr<const AStarshipPawn>(Us)]() { return Who.IsValid() && Who->Systems ? Who->Systems->SpeakerAt(EStation::Operations) : nullptr; });
 }
 
 FString ULcarsPanel::StatusText() const
